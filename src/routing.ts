@@ -20,13 +20,20 @@ export const ROUTES: Record<string, string> = {
 
 type Input = { agent: string; description?: string; prompt?: string; model?: string; sessionID?: string }
 type Listed = { providerID: string; id: string; variants: readonly { id: string }[] }
-type Call = { sessionID: string; input: unknown }
+type Call = { sessionID: string; id?: string; input: unknown }
 
 // What the plugin knows about a child session it started: enough to move it and to check it afterwards.
-export type Job = { parent: string; task: string; label: string; worktree?: string; report?: string }
+// `call` is the parent tool call, so the narration of this child can be attached to that result.
+export type Job = { parent: string; task: string; label: string; worktree?: string; report?: string; call?: string }
 export const REF = /Ref: (cos-[0-9a-f]{8})/
 
-export function makeRouter(cfg: Config, store: Store, models: () => Promise<readonly Listed[]>, pending: Map<string, Job>) {
+export function makeRouter(
+  cfg: Config,
+  store: Store,
+  models: () => Promise<readonly Listed[]>,
+  pending: Map<string, Job>,
+  activity?: Map<string, string[]>,
+) {
   const strong = new Map<string, number>()
 
   const pick = async (tier: string) => {
@@ -105,7 +112,7 @@ export function makeRouter(cfg: Config, store: Store, models: () => Promise<read
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
         if (kind === "review" && followUp) throw await reject("A review starts a fresh session. Send [review] without a sessionID.")
-        const job: Job = { parent: event.sessionID, task, label }
+        const job: Job = { parent: event.sessionID, task, label, call: event.id }
         const mine: string[] = []
         if (cfg.briefs) {
           const brief = store.file("briefs", `${task}.md`)
@@ -150,8 +157,18 @@ export function makeRouter(cfg: Config, store: Store, models: () => Promise<read
       if (track) pending.set(track.ref, track.job)
       input.prompt = (input.prompt ?? "") + notes.map((note) => `\n\n${note}`).join("")
       Object.assign(entry, { label, tier, fallback: picked.index })
-    }
+      const corrected = typeof entry.corrected === "string" ? ` Corrected ${entry.corrected}.` : ""
+      const named = task && /^(size|gather|impl|review)/.test(String(label)) ? ` ${task}` : ""
+      remember(activity, event.id, `Routed [${label}]${named} via ${input.agent} on ${tier} (${picked.model}).${corrected}`)
+    } else remember(activity, event.id, `Continued ${input.agent} on its current model.`)
     event.input = input
     await store.record({ ...entry, model: input.model ?? "unchanged" })
   }
+}
+
+function remember(activity: Map<string, string[]> | undefined, id: string | undefined, line: string) {
+  if (!activity || !id) return
+  const lines = activity.get(id) ?? []
+  lines.push(line)
+  activity.set(id, lines)
 }

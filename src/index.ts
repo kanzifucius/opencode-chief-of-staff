@@ -14,6 +14,31 @@ import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
 // `git push`, allowing for git's own options before the subcommand (git -C dir push), but not `git stash push`.
 const PUSH = /(?:^|[\s;&|(])git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+push(?:\s|$)/
 
+type RunningTool = {
+  name: string
+  execute: (
+    input: unknown,
+    context?: { progress?: (update: { title: string }) => Promise<void> },
+  ) => Promise<{ content?: string; metadata?: Record<string, unknown> }>
+}
+
+// The tool row shows `title` while the call runs and again when it finishes. The result text is unchanged.
+function withActivity<T extends RunningTool>(tool: T): T {
+  return {
+    ...tool,
+    execute: async (input, context) => {
+      const task =
+        input && typeof input === "object" && "task" in input && (input as { task?: unknown }).task
+          ? ` ${(input as { task: string }).task}`
+          : ""
+      await context?.progress?.({ title: `${tool.name}${task}` })
+      const result = await tool.execute(input, context)
+      const title = String(result?.content ?? "").split("\n").find((line) => line.trim()) || `${tool.name}${task}`
+      return { ...result, metadata: { ...result?.metadata, title } }
+    },
+  } as T
+}
+
 export default Plugin.define({
   id: PACKAGE.name,
   async setup(ctx) {
@@ -25,6 +50,7 @@ export default Plugin.define({
     const store = home ? openStore(home) : undefined
     const pending = new Map<string, Job>()
     const jobs = new Map<string, Job | undefined>()
+    const activity = cfg.narrate ? new Map<string, string[]>() : undefined
 
     if (cfg.agents)
       await ctx.agent.transform((editor) => {
@@ -49,14 +75,15 @@ export default Plugin.define({
 
     if (store && atHome) {
       await ctx.tool.transform((editor) => {
-        if (cfg.sizing) editor.add(sizeTool(cfg, store))
-        if (cfg.complexity) editor.add(complexityTool(cfg, store))
+        const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
+        if (cfg.sizing) add(sizeTool(cfg, store))
+        if (cfg.complexity) add(complexityTool(cfg, store))
         if (cfg.worktrees) {
-          editor.add(worktreeTool(cfg, store))
-          editor.add(worktreeRemoveTool(cfg, store))
+          add(worktreeTool(cfg, store))
+          add(worktreeRemoveTool(cfg, store))
         }
-        if (cfg.status) editor.add(statusTool(cfg, store))
-        if (cfg.areas) editor.add(indexTool(cfg, store))
+        if (cfg.status) add(statusTool(cfg, store))
+        if (cfg.areas) add(indexTool(cfg, store))
       })
 
       if (cfg.init)
@@ -82,6 +109,17 @@ export default Plugin.define({
         }
         jobs.set(event.sessionID, job)
         await store.record({ event: "child", child: event.sessionID, ...job, dir, moved: job.worktree ? dir === job.worktree : undefined, error })
+        if (activity && job.call) {
+          const lines = activity.get(job.call) ?? []
+          lines.push(
+            error
+              ? `Could not move ${job.task} into ${job.worktree}: ${error}`
+              : job.worktree
+                ? `Moved ${job.task} (${job.label}) into ${dir}.`
+                : `Started ${job.task} (${job.label}) in ${dir}.`,
+          )
+          activity.set(job.call, lines)
+        }
         if (cfg.tasks) {
           await upsertTask(store, job.task, {
             status: job.label === "review" ? "in-review" : "running",
@@ -93,7 +131,7 @@ export default Plugin.define({
       })
     }
 
-    const route = store && atHome ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending) : undefined
+    const route = store && atHome ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity) : undefined
 
     await ctx.tool.hook("execute.before", async (event) => {
       if (event.tool === "shell" && PUSH.test(String((event.input as { command?: unknown }).command ?? ""))) {
@@ -123,6 +161,19 @@ export default Plugin.define({
       if (route && event.tool === "subagent") await route(event)
     })
 
+    if (activity)
+      await ctx.tool.hook("execute.after", async (event) => {
+        if (event.tool !== "subagent" || event.status !== "completed") return
+        const lines = activity.get(event.id)
+        if (!lines?.length) return
+        const result = event.result as { content?: unknown; metadata?: Record<string, unknown> }
+        const text = lines.map((line) => `Chief of staff: ${line}`).join("\n")
+        result.metadata = { ...result.metadata, title: lines.at(-1), activity: [...lines] }
+        if (typeof result.content === "string") result.content = `${text}\n\n${result.content}`
+        else if (Array.isArray(result.content)) result.content = [{ type: "text", text }, ...result.content]
+        activity.delete(event.id)
+      })
+
     // When a child finishes, record where it actually ran and whether it left its report.
     if (store)
       await ctx.session.hook("experimental.idle", async (event) => {
@@ -134,6 +185,11 @@ export default Plugin.define({
           worktree: job.worktree, mismatch: job.worktree ? job.worktree !== here : undefined,
           report,
         })
+        if (activity && job.call && activity.has(job.call)) {
+          activity.get(job.call)!.push(
+            `${job.task} (${job.label}) finished in ${here}.${job.report ? (report ? " Report written." : " No report file.") : ""}`,
+          )
+        }
         if (cfg.tasks && atHome) {
           const text = job.report && report ? await readFile(job.report, "utf8").catch(() => "") : ""
           const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()

@@ -182,6 +182,26 @@ test("options override the defaults", async () => {
   await assert.rejects(h.delegate("reviewer", "[review] T-4 again"), /Strong-tier limit of 1 reached/)
 })
 
+test("narration names the route on the subagent result and the tool title while a tool runs", async () => {
+  const h = await host()
+  const seen = []
+  const sized = await h.tools.task_size.execute({ task: "T-1", paths: h.small }, { progress: async (update) => seen.push(update.title) })
+  assert.deepEqual(seen, ["task_size T-1"])
+  assert.match(sized.metadata.title, /^Load: files=4 /)
+  const sent = await h.delegate("scout", "[lookup] where is the retry limit")
+  const result = { content: "Found it.", metadata: {} }
+  await h.at.hooks["execute.after"]({
+    tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: sent, result,
+  })
+  assert.match(result.metadata.title, /^Routed \[lookup\] via scout on cheap \(/)
+  assert.match(result.content, /^Chief of staff: Routed \[lookup\] via scout on cheap \([\s\S]*\n\nFound it\.$/)
+  const quiet = await host({ narrate: false })
+  const plain = await quiet.tools.task_size.execute({ task: "T-1", paths: quiet.small })
+  assert.equal(plain.metadata, undefined)
+  await quiet.delegate("scout", "[lookup] x")
+  assert.equal(quiet.at.hooks["execute.after"], undefined)
+})
+
 test("by default a task rated low still needs a size record", async () => {
   const h = await host()
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
