@@ -1,0 +1,169 @@
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { exists, git, type Store } from "./state.ts"
+import type { Worktree } from "./worktrees.ts"
+
+export type TaskStatus = "queued" | "running" | "blocked" | "needs-decision" | "in-review" | "done"
+
+export type TaskFile = {
+  task: string
+  status: TaskStatus
+  repo?: string
+  worktree?: string
+  branch?: string
+  session?: string
+  title?: string
+  updated: string
+  body: string
+}
+
+const STATUSES: readonly TaskStatus[] = ["queued", "running", "blocked", "needs-decision", "in-review", "done"]
+const isStatus = (value: string): value is TaskStatus => (STATUSES as readonly string[]).includes(value)
+
+function parse(task: string, text: string): TaskFile {
+  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text)
+  const meta: Record<string, string> = {}
+  if (match) {
+    for (const line of match[1].split("\n")) {
+      const i = line.indexOf(":")
+      if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim()
+    }
+  }
+  const body = (match ? match[2] : text).trim()
+  const title = meta.title || /^#\s+(.+)$/m.exec(body)?.[1]?.trim()
+  const status: TaskStatus = meta.status && isStatus(meta.status) ? meta.status : "queued"
+  return {
+    task,
+    status,
+    repo: meta.repo || undefined,
+    worktree: meta.worktree || undefined,
+    branch: meta.branch || undefined,
+    session: meta.session || undefined,
+    title,
+    updated: meta.updated || new Date().toISOString(),
+    body: body || `# ${task}\n`,
+  }
+}
+
+function render(file: TaskFile) {
+  const lines = [
+    "---",
+    `status: ${file.status}`,
+    ...(file.repo ? [`repo: ${file.repo}`] : []),
+    ...(file.worktree ? [`worktree: ${file.worktree}`] : []),
+    ...(file.branch ? [`branch: ${file.branch}`] : []),
+    ...(file.session ? [`session: ${file.session}`] : []),
+    ...(file.title ? [`title: ${file.title}`] : []),
+    `updated: ${file.updated}`,
+    "---",
+    "",
+    file.body.trimEnd(),
+    "",
+  ]
+  return lines.join("\n")
+}
+
+export async function loadTask(store: Store, task: string) {
+  const text = await readFile(store.file("tasks", `${task}.md`), "utf8").catch(() => undefined)
+  return text === undefined ? undefined : parse(task, text)
+}
+
+export async function listTasks(store: Store) {
+  const names = await readdir(store.file("tasks")).catch(() => [] as string[])
+  const files = await Promise.all(
+    names.filter((n) => n.endsWith(".md")).map((n) => loadTask(store, n.slice(0, -3))),
+  )
+  return files.filter((f): f is TaskFile => f !== undefined).sort((a, b) => a.task.localeCompare(b.task))
+}
+
+export async function saveTask(store: Store, file: TaskFile) {
+  await mkdir(store.file("tasks"), { recursive: true })
+  const next = { ...file, updated: new Date().toISOString() }
+  await writeFile(store.file("tasks", `${file.task}.md`), render(next))
+  return next
+}
+
+// Creates or updates the task file. Empty fields are left as they are.
+export async function upsertTask(store: Store, task: string, patch: Partial<Omit<TaskFile, "task" | "body" | "updated">> & { body?: string; title?: string }) {
+  const before = (await loadTask(store, task)) ?? {
+    task, status: "queued" as TaskStatus, updated: new Date().toISOString(), body: `# ${task}\n`,
+  }
+  const title = patch.title ?? before.title
+  let body = patch.body ?? before.body
+  if (title && !/^#\s+/m.test(body)) body = `# ${title}\n\n${body}`
+  else if (title) body = body.replace(/^#\s+.+$/m, `# ${title}`)
+  return saveTask(store, {
+    ...before,
+    ...patch,
+    task,
+    title,
+    body,
+    status: patch.status ?? before.status,
+  })
+}
+
+export async function titleFromBrief(store: Store, task: string) {
+  const brief = await readFile(store.file("briefs", `${task}.md`), "utf8").catch(() => "")
+  return /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
+}
+
+// Reads git facts for one recorded worktree. Used by task_status and by the task-file writer.
+export type GitFacts = {
+  task: string
+  repo: string
+  worktree: string
+  branch: string
+  exists: boolean
+  dirty: boolean
+  ahead: number
+  behind: number
+  base: string
+  lastCommitAgeHours: number | undefined
+  head: string | undefined
+}
+
+export async function factsFor(store: Store, record: Worktree, base = "main"): Promise<GitFacts> {
+  const present = await exists(path.join(record.path, ".git"))
+  if (!present) {
+    return {
+      task: record.task, repo: record.repo, worktree: record.path, branch: record.branch,
+      exists: false, dirty: false, ahead: 0, behind: 0, base, lastCommitAgeHours: undefined, head: undefined,
+    }
+  }
+  const dirty = Boolean(await git(record.path, "status", "--porcelain").catch(() => "x"))
+  const head = await git(record.path, "rev-parse", "--short", "HEAD").catch(() => undefined)
+  const branch = await git(record.path, "symbolic-ref", "--short", "-q", "HEAD").catch(() => record.branch)
+  let ahead = 0
+  let behind = 0
+  const baseRef = await git(record.clone, "rev-parse", "--verify", `refs/heads/${base}`).then(() => base, () => "HEAD")
+  const counts = await git(record.path, "rev-list", "--left-right", "--count", `${baseRef}...HEAD`).catch(() => "0\t0")
+  const [behindText, aheadText] = counts.split(/\s+/)
+  behind = Number(behindText) || 0
+  ahead = Number(aheadText) || 0
+  const stamp = await git(record.path, "log", "-1", "--format=%ct").catch(() => "")
+  const lastCommitAgeHours = stamp ? Math.max(0, Math.round((Date.now() / 1000 - Number(stamp)) / 3600)) : undefined
+  return {
+    task: record.task, repo: record.repo, worktree: record.path, branch,
+    exists: true, dirty, ahead, behind, base: baseRef, lastCommitAgeHours, head,
+  }
+}
+
+// Maps git facts and the optional report into a status. The report's first status line wins when present.
+export async function statusFrom(store: Store, facts: GitFacts, current?: TaskFile): Promise<TaskStatus> {
+  if (!facts.exists) return "queued"
+  const report = await readFile(store.file("reports", `${facts.task}.md`), "utf8").catch(() => "")
+  const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(report)?.[1]?.toLowerCase()
+  if (claimed === "blocked") return "blocked"
+  if (claimed === "needs-decision") return "needs-decision"
+  if (current?.status === "in-review") return "in-review"
+  if (claimed === "done" && !facts.dirty) return "done"
+  if (!facts.dirty && facts.ahead === 0 && claimed === "done") return "done"
+  if (facts.dirty || facts.ahead > 0 || current?.status === "running") return "running"
+  return current?.status === "done" ? "done" : "queued"
+}
+
+export function statusLine(facts: GitFacts, status: TaskStatus) {
+  const age = facts.lastCommitAgeHours === undefined ? "no commits" : `${facts.lastCommitAgeHours}h ago`
+  const tree = facts.exists ? facts.worktree : "(missing)"
+  return `${facts.task}\t${status}\t${facts.repo}\t${facts.branch}\t${facts.dirty ? "dirty" : "clean"}\tahead=${facts.ahead}\tbehind=${facts.behind}\t${age}\t${tree}`
+}

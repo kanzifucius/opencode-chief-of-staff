@@ -44,9 +44,12 @@ test("each part can be switched off", async () => {
   assert.deepEqual(Object.keys(sized.tools), ["task_size"])
   assert.match(await sized.size({ task: "T-1", paths: sized.small }), /No gathering\. Next: send the worker\./)
   assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, "[impl/high] T-1 x")
-  const prompts = (await fullHost({ worktrees: false, briefs: false, denyPush: false })).agents
-  assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push/)
-  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_size", "task_complexity", "task_worktree", "task_worktree_remove"])
+  const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
+  assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
+  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_size", "task_complexity", "task_worktree", "task_worktree_remove", "task_status"])
+  assert.deepEqual(Object.keys((await fullHost()).commands), ["chief-init"])
+  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).tools), ["task_size", "task_complexity", "task_worktree", "task_worktree_remove"])
+  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), [])
 })
 
 test("task_worktree creates a worktree of the sub-repo with git", async () => {
@@ -252,8 +255,75 @@ test("git push is refused for every agent, in the home repo and in a worktree", 
     await assert.rejects(shell(there, command), /Pushing is left to the user/, command)
   }
   for (const command of ["git stash push", "git log --grep push", "git status", "npm run push", "git commit -m push-fix"]) await shell(h.at, command)
-  const off = await fullHost({ denyPush: false })
+  const off = await fullHost({ push: "allow" })
   await off.use(off.at, "anyone", "shell", { command: "git push" })
+  assert.equal(off.world.asks.length, 0)
+  // Legacy denyPush: false still maps to allow.
+  const legacy = await fullHost({ denyPush: false })
+  await legacy.use(legacy.at, "anyone", "shell", { command: "git push" })
+})
+
+test("push: ask prompts the user and respects a denial", async () => {
+  const h = await fullHost({ push: "ask" })
+  assert.match(h.agents.chief.system, /A push asks the user for approval/)
+  assert.doesNotMatch(h.agents.chief.permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`).join("\n"), /git push \* deny/)
+  await h.use(h.at, "anyone", "shell", { command: "git push origin HEAD" })
+  assert.equal(h.world.asks.length, 1)
+  assert.equal(h.world.asks[0].action, "shell")
+  assert.deepEqual(h.world.asks[0].resources, ["git push origin HEAD"])
+  assert.deepEqual(h.world.asks[0].save, ["git push *"])
+  h.world.askDenied = true
+  await assert.rejects(h.use(h.at, "anyone", "shell", { command: "git push" }), /Permission denied by user/)
+})
+
+test("task_worktree writes a task file, and idle updates its status", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  let file = await h.taskFile("T-1")
+  assert.match(file, /^---\nstatus: queued\nrepo: app\nworktree: .*\nbranch: task\/T-1\n/)
+  assert.match(file, /^# T-1$/m)
+  const sent = await h.delegate("worker", "[impl/low] T-1 x")
+  const child = await h.start(sent)
+  file = await h.taskFile("T-1")
+  assert.match(file, /status: running/)
+  assert.match(file, new RegExp(`session: ${child}`))
+  await h.put("state/reports/T-1.md", "# T-1\nstatus: done\n")
+  await h.idle(h.at, child)
+  file = await h.taskFile("T-1")
+  assert.match(file, /status: done/)
+  assert.equal(h.world.sessions[child], worktree)
+})
+
+test("task_status refreshes from git and orders decisions first", async () => {
+  const h = await fullHost()
+  await ready(h, "T-1")
+  await ready(h, "T-2")
+  const two = path.join(h.home, "repos/app.wt/T-2")
+  await writeFile(path.join(two, "new.ts"), "x")
+  git(two, "add", "-A")
+  git(two, "commit", "-q", "-m", "work")
+  await h.put("state/reports/T-2.md", "status: needs-decision\nDecide: ship or not\n")
+  await h.put("state/tasks/T-3.md", "---\nstatus: blocked\n---\n# Stuck\n")
+  const out = await h.status({})
+  assert.match(out, /Updated state\/tasks\//)
+  const lines = out.trim().split("\n").slice(1)
+  assert.match(lines[0], /^T-2\tneeds-decision\tapp\ttask\/T-2\tclean\tahead=1/)
+  assert.match(lines[1], /^T-3\tblocked\t-/)
+  assert.match(lines[2], /^T-1\tqueued\tapp\ttask\/T-1\tclean\tahead=0/)
+  assert.match(await h.taskFile("T-2"), /status: needs-decision/)
+  assert.match(await h.status({ task: "T-1" }), /^task\tstatus[\s\S]*\nT-1\tqueued\t/)
+})
+
+test("/chief-init creates the home skeleton without overwriting", async () => {
+  const h = await fullHost()
+  const msg = await h.runCommand("chief-init")
+  assert.match(msg.text, /Chief of staff home initialised/)
+  assert.match(msg.text, /Created:.*state\/briefs\/|state\/tasks\//)
+  assert.match(await readFile(path.join(h.home, "AGENTS.md"), "utf8"), /state\/.*wiki\//s)
+  assert.match(await readFile(path.join(h.home, ".gitignore"), "utf8"), /\.opencode\/node_modules\//)
+  const again = await h.runCommand("chief-init")
+  assert.match(again.text, /Already present:/)
+  assert.match(again.text, /Created: \(nothing new\)|Created:.*\(nothing/)
 })
 
 test("the built-in worktree tool is refused in the home repo", async () => {

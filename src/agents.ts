@@ -11,7 +11,7 @@ export type AgentSpec = {
 
 const deny = (action: string, resource: string): Rule => ({ action, resource, effect: "deny" })
 const allow = (action: string, resource: string): Rule => ({ action, resource, effect: "allow" })
-const noPush = (cfg: Config) => (cfg.denyPush ? [deny("shell", "git push *")] : [])
+const noPush = (cfg: Config) => (cfg.push === "deny" ? [deny("shell", "git push *")] : [])
 const numbered = (steps: string[]) => steps.map((step, index) => `${index + 1}. ${step}`).join("\n")
 
 function chiefPrompt(cfg: Config) {
@@ -31,6 +31,7 @@ function chiefPrompt(cfg: Config) {
   )
   steps.push(`Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session.`)
   if (cfg.worktrees) steps.push("When the branch is merged or dropped, call `task_worktree_remove`.")
+  if (cfg.status) steps.push("Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git.")
 
   const sections = [
     `You coordinate; you do not implement. You triage, delegate, track status and report. You never edit product code, and you do not read source, diffs or logs yourself: send scout \`[lookup]\` for a fact.`,
@@ -67,7 +68,7 @@ Stop and report if: scope must grow, a check cannot pass, or anything destructiv
 The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`state/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim.`)
   sections.push(`## State
 
-What must outlast this session goes in files: \`state/\` for work in flight, \`wiki/\` for what should outlast the task. Those are the only places you may edit.${cfg.denyPush ? " Pushing and merging are the user's: say which branches are ready, and never push." : ""}`)
+What must outlast this session goes in files: \`state/\` for work in flight, \`wiki/\` for what should outlast the task. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
   return sections.join("\n\n")
 }
 
@@ -81,7 +82,8 @@ function workerPrompt(cfg: Config) {
     lines.push("Your session starts inside the task's worktree, which your prompt names. Work only there. If your working directory is not that worktree, stop and say so.")
   lines.push("If your prompt names a context file, read it before anything else and do not re-gather what it covers.")
   lines.push("Run the task's checks before you reply, and commit your work on the worktree's branch.")
-  if (cfg.denyPush) lines.push("Never push.")
+  if (cfg.push === "deny") lines.push("Never push.")
+  else if (cfg.push === "ask") lines.push("A push asks the user for approval before it runs.")
   if (cfg.briefs)
     lines.push(`Write the report file named in your prompt, then reply in at most ${cfg.replyLines} lines: status (done, blocked or needs-decision), decisions needed, what changed, and the checks you ran with their results.`)
   return lines.join(" ")

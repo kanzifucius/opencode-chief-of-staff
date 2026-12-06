@@ -14,15 +14,16 @@ registerHooks({
     return next(specifier, context)
   },
 })
-const { default: plugin } = await import("../src/index.ts")
+const { default: plugin, formatInit, initHome } = await import("../src/index.ts")
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
-const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, denyPush: false }
+const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false }
 const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
 export const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim()
+export { formatInit, initHome }
 
 async function emptyHome() {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-of-staff-")))
@@ -82,6 +83,8 @@ async function boot(directory, options, world) {
   const tools = {}
   const hooks = {}
   const agents = {}
+  const commands = {}
+  const messages = []
   await plugin.setup({
     location: { directory },
     options,
@@ -100,6 +103,15 @@ async function boot(directory, options, world) {
         }),
     },
     tool: { transform: async (edit) => edit({ add: (tool) => (tools[tool.name] = tool) }), hook: async (name, cb) => (hooks[name] = cb) },
+    command: {
+      transform: async (edit) => edit({ add: (command) => (commands[command.name] = command) }),
+    },
+    permission: {
+      assert: async (input) => {
+        world.asks.push(input)
+        if (world.askDenied) throw new Error("Permission denied by user")
+      },
+    },
     session: {
       hook: async (name, cb) => (hooks[name] = cb),
       move: async ({ sessionID, directory: to }) => {
@@ -107,29 +119,43 @@ async function boot(directory, options, world) {
         world.sessions[sessionID] = to
       },
       get: async ({ sessionID }) => ({ location: { directory: world.sessions[sessionID] ?? directory } }),
+      synthetic: async ({ sessionID, text }) => {
+        messages.push({ sessionID, text })
+      },
     },
   })
-  return { tools, hooks, agents, directory }
+  return { tools, hooks, agents, commands, messages, directory }
 }
 
 async function host(fx, options, models) {
-  const world = { models, sessions: {}, moveFails: false }
+  const world = { models, sessions: {}, moveFails: false, asks: [], askDenied: false }
   const at = await boot(fx.home, options, world)
-  const call = (name) => async (input) => (await at.tools[name].execute(input)).content
+  const call = (name) => async (input) => {
+    const tool = at.tools[name]
+    if (!tool) throw new Error(`No tool ${name}`)
+    return (await tool.execute(input)).content
+  }
   const state = (...parts) => path.join(fx.home, "state", ...parts)
   let children = 0
   // A tool call by a session, seen by the instance at the session's current directory.
   const use = async (instance, sessionID, tool, input = {}) => {
-    const event = { tool, sessionID, input }
+    const event = { tool, sessionID, agent: "worker", messageID: "m1", id: "c1", input }
     await instance.hooks["execute.before"](event)
     return event.input
   }
   return {
     ...fx, world, at, state,
-    tools: at.tools, agents: at.agents,
+    tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     size: call("task_size"), rate: call("task_complexity"), worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"),
+    status: call("task_status"),
     boot: (directory) => boot(directory, options, world),
     use,
+    runCommand: async (name, sessionID = "chief") => {
+      const command = at.commands[name]
+      if (!command) throw new Error(`No command ${name}`)
+      await command.execute({ sessionID })
+      return at.messages.at(-1)
+    },
     delegate: (agent, description, extra = {}) =>
       use(at, extra.parent ?? "chief", "subagent", { agent, description, prompt: "P", model: "x/y", sessionID: extra.child }),
     // The child session's first prompt reaching the server, as it does when the subagent tool runs.
@@ -142,6 +168,7 @@ async function host(fx, options, models) {
     log: async () => (await readFile(state("routing.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line)),
     context: async (task, text = "# Context\n") => fx.put(`state/context/${task}.md`, text),
     brief: async (task, text = `# ${task}\nGoal: x\nDone when: npm test\n`) => fx.put(`state/briefs/${task}.md`, text),
+    taskFile: (task) => readFile(state("tasks", `${task}.md`), "utf8"),
   }
 }
 

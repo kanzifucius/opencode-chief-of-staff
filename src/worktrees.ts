@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
 import { exists, git, inside, isTaskId, real, type Store } from "./state.ts"
+import { titleFromBrief, upsertTask } from "./tasks.ts"
 
 export type Worktree = {
   task: string
@@ -137,6 +138,15 @@ export function worktreeTool(cfg: Config, store: Store) {
     options: { codemode: false },
     execute: async (raw: unknown) => {
       const { worktree, same } = await bind(cfg, store, raw as Request)
+      if (cfg.tasks) {
+        await upsertTask(store, worktree.task, {
+          status: "queued",
+          repo: worktree.repo,
+          worktree: worktree.path,
+          branch: worktree.branch,
+          title: await titleFromBrief(store, worktree.task),
+        })
+      }
       const outside = inside(store.home, worktree.path)
         ? ""
         : "\nThis worktree is outside the home repo: agents and skills defined only in the home repo are not found from there."
@@ -147,7 +157,7 @@ export function worktreeTool(cfg: Config, store: Store) {
   }
 }
 
-export function worktreeRemoveTool(store: Store) {
+export function worktreeRemoveTool(cfg: Config, store: Store) {
   return {
     name: "task_worktree_remove",
     description:
@@ -156,7 +166,9 @@ export function worktreeRemoveTool(store: Store) {
     options: { codemode: false },
     execute: async (raw: unknown) => {
       const input = raw as { task: string }
-      return { content: `${input.task}: ${(await unbind(store, input.task)).join("; ")}.` }
+      const notes = await unbind(store, input.task)
+      if (cfg.tasks) await upsertTask(store, input.task, { status: "done", worktree: undefined, branch: undefined })
+      return { content: `${input.task}: ${notes.join("; ")}.` }
     },
   }
 }

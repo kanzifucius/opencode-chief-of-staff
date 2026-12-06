@@ -34,6 +34,7 @@ For an implementation task, in this order:
 6. Send worker the `[impl/...]` label the rating gives. Its session is moved into the worktree for you.
 7. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session.
 8. When the branch is merged or dropped, call `task_worktree_remove`.
+9. Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git.
 
 Code checks these steps. If a delegation is rejected, do what the error says. If a reply says blocked, or its checks fail twice, follow up the same `sessionID` with a description starting `[escalate]`.
 

@@ -10,7 +10,11 @@
         // "briefs": false,
         // "worktrees": false,
         // "agents": false,
-        // "denyPush": false,
+        // "tasks": false,
+        // "status": false,
+        // "init": false,
+        // "push": "ask", // or "allow"; default is "deny"
+        // "denyPush": false, // legacy: maps to push "allow"
         // "lowNeedsSize": false,
         // "subRepoRoot": "repos"
       }

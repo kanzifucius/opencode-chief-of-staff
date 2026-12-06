@@ -16,7 +16,10 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Briefs | `briefs` | An `[impl/*]` or `[review]` needs `state/briefs/<id>.md`. The child is told where the brief is, where to write its report, and how long its reply may be. |
 | Worktrees | `worktrees` | `task_worktree` gives a task its own worktree of a sub-repo. Each `[impl/*]` and `[review]` child is moved into it before its first model request, so the sub-repo's `AGENTS.md` and skills are loaded. |
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
-| Push guard | `denyPush` | Refuses `git push` from every agent. Pushing stays with you. |
+| Push | `push` | `"deny"` (default) refuses `git push`; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. |
+| Task files | `tasks` | Writes `state/tasks/<id>.md` when a worktree, session or status changes. |
+| Status | `status` | `task_status` refreshes each task from git (and its report) and prints a board. |
+| Init | `init` | `/chief-init` creates `state/`, `wiki/`, `.gitignore` entries and `AGENTS.md` pointers. Does not overwrite. |
 
 Every part except routing can be switched off. See [Using routing alone](#using-routing-alone).
 
@@ -56,7 +59,7 @@ A relative path such as `"./tools/opencode-chief-of-staff"` works too. To pass o
 
 ```jsonc
 {
-  "plugins": [{ "package": "/path/to/opencode-chief-of-staff", "options": { "denyPush": false } }]
+  "plugins": [{ "package": "/path/to/opencode-chief-of-staff", "options": { "push": "ask" } }]
 }
 ```
 
@@ -78,7 +81,8 @@ home/                      the home repo; start OpenCode here, with the chief ag
     payments-api.wt/T-12/  a task's worktree, made by task_worktree
 ```
 
-1. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead.
+1. Run `/chief-init` once (or create the layout by hand). It adds `state/`, `wiki/`, `repos/` gitignore entries and short pointers in `AGENTS.md`.
+2. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead.
 
 ```jsonc
 {
@@ -95,8 +99,8 @@ home/                      the home repo; start OpenCode here, with the chief ag
 }
 ```
 
-2. Clone each sub-repo under `repos/`.
-3. Start OpenCode in the home repo and pick the `chief` agent.
+3. Clone each sub-repo under `repos/`.
+4. Start OpenCode in the home repo and pick the `chief` agent.
 
 `examples/opencode.jsonc` is a complete configuration.
 
@@ -111,7 +115,8 @@ The chief does these in order. Code checks each one.
 5. **Brief.** The chief writes `state/briefs/<id>.md`. It must have a `Done when:` line.
 6. **Implement.** `[impl/<level>] <id>` to the worker. The worker's session is moved into the worktree.
 7. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only.
-8. **Clean up.** `task_worktree_remove` once the branch is merged or dropped.
+8. **Status.** `task_status` when you want a board; it updates `state/tasks/` from git and each report.
+9. **Clean up.** `task_worktree_remove` once the branch is merged or dropped.
 
 The first word after the label is the task id.
 
@@ -134,8 +139,15 @@ The first word after the label is the task id.
 | --- | --- |
 | `task_size` | Records files, repositories, bytes and approximate tokens for a task. More than `lightMaxTokens` is heavy. `deepMinRepos` or more repositories sends the gathering to the mid tier. |
 | `task_complexity` | Records the rating. High: the cause is unknown, a design choice is open, or the change spans `highMinDirs` directories. Low: none of those and at most `lowMaxFiles` files. Otherwise normal. |
-| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. |
+| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `state/tasks/<id>.md`. |
 | `task_worktree_remove` | Removes a worktree it created. Refuses if there are uncommitted changes. Deletes the branch only if it is merged. |
+| `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Writes `state/tasks/` and prints decisions first. |
+
+### Command
+
+| Command | What it does |
+| --- | --- |
+| `/chief-init` | Creates the home-repo skeleton. Never overwrites a file that already exists. |
 
 ### Files
 
@@ -144,10 +156,11 @@ Everything is under `state/` in the home repo.
 | Path | Written by |
 | --- | --- |
 | `state/size/<id>.json`, `state/complexity/<id>.json`, `state/worktrees/<id>.json` | the tools |
+| `state/tasks/<id>.md` | the plugin: status, worktree, branch, session |
 | `state/context/<id>.md` | the scout |
 | `state/briefs/<id>.md` | the chief |
 | `state/reports/<id>.md` | the worker |
-| `state/routing.jsonl` | the plugin: one line per size, rating, worktree, delegation, rejection, child start and child finish |
+| `state/routing.jsonl` | the plugin: one line per size, rating, worktree, status, init, delegation, rejection, child start and child finish |
 
 ## The session move
 
@@ -168,7 +181,8 @@ Defaults are in `src/config.ts`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `denyPush` | `true` | Switch a part off with `false`. |
+| `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `tasks`, `status`, `init` | `true` | Switch a part off with `false`. |
+| `push` | `"deny"` | `"deny"` refuses `git push`; `"ask"` uses `permission.assert`; `"allow"` lets it through. Legacy `denyPush` / `askPush` still work. |
 | `tiers` | four `github-copilot/tier-*` lists | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). The first one in the live model list wins. `provider/model#variant` selects a variant. |
 | `maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |
 | `lightMaxTokens` | `30000` | Above this a task is heavy. Tokens are bytes divided by four. |
@@ -181,6 +195,7 @@ Defaults are in `src/config.ts`.
 | `branch` | `"task/{task}"` | Branch made for a new worktree. |
 | `home` | detected | The home repo. Detected as the directory above `subRepoRoot` that holds the OpenCode configuration. |
 | `replyLines` | `10` | The reply cap written into each child's prompt. |
+| `statusBase` | `"main"` | Branch each worktree is compared to by `task_status`. |
 
 ### Using routing alone
 
@@ -188,7 +203,7 @@ Defaults are in `src/config.ts`.
 {
   "plugins": [{
     "package": "/path/to/opencode-chief-of-staff",
-    "options": { "sizing": false, "complexity": false, "briefs": false, "worktrees": false, "agents": false, "denyPush": false }
+    "options": { "sizing": false, "complexity": false, "briefs": false, "worktrees": false, "agents": false, "tasks": false, "status": false, "init": false, "push": "allow" }
   }]
 }
 ```
@@ -211,9 +226,9 @@ An agent file with the same name as a registered agent is applied on top of it. 
 
 Ran on OpenCode 2.4.5:
 
-- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, briefs, worktrees, the session move, the tool gate for a bound child, the push refusal, agent registration, and each part switched off.
+- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files, `task_status`, `/chief-init`, agent registration, and each part switched off.
 - Type-check against `@opencode/plugin` 2.4.5.
-- Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape once the repository exists).
+- Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape).
 - On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree with `mismatch: false`; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.
 - On a local stand-in model: agent permission rules; plugin-driven session move with sub-repo skill load; push refusal.
 
@@ -223,14 +238,12 @@ Not run:
 - A `[review]` after a task that stayed rated high through to delegation.
 - Sibling-layout worktrees.
 - Publishing to npm.
-- The public GitHub repository (create-and-push held until this rerun; then verified from the pushed repository).
+- `push: "ask"` under a live OpenCode TUI (stub-host only so far).
+- End-to-end hosted rerun of `task_status` / `/chief-init` (stub-host covered).
 
 ## Planned, not built
 
-- Task status derived from git, and one task file per task.
-- A command that sets up the home repo (`state/`, `wiki/`, `.gitignore`).
 - Refusing to close a task rated high without a review.
-- A prompt for your approval on push, instead of a flat refusal.
 - Dependency install after a worktree is created.
 - Publishing to npm.
 

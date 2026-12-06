@@ -17,8 +17,15 @@ export const DEFAULTS = {
   worktrees: true,
   // Registers the chief, scout, worker and reviewer agents.
   agents: true,
-  // Refuses `git push` from every agent.
-  denyPush: true,
+  // How `git push` is handled: "deny" refuses it, "ask" prompts the user, "allow" lets it through.
+  // The older `denyPush: false` option still maps to "allow".
+  push: "deny" as "deny" | "ask" | "allow",
+  // Writes state/tasks/<id>.md whenever a task's worktree, session or status changes.
+  tasks: true,
+  // task_status: refresh each task's status from git (and from its report).
+  status: true,
+  // /chief-init: create state/, wiki/, repos/ gitignore entries and AGENTS.md pointers.
+  init: true,
 
   // Ordered preferences per tier. The first entry that exists in the live model list wins.
   // Entry 1 is the alias from opencode.jsonc; the rest are fallbacks for when policy removes it.
@@ -75,10 +82,21 @@ export const DEFAULTS = {
   home: "",
   // The reply cap written into each child's prompt.
   replyLines: 10,
+  // Branch each worktree is compared to by task_status.
+  statusBase: "main",
 }
 export type Config = typeof DEFAULTS
 
 export function resolveConfig(options: Record<string, unknown> | undefined): Config {
-  const given = (options ?? {}) as Partial<Config>
+  const raw = (options ?? {}) as Partial<Config> & { denyPush?: boolean; askPush?: boolean }
+  const given = { ...raw }
+  // Legacy flags: denyPush / askPush still work. An explicit `push` wins.
+  if (given.push === undefined) {
+    if (raw.askPush === true) given.push = "ask"
+    else if (raw.denyPush === false) given.push = "allow"
+    else if (raw.denyPush === true) given.push = "deny"
+  }
+  delete (given as { denyPush?: boolean }).denyPush
+  delete (given as { askPush?: boolean }).askPush
   return { ...DEFAULTS, ...given, tiers: { ...DEFAULTS.tiers, ...given.tiers } }
 }
