@@ -1,0 +1,154 @@
+import type { Config } from "./config.ts"
+
+export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
+export type AgentSpec = {
+  id: string
+  description: string
+  mode: "primary" | "subagent" | "all"
+  permissions: Rule[]
+  prompt: string
+}
+
+const deny = (action: string, resource: string): Rule => ({ action, resource, effect: "deny" })
+const allow = (action: string, resource: string): Rule => ({ action, resource, effect: "allow" })
+const noPush = (cfg: Config) => (cfg.denyPush ? [deny("shell", "git push *")] : [])
+const numbered = (steps: string[]) => steps.map((step, index) => `${index + 1}. ${step}`).join("\n")
+
+function chiefPrompt(cfg: Config) {
+  const steps: string[] = []
+  if (cfg.sizing) {
+    steps.push("Size. If you can name every file the task needs, call `task_size` yourself with the task id and the file paths (files, not directories). If you cannot, send scout `[size] <id>`.")
+    steps.push("Gather, only if the size result requires it. Send scout the label it names; the scout writes `state/context/<id>.md`.")
+  }
+  if (cfg.complexity)
+    steps.push(`Rate. Call \`task_complexity\` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from ${cfg.sizing ? "the size record (`state/size/<id>.json`), the context file and " : ""}what you have read. If you cannot answer, send scout \`[lookup]\` first.`)
+  if (cfg.worktrees)
+    steps.push("Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way.")
+  if (cfg.briefs)
+    steps.push("Brief. Write `state/briefs/<id>.md` in the format below. The worker sees nothing of this conversation, so the brief is the whole task.")
+  steps.push(
+    `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
+  )
+  steps.push(`Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session.`)
+  if (cfg.worktrees) steps.push("When the branch is merged or dropped, call `task_worktree_remove`.")
+
+  const sections = [
+    `You coordinate; you do not implement. You triage, delegate, track status and report. You never edit product code, and you do not read source, diffs or logs yourself: send scout \`[lookup]\` for a fact.`,
+    `## Delegating
+
+Start each delegation's \`description\` with one label, then the task id: \`[impl/normal] T-12 short title\`. The label decides the model; never pass \`model\`.
+
+| Label | Agent |
+| --- | --- |
+| \`[lookup]\`, \`[size]\`, \`[gather]\`, \`[gather/deep]\` | scout |
+| \`[impl/low]\`, \`[impl/normal]\`, \`[impl/high]\` | worker |
+| \`[review]\` | reviewer |
+| \`[escalate]\` | follow-up to an existing worker or scout session |
+
+For an implementation task, in this order:
+
+${numbered(steps)}
+
+Code checks these steps. If a delegation is rejected, do what the error says. If a reply says blocked, or its checks fail twice, follow up the same \`sessionID\` with a description starting \`[escalate]\`.`,
+  ]
+  if (cfg.briefs)
+    sections.push(`## Brief format
+
+\`\`\`md
+# <id> <title>
+Goal: the outcome and why it matters, in a paragraph.
+Pointers: files, issues and wiki pages to read. Paths, not pasted content.
+Ruled out: what was tried or decided against.
+Scope: what may change; what must not.
+Done when: the exact commands that must pass.
+Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
+\`\`\`
+
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`state/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim.`)
+  sections.push(`## State
+
+What must outlast this session goes in files: \`state/\` for work in flight, \`wiki/\` for what should outlast the task. Those are the only places you may edit.${cfg.denyPush ? " Pushing and merging are the user's: say which branches are ready, and never push." : ""}`)
+  return sections.join("\n\n")
+}
+
+function workerPrompt(cfg: Config) {
+  const lines = [
+    cfg.briefs
+      ? "Do the task in the brief named in your prompt, and nothing beyond its scope. Read the brief first."
+      : "Do the task in your prompt, and nothing beyond its scope.",
+  ]
+  if (cfg.worktrees)
+    lines.push("Your session starts inside the task's worktree, which your prompt names. Work only there. If your working directory is not that worktree, stop and say so.")
+  lines.push("If your prompt names a context file, read it before anything else and do not re-gather what it covers.")
+  lines.push("Run the task's checks before you reply, and commit your work on the worktree's branch.")
+  if (cfg.denyPush) lines.push("Never push.")
+  if (cfg.briefs)
+    lines.push(`Write the report file named in your prompt, then reply in at most ${cfg.replyLines} lines: status (done, blocked or needs-decision), decisions needed, what changed, and the checks you ran with their results.`)
+  return lines.join(" ")
+}
+
+function reviewerPrompt(cfg: Config) {
+  const lines = ["Review the task's change against its brief. You change nothing."]
+  if (cfg.worktrees) lines.push("Your session starts inside the task's worktree, which your prompt names.")
+  lines.push("Read the brief, read the diff of the worktree's branch against its base, and run the brief's checks.")
+  lines.push(`Reply in at most ${cfg.replyLines} lines: verdict (approve or changes-needed), then findings, most serious first, each with file and line.`)
+  return lines.join(" ")
+}
+
+const SCOUT = `You find and read; you never change code.
+
+- \`[lookup]\`: answer in at most 10 lines, with paths.
+- \`[size]\`: search (glob, grep) for the candidate files: every file the task might change or must be checked against, and the docs that define what it must do. Do not rule candidates out and do not read whole files. Then call \`task_size\` once with the task id and their absolute paths (files, not directories). Reply with the tool's result verbatim, then anything the task needs that you could not find.
+- \`[gather]\` and \`[gather/deep]\`: write the context file named in the prompt. Per source: path, line ranges, and the facts or signatures the implementer needs, quoted exactly. Then constraints and open questions. Do not add a \`Load:\` line; it is added for you. Reply with the path and at most 5 lines.
+
+Read a sub-repo's AGENTS.md as a file before gathering in it. Paths in context files are absolute.`
+
+// The four agents of the pattern. The plugin registers them; an agent file with the same name overrides it.
+export function agentSpecs(cfg: Config): AgentSpec[] {
+  return [
+    {
+      id: "chief",
+      description: "Chief of staff. Triages, delegates, tracks status, reports. Never edits product code.",
+      mode: "primary",
+      permissions: [
+        deny("edit", "*"),
+        allow("edit", "state/**"),
+        allow("edit", "wiki/**"),
+        deny("subagent", "*"),
+        allow("subagent", "scout"),
+        allow("subagent", "worker"),
+        allow("subagent", "reviewer"),
+        ...noPush(cfg),
+      ],
+      prompt: chiefPrompt(cfg),
+    },
+    {
+      id: "scout",
+      description: "Finds and reads. Answers lookups, sizes a task's reading load, and writes context files. Never edits code.",
+      mode: "subagent",
+      permissions: [deny("edit", "*"), allow("edit", "state/context/**"), ...noPush(cfg)],
+      prompt: SCOUT,
+    },
+    {
+      id: "worker",
+      description: "Implements one task inside one sub-repo worktree.",
+      mode: "all",
+      permissions: noPush(cfg),
+      prompt: workerPrompt(cfg),
+    },
+    {
+      id: "reviewer",
+      description: "Reviews a task's change against its brief. Read-only.",
+      mode: "subagent",
+      permissions: [deny("edit", "*"), ...noPush(cfg)],
+      prompt: reviewerPrompt(cfg),
+    },
+  ]
+}
+
+// The same agent as a file, for anyone who would rather install files than let the plugin register them.
+export function agentFile(spec: AgentSpec) {
+  const rules = spec.permissions.map((r) => `  - { action: ${r.action}, resource: ${JSON.stringify(r.resource)}, effect: ${r.effect} }`)
+  const permissions = rules.length ? ["permissions:", ...rules] : []
+  return ["---", `description: ${spec.description}`, `mode: ${spec.mode}`, ...permissions, "---", spec.prompt, ""].join("\n")
+}

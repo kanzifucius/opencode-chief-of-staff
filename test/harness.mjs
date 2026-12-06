@@ -1,0 +1,151 @@
+// A stub host for the plugin: no OpenCode server and no model.
+// Needs Node 22.18 or later (it imports the TypeScript source directly).
+import { execFileSync } from "node:child_process"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { registerHooks } from "node:module"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { after } from "node:test"
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "@opencode/plugin")
+      return { url: new URL("./stub-sdk.mjs", import.meta.url).href, shortCircuit: true }
+    return next(specifier, context)
+  },
+})
+const { default: plugin } = await import("../src/index.ts")
+
+export const PROVIDER = "github-copilot"
+export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
+const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, denyPush: false }
+const homes = []
+after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
+
+export const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim()
+
+async function emptyHome() {
+  const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-of-staff-")))
+  homes.push(home)
+  const put = async (file, content) => {
+    await mkdir(path.dirname(path.join(home, file)), { recursive: true })
+    await writeFile(path.join(home, file), typeof content === "number" ? "x".repeat(content) : content)
+    return path.join(home, file)
+  }
+  await put("opencode.jsonc", "{}\n")
+  return { home, put }
+}
+
+// A home repo holding three sub-repos. "small" is 4 files in 2 repos; "large" is above the heavy line, in 2 repos.
+// The sub-repos are plain directories with a .git entry: enough for sizing, which only looks for that entry.
+async function plainFixture() {
+  const { home, put } = await emptyHome()
+  for (const repo of ["app", "contract", "third"]) await mkdir(path.join(home, "repos", repo, ".git"), { recursive: true })
+  const invoice = await put("repos/app/src/billing/invoice.ts", 300)
+  const tax = await put("repos/app/src/billing/tax.ts", 300)
+  const rounding = await put("repos/app/docs/rounding.md", 200)
+  const contract = await put("repos/contract/docs/api-contract.md", 200)
+  const third = await put("repos/third/README.md", 100)
+  const orders = []
+  for (const name of ["discount", "fees", "fx", "payout", "proration", "refund", "totals"])
+    orders.push(await put(`repos/app/src/orders/${name}.ts`, 18_000))
+  return {
+    home, put, invoice, tax, rounding, contract, third, orders,
+    small: [invoice, tax, rounding, contract],
+    large: [invoice, tax, rounding, contract, ...orders],
+  }
+}
+
+// A home repo that is a git repository, holding two real sub-repo clones under repos/.
+async function gitFixture() {
+  const { home, put } = await emptyHome()
+  const init = async (dir) => {
+    git(dir, "init", "-q", "-b", "main")
+    git(dir, "config", "user.email", "test@example.com")
+    git(dir, "config", "user.name", "Test")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-q", "-m", "initial")
+  }
+  const invoice = await put("repos/app/src/invoice.ts", 300)
+  const tax = await put("repos/app/src/tax.ts", 300)
+  const contract = await put("repos/contract/docs/api-contract.md", 200)
+  const note = await put("wiki/index.md", 100)
+  await put(".gitignore", "repos/\n")
+  await init(path.join(home, "repos/app"))
+  await init(path.join(home, "repos/contract"))
+  await init(home)
+  return { home, put, invoice, tax, contract, note, app: path.join(home, "repos/app") }
+}
+
+// Loads one instance of the plugin at a directory. `world` is what instances of one server share.
+async function boot(directory, options, world) {
+  const tools = {}
+  const hooks = {}
+  const agents = {}
+  await plugin.setup({
+    location: { directory },
+    options,
+    model: {
+      list: async () => ({
+        data: world.models.map((id) => ({ providerID: PROVIDER, id, variants: id === "tier-strong" ? [{ id: "high" }] : [] })),
+      }),
+    },
+    agent: {
+      transform: async (edit) =>
+        edit({
+          update: (id, change) => {
+            agents[id] ??= { id, mode: "all", permissions: [{ action: "*", resource: "*", effect: "allow" }] }
+            change(agents[id])
+          },
+        }),
+    },
+    tool: { transform: async (edit) => edit({ add: (tool) => (tools[tool.name] = tool) }), hook: async (name, cb) => (hooks[name] = cb) },
+    session: {
+      hook: async (name, cb) => (hooks[name] = cb),
+      move: async ({ sessionID, directory: to }) => {
+        if (world.moveFails) throw new Error("move refused")
+        world.sessions[sessionID] = to
+      },
+      get: async ({ sessionID }) => ({ location: { directory: world.sessions[sessionID] ?? directory } }),
+    },
+  })
+  return { tools, hooks, agents, directory }
+}
+
+async function host(fx, options, models) {
+  const world = { models, sessions: {}, moveFails: false }
+  const at = await boot(fx.home, options, world)
+  const call = (name) => async (input) => (await at.tools[name].execute(input)).content
+  const state = (...parts) => path.join(fx.home, "state", ...parts)
+  let children = 0
+  // A tool call by a session, seen by the instance at the session's current directory.
+  const use = async (instance, sessionID, tool, input = {}) => {
+    const event = { tool, sessionID, input }
+    await instance.hooks["execute.before"](event)
+    return event.input
+  }
+  return {
+    ...fx, world, at, state,
+    tools: at.tools, agents: at.agents,
+    size: call("task_size"), rate: call("task_complexity"), worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"),
+    boot: (directory) => boot(directory, options, world),
+    use,
+    delegate: (agent, description, extra = {}) =>
+      use(at, extra.parent ?? "chief", "subagent", { agent, description, prompt: "P", model: "x/y", sessionID: extra.child }),
+    // The child session's first prompt reaching the server, as it does when the subagent tool runs.
+    start: async (sent) => {
+      const sessionID = `child-${++children}`
+      await at.hooks.prompt({ sessionID, prompt: { text: `You are a subagent spawned by another session.\n${sent.prompt}` } })
+      return sessionID
+    },
+    idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
+    log: async () => (await readFile(state("routing.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line)),
+    context: async (task, text = "# Context\n") => fx.put(`state/context/${task}.md`, text),
+    brief: async (task, text = `# ${task}\nGoal: x\nDone when: npm test\n`) => fx.put(`state/briefs/${task}.md`, text),
+  }
+}
+
+// Routing, sizing and complexity only, on plain directories.
+export const routingHost = async (options = {}, models = ALIASES) => host(await plainFixture(), { ...ROUTING_ONLY, ...options }, models)
+// Every part on, as installed, on real git repositories.
+export const fullHost = async (options = {}) => host(await gitFixture(), options, ALIASES)

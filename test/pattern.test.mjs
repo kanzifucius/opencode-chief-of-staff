@@ -1,0 +1,282 @@
+// The chief of staff parts: agents, briefs, worktrees, the session move and the guards.
+// Driven by a stub host on real git repositories: no OpenCode server and no model.
+import assert from "node:assert/strict"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { test } from "node:test"
+import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
+
+const known = { cause_known: true, design_choice: false }
+
+// A task sized, rated, briefed and given a worktree: ready to delegate.
+async function ready(h, task = "T-1") {
+  await h.size({ task, paths: [h.invoice, h.tax, h.contract] })
+  await h.rate({ task, files: [h.invoice], ...known })
+  await h.brief(task)
+  await h.worktree({ task, repo: "app" })
+  return path.join(h.home, "repos/app.wt", task)
+}
+
+test("registers the four agents with their permission rules", async () => {
+  const h = await fullHost()
+  assert.deepEqual(Object.keys(h.agents), ["chief", "scout", "worker", "reviewer"])
+  const rules = (id) => h.agents[id].permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
+  assert.deepEqual(rules("chief"), [
+    "* * allow",
+    "edit * deny", "edit state/** allow", "edit wiki/** allow",
+    "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow",
+    "shell git push * deny",
+  ])
+  assert.deepEqual(rules("reviewer"), ["* * allow", "edit * deny", "shell git push * deny"])
+  assert.deepEqual(rules("worker"), ["* * allow", "shell git push * deny"])
+  assert.equal(h.agents.chief.mode, "primary")
+  assert.equal(h.agents.worker.mode, "all")
+  assert.match(h.agents.chief.system, /task_worktree/)
+  assert.deepEqual(Object.keys((await fullHost({ agents: false })).agents), [])
+})
+
+test("each part can be switched off", async () => {
+  const h = await routingHost({ sizing: false, complexity: false })
+  assert.deepEqual(Object.keys(h.tools), [])
+  assert.equal((await h.delegate("worker", "[impl/normal] fix the rounding")).model, `${PROVIDER}/tier-mid`)
+  assert.equal((await h.delegate("scout", "[gather] anything")).prompt, "P")
+  const sized = await routingHost({ complexity: false })
+  assert.deepEqual(Object.keys(sized.tools), ["task_size"])
+  assert.match(await sized.size({ task: "T-1", paths: sized.small }), /No gathering\. Next: send the worker\./)
+  assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, "[impl/high] T-1 x")
+  const prompts = (await fullHost({ worktrees: false, briefs: false, denyPush: false })).agents
+  assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push/)
+  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_size", "task_complexity", "task_worktree", "task_worktree_remove"])
+})
+
+test("task_worktree creates a worktree of the sub-repo with git", async () => {
+  const h = await fullHost()
+  const expected = path.join(h.home, "repos/app.wt/T-1")
+  assert.equal(
+    await h.worktree({ task: "T-1", repo: "app" }),
+    `Worktree: ${expected} on branch task/T-1 (created).\nRecorded. Every [impl/*] and [review] for T-1 will run inside it.`,
+  )
+  assert.equal(git(expected, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1")
+  assert.match(git(h.app, "worktree", "list"), /app\.wt\/T-1/)
+  assert.match(await h.worktree({ task: "T-1", repo: "app" }), /Already recorded\./)
+  const record = JSON.parse(await readFile(h.state("worktrees/T-1.json"), "utf8"))
+  assert.deepEqual([record.repo, record.clone, record.path, record.branch, record.created], ["app", h.app, expected, "task/T-1", true])
+  assert.deepEqual((await h.log()).map((e) => e.event), ["worktree"])
+  await h.worktree({ task: "T-2", repo: "app", branch: "feat/two", base: "main" })
+  assert.equal(git(path.join(h.home, "repos/app.wt/T-2"), "rev-parse", "--abbrev-ref", "HEAD"), "feat/two")
+})
+
+test("task_worktree adopts an existing worktree and refuses what is not one", async () => {
+  const h = await fullHost()
+  const mine = path.join(h.home, "repos/app-hotfix")
+  git(h.app, "worktree", "add", "-q", "-b", "hotfix", mine)
+  assert.match(await h.worktree({ task: "T-1", repo: "app", path: mine }), /on branch hotfix \(adopted\)\.\nRecorded\./)
+  await assert.rejects(h.worktree({ task: "T-2", repo: "app", path: mine }), /is the worktree of T-1\. One task per worktree\./)
+  await assert.rejects(h.worktree({ task: "T-1", repo: "app" }), /T-1 already has the worktree .*app-hotfix\. Call task_worktree_remove first/)
+  await assert.rejects(h.worktree({ task: "T-3", repo: "missing" }), /No sub-repo at .*repos\/missing\. Clone it under/)
+  await mkdir(path.join(h.home, "repos/plain"))
+  await assert.rejects(h.worktree({ task: "T-3", repo: "plain" }), /is not a git repository of its own/)
+  await assert.rejects(h.worktree({ task: "T-3", repo: ".." }), /is not a git repository of its own/)
+  await assert.rejects(h.worktree({ task: "T-3", repo: "app", path: path.join(h.home, "elsewhere") }), /is outside the sub-repo root/)
+  const free = path.join(h.home, "repos/app-free")
+  git(h.app, "worktree", "add", "-q", "-b", "free", free)
+  await assert.rejects(h.worktree({ task: "T-3", repo: "contract", path: free }), /is not a worktree of .*repos\/contract/)
+  await assert.rejects(h.worktree({ task: "T-3", repo: "app", path: path.join(h.app, "src") }), /is not the top of a git worktree/)
+  await assert.rejects(h.worktree({ task: "bad id", repo: "app" }), /is not a task id/)
+  const detached = path.join(h.home, "repos/app-detached")
+  git(h.app, "worktree", "add", "-q", "--detach", detached)
+  await assert.rejects(h.worktree({ task: "T-3", repo: "app", path: detached }), /has a detached HEAD\. Put it on a branch first: git -C .* switch -c task\/T-3/)
+})
+
+test("task_worktree_remove removes what was created and leaves what was adopted", async () => {
+  const h = await fullHost()
+  const made = path.join(h.home, "repos/app.wt/T-1")
+  await h.worktree({ task: "T-1", repo: "app" })
+  await writeFile(path.join(made, "scratch.txt"), "x")
+  await assert.rejects(h.removeWorktree({ task: "T-1" }), /has uncommitted changes/)
+  await rm(path.join(made, "scratch.txt"))
+  assert.match(await h.removeWorktree({ task: "T-1" }), /^T-1: removed .*app\.wt\/T-1; deleted the merged branch task\/T-1\.$/)
+  assert.doesNotMatch(git(h.app, "worktree", "list"), /app\.wt/)
+  await assert.rejects(h.removeWorktree({ task: "T-1" }), /No worktree recorded for T-1/)
+
+  await h.worktree({ task: "T-2", repo: "app" })
+  const two = path.join(h.home, "repos/app.wt/T-2")
+  await writeFile(path.join(two, "new.ts"), "x")
+  git(two, "add", "-A")
+  git(two, "commit", "-q", "-m", "work")
+  assert.match(await h.removeWorktree({ task: "T-2" }), /kept the branch task\/T-2: it is not merged/)
+
+  const mine = path.join(h.home, "repos/app-hotfix")
+  git(h.app, "worktree", "add", "-q", "-b", "hotfix", mine)
+  await h.worktree({ task: "T-3", repo: "app", path: mine })
+  assert.match(await h.removeWorktree({ task: "T-3" }), /was adopted, not created here, so it is left in place/)
+  assert.match(git(h.app, "worktree", "list"), /app-hotfix/)
+})
+
+test("an implementation needs a brief and, if it touches a sub-repo, a worktree", async () => {
+  const h = await fullHost()
+  await h.size({ task: "T-1", paths: [h.invoice, h.tax, h.contract] })
+  await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\. Write .*state\/briefs\/T-1\.md first; it needs a "Done when:" line/)
+  await h.brief("T-1", "# T-1\nGoal: x\n")
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1/)
+  await h.brief("T-1")
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No worktree recorded for T-1, which touches app, contract under .*repos\. Call task_worktree/)
+  await assert.rejects(h.delegate("reviewer", "[review] T-1"), /No worktree recorded for T-1/)
+  await h.worktree({ task: "T-1", repo: "app" })
+  const sent = await h.delegate("worker", "[impl/low] T-1 x")
+  const worktree = path.join(h.home, "repos/app.wt/T-1")
+  const lines = sent.prompt.split("\n\n")
+  assert.equal(lines[0], "P")
+  assert.equal(lines[1], `Brief: ${h.state("briefs/T-1.md")}. Read it first; it is the whole task.`)
+  assert.equal(lines[2], `Worktree: ${worktree} on branch task/T-1. Your session has been moved there, so its AGENTS.md and skills are loaded. Work only inside it.`)
+  assert.match(lines[3], new RegExp(`^Report: write ${h.state("reports/T-1.md")}, then reply in at most 10 lines: status`))
+  assert.match(lines[4], /^Ref: cos-[0-9a-f]{8}$/)
+  assert.equal(lines.length, 5)
+})
+
+test("a task with no records needs a worktree; a task that stays in the home repo does not", async () => {
+  const h = await fullHost({ sizing: false, complexity: false })
+  await h.brief("T-1")
+  await assert.rejects(h.delegate("worker", "[impl/normal] T-1 x"), /No worktree recorded for T-1\. Call task_worktree/)
+  const home = await fullHost()
+  await home.size({ task: "T-2", paths: [home.note] })
+  await home.rate({ task: "T-2", files: [home.note], ...known })
+  await home.brief("T-2")
+  const sent = await home.delegate("worker", "[impl/low] T-2 tidy the wiki")
+  assert.doesNotMatch(sent.prompt, /Worktree:/)
+  const child = await home.start(sent)
+  assert.equal(home.world.sessions[child], undefined)
+  const started = (await home.log()).at(-1)
+  assert.deepEqual([started.event, started.child, started.task, started.dir, started.moved], ["child", child, "T-2", home.home, undefined])
+})
+
+test("a task changes one repository, and its worktree must still exist", async () => {
+  const h = await fullHost()
+  await h.size({ task: "T-1", paths: [h.invoice, h.contract] })
+  await h.rate({ task: "T-1", files: [h.invoice, h.contract], ...known })
+  await h.brief("T-1")
+  await h.worktree({ task: "T-1", repo: "app" })
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /T-1 changes files outside its worktree's repository \(app\): .*api-contract\.md\. One task per repository/)
+  await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.delegate("worker", "[impl/low] T-1 x")
+  await rm(path.join(h.home, "repos/app.wt/T-1"), { recursive: true })
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /The worktree recorded for T-1 .* no longer exists/)
+  assert.ok((await h.log()).filter((e) => e.rejected).length === 2)
+})
+
+test("the child is moved into its worktree before it starts", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  const sent = await h.delegate("worker", "[impl/low] T-1 x")
+  const child = await h.start(sent)
+  assert.equal(h.world.sessions[child], worktree)
+  const started = (await h.log()).at(-1)
+  assert.deepEqual(
+    [started.event, started.child, started.parent, started.task, started.label, started.worktree, started.dir, started.moved],
+    ["child", child, "chief", "T-1", "impl/low", worktree, worktree, true],
+  )
+  // A reference is used once: a second prompt carrying it moves nothing.
+  h.world.sessions["other"] = "elsewhere"
+  await h.at.hooks.prompt({ sessionID: "other", prompt: { text: sent.prompt } })
+  assert.equal(h.world.sessions["other"], "elsewhere")
+  // A follow-up to the same child is not moved again and carries no reference.
+  const again = await h.delegate("worker", "[impl/low] T-1 more", { child })
+  assert.equal(again.prompt, "P")
+})
+
+test("the worktree's own plugin instance lets the child work and records where it ran", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  const there = await h.boot(worktree)
+  assert.deepEqual(Object.keys(there.tools), [])
+  assert.deepEqual(Object.keys(there.agents), ["chief", "scout", "worker", "reviewer"])
+  await h.use(there, child, "edit", { path: "src/invoice.ts" })
+  await h.use(there, child, "subagent", { agent: "worker", description: "no label" })
+  await h.idle(there, child)
+  let ran = (await h.log()).at(-1)
+  assert.deepEqual([ran.event, ran.child, ran.task, ran.dir, ran.worktree, ran.mismatch, ran.report], ["ran", child, "T-1", worktree, worktree, false, false])
+  await h.put("state/reports/T-1.md", "done\n")
+  await h.idle(there, child)
+  ran = (await h.log()).at(-1)
+  assert.equal(ran.report, true)
+  // A session the plugin did not start is left alone.
+  await h.use(there, "someone-else", "edit", {})
+  await h.idle(there, "someone-else")
+  assert.equal((await h.log()).filter((e) => e.event === "ran").length, 2)
+})
+
+test("a child that is not in its worktree can do nothing but move there", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  h.world.moveFails = true
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  const started = (await h.log()).at(-1)
+  assert.deepEqual([started.moved, started.dir, started.error], [false, h.home, "Error: move refused"])
+  for (const tool of ["edit", "shell", "skill", "read"])
+    await assert.rejects(h.use(h.at, child, tool, {}), new RegExp(`This session must work in ${worktree}, not ${h.home}\\. Call opencode_session_move`))
+  await h.use(h.at, child, "opencode_session_move", { directory: worktree })
+  await h.idle(h.at, child)
+  const ran = (await h.log()).at(-1)
+  assert.deepEqual([ran.event, ran.dir, ran.mismatch], ["ran", h.home, true])
+  // The same holds if it moves into some other worktree.
+  await h.worktree({ task: "T-9", repo: "app" })
+  const other = await h.boot(path.join(h.home, "repos/app.wt/T-9"))
+  await assert.rejects(h.use(other, child, "edit", {}), /This session must work in .*app\.wt\/T-1, not .*app\.wt\/T-9/)
+  await h.use(other, child, "opencode_session_move", {})
+})
+
+test("a review is a fresh session in the same worktree, with no report file", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  await assert.rejects(h.delegate("reviewer", "[review] T-1", { child: "child-1" }), /A review starts a fresh session\. Send \[review\] without a sessionID\./)
+  await assert.rejects(h.delegate("reviewer", "[review]"), /Put the task id straight after the label/)
+  const sent = await h.delegate("reviewer", "[review] T-1")
+  assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)
+  assert.match(sent.prompt, /Brief: .*state\/briefs\/T-1\.md/)
+  assert.match(sent.prompt, new RegExp(`Worktree: ${worktree} on branch task/T-1`))
+  assert.match(sent.prompt, /Reply in at most 10 lines: verdict \(approve or changes-needed\)/)
+  assert.doesNotMatch(sent.prompt, /Report:/)
+  const child = await h.start(sent)
+  assert.equal(h.world.sessions[child], worktree)
+  assert.equal((await h.log()).at(-1).report, undefined)
+})
+
+test("git push is refused for every agent, in the home repo and in a worktree", async () => {
+  const h = await fullHost()
+  const there = await h.boot(await ready(h))
+  const shell = (instance, command) => h.use(instance, "anyone", "shell", { command })
+  for (const command of ["git push", "git push origin HEAD", "git -C repos/app push", "cd repos/app && git push -u origin x", "git --no-pager push", "git -c a.b=c push"]) {
+    await assert.rejects(shell(h.at, command), /Pushing is left to the user/, command)
+    await assert.rejects(shell(there, command), /Pushing is left to the user/, command)
+  }
+  for (const command of ["git stash push", "git log --grep push", "git status", "npm run push", "git commit -m push-fix"]) await shell(h.at, command)
+  const off = await fullHost({ denyPush: false })
+  await off.use(off.at, "anyone", "shell", { command: "git push" })
+})
+
+test("the built-in worktree tool is refused in the home repo", async () => {
+  const h = await fullHost()
+  await assert.rejects(h.use(h.at, "chief", "opencode_worktree_create", {}), /makes a worktree of the home repo itself\. For a sub-repo, call task_worktree/)
+  const there = await h.boot(await ready(h))
+  await h.use(there, "anyone", "opencode_worktree_create", {})
+  const off = await fullHost({ worktrees: false })
+  await off.use(off.at, "chief", "opencode_worktree_create", {})
+})
+
+test("with worktrees off nothing is moved, and briefs still apply", async () => {
+  const h = await fullHost({ worktrees: false })
+  await h.size({ task: "T-1", paths: [h.invoice] })
+  await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1/)
+  await h.brief("T-1")
+  const sent = await h.delegate("worker", "[impl/low] T-1 x")
+  assert.doesNotMatch(sent.prompt, /Worktree:/)
+  const child = await h.start(sent)
+  assert.equal(h.world.sessions[child], undefined)
+  await h.use(h.at, child, "edit", {})
+  await h.idle(h.at, child)
+  const ran = (await h.log()).at(-1)
+  assert.deepEqual([ran.event, ran.mismatch, ran.report], ["ran", undefined, false])
+})

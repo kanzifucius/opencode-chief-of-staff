@@ -1,0 +1,41 @@
+{
+  "name": "opencode-chief-of-staff",
+  "version": "0.1.0",
+  "description": "OpenCode V2 plugin for the chief of staff pattern: a coordinating agent that sizes, rates and routes each sub-agent delegation, and moves workers into sub-repo worktrees.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kanzifucius/opencode-chief-of-staff.git"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "subagents",
+    "worktrees"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc -p .",
+    "render": "node scripts/render.mjs"
+  },
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
