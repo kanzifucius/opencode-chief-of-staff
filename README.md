@@ -212,7 +212,7 @@ Labels then pick the model and nothing else is checked. Add parts back one at a 
 
 ### Your own agents
 
-An agent file with the same name as a registered agent is applied on top of it. To use files only, set `agents: false` and copy `examples/agents/*.md` into `.opencode/agents/`. Those files are generated from the same source as the registered agents.
+An agent file with the same name as a registered agent is applied on top of it: the file's description, mode and prompt replace the plugin's; its permission rules are appended after the plugin's (they do not remove them). To use files only, set `agents: false` and copy `examples/agents/*.md` into `.opencode/agents/`. Those files are generated from the same source as the registered agents.
 
 ## Limits
 
@@ -231,6 +231,7 @@ Ran on OpenCode 2.4.5:
 - Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape).
 - On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree with `mismatch: false`; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.
 - On a local stand-in model: agent permission rules; plugin-driven session move with sub-repo skill load; push refusal.
+- Live OpenCode 2.4.5 with the plugin path and no `.opencode/agents` files: `opencode debug agents` listed `chief`, `scout`, `worker` and `reviewer` with the plugin modes and permission rules; `opencode run --agent chief` completed a reply. A same-name `.opencode/agents/chief.md` replaced the chief's description and prompt and appended its permission rules; a subsequent `run --agent chief` used the file prompt.
 
 Not run:
 
@@ -240,6 +241,7 @@ Not run:
 - Publishing to npm.
 - `push: "ask"` under a live OpenCode TUI (stub-host only so far).
 - End-to-end hosted rerun of `task_status` / `/chief-init` (stub-host covered).
+- `agents: false` with only example agent files (files-only install path).
 
 ## Planned, not built
 
