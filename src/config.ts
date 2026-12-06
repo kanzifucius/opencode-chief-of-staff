@@ -30,6 +30,9 @@ export const DEFAULTS = {
   areas: true,
   // When task_worktree finds no clone, clone from the repo's recorded pointer URL only.
   cloneMissing: true,
+  // Shows what the plugin is doing on the tool the agent called: a live title while it runs,
+  // and the routing, move and finish lines on the subagent result.
+  narrate: true,
 
   // Ordered preferences per tier. The first entry that exists in the live model list wins.
   // Entry 1 is the alias from opencode.jsonc; the rest are fallbacks for when policy removes it.

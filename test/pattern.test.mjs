@@ -184,6 +184,15 @@ test("the child is moved into its worktree before it starts", async () => {
     [started.event, started.child, started.parent, started.task, started.label, started.worktree, started.dir, started.moved],
     ["child", child, "chief", "T-1", "impl/low", worktree, worktree, true],
   )
+  await h.idle(h.at, child)
+  const result = { content: "done", metadata: {} }
+  await h.at.hooks["execute.after"]({
+    tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: sent, result,
+  })
+  assert.match(result.content, /Chief of staff: Routed \[impl\/low\] T-1 via worker on cheap/)
+  assert.match(result.content, new RegExp(`Chief of staff: Moved T-1 \\(impl/low\\) into ${worktree.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+  assert.match(result.content, /No report file\./)
+  assert.match(result.content, /\n\ndone$/)
   // A reference is used once: a second prompt carrying it moves nothing.
   h.world.sessions["other"] = "elsewhere"
   await h.at.hooks.prompt({ sessionID: "other", prompt: { text: sent.prompt } })
