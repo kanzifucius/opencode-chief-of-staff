@@ -209,20 +209,21 @@ An agent file with the same name as a registered agent is applied on top of it. 
 
 ## What was tested
 
-Ran:
+Ran on OpenCode 2.4.5:
 
 - Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, briefs, worktrees, the session move, the tool gate for a bound child, the push refusal, agent registration, and each part switched off.
 - Type-check against `@opencode/plugin` 2.4.5.
-- On OpenCode 2.4.5 with a local stand-in model (not Copilot): agent registration with permission rules; a plugin-driven session move into a nested worktree before the child's first model request, after which the child loaded the sub-repo skill; refusal of `git push` from the shell tool; refusal of a child's first prompt by throwing from the prompt hook; the sizing and complexity gate on direct tool and delegation calls (small task light, larger task heavy, label correction both ways, gather-tier correction).
+- Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape once the repository exists).
+- On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree with `mismatch: false`; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.
+- On a local stand-in model: agent permission rules; plugin-driven session move with sub-repo skill load; push refusal.
 
 Not run:
 
-- The full chief flow on GitHub Copilot models.
-- End-to-end chief runs of the published package (briefs + worktree + implement + review) on hosted free stand-in models — scheduled for the next free-usage reset.
-- Sibling-layout worktrees (sub-repo root outside the home repo).
-- `opencode plugin add github:…` against the public repository (the repository is not created until the hosted rerun passes).
+- GitHub Copilot models.
+- A `[review]` after a task that stayed rated high through to delegation.
+- Sibling-layout worktrees.
 - Publishing to npm.
-
+- The public GitHub repository (create-and-push held until this rerun; then verified from the pushed repository).
 
 ## Planned, not built
 
