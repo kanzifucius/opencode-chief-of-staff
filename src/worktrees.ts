@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
+import { ensureClone } from "./areas.ts"
 import type { Config } from "./config.ts"
 import { exists, git, inside, isTaskId, real, type Store } from "./state.ts"
 import { titleFromBrief, upsertTask } from "./tasks.ts"
@@ -27,7 +28,13 @@ const mainCheckout = async (dir: string) =>
 export async function bind(cfg: Config, store: Store, input: Request) {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
   const root = await subRepoRoot(cfg, store.home)
-  const given = path.resolve(root, input.repo)
+  let cloned = false
+  let given = path.resolve(root, input.repo)
+  if (cfg.areas) {
+    const ensured = await ensureClone(cfg, store, input.repo)
+    cloned = ensured.cloned
+    given = ensured.path
+  }
   if (!(await exists(given))) throw new Error(`No sub-repo at ${given}. Clone it under ${root} first.`)
   const top = await topLevel(given).catch(() => undefined)
   if (!top || !inside(root, top)) throw new Error(`${given} is not a git repository of its own under ${root}.`)
@@ -67,9 +74,9 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   const same = before !== undefined && before.path === at && before.branch === head
   if (!same) {
     await store.save("worktrees", input.task, worktree)
-    await store.record({ event: "worktree", task: input.task, repo, path: at, branch: head, created })
+    await store.record({ event: "worktree", task: input.task, repo, path: at, branch: head, created, cloned })
   }
-  return { worktree, same }
+  return { worktree, same, cloned }
 }
 
 // Removes a worktree task_worktree created; one it adopted is only forgotten.
@@ -122,7 +129,10 @@ export function worktreeTool(cfg: Config, store: Store) {
   return {
     name: "task_worktree",
     description:
-      "Give a task its own worktree of a sub-repo (created with git worktree add), or adopt one that exists, and record it. Every [impl/*] and [review] for the task then runs with its session inside that worktree, so the sub-repo's AGENTS.md and skills are loaded. Call it once per task, before delegating.",
+      "Give a task its own worktree of a sub-repo (created with git worktree add), or adopt one that exists, and record it. Every [impl/*] and [review] for the task then runs with its session inside that worktree, so the sub-repo's AGENTS.md and skills are loaded. Call it once per task, before delegating."
+      + (cfg.areas && cfg.cloneMissing
+        ? " If the clone is missing, it is cloned from the repo's recorded area pointer URL only (never from an arbitrary URL)."
+        : ""),
     input: {
       type: "object",
       properties: {
@@ -137,7 +147,7 @@ export function worktreeTool(cfg: Config, store: Store) {
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
-      const { worktree, same } = await bind(cfg, store, raw as Request)
+      const { worktree, same, cloned } = await bind(cfg, store, raw as Request)
       if (cfg.tasks) {
         await upsertTask(store, worktree.task, {
           status: "queued",
@@ -150,8 +160,9 @@ export function worktreeTool(cfg: Config, store: Store) {
       const outside = inside(store.home, worktree.path)
         ? ""
         : "\nThis worktree is outside the home repo: agents and skills defined only in the home repo are not found from there."
+      const clonedNote = cloned ? `\nCloned ${worktree.repo} from its area pointer into ${worktree.clone}.` : ""
       return {
-        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${outside}`,
+        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${outside}`,
       }
     },
   }

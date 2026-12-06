@@ -16,6 +16,8 @@ const numbered = (steps: string[]) => steps.map((step, index) => `${index + 1}. 
 
 function chiefPrompt(cfg: Config) {
   const steps: string[] = []
+  if (cfg.areas)
+    steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Do not read every repo's docs.`)
   if (cfg.sizing) {
     steps.push("Size. If you can name every file the task needs, call `task_size` yourself with the task id and the file paths (files, not directories). If you cannot, send scout `[size] <id>`.")
     steps.push("Gather, only if the size result requires it. Send scout the label it names; the scout writes `state/context/<id>.md`.")
@@ -23,7 +25,10 @@ function chiefPrompt(cfg: Config) {
   if (cfg.complexity)
     steps.push(`Rate. Call \`task_complexity\` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from ${cfg.sizing ? "the size record (`state/size/<id>.json`), the context file and " : ""}what you have read. If you cannot answer, send scout \`[lookup]\` first.`)
   if (cfg.worktrees)
-    steps.push("Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way.")
+    steps.push(
+      "Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way."
+        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area pointer URL only." : ""),
+    )
   if (cfg.briefs)
     steps.push("Brief. Write `state/briefs/<id>.md` in the format below. The worker sees nothing of this conversation, so the brief is the whole task.")
   steps.push(
@@ -97,13 +102,18 @@ function reviewerPrompt(cfg: Config) {
   return lines.join(" ")
 }
 
-const SCOUT = `You find and read; you never change code.
+function scoutPrompt(cfg: Config) {
+  const orient = cfg.areas
+    ? `Before sizing or gathering, read the task's area file (use \`repo_index\` or open \`${cfg.areaRoot}/<area>.md\`), then read each relevant sub-repo's AGENTS.md as a file. Do not load every area.`
+    : `Read a sub-repo's AGENTS.md as a file before gathering in it.`
+  return `You find and read; you never change code.
 
 - \`[lookup]\`: answer in at most 10 lines, with paths.
 - \`[size]\`: search (glob, grep) for the candidate files: every file the task might change or must be checked against, and the docs that define what it must do. Do not rule candidates out and do not read whole files. Then call \`task_size\` once with the task id and their absolute paths (files, not directories). Reply with the tool's result verbatim, then anything the task needs that you could not find.
 - \`[gather]\` and \`[gather/deep]\`: write the context file named in the prompt. Per source: path, line ranges, and the facts or signatures the implementer needs, quoted exactly. Then constraints and open questions. Do not add a \`Load:\` line; it is added for you. Reply with the path and at most 5 lines.
 
-Read a sub-repo's AGENTS.md as a file before gathering in it. Paths in context files are absolute.`
+${orient} Paths in context files are absolute.`
+}
 
 // The four agents of the pattern. The plugin registers them; an agent file with the same name overrides it.
 export function agentSpecs(cfg: Config): AgentSpec[] {
@@ -129,7 +139,7 @@ export function agentSpecs(cfg: Config): AgentSpec[] {
       description: "Finds and reads. Answers lookups, sizes a task's reading load, and writes context files. Never edits code.",
       mode: "subagent",
       permissions: [deny("edit", "*"), allow("edit", "state/context/**"), ...noPush(cfg)],
-      prompt: SCOUT,
+      prompt: scoutPrompt(cfg),
     },
     {
       id: "worker",

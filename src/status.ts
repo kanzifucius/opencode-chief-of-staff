@@ -1,3 +1,4 @@
+import { areaForRepo } from "./areas.ts"
 import type { Config } from "./config.ts"
 import type { Store } from "./state.ts"
 import { factsFor, listTasks, loadTask, statusFrom, statusLine, upsertTask } from "./tasks.ts"
@@ -16,7 +17,8 @@ export function statusTool(cfg: Config, store: Store) {
   return {
     name: "task_status",
     description:
-      "Refresh each task's status from git (and from its report, when it has one). Writes state/tasks/<id>.md and prints one line per task, decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file.",
+      "Refresh each task's status from git (and from its report, when it has one). Writes state/tasks/<id>.md and prints one line per task, decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file."
+      + (cfg.areas ? " When area files exist, groups the board by area." : ""),
     input: {
       type: "object",
       properties: {
@@ -42,15 +44,16 @@ export function statusTool(cfg: Config, store: Store) {
       }
       if (ids.size === 0) return { content: "No tasks recorded. Call task_worktree or write a brief first." }
 
-      const lines: string[] = []
-      const rows: { task: string; status: string; line: string }[] = []
+      const rows: { task: string; status: string; area: string; line: string }[] = []
       for (const task of [...ids].sort()) {
         const record = recorded.find((r) => r.task === task)
         const before = await loadTask(store, task)
+        const repo = record?.repo ?? before?.repo
+        const area = cfg.areas && repo ? (await areaForRepo(cfg, store.home, repo))?.name ?? "-" : "-"
         if (!record) {
           const status = before?.status ?? "queued"
           await upsertTask(store, task, { status })
-          rows.push({ task, status, line: `${task}\t${status}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)` })
+          rows.push({ task, status, area, line: `${task}\t${status}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)` })
           continue
         }
         const facts = await factsFor(store, record, base)
@@ -61,13 +64,31 @@ export function statusTool(cfg: Config, store: Store) {
           worktree: facts.worktree,
           branch: facts.branch,
         })
-        rows.push({ task, status, line: statusLine(facts, status) })
+        rows.push({ task, status, area, line: statusLine(facts, status) })
       }
+
+      const useAreas = cfg.areas && rows.some((r) => r.area !== "-")
+      if (useAreas) {
+        rows.sort((a, b) => a.area.localeCompare(b.area) || (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
+        const lines: string[] = []
+        let current = ""
+        for (const row of rows) {
+          if (row.area !== current) {
+            current = row.area
+            lines.push(`# ${current}`)
+          }
+          lines.push(row.line)
+        }
+        await store.record({ event: "status", tasks: rows.map((r) => ({ task: r.task, status: r.status, area: r.area })), base, grouped: true })
+        return {
+          content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated state/tasks/. Grouped by area; report decisions and blocked tasks first.`,
+        }
+      }
+
       rows.sort((a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
-      for (const row of rows) lines.push(row.line)
       await store.record({ event: "status", tasks: rows.map((r) => ({ task: r.task, status: r.status })), base })
       return {
-        content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated state/tasks/. Report decisions and blocked tasks first.`,
+        content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated state/tasks/. Report decisions and blocked tasks first.`,
       }
     },
   }

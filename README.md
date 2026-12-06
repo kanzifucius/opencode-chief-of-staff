@@ -18,8 +18,10 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
 | Push | `push` | `"deny"` (default) refuses `git push`; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. |
 | Task files | `tasks` | Writes `state/tasks/<id>.md` when a worktree, session or status changes. |
-| Status | `status` | `task_status` refreshes each task from git (and its report) and prints a board. |
-| Init | `init` | `/chief-init` creates `state/`, `wiki/`, `.gitignore` entries and `AGENTS.md` pointers. Does not overwrite. |
+| Status | `status` | `task_status` refreshes each task from git (and its report) and prints a board. Groups by area when area files exist. |
+| Init | `init` | `/chief-init` creates `state/`, `wiki/`, `.gitignore` entries, `AGENTS.md` pointers and an `areas/` template. Does not overwrite. |
+| Areas | `areas` | Progressive disclosure: `AGENTS.md` lists areas; each `areas/<name>.md` holds repo pointer lines. Flat pointers in `AGENTS.md` / `repos.md` also work. `repo_index` reads them. |
+| Clone if missing | `cloneMissing` | When on (default), `task_worktree` clones a missing repo from its recorded pointer URL only — never from an arbitrary caller URL. |
 
 Every part except routing can be switched off. See [Using routing alone](#using-routing-alone).
 
@@ -81,8 +83,9 @@ home/                      the home repo; start OpenCode here, with the chief ag
     payments-api.wt/T-12/  a task's worktree, made by task_worktree
 ```
 
-1. Run `/chief-init` once (or create the layout by hand). It adds `state/`, `wiki/`, `repos/` gitignore entries and short pointers in `AGENTS.md`.
-2. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead.
+1. Run `/chief-init` once (or create the layout by hand). It adds `state/`, `wiki/`, `repos/` gitignore entries, short pointers in `AGENTS.md`, and an `areas/` template.
+2. Fill in area pointer lines (name — what it is — local path — clone URL — optional hint), or for a small setup put those lines directly in `AGENTS.md` / `repos.md`.
+3. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead.
 
 ```jsonc
 {
@@ -99,8 +102,24 @@ home/                      the home repo; start OpenCode here, with the chief ag
 }
 ```
 
-3. Clone each sub-repo under `repos/`.
-4. Start OpenCode in the home repo and pick the `chief` agent.
+4. Clone each sub-repo under `repos/` (or let `task_worktree` clone from a pointer when `cloneMissing` is on).
+5. Start OpenCode in the home repo and pick the `chief` agent.
+
+### Areas (progressive disclosure)
+
+Keep the home `AGENTS.md` to a short list of areas. Each area file holds the repo pointers for that slice of the organisation:
+
+```md
+## Areas
+- billing — see `areas/billing.md`
+```
+
+```md
+# Billing
+- payments-api — Billing and invoices — repos/payments-api — https://github.com/acme/payments-api.git — read its AGENTS.md first
+```
+
+For a handful of repos, put the same pointer lines directly in `AGENTS.md` or `repos.md` instead of area files. The chief reads only the task's area; the scout reads that area file and each relevant repo's `AGENTS.md` before gathering.
 
 `examples/opencode.jsonc` is a complete configuration.
 
@@ -139,9 +158,10 @@ The first word after the label is the task id.
 | --- | --- |
 | `task_size` | Records files, repositories, bytes and approximate tokens for a task. More than `lightMaxTokens` is heavy. `deepMinRepos` or more repositories sends the gathering to the mid tier. |
 | `task_complexity` | Records the rating. High: the cause is unknown, a design choice is open, or the change spans `highMinDirs` directories. Low: none of those and at most `lowMaxFiles` files. Otherwise normal. |
-| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `state/tasks/<id>.md`. |
+| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `state/tasks/<id>.md`. With `areas` + `cloneMissing`, clones a missing repo from its pointer URL first. |
 | `task_worktree_remove` | Removes a worktree it created. Refuses if there are uncommitted changes. Deletes the branch only if it is merged. |
-| `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Writes `state/tasks/` and prints decisions first. |
+| `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Writes `state/tasks/` and prints decisions first. Groups by area when area files exist. |
+| `repo_index` | Lists areas, lists an area's repos, or resolves one repo by name (path, clone URL, hint). Does not clone. |
 
 ### Command
 
@@ -181,8 +201,9 @@ Defaults are in `src/config.ts`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `tasks`, `status`, `init` | `true` | Switch a part off with `false`. |
+| `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `tasks`, `status`, `init`, `areas`, `cloneMissing` | `true` | Switch a part off with `false`. |
 | `push` | `"deny"` | `"deny"` refuses `git push`; `"ask"` uses `permission.assert`; `"allow"` lets it through. Legacy `denyPush` / `askPush` still work. |
+| `areaRoot` | `"areas"` | Directory of area files relative to the home repo. |
 | `tiers` | four `github-copilot/tier-*` lists | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). The first one in the live model list wins. `provider/model#variant` selects a variant. |
 | `maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |
 | `lightMaxTokens` | `30000` | Above this a task is heavy. Tokens are bytes divided by four. |
@@ -203,7 +224,7 @@ Defaults are in `src/config.ts`.
 {
   "plugins": [{
     "package": "/path/to/opencode-chief-of-staff",
-    "options": { "sizing": false, "complexity": false, "briefs": false, "worktrees": false, "agents": false, "tasks": false, "status": false, "init": false, "push": "allow" }
+    "options": { "sizing": false, "complexity": false, "briefs": false, "worktrees": false, "agents": false, "tasks": false, "status": false, "init": false, "areas": false, "cloneMissing": false, "push": "allow" }
   }]
 }
 ```
@@ -219,19 +240,21 @@ An agent file with the same name as a registered agent is applied on top of it: 
 - The plugin trusts the facts it is given. A chief that lists the wrong files gets the wrong size.
 - The reply cap is an instruction. Nothing trims a long reply.
 - The push guard matches the command text. It stops an agent pushing by habit; it is not a security boundary. Use branch protection for that.
-- `task_worktree` does not fetch and does not install dependencies. A new worktree starts from the clone's current `HEAD` unless you pass `base`.
+- `task_worktree` may clone from a recorded pointer (`cloneMissing`), but it does not install dependencies. A new worktree starts from the clone's current `HEAD` unless you pass `base`.
+- Clone URLs come only from pointer files. The tool never takes a URL from the caller.
 - One task changes one repository. A change across two repos is two tasks.
 
 ## What was tested
 
 Ran on OpenCode 2.4.5:
 
-- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files, `task_status`, `/chief-init`, agent registration, and each part switched off.
+- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files, `task_status`, `/chief-init`, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, and each part switched off.
 - Type-check against `@opencode/plugin` 2.4.5.
 - Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape).
 - On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree with `mismatch: false`; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.
 - On a local stand-in model: agent permission rules; plugin-driven session move with sub-repo skill load; push refusal.
 - Live OpenCode 2.4.5 with the plugin path and no `.opencode/agents` files: `opencode debug agents` listed `chief`, `scout`, `worker` and `reviewer` with the plugin modes and permission rules; `opencode run --agent chief` completed a reply. A same-name `.opencode/agents/chief.md` replaced the chief's description and prompt and appended its permission rules; a subsequent `run --agent chief` used the file prompt.
+- Live OpenCode 2.4.5 for `repo_index` and clone-if-missing against a local bare remote (see the latest package history).
 
 Not run:
 
@@ -240,7 +263,7 @@ Not run:
 - Sibling-layout worktrees.
 - Publishing to npm.
 - `push: "ask"` under a live OpenCode TUI (stub-host only so far).
-- End-to-end hosted rerun of `task_status` / `/chief-init` (stub-host covered).
+- End-to-end hosted rerun of `task_status` / `/chief-init` / areas (stub-host covered; live check covered `repo_index` and clone-if-missing only).
 - `agents: false` with only example agent files (files-only install path).
 
 ## Planned, not built

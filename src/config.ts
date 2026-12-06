@@ -26,6 +26,10 @@ export const DEFAULTS = {
   status: true,
   // /chief-init: create state/, wiki/, repos/ gitignore entries and AGENTS.md pointers.
   init: true,
+  // Area files and repo pointers (progressive disclosure). Powers repo_index and clone-if-missing.
+  areas: true,
+  // When task_worktree finds no clone, clone from the repo's recorded pointer URL only.
+  cloneMissing: true,
 
   // Ordered preferences per tier. The first entry that exists in the live model list wins.
   // Entry 1 is the alias from opencode.jsonc; the rest are fallbacks for when policy removes it.
@@ -84,6 +88,8 @@ export const DEFAULTS = {
   replyLines: 10,
   // Branch each worktree is compared to by task_status.
   statusBase: "main",
+  // Directory of area files relative to the home repo (each file holds repo pointer lines).
+  areaRoot: "areas",
 }
 export type Config = typeof DEFAULTS
 

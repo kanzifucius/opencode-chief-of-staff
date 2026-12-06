@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { readFile } from "node:fs/promises"
 import { agentSpecs } from "./agents.ts"
+import { indexTool } from "./areas.ts"
 import { PACKAGE, resolveConfig } from "./config.ts"
 import { formatInit, initCommand, initHome } from "./init.ts"
 import { makeRouter, REF, type Job } from "./routing.ts"
@@ -55,13 +56,14 @@ export default Plugin.define({
           editor.add(worktreeRemoveTool(cfg, store))
         }
         if (cfg.status) editor.add(statusTool(cfg, store))
+        if (cfg.areas) editor.add(indexTool(cfg, store))
       })
 
       if (cfg.init)
         await ctx.command.transform((editor) => {
           editor.add(initCommand(store, async (sessionID, text) => {
             await ctx.session.synthetic({ sessionID, text })
-          }))
+          }, cfg))
         })
 
       // A new child's first prompt carries the reference the router put there. This runs before the child's first
@@ -149,3 +151,4 @@ export default Plugin.define({
 
 // Re-exported for the stub-host tests that drive init without a slash command.
 export { formatInit, initHome }
+export { loadAreas, parsePointerLine, ensureClone } from "./areas.ts"

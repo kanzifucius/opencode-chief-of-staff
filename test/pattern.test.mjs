@@ -1,10 +1,12 @@
 // The chief of staff parts: agents, briefs, worktrees, the session move and the guards.
 // Driven by a stub host on real git repositories: no OpenCode server and no model.
 import assert from "node:assert/strict"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
 import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
+
+const exists = (p) => access(p).then(() => true, () => false)
 
 const known = { cause_known: true, design_choice: false }
 
@@ -46,10 +48,13 @@ test("each part can be switched off", async () => {
   assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, "[impl/high] T-1 x")
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
-  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_size", "task_complexity", "task_worktree", "task_worktree_remove", "task_status"])
+  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_size", "task_complexity", "task_worktree", "task_worktree_remove", "task_status", "repo_index"])
   assert.deepEqual(Object.keys((await fullHost()).commands), ["chief-init"])
-  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).tools), ["task_size", "task_complexity", "task_worktree", "task_worktree_remove"])
+  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_size", "task_complexity", "task_worktree", "task_worktree_remove"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), [])
+  assert.match((await fullHost()).agents.chief.system, /repo_index|area file/)
+  assert.match((await fullHost()).agents.scout.system, /area file|repo_index/)
+  assert.doesNotMatch((await fullHost({ areas: false })).agents.chief.system, /repo_index|area file/)
 })
 
 test("task_worktree creates a worktree of the sub-repo with git", async () => {
@@ -76,7 +81,7 @@ test("task_worktree adopts an existing worktree and refuses what is not one", as
   assert.match(await h.worktree({ task: "T-1", repo: "app", path: mine }), /on branch hotfix \(adopted\)\.\nRecorded\./)
   await assert.rejects(h.worktree({ task: "T-2", repo: "app", path: mine }), /is the worktree of T-1\. One task per worktree\./)
   await assert.rejects(h.worktree({ task: "T-1", repo: "app" }), /T-1 already has the worktree .*app-hotfix\. Call task_worktree_remove first/)
-  await assert.rejects(h.worktree({ task: "T-3", repo: "missing" }), /No sub-repo at .*repos\/missing\. Clone it under/)
+  await assert.rejects(h.worktree({ task: "T-3", repo: "missing" }), /no clone URL in an area pointer for "missing"|No sub-repo at .*repos\/missing/)
   await mkdir(path.join(h.home, "repos/plain"))
   await assert.rejects(h.worktree({ task: "T-3", repo: "plain" }), /is not a git repository of its own/)
   await assert.rejects(h.worktree({ task: "T-3", repo: ".." }), /is not a git repository of its own/)
@@ -320,10 +325,68 @@ test("/chief-init creates the home skeleton without overwriting", async () => {
   assert.match(msg.text, /Chief of staff home initialised/)
   assert.match(msg.text, /Created:.*state\/briefs\/|state\/tasks\//)
   assert.match(await readFile(path.join(h.home, "AGENTS.md"), "utf8"), /state\/.*wiki\//s)
+  assert.match(await readFile(path.join(h.home, "AGENTS.md"), "utf8"), /areas\//)
+  assert.match(await readFile(path.join(h.home, "areas/billing.md"), "utf8"), /payments-api/)
   assert.match(await readFile(path.join(h.home, ".gitignore"), "utf8"), /\.opencode\/node_modules\//)
   const again = await h.runCommand("chief-init")
   assert.match(again.text, /Already present:/)
-  assert.match(again.text, /Created: \(nothing new\)|Created:.*\(nothing/)
+  assert.match(again.text, /Created: \(nothing new\)/)
+})
+
+test("repo_index lists areas, lists an area, and resolves a repo", async () => {
+  const h = await fullHost()
+  await h.put("AGENTS.md", `# Home\n\n## Areas\n\n- billing — see areas/billing.md\n`)
+  await h.put(
+    "areas/billing.md",
+    `# Billing\n\n- app — Application service — repos/app — file:///tmp/unused.git — read its AGENTS.md first\n- contract — API contract — repos/contract — https://example.com/contract.git\n`,
+  )
+  assert.match(await h.index({}), /Areas:[\s\S]*billing\tareas\/billing\.md\t2 repo/)
+  assert.match(await h.index({ area: "billing" }), /app\tApplication service\trepos\/app/)
+  const one = await h.index({ repo: "app" })
+  assert.match(one, /name: app/)
+  assert.match(one, /clone: file:\/\/\/tmp\/unused\.git/)
+  assert.match(one, /hint: read its AGENTS.md first/)
+  await assert.rejects(h.index({ repo: "missing" }), /No pointer for "missing"/)
+  // Flat form in repos.md
+  await h.put("repos.md", `- orphan — Alone — repos/orphan — https://example.com/orphan.git\n`)
+  assert.match(await h.index({ repo: "orphan" }), /area: flat/)
+})
+
+test("task_worktree clones a missing repo from its area pointer only", async () => {
+  const h = await fullHost()
+  const bare = path.join(h.home, "remotes/newsvc.git")
+  await mkdir(path.dirname(bare), { recursive: true })
+  git(h.home, "init", "--bare", "-q", bare)
+  // Seed the bare remote from the existing app repo
+  git(h.app, "remote", "add", "bare", bare)
+  git(h.app, "push", "-q", "bare", "main:main")
+  await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`)
+  await h.put(
+    "areas/billing.md",
+    `- newsvc — New service — repos/newsvc — ${bare}\n`,
+  )
+  assert.equal(await exists(path.join(h.home, "repos/newsvc")), false)
+  assert.match(await h.worktree({ task: "T-9", repo: "newsvc" }), /Cloned newsvc from its area pointer/)
+  assert.equal(git(path.join(h.home, "repos/newsvc"), "rev-parse", "--is-inside-work-tree"), "true")
+  assert.match(git(path.join(h.home, "repos/newsvc.wt/T-9"), "rev-parse", "--abbrev-ref", "HEAD"), /task\/T-9/)
+  // No pointer: refuse rather than take an arbitrary URL
+  await assert.rejects(h.worktree({ task: "T-10", repo: "ghost" }), /no clone URL in an area pointer/)
+  // cloneMissing off: still refuses without a local clone
+  const off = await fullHost({ cloneMissing: false })
+  await off.put("areas/x.md", `- ghost — x — repos/ghost — ${bare}\n`)
+  await assert.rejects(off.worktree({ task: "T-11", repo: "ghost" }), /Clone it under/)
+})
+
+test("task_status groups by area when area files exist", async () => {
+  const h = await fullHost()
+  await ready(h, "T-1")
+  await ready(h, "T-2")
+  await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`)
+  await h.put("areas/billing.md", `- app — Application — repos/app — file:///tmp/x.git\n`)
+  const out = await h.status({})
+  assert.match(out, /# billing/)
+  assert.match(out, /Grouped by area/)
+  assert.match(out, /T-1\t/)
 })
 
 test("the built-in worktree tool is refused in the home repo", async () => {

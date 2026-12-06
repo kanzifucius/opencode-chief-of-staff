@@ -13,6 +13,8 @@
         // "tasks": false,
         // "status": false,
         // "init": false,
+        // "areas": false,
+        // "cloneMissing": false,
         // "push": "ask", // or "allow"; default is "deny"
         // "denyPush": false, // legacy: maps to push "allow"
         // "lowNeedsSize": false,

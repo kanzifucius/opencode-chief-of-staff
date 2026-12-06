@@ -18,7 +18,7 @@ const { default: plugin, formatInit, initHome } = await import("../src/index.ts"
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
-const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false }
+const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false }
 const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
@@ -147,7 +147,7 @@ async function host(fx, options, models) {
     ...fx, world, at, state,
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     size: call("task_size"), rate: call("task_complexity"), worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"),
-    status: call("task_status"),
+    status: call("task_status"), index: call("repo_index"),
     boot: (directory) => boot(directory, options, world),
     use,
     runCommand: async (name, sessionID = "chief") => {
