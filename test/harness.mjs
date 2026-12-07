@@ -71,9 +71,21 @@ async function gitFixture() {
   const tax = await put("repos/app/src/tax.ts", 300)
   const contract = await put("repos/contract/docs/api-contract.md", 200)
   const note = await put("wiki/index.md", 100)
-  await put(".gitignore", "repos/\n")
-  await init(path.join(home, "repos/app"))
-  await init(path.join(home, "repos/contract"))
+  await put(".gitignore", "repos/\nremotes/\n")
+  const publish = async (dir, name) => {
+    const bare = path.join(home, "remotes", `${name}.git`)
+    await mkdir(path.dirname(bare), { recursive: true })
+    git(home, "init", "--bare", "-q", "-b", "main", bare)
+    git(dir, "remote", "add", "origin", bare)
+    git(dir, "push", "-q", "-u", "origin", "HEAD:main")
+    git(dir, "remote", "set-head", "origin", "main")
+  }
+  const appDir = path.join(home, "repos/app")
+  const contractDir = path.join(home, "repos/contract")
+  await init(appDir)
+  await publish(appDir, "app")
+  await init(contractDir)
+  await publish(contractDir, "contract")
   await init(home)
   return { home, put, invoice, tax, contract, note, app: path.join(home, "repos/app") }
 }
@@ -118,7 +130,9 @@ async function boot(directory, options, world) {
         if (world.moveFails) throw new Error("move refused")
         world.sessions[sessionID] = to
       },
-      get: async ({ sessionID }) => ({ location: { directory: world.sessions[sessionID] ?? directory } }),
+      get: async ({ sessionID }) => ({
+        location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
+      }),
       synthetic: async ({ sessionID, text }) => {
         messages.push({ sessionID, text })
       },
@@ -128,7 +142,7 @@ async function boot(directory, options, world) {
 }
 
 async function host(fx, options, models) {
-  const world = { models, sessions: {}, moveFails: false, asks: [], askDenied: false }
+  const world = { models, sessions: {}, moveFails: false, stickToHome: false, asks: [], askDenied: false }
   const at = await boot(fx.home, options, world)
   const call = (name) => async (input) => {
     const tool = at.tools[name]

@@ -4,9 +4,9 @@ import { agentSpecs } from "./agents.ts"
 import { indexTool } from "./areas.ts"
 import { PACKAGE, resolveConfig } from "./config.ts"
 import { formatInit, initCommand, initHome } from "./init.ts"
-import { makeRouter, REF, type Job } from "./routing.ts"
+import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, sizeTool } from "./sizing.ts"
-import { exists, findHome, openStore, real } from "./state.ts"
+import { exists, findHome, fromHome, openStore, real } from "./state.ts"
 import { statusTool } from "./status.ts"
 import { titleFromBrief, upsertTask } from "./tasks.ts"
 import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
@@ -51,6 +51,16 @@ export default Plugin.define({
     const pending = new Map<string, Job>()
     const jobs = new Map<string, Job | undefined>()
     const activity = cfg.narrate ? new Map<string, string[]>() : undefined
+    let modelNotes: string[] = []
+    if (atHome) {
+      try {
+        modelNotes = modelWarnings(cfg, (await ctx.model.list()).data)
+      } catch (error) {
+        modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so tier names were not checked.`]
+      }
+      for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
+      if (store && modelNotes.length) await store.record({ event: "models", warnings: modelNotes })
+    }
 
     if (cfg.agents)
       await ctx.agent.transform((editor) => {
@@ -115,8 +125,8 @@ export default Plugin.define({
             error
               ? `Could not move ${job.task} into ${job.worktree}: ${error}`
               : job.worktree
-                ? `Moved ${job.task} (${job.label}) into ${dir}.`
-                : `Started ${job.task} (${job.label}) in ${dir}.`,
+                ? `Bound ${job.task} to ${fromHome(store.home, job.worktree)}.`
+                : `Started ${job.task} (${job.label}) in ${fromHome(store.home, dir)}.`,
           )
           activity.set(job.call, lines)
         }
@@ -131,7 +141,7 @@ export default Plugin.define({
       })
     }
 
-    const route = store && atHome ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity) : undefined
+    const route = store && atHome ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity, modelNotes) : undefined
 
     await ctx.tool.hook("execute.before", async (event) => {
       if (event.tool === "shell" && PUSH.test(String((event.input as { command?: unknown }).command ?? ""))) {
@@ -180,14 +190,23 @@ export default Plugin.define({
         const job = await jobOf(event.sessionID)
         if (!job) return
         const report = job.report ? await exists(job.report) : undefined
-        await store.record({
-          event: "ran", child: event.sessionID, task: job.task, label: job.label, dir: here,
-          worktree: job.worktree, mismatch: job.worktree ? job.worktree !== here : undefined,
-          report,
-        })
+        const child = (await store.log()).reverse().find((entry) => entry.event === "child" && entry.child === event.sessionID)
+        // The home instance's directory stays the home repo after a successful move. Recording that as
+        // the run directory made every [impl] and [review] look like a mismatch.
+        const elsewhere = Boolean(atHome && job.worktree && here !== job.worktree && !child?.error)
+        const mismatch = job.worktree ? here !== job.worktree : undefined
+        if (!elsewhere) {
+          await store.record({
+            event: "ran", child: event.sessionID, task: job.task, label: job.label, dir: here,
+            worktree: job.worktree, mismatch, report,
+          })
+        }
         if (activity && job.call && activity.has(job.call)) {
+          const warn = !elsewhere && mismatch && job.worktree
+            ? ` Warning: the routing log recorded a mismatch (${fromHome(store.home, here)} is not ${fromHome(store.home, job.worktree)}).`
+            : ""
           activity.get(job.call)!.push(
-            `${job.task} (${job.label}) finished in ${here}.${job.report ? (report ? " Report written." : " No report file.") : ""}`,
+            `${job.task} (${job.label}) finished.${warn}${job.report ? (report ? " Report written." : " No report file.") : ""}`,
           )
         }
         if (cfg.tasks && atHome) {

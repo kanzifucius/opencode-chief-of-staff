@@ -13,13 +13,13 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Routing | always on | Every delegation starts with a label such as `[impl/normal]`. The label picks the model tier. A model passed by the caller is dropped. |
 | Sizing | `sizing` | `task_size` counts the files a task needs. A heavy task must be gathered into a context file by a scout before it is implemented. |
 | Complexity | `complexity` | `task_complexity` maps three factual answers to `low`, `normal` or `high`. An `[impl/*]` label that disagrees is corrected. |
-| Briefs | `briefs` | An `[impl/*]` or `[review]` needs `state/briefs/<id>.md`. The child is told where the brief is, where to write its report, and how long its reply may be. |
+| Briefs | `briefs` | An `[impl/*]` or `[review]` needs `state/briefs/<id>.md` with a line that starts with `Done when:`. The child is told where the brief is, where to write its report, and how long its reply may be. `/chief-init` writes `state/briefs/_template.md`. |
 | Worktrees | `worktrees` | `task_worktree` gives a task its own worktree of a sub-repo. Each `[impl/*]` and `[review]` child is moved into it before its first model request, so the sub-repo's `AGENTS.md` and skills are loaded. |
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
 | Push | `push` | `"deny"` (default) refuses `git push`; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. |
 | Task files | `tasks` | Writes `state/tasks/<id>.md` when a worktree, session or status changes. |
 | Status | `status` | `task_status` refreshes each task from git (and its report) and prints a board. Groups by area when area files exist. |
-| Init | `init` | `/chief-init` creates `state/`, `wiki/`, `.gitignore` entries, `AGENTS.md` pointers and an `areas/` template. Does not overwrite. |
+| Init | `init` | `/chief-init` creates `state/` (including `state/briefs/_template.md`), the wiki directory (`wikiPath`, default `wiki/`), `.gitignore` entries and `AGENTS.md` pointers. It adds an `areas/` sample only when no area files exist yet, and it does not create a second wiki when `wikiPath` already exists. Does not overwrite. |
 | Areas | `areas` | Progressive disclosure: `AGENTS.md` lists areas; each `areas/<name>.md` holds repo pointer lines. Flat pointers in `AGENTS.md` / `repos.md` also work. `repo_index` reads them. |
 | Clone if missing | `cloneMissing` | When on (default), `task_worktree` clones a missing repo from its recorded pointer URL only — never from an arbitrary caller URL. |
 | Narration | `narrate` | Shows what the plugin is doing on the tool the agent called. Each plugin tool gets a live title. A subagent result starts with the route, the worktree move and, when it is known, where the child finished. |
@@ -84,9 +84,9 @@ home/                      the home repo; start OpenCode here, with the chief ag
     payments-api.wt/T-12/  a task's worktree, made by task_worktree
 ```
 
-1. Run `/chief-init` once (or create the layout by hand). It adds `state/`, `wiki/`, `repos/` gitignore entries, short pointers in `AGENTS.md`, and an `areas/` template.
-2. Fill in area pointer lines (name — what it is — local path — clone URL — optional hint), or for a small setup put those lines directly in `AGENTS.md` / `repos.md`.
-3. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead.
+1. Run `/chief-init` once (or create the layout by hand). It adds `state/` (including `state/briefs/_template.md`), the wiki at `wikiPath` (default `wiki/`), `repos/` gitignore entries and short pointers in `AGENTS.md`. It adds an `areas/` sample only when that folder has no area files yet. Set `wikiPath` (for example `docs/wiki`) when the wiki already lives somewhere else.
+2. Fill in area pointer lines (name — what it is — local path — clone URL — optional hint), or for a small setup put those lines directly in `AGENTS.md` / `repos.md`. If your files use another shape, set `pointerFormat` to `"loose"` or to a template such as `"{name} | {path} | {clone}"` instead of rewriting them.
+3. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead. At startup the plugin checks these names against the models OpenCode can see, and warns when a name is a typo or is not in that list.
 
 ```jsonc
 {
@@ -131,8 +131,8 @@ The chief does these in order. Code checks each one.
 1. **Size.** `task_size` with the task id and the candidate files. The result says whether the task is light or heavy.
 2. **Gather**, if heavy. A scout writes `state/context/<id>.md`.
 3. **Rate.** `task_complexity` with the files expected to change and two facts: is the cause known, is a design choice open.
-4. **Worktree.** `task_worktree` with the task id and the sub-repo.
-5. **Brief.** The chief writes `state/briefs/<id>.md`. It must have a `Done when:` line.
+4. **Worktree.** `task_worktree` with the task id and the sub-repo. It fetches `origin` and branches from `origin/<default branch>` unless you pass `base`.
+5. **Brief.** The chief writes `state/briefs/<id>.md`. It must contain a line that starts with `Done when:` and names the commands that must pass. Copy `state/briefs/_template.md`. Without that line the worker is refused.
 6. **Implement.** `[impl/<level>] <id>` to the worker. The worker's session is moved into the worktree.
 7. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only.
 8. **Status.** `task_status` when you want a board; it updates `state/tasks/` from git and each report.
@@ -159,16 +159,16 @@ The first word after the label is the task id.
 | --- | --- |
 | `task_size` | Records files, repositories, bytes and approximate tokens for a task. More than `lightMaxTokens` is heavy. `deepMinRepos` or more repositories sends the gathering to the mid tier. |
 | `task_complexity` | Records the rating. High: the cause is unknown, a design choice is open, or the change spans `highMinDirs` directories. Low: none of those and at most `lowMaxFiles` files. Otherwise normal. |
-| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `state/tasks/<id>.md`. With `areas` + `cloneMissing`, clones a missing repo from its pointer URL first. |
+| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `state/tasks/<id>.md`. Fetches `origin` and branches from its default branch, and stores that commit on the task. With `areas` + `cloneMissing`, clones a missing repo from its pointer URL first. |
 | `task_worktree_remove` | Removes a worktree it created. Refuses if there are uncommitted changes. Deletes the branch only if it is merged. |
-| `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Writes `state/tasks/` and prints decisions first. Groups by area when area files exist. |
+| `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Ahead and behind are against the commit the task started from, not the local default branch. Writes `state/tasks/` and prints decisions first. Groups by area when area files exist. |
 | `repo_index` | Lists areas, lists an area's repos, or resolves one repo by name (path, clone URL, hint). Does not clone. |
 
 ### Command
 
 | Command | What it does |
 | --- | --- |
-| `/chief-init` | Creates the home-repo skeleton. Never overwrites a file that already exists. |
+| `/chief-init` | Creates the home-repo skeleton, including `state/briefs/_template.md`. Never overwrites a file that already exists. Skips the sample area file and the wiki directory when those already exist (`wikiPath`). |
 
 ### Files
 
@@ -179,9 +179,10 @@ Everything is under `state/` in the home repo.
 | `state/size/<id>.json`, `state/complexity/<id>.json`, `state/worktrees/<id>.json` | the tools |
 | `state/tasks/<id>.md` | the plugin: status, worktree, branch, session |
 | `state/context/<id>.md` | the scout |
-| `state/briefs/<id>.md` | the chief |
+| `state/briefs/<id>.md` | the chief. Must contain a line that starts with `Done when:` |
+| `state/briefs/_template.md` | `/chief-init`: the pattern for a brief, including that line |
 | `state/reports/<id>.md` | the worker |
-| `state/routing.jsonl` | the plugin: one line per size, rating, worktree, status, init, delegation, rejection, child start and child finish |
+| `state/routing.jsonl` | the plugin only. You do not create or edit this file. One line per size, rating, worktree, status, init, delegation, rejection, child start and child finish |
 
 ## The session move
 
@@ -190,11 +191,11 @@ A sub-agent started from the home repo runs in the home repo, so it does not see
 - When a task has a worktree, each new `[impl/*]` and `[review]` child is moved into it by the plugin, before the child's first model request. The child does not have to do anything.
 - A delegation is rejected if the task's size or complexity record lists files under the sub-repo root and the task has no worktree. A task with no records is treated the same way. A task whose files are all in the home repo stays there.
 - A child that is bound to a worktree and is somewhere else can call only `opencode_session_move`. Every other tool is refused until it is in its worktree.
-- When a child finishes, the routing log records the directory it ran in. `mismatch: true` means it was not its worktree.
+- When a child finishes, the plugin appends a line to `state/routing.jsonl`. You do not write that line. `mismatch: true` means the directory that instance ran in was not the task's worktree. The activity line names the worktree the child was bound to (`Bound T-12 to repos/app.wt/T-12`). It warns only when that log line records a mismatch.
 - `[gather]` children are not moved. They read across repos and write the context file in the home repo.
 - In the home repo, the built-in `opencode_worktree_create` tool is refused: from there it makes a worktree of the home repo, not of a sub-repo.
 
-If the sub-repo root is outside the home repo (a sibling layout), set `subRepoRoot` to its path and install the plugin globally. OpenCode finds configuration by walking up from the session's directory, so a plugin or agent defined only in the home repo is not found from a sibling directory. This layout has not been run.
+`subRepoRoot` may be one path or a list (`["repos", "../kanzi"]`). A folder named in an area pointer is also allowed, so a clone can stay outside `repos/` (the worktree is still created under a root inside the home repo, unless that clone's folder is itself a configured root). When a worktree sits outside the home repo, the plugin records the home path in the worktree's git directory. Install the plugin globally for that layout: OpenCode finds configuration by walking up from the session's directory, so a plugin defined only in the home repo is not found from a sibling directory.
 
 ## Options
 
@@ -212,12 +213,15 @@ Defaults are in `src/config.ts`.
 | `lowNeedsSize` | `true` | `false` lets a task rated low skip the size record. |
 | `highMinDirs` | `3` | Directories from which a change is rated high. |
 | `lowMaxFiles` | `2` | Files up to which a change is rated low. |
-| `subRepoRoot` | `"repos"` | Where the clones and worktrees live, relative to the home repo, or absolute. |
-| `worktreePath` | `"{repo}.wt/{task}"` | Where a new worktree goes, relative to `subRepoRoot`. |
-| `branch` | `"task/{task}"` | Branch made for a new worktree. |
-| `home` | detected | The home repo. Detected as the directory above `subRepoRoot` that holds the OpenCode configuration. |
+| `subRepoRoot` | `"repos"` | Where the clones and worktrees live, relative to the home repo, or absolute. A list of folders is allowed. An area pointer path is allowed as well. |
+| `worktreePath` | `"{repo}.wt/{task}"` | Where a new worktree goes, relative to the root that holds the clone. |
+| `branch` | `"task/{task}"` | Branch made for a new worktree when `branchTemplate` is empty. |
+| `branchTemplate` | `""` | Branch pattern, for example `"feat/{wi}-{task}"`. `{task}` is the task id, `{wi}` its trailing number, `{repo}` the clone name. Empty keeps `branch`. |
+| `pointerFormat` | `""` | Empty reads dash pointer lines. `"loose"` also reads `name path url`, `name: path url` and table rows. A template such as `"{name} \| {path} \| {clone}"` reads that shape. |
+| `wikiPath` | `"wiki"` | Wiki directory `/chief-init` uses. Set `docs/wiki` when the wiki already lives there. |
+| `home` | detected | The home repo. Detected as the directory above a sub-repo root that holds the OpenCode configuration. |
 | `replyLines` | `10` | The reply cap written into each child's prompt. |
-| `statusBase` | `"main"` | Branch each worktree is compared to by `task_status`. |
+| `statusBase` | `"main"` | Fallback branch `task_status` compares with when the task record has no stored base. |
 
 ### Using routing alone
 
@@ -241,7 +245,7 @@ An agent file with the same name as a registered agent is applied on top of it: 
 - The plugin trusts the facts it is given. A chief that lists the wrong files gets the wrong size.
 - The reply cap is an instruction. Nothing trims a long reply.
 - The push guard matches the command text. It stops an agent pushing by habit; it is not a security boundary. Use branch protection for that.
-- `task_worktree` may clone from a recorded pointer (`cloneMissing`), but it does not install dependencies. A new worktree starts from the clone's current `HEAD` unless you pass `base`.
+- `task_worktree` may clone from a recorded pointer (`cloneMissing`), but it does not install dependencies. A new worktree fetches `origin` and starts from `origin/<default branch>` unless you pass `base`. If the fetch fails, the worktree is not created and the error includes what git said (a sign-in failure stays visible). It does not quietly branch from the local checkout.
 - Clone URLs come only from pointer files. The tool never takes a URL from the caller.
 - One task changes one repository. A change across two repos is two tasks.
 

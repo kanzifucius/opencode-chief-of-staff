@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import { appendFile, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { promisify } from "node:util"
-import type { Config } from "./config.ts"
+import { repoRoots, type Config } from "./config.ts"
 
 const run = promisify(execFile)
 
@@ -12,6 +12,14 @@ export const real = (p: string) => realpath(p).catch(() => path.resolve(p))
 export const inside = (parent: string, child: string) => {
   const rel = path.relative(parent, child)
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
+}
+export const covers = (parent: string, child: string) => parent === child || inside(parent, child)
+
+// A path shown to the user, relative to the home repo when that stays readable.
+export function fromHome(home: string, target: string) {
+  const rel = path.relative(home, target)
+  if (!rel) return "the home repo"
+  return rel.split(path.sep).join("/")
 }
 
 // Runs git in a directory and returns its trimmed output. Fails with git's own message.
@@ -29,12 +37,20 @@ export async function git(cwd: string, ...args: string[]) {
 export async function findHome(location: string, cfg: Config) {
   const here = await real(location)
   if (cfg.home) return { here, home: await real(path.resolve(here, cfg.home)) }
+  // task_worktree writes this into the worktree's git dir when the worktree sits outside the home repo.
+  const gitdir = await git(here, "rev-parse", "--absolute-git-dir").catch(() => "")
+  if (gitdir) {
+    const marked = (await readFile(path.join(gitdir, "chief-home"), "utf8").catch(() => "")).trim()
+    if (marked) return { here, home: await real(marked) }
+  }
+  const roots = repoRoots(cfg)
   for (let dir = path.dirname(here); dir !== path.dirname(dir); dir = path.dirname(dir)) {
-    if (!inside(path.resolve(dir, cfg.subRepoRoot), here)) continue
+    if (!roots.some((root) => covers(path.resolve(dir, root), here))) continue
     for (const marker of ["opencode.jsonc", "opencode.json", ".opencode"])
       if (await exists(path.join(dir, marker))) return { here, home: dir }
   }
-  return { here, home: path.isAbsolute(cfg.subRepoRoot) && inside(cfg.subRepoRoot, here) ? undefined : here }
+  const outside = roots.some((root) => path.isAbsolute(root) && covers(root, here))
+  return { here, home: outside ? undefined : here }
 }
 
 export type Store = ReturnType<typeof openStore>

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { appendFile, readFile } from "node:fs/promises"
-import type { Config } from "./config.ts"
+import { DEFAULTS, type Config } from "./config.ts"
 import { loadLine, type Rating, type Size } from "./sizing.ts"
 import type { Store } from "./state.ts"
 import { worktreeFor } from "./worktrees.ts"
@@ -20,6 +20,74 @@ export const ROUTES: Record<string, string> = {
 
 type Input = { agent: string; description?: string; prompt?: string; model?: string; sessionID?: string }
 type Listed = { providerID: string; id: string; variants: readonly { id: string }[] }
+
+function editDistance(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 2) return 3
+  let prev = Array.from({ length: b.length + 1 }, (_, index) => index)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      next[j] = Math.min(next[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+    }
+    prev = next
+  }
+  return prev[b.length]
+}
+
+function nearest(id: string, known: readonly string[]) {
+  let best = ""
+  let score = 3
+  for (const candidate of known) {
+    if (candidate === id) continue
+    const distance = editDistance(candidate, id)
+    if (distance > 0 && distance < score) {
+      best = candidate
+      score = distance
+    }
+  }
+  return score <= 2 ? best : ""
+}
+
+// Names in the tier lists that are not in the live model list. Default fallbacks that are
+// simply absent stay quiet; a missing first choice, a user-set name, or a near miss is a warning.
+export function modelWarnings(cfg: Config, listed: readonly Listed[]) {
+  const known = new Map(listed.map((model) => [`${model.providerID}/${model.id}`, model]))
+  const ids = [...known.keys()]
+  const warnings: string[] = []
+  for (const [tier, refs] of Object.entries(cfg.tiers)) {
+    if (!refs?.length) continue
+    const userSet = (DEFAULTS.tiers[tier] ?? []).join("\0") !== refs.join("\0")
+    const missing: string[] = []
+    let available = 0
+    for (const ref of refs) {
+      const [id, variant] = ref.split("#")
+      const found = known.get(id)
+      if (!found) {
+        missing.push(ref)
+        const near = nearest(id, ids)
+        if (near) warnings.push(`Tier "${tier}": ${ref} is not in the model list. Did you mean ${near}?`)
+        continue
+      }
+      available++
+      if (variant !== undefined && !found.variants.some((item) => item.id === variant) && (userSet || ref === refs[0])) {
+        const have = found.variants.map((item) => item.id)
+        warnings.push(`Tier "${tier}": ${id} has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}.`)
+      }
+    }
+    if (available === 0) {
+      warnings.push(`Tier "${tier}": none of the configured models are in the model list (${refs.join(", ")}).`)
+      continue
+    }
+    const tell = missing.filter((ref) => !warnings.some((warning) => warning.includes(ref) && warning.includes("Did you mean")))
+    if (userSet) {
+      for (const ref of tell) warnings.push(`Tier "${tier}": ${ref} is not in the model list.`)
+    } else if (tell.includes(refs[0])) {
+      warnings.push(`Tier "${tier}": ${refs[0]} is not in the model list. The first available model in that tier will be used.`)
+    }
+  }
+  return warnings
+}
 type Call = { sessionID: string; id?: string; input: unknown }
 
 // What the plugin knows about a child session it started: enough to move it and to check it afterwards.
@@ -33,8 +101,10 @@ export function makeRouter(
   models: () => Promise<readonly Listed[]>,
   pending: Map<string, Job>,
   activity?: Map<string, string[]>,
+  warnings: readonly string[] = [],
 ) {
   const strong = new Map<string, number>()
+  let told = false
 
   const pick = async (tier: string) => {
     const listed = await models()
@@ -116,8 +186,12 @@ export function makeRouter(
         const mine: string[] = []
         if (cfg.briefs) {
           const brief = store.file("briefs", `${task}.md`)
-          if (!/^Done when:/im.test(await readFile(brief, "utf8").catch(() => "")))
-            throw await reject(`No brief for ${task}. Write ${brief} first; it needs a "Done when:" line with the commands that must pass.`)
+          const template = store.file("briefs", "_template.md")
+          const text = await readFile(brief, "utf8").catch(() => undefined)
+          if (text === undefined)
+            throw await reject(`No brief for ${task}. Write ${brief} first, using ${template} as the pattern. It needs a line that starts with "Done when:" and names the commands that must pass.`)
+          if (!/^Done when:/im.test(text))
+            throw await reject(`The brief ${brief} has no "Done when:" line. Add a line that starts with "Done when:" and names the commands that must pass. See ${template}.`)
           mine.push(`Brief: ${brief}. Read it first; it is the whole task.`)
         }
         if (cfg.worktrees) {
@@ -159,8 +233,18 @@ export function makeRouter(
       Object.assign(entry, { label, tier, fallback: picked.index })
       const corrected = typeof entry.corrected === "string" ? ` Corrected ${entry.corrected}.` : ""
       const named = task && /^(size|gather|impl|review)/.test(String(label)) ? ` ${task}` : ""
+      if (!told && warnings.length) {
+        told = true
+        remember(activity, event.id, warnings.join(" "))
+      }
       remember(activity, event.id, `Routed [${label}]${named} via ${input.agent} on ${tier} (${picked.model}).${corrected}`)
-    } else remember(activity, event.id, `Continued ${input.agent} on its current model.`)
+    } else {
+      if (!told && warnings.length) {
+        told = true
+        remember(activity, event.id, warnings.join(" "))
+      }
+      remember(activity, event.id, `Continued ${input.agent} on its current model.`)
+    }
     event.input = input
     await store.record({ ...entry, model: input.model ?? "unchanged" })
   }

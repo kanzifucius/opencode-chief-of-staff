@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
 import { exists, type Store } from "./state.ts"
@@ -12,12 +12,25 @@ Long-lived knowledge for this home repo. One page per thing. Date each claim and
 - (add pages here)
 `
 
-const AGENTS_POINTERS = `## Chief of staff layout
+const BRIEF_TEMPLATE = `# <id> <title>
+
+Goal: the outcome and why it matters, in a paragraph.
+Pointers: files to read. Paths, not pasted content.
+Scope: what may change, and what must not.
+
+Done when: the commands that must pass (for example \`npm test\`)
+
+The line above has to start with "Done when:". An [impl] or [review] delegation is refused without it.
+`
+
+function agentsPointers(wikiPath: string) {
+  return `## Chief of staff layout
 
 - \`state/\` — work in flight: briefs, reports, context, task files, routing log
-- \`wiki/\` — long-lived notes (see \`wiki/index.md\`)
+- \`${wikiPath}/\` — long-lived notes (see \`${wikiPath}/index.md\`)
 - \`repos/\` — gitignored sub-repo clones and their task worktrees
 `
+}
 
 const AREAS_POINTERS = `## Areas
 
@@ -38,13 +51,15 @@ const GITIGNORE_LINES = ["repos/", ".opencode/node_modules/"]
 export type InitResult = { created: string[]; skipped: string[]; notes: string[] }
 
 // Creates the home-repo skeleton the pattern expects. Never overwrites a file that already has content.
-export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaRoot">): Promise<InitResult> {
+// Skips the sample area file when area files already exist, and uses wikiPath instead of always creating wiki/.
+export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaRoot" | "wikiPath">): Promise<InitResult> {
   const created: string[] = []
   const skipped: string[] = []
   const notes: string[] = []
   const home = store.home
   const withAreas = cfg?.areas !== false
   const areaRoot = cfg?.areaRoot ?? "areas"
+  const wikiPath = (cfg?.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
 
   const ensureDir = async (rel: string) => {
     const dir = path.join(home, rel)
@@ -67,15 +82,26 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
     return content
   }
 
-  for (const dir of ["state", "state/briefs", "state/reports", "state/context", "state/tasks", "state/size", "state/complexity", "state/worktrees", "wiki", "repos"])
+  for (const dir of ["state", "state/briefs", "state/reports", "state/context", "state/tasks", "state/size", "state/complexity", "state/worktrees", "repos"])
     await ensureDir(dir)
 
-  await ensureFile("wiki/index.md", WIKI_INDEX)
+  await ensureFile("state/briefs/_template.md", BRIEF_TEMPLATE)
   await ensureFile("state/routing.jsonl", "")
 
+  if (await exists(path.join(home, wikiPath))) skipped.push(`${wikiPath}/`)
+  else await ensureDir(wikiPath)
+  await ensureFile(path.join(wikiPath, "index.md"), WIKI_INDEX)
+
+  let areasExist = false
   if (withAreas) {
-    await ensureDir(areaRoot)
-    await ensureFile(path.join(areaRoot, "billing.md"), AREA_TEMPLATE)
+    const names = await readdir(path.join(home, areaRoot)).catch(() => [] as string[])
+    const areaFiles = names.filter((name) => name.endsWith(".md") && !name.startsWith("_"))
+    areasExist = areaFiles.length > 0
+    if (areasExist) skipped.push(`${areaRoot}/ (${areaFiles.length} area file(s) already present)`)
+    else {
+      await ensureDir(areaRoot)
+      await ensureFile(path.join(areaRoot, "billing.md"), AREA_TEMPLATE)
+    }
   }
 
   const ignorePath = path.join(home, ".gitignore")
@@ -91,18 +117,19 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
   }
 
   const agents = path.join(home, "AGENTS.md")
+  const pointers = agentsPointers(wikiPath)
   if (!(await exists(agents))) {
-    await writeFile(agents, `# Home repo\n\n${AGENTS_POINTERS}\n${withAreas ? AREAS_POINTERS + "\n" : ""}`)
+    await writeFile(agents, `# Home repo\n\n${pointers}\n${withAreas && !areasExist ? AREAS_POINTERS.replace(/areas\//g, `${areaRoot}/`) + "\n" : ""}`)
     created.push("AGENTS.md")
   } else {
     const text = await readFile(agents, "utf8")
     let changed = false
-    if (!text.includes("wiki/") || !text.includes("state/")) {
-      await appendFile(agents, `\n${AGENTS_POINTERS}\n`)
+    if (!text.includes("state/") || (!text.includes(`${wikiPath}/`) && !text.includes("wiki/"))) {
+      await appendFile(agents, `\n${pointers}\n`)
       changed = true
-      notes.push("Appended the state/ and wiki/ pointers to AGENTS.md.")
+      notes.push(`Appended the state/ and ${wikiPath}/ pointers to AGENTS.md.`)
     }
-    if (withAreas && !text.includes(`${areaRoot}/`) && !text.includes("## Areas")) {
+    if (withAreas && !areasExist && !text.includes(`${areaRoot}/`) && !text.includes("## Areas")) {
       await appendFile(agents, `\n${AREAS_POINTERS.replace(/areas\//g, `${areaRoot}/`)}\n`)
       changed = true
       notes.push(`Appended the ${areaRoot}/ pointers to AGENTS.md.`)
@@ -121,16 +148,17 @@ export function formatInit(result: InitResult) {
     result.created.length ? `Created: ${result.created.join(", ")}` : "Created: (nothing new)",
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
-    "Next: fill in area pointer lines (or clone each sub-repo under repos/), set the four tier aliases, and start the chief agent.",
+    "Next: copy state/briefs/_template.md when you write a brief (it needs a Done when: line), fill in area pointer lines (or clone each sub-repo under repos/), set the four tier aliases, and start the chief agent.",
   ].filter(Boolean).join("\n")
 }
 
-export function initCommand(store: Store, say: (sessionID: string, text: string) => Promise<void>, cfg?: Pick<Config, "areas" | "areaRoot">) {
+export function initCommand(store: Store, say: (sessionID: string, text: string) => Promise<void>, cfg?: Pick<Config, "areas" | "areaRoot" | "wikiPath">) {
+  const wikiPath = cfg?.wikiPath ?? "wiki"
   return {
     name: "chief-init",
     description:
-      "Create the home-repo skeleton: state/, wiki/, repos/ gitignore entries, AGENTS.md pointers"
-      + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template` : "")
+      `Create the home-repo skeleton: state/ (including state/briefs/_template.md), ${wikiPath}/, repos/ gitignore entries, AGENTS.md pointers`
+      + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template when no area files exist yet` : "")
       + ". Does not overwrite existing files.",
     execute: async ({ sessionID }: { sessionID: string }) => {
       await say(sessionID, formatInit(await initHome(store, cfg)))

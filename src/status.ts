@@ -23,14 +23,14 @@ export function statusTool(cfg: Config, store: Store) {
       type: "object",
       properties: {
         task: { type: "string", description: "Optional task id. Leave out to refresh every task." },
-        base: { type: "string", description: `Branch each worktree is compared to. Defaults to ${cfg.statusBase}.` },
+        base: { type: "string", description: `Branch to compare with. Leave out to use the commit the task started from (stored when the worktree was created). Falls back to ${cfg.statusBase} when that was not recorded.` },
       },
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
       const input = (raw ?? {}) as { task?: string; base?: string }
-      const base = input.base ?? cfg.statusBase
+      const base = input.base
       const recorded = await store.all<Worktree>("worktrees")
       const files = await listTasks(store)
       const ids = new Set<string>([
@@ -56,7 +56,7 @@ export function statusTool(cfg: Config, store: Store) {
           rows.push({ task, status, area, line: `${task}\t${status}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)` })
           continue
         }
-        const facts = await factsFor(store, record, base)
+        const facts = await factsFor(store, record, base, cfg.statusBase)
         const status = await statusFrom(store, facts, before)
         await upsertTask(store, task, {
           status,

@@ -18,7 +18,10 @@
         // "push": "ask", // or "allow"; default is "deny"
         // "denyPush": false, // legacy: maps to push "allow"
         // "lowNeedsSize": false,
-        // "subRepoRoot": "repos"
+        // "subRepoRoot": "repos", // or ["repos", "../kanzi"]
+        // "branchTemplate": "feat/{wi}-{task}",
+        // "pointerFormat": "loose", // or "{name} | {path} | {clone}"
+        // "wikiPath": "docs/wiki"
       }
     }
   ],
