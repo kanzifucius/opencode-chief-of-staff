@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { appendFile, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { promisify } from "node:util"
 import { repoRoots, type Config } from "./config.ts"
@@ -61,14 +61,6 @@ export function openStore(home: string) {
   return {
     home,
     file,
-    async record(entry: Record<string, unknown>) {
-      await mkdir(file(), { recursive: true })
-      await appendFile(file("routing.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n")
-    },
-    async log() {
-      const text = await readFile(file("routing.jsonl"), "utf8").catch(() => "")
-      return text.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>)
-    },
     load<T>(kind: string, task: string) {
       return readFile(file(kind, `${task}.json`), "utf8").then((text) => JSON.parse(text) as T, () => undefined)
     },

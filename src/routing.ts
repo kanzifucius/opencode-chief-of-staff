@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto"
-import { appendFile, readFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { DEFAULTS, type Config } from "./config.ts"
-import { loadLine, type Rating, type Size } from "./sizing.ts"
+import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
+import { loadTask } from "./tasks.ts"
 import { worktreeFor } from "./worktrees.ts"
 
 // Class label at the start of a delegation's description -> tier.
@@ -92,7 +93,16 @@ type Call = { sessionID: string; id?: string; input: unknown }
 
 // What the plugin knows about a child session it started: enough to move it and to check it afterwards.
 // `call` is the parent tool call, so the narration of this child can be attached to that result.
-export type Job = { parent: string; task: string; label: string; worktree?: string; report?: string; call?: string }
+export type Job = {
+  parent: string
+  task: string
+  label: string
+  worktree?: string
+  report?: string
+  call?: string
+  // Set when this instance tried to move the child and the move failed. Not written to a file.
+  moveError?: string
+}
 export const REF = /Ref: (cos-[0-9a-f]{8})/
 
 export function makeRouter(
@@ -125,13 +135,10 @@ export function makeRouter(
     let label = match?.[1]
     const task = match?.[2] ?? ""
     const followUp = input.sessionID !== undefined
-    const entry: Record<string, unknown> = { event: "route", parent: event.sessionID, child: input.sessionID, agent: input.agent, label, task: match?.[2] }
-    const reject = async (message: string) => {
-      await store.record({ ...entry, rejected: message })
-      return new Error(message)
-    }
+    let corrected = ""
+    const reject = (message: string) => new Error(message)
     const relabel = (to: string) => {
-      entry.corrected = `${label} -> ${to}`
+      corrected = `${label} -> ${to}`
       input.description = input.description!.replace(`[${label}]`, `[${to}]`)
       label = to
     }
@@ -140,7 +147,7 @@ export function makeRouter(
     // New delegations need a label. A follow-up may omit it to keep the child's model.
     if (label !== undefined || !followUp) {
       if (label === undefined || !(label in ROUTES) || (label === "escalate" && !followUp))
-        throw await reject(`Start the description with one class label: ${Object.keys(ROUTES).map((k) => `[${k}]`).join(" ")}. [escalate] needs a sessionID.`)
+        throw reject(`Start the description with one class label: ${Object.keys(ROUTES).map((k) => `[${k}]`).join(" ")}. [escalate] needs a sessionID.`)
 
       // The gate: code, not the caller, decides whether gathering is needed, on which tier, how complex the task is,
       // and where the child runs.
@@ -150,38 +157,30 @@ export function makeRouter(
         (cfg.sizing && (kind === "size" || kind === "gather" || kind === "impl")) ||
         (cfg.complexity && kind === "impl") ||
         ((cfg.briefs || cfg.worktrees) && work)
-      if (gated && !task) throw await reject(`Put the task id straight after the label, for example "[${label}] T-12 short title".`)
-      const context = store.file("context", `${task}.md`)
-      const size = cfg.sizing && gated ? await store.load<Size>("size", task) : undefined
-      const rated = cfg.complexity && gated && work ? await store.load<Rating>("complexity", task) : undefined
+      if (gated && !task) throw reject(`Put the task id straight after the label, for example "[${label}] T-12 short title".`)
+      const recorded = cfg.sizing || cfg.complexity ? await loadTask(store, task) : undefined
+      const size = cfg.sizing && gated ? recorded?.size : undefined
+      const rated = cfg.complexity && gated && work ? recorded?.complexity : undefined
       const notes: string[] = []
       let track: { ref: string; job: Job } | undefined
 
-      if (cfg.sizing && kind === "size") notes.push(`Task id: ${task}.`)
+      if (cfg.sizing && kind === "size")
+        notes.push(`Task id: ${task}. Reply with the paths you read, what you found, and what you ruled out. Do not choose the repo, the size, or the next step.`)
       if (cfg.sizing && (kind === "gather" || kind === "impl") && !size && (cfg.lowNeedsSize || rated?.level !== "low"))
-        throw await reject(`No size recorded for ${task}. If you can name every file the task needs, call task_size yourself; otherwise send scout "[size] ${task}".`)
+        throw reject(`No size recorded for ${task}. If you can name every file the task needs, call task_size yourself; otherwise send scout "[size] ${task}".`)
       if (kind === "gather" && size) {
         if (!size.gather)
-          throw await reject(`${task} is light (${loadLine(size)}). No gathering; ${cfg.complexity ? "call task_complexity, then send the worker" : "send the worker"}.`)
+          throw reject(`${task} is light (${loadLine(size)}). No gathering; ${cfg.complexity ? "call task_complexity, then send the worker" : "send the worker"}.`)
         if (label !== size.gather) relabel(size.gather)
-        notes.push(`Write the context file to ${context}. The sized file list is in ${store.file("size", `${task}.json`)}.`)
+        notes.push(`Reply to the chief with the paths you read, what you found, and what you ruled out. Do not write a file. Do not choose the repo, the size, or the next step. Read: ${size.paths.join(", ")}`)
       }
-      if (kind === "impl") {
-        const text = size?.gather ? await readFile(context, "utf8").catch(() => "") : undefined
-        if (size?.gather && !text?.trim())
-          throw await reject(`${task} is heavy (${loadLine(size)}) and ${context} does not exist. Send scout "[${size.gather}] ${task}" first.`)
-        if (cfg.complexity) {
-          if (!rated) throw await reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
-          if (label !== `impl/${rated.level}`) relabel(`impl/${rated.level}`)
-        }
-        if (size && text) {
-          if (!text.includes(loadLine(size))) await appendFile(context, `${text.endsWith("\n") ? "" : "\n"}\n${loadLine(size)}\n`)
-          notes.push(`Context file: ${context}. Read it first and do not re-gather what it covers.`)
-        }
+      if (kind === "impl" && cfg.complexity) {
+        if (!rated) throw reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
+        if (label !== `impl/${rated.level}`) relabel(`impl/${rated.level}`)
       }
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
-        if (kind === "review" && followUp) throw await reject("A review starts a fresh session. Send [review] without a sessionID.")
+        if (kind === "review" && followUp) throw reject("A review starts a fresh session. Send [review] without a sessionID.")
         const job: Job = { parent: event.sessionID, task, label, call: event.id }
         const mine: string[] = []
         if (cfg.briefs) {
@@ -189,19 +188,18 @@ export function makeRouter(
           const template = store.file("briefs", "_template.md")
           const text = await readFile(brief, "utf8").catch(() => undefined)
           if (text === undefined)
-            throw await reject(`No brief for ${task}. Write ${brief} first, using ${template} as the pattern. It needs a line that starts with "Done when:" and names the commands that must pass.`)
+            throw reject(`No brief for ${task}. Write ${brief} first, using ${template} as the pattern. It needs a line that starts with "Done when:" and names the commands that must pass.`)
           if (!/^Done when:/im.test(text))
-            throw await reject(`The brief ${brief} has no "Done when:" line. Add a line that starts with "Done when:" and names the commands that must pass. See ${template}.`)
+            throw reject(`The brief ${brief} has no "Done when:" line. Add a line that starts with "Done when:" and names the commands that must pass. See ${template}.`)
           mine.push(`Brief: ${brief}. Read it first; it is the whole task.`)
         }
         if (cfg.worktrees) {
           const touched = [...(size?.paths ?? []), ...(rated?.paths ?? [])]
           const worktree = await worktreeFor(cfg, store, task, touched, rated?.paths ?? []).catch(async (error: Error) => {
-            throw await reject(error.message)
+            throw reject(error.message)
           })
           if (worktree) {
             job.worktree = worktree.path
-            entry.worktree = worktree.path
             mine.push(`Worktree: ${worktree.path} on branch ${worktree.branch}. Your session has been moved there, so its AGENTS.md and skills are loaded. Work only inside it.`)
           }
         }
@@ -217,27 +215,24 @@ export function makeRouter(
           notes.push(...mine, `Ref: ${track.ref}`)
         }
       }
-      if (gated) entry.load = size?.load
-
       const tier = ROUTES[label]
       if (tier === "strong") {
         const used = strong.get(event.sessionID) ?? 0
         if (used >= cfg.maxStrongPerSession)
-          throw await reject(`Strong-tier limit of ${cfg.maxStrongPerSession} reached for this session. Ask the user before using it again.`)
+          throw reject(`Strong-tier limit of ${cfg.maxStrongPerSession} reached for this session. Ask the user before using it again.`)
         strong.set(event.sessionID, used + 1)
       }
       const picked = await pick(tier)
       input.model = picked.model
       if (track) pending.set(track.ref, track.job)
       input.prompt = (input.prompt ?? "") + notes.map((note) => `\n\n${note}`).join("")
-      Object.assign(entry, { label, tier, fallback: picked.index })
-      const corrected = typeof entry.corrected === "string" ? ` Corrected ${entry.corrected}.` : ""
+      const correctedNote = corrected ? ` Corrected ${corrected}.` : ""
       const named = task && /^(size|gather|impl|review)/.test(String(label)) ? ` ${task}` : ""
       if (!told && warnings.length) {
         told = true
         remember(activity, event.id, warnings.join(" "))
       }
-      remember(activity, event.id, `Routed [${label}]${named} via ${input.agent} on ${tier} (${picked.model}).${corrected}`)
+      remember(activity, event.id, `Routed [${label}]${named} via ${input.agent} on ${tier} (${picked.model}).${correctedNote}`)
     } else {
       if (!told && warnings.length) {
         told = true
@@ -246,7 +241,6 @@ export function makeRouter(
       remember(activity, event.id, `Continued ${input.agent} on its current model.`)
     }
     event.input = input
-    await store.record({ ...entry, model: input.model ?? "unchanged" })
   }
 }
 

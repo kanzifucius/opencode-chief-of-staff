@@ -9,7 +9,7 @@ import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, sizeTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real } from "./state.ts"
 import { statusTool } from "./status.ts"
-import { titleFromBrief, upsertTask } from "./tasks.ts"
+import { loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
 import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
 
 // `git push`, allowing for git's own options before the subcommand (git -C dir push), but not `git stash push`.
@@ -60,7 +60,6 @@ export default Plugin.define({
         modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so tier names were not checked.`]
       }
       for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
-      if (store && modelNotes.length) await store.record({ event: "models", warnings: modelNotes })
     }
 
     if (cfg.agents)
@@ -74,12 +73,21 @@ export default Plugin.define({
           })
       })
 
-    // The job of a child session this plugin started, from memory or from the routing log.
+    // The job of a child session this plugin started, from memory or from the task record.
     const jobOf = async (sessionID: string) => {
       if (!store) return undefined
       if (!jobs.has(sessionID)) {
-        const found = (await store.log()).reverse().find((e) => e.event === "child" && e.child === sessionID)
-        jobs.set(sessionID, found as Job | undefined)
+        const found = await taskForSession(store, sessionID)
+        const job: Job | undefined = found
+          ? {
+              parent: "",
+              task: found.task,
+              label: found.label ?? "",
+              worktree: found.worktree,
+              report: found.label?.startsWith("impl") ? store.file("reports", `${found.task}.md`) : undefined,
+            }
+          : undefined
+        jobs.set(sessionID, job)
       }
       return jobs.get(sessionID)
     }
@@ -146,8 +154,7 @@ export default Plugin.define({
           const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
           if (info) dir = await real(info.location.directory)
         }
-        jobs.set(event.sessionID, job)
-        await store.record({ event: "child", child: event.sessionID, ...job, dir, moved: job.worktree ? dir === job.worktree : undefined, error })
+        jobs.set(event.sessionID, error ? { ...job, moveError: error } : job)
         if (activity && job.call) {
           const lines = activity.get(job.call) ?? []
           lines.push(
@@ -159,14 +166,13 @@ export default Plugin.define({
           )
           activity.set(job.call, lines)
         }
-        if (cfg.tasks) {
-          await upsertTask(store, job.task, {
-            status: job.label === "review" ? "in-review" : "running",
-            worktree: job.worktree,
-            session: event.sessionID,
-            title: await titleFromBrief(store, job.task),
-          })
-        }
+        await upsertTask(store, job.task, {
+          status: job.label === "review" ? "in-review" : "running",
+          label: job.label,
+          worktree: job.worktree,
+          session: event.sessionID,
+          title: await titleFromBrief(store, job.task),
+        })
       })
     }
 
@@ -218,36 +224,31 @@ export default Plugin.define({
       await ctx.session.hook("experimental.idle", async (event) => {
         const job = await jobOf(event.sessionID)
         if (!job) return
+        const task = await loadTask(store, job.task)
+        const stored = task?.worktree ?? job.worktree
+        // The home instance's directory stays the home repo after a successful move. That instance is
+        // not the run. A mismatch is this run's directory differing from the worktree on the task.
+        const homeWatching = Boolean(atHome && stored && here !== stored && !job.moveError)
+        const mismatch = Boolean(stored) && here !== stored
         const report = job.report ? await exists(job.report) : undefined
-        const child = (await store.log()).reverse().find((entry) => entry.event === "child" && entry.child === event.sessionID)
-        // The home instance's directory stays the home repo after a successful move. Recording that as
-        // the run directory made every [impl] and [review] look like a mismatch.
-        const elsewhere = Boolean(atHome && job.worktree && here !== job.worktree && !child?.error)
-        const mismatch = job.worktree ? here !== job.worktree : undefined
-        if (!elsewhere) {
-          await store.record({
-            event: "ran", child: event.sessionID, task: job.task, label: job.label, dir: here,
-            worktree: job.worktree, mismatch, report,
-          })
-        }
         if (activity && job.call && activity.has(job.call)) {
-          const warn = !elsewhere && mismatch && job.worktree
-            ? ` Warning: the routing log recorded a mismatch (${fromHome(store.home, here)} is not ${fromHome(store.home, job.worktree)}).`
+          const warn = !homeWatching && mismatch && stored
+            ? ` Warning: ${job.task} ran in ${fromHome(store.home, here)}, not the worktree on its task (${fromHome(store.home, stored)}).`
             : ""
           activity.get(job.call)!.push(
             `${job.task} (${job.label}) finished.${warn}${job.report ? (report ? " Report written." : " No report file.") : ""}`,
           )
         }
-        if (cfg.tasks && atHome) {
-          const text = job.report && report ? await readFile(job.report, "utf8").catch(() => "") : ""
+        if (!homeWatching) {
+          const finishingReview = job.label === "review" && !mismatch
+          const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
           const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()
-          const status =
-            job.label === "review" ? "in-review"
-            : claimed === "blocked" ? "blocked"
-            : claimed === "needs-decision" ? "needs-decision"
-            : claimed === "done" ? "done"
-            : "running"
-          await upsertTask(store, job.task, { status, session: event.sessionID, worktree: job.worktree })
+          await upsertTask(store, job.task, {
+            status: statusAfterRun(task, claimed, job.label, finishingReview),
+            session: event.sessionID,
+            ...(stored ? { worktree: stored } : {}),
+            ...(finishingReview ? { review: "finished" as const } : {}),
+          })
         }
       })
   },

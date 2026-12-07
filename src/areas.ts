@@ -300,17 +300,14 @@ export function indexTool(cfg: Config, store: Store) {
       if (input.repo) {
         const pointer = loaded.all.find((r) => r.name === input.repo || path.basename(r.path) === input.repo)
         if (!pointer) throw new Error(`No pointer for "${input.repo}". List areas with repo_index, or add a line in areas/<name>.md / repos.md.`)
-        await store.record({ event: "repo_index", repo: pointer.name, area: pointer.area })
         return { content: formatPointer(pointer) }
       }
       if (input.area) {
         const area = loaded.areas.find((a) => a.name === input.area)
           ?? (input.area === "flat" ? { name: "flat", file: "AGENTS.md / repos.md", repos: loaded.flat } : undefined)
         if (!area) throw new Error(`No area "${input.area}". Known: ${loaded.areas.map((a) => a.name).join(", ") || "(none)"}.`)
-        await store.record({ event: "repo_index", area: area.name })
         return { content: formatAreaRepos(area) }
       }
-      await store.record({ event: "repo_index", list: true })
       return { content: formatAreasList(loaded.areas, loaded.flat) }
     },
   }
@@ -349,6 +346,5 @@ export async function ensureClone(cfg: Config, store: Store, repoName: string) {
   // Only clone URLs that came from a recorded pointer file — never from the tool caller.
   await mkdir(path.dirname(target), { recursive: true })
   await git(path.dirname(target), "clone", pointer.clone, path.basename(target))
-  await store.record({ event: "clone", repo: pointer.name, path: target, url: pointer.clone, area: pointer.area, source: pointer.source })
   return { path: target, cloned: true as const, pointer }
 }

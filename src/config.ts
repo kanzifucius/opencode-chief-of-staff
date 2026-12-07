@@ -24,7 +24,7 @@ export const DEFAULTS = {
   tasks: true,
   // task_status: refresh each task's status from git (and from its report).
   status: true,
-  // /chief-init: create state/, wiki/ and repos/ gitignore entries, then ask whether default_agent and AGENTS.md are local or global.
+  // /chief-init: create state/, wiki/ and repos/ gitignore entries, then ask whether default_agent, AGENTS.md and the agent files are local or global.
   init: true,
   // Area files and repo pointers (progressive disclosure). Powers repo_index and clone-if-missing.
   areas: true,
@@ -67,7 +67,7 @@ export const DEFAULTS = {
   } as Record<string, string[]>,
   maxStrongPerSession: 3,
 
-  // Context load. Heavy (more tokens than this): a scout must write a context file before any [impl/*].
+  // Context load. Heavy (more tokens than this): the chief sends a scout, which replies instead of writing a file.
   lightMaxTokens: 30_000,
   // Deep (this many repos or more): that gathering runs on the mid tier.
   deepMinRepos: 3,
