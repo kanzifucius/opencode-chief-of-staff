@@ -1,7 +1,49 @@
 import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
+import { agentFile, agentSpecs } from "./agents.ts"
 import type { Config } from "./config.ts"
 import { exists, fromHome, type Store } from "./state.ts"
+
+// Asked once per /chief-init, before default_agent and AGENTS.md are written. Confirming keeps local.
+export const SCOPE_FORM = {
+  title: "Install chief of staff locally or globally?",
+  field: {
+    key: "scope",
+    type: "string" as const,
+    title: "Where should default_agent and AGENTS.md be written?",
+    description:
+      "Local writes them in this repo and does not write agent definition files. Global writes them in your OpenCode user config, and writes agent definitions there so chief exists in every project. Confirm, or leave this as local, to write only in this repo.",
+    default: "local",
+    options: [
+      {
+        value: "local",
+        label: "This repo",
+        description: "This repo's opencode.jsonc and AGENTS.md. The plugin registers the agents when it loads.",
+      },
+      {
+        value: "global",
+        label: "OpenCode user config",
+        description: "Your OpenCode user config: opencode.jsonc, AGENTS.md, and agents/chief.md, scout.md, worker.md and reviewer.md.",
+      },
+    ],
+  },
+}
+
+export type ScopeChoice = "local" | "global" | "cancel"
+
+// A blank answer, or a plain confirmation, stays local. Only an explicit global choice leaves this repo.
+export function scopeOf(value: unknown): "local" | "global" {
+  const text = String(value ?? "").trim().toLowerCase()
+  if (text === "global" || text === "user") return "global"
+  return "local"
+}
+
+// OpenCode's user config directory. Matches @opencode/util roots("opencode").config.
+export function userConfigDir() {
+  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
+  return path.join(base, "opencode")
+}
 
 const WIKI_INDEX = `# Wiki
 
@@ -84,7 +126,7 @@ export type InitResult = { created: string[]; skipped: string[]; notes: string[]
 
 // Creates the home-repo skeleton the pattern expects. Never overwrites a file that already has content.
 // Skips the sample area file when area files already exist, and uses wikiPath instead of always creating wiki/.
-export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaRoot" | "wikiPath">): Promise<InitResult> {
+export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaRoot" | "wikiPath">): Promise<InitResult & { sampleArea: boolean }> {
   const created: string[] = []
   const skipped: string[] = []
   const notes: string[] = []
@@ -148,29 +190,7 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
     created.push(".gitignore")
   }
 
-  const agents = path.join(home, "AGENTS.md")
-  const pointers = agentsPointers(wikiPath)
-  if (!(await exists(agents))) {
-    await writeFile(agents, `# Home repo\n\n${pointers}\n${withAreas && !areasExist ? AREAS_POINTERS.replace(/areas\//g, `${areaRoot}/`) + "\n" : ""}`)
-    created.push("AGENTS.md")
-  } else {
-    const text = await readFile(agents, "utf8")
-    let changed = false
-    if (!text.includes("state/") || (!text.includes(`${wikiPath}/`) && !text.includes("wiki/"))) {
-      await appendFile(agents, `\n${pointers}\n`)
-      changed = true
-      notes.push(`Appended the state/ and ${wikiPath}/ pointers to AGENTS.md.`)
-    }
-    if (withAreas && !areasExist && !text.includes(`${areaRoot}/`) && !text.includes("## Areas")) {
-      await appendFile(agents, `\n${AREAS_POINTERS.replace(/areas\//g, `${areaRoot}/`)}\n`)
-      changed = true
-      notes.push(`Appended the ${areaRoot}/ pointers to AGENTS.md.`)
-    }
-    if (changed) created.push("AGENTS.md (pointers appended)")
-    else skipped.push("AGENTS.md")
-  }
-
-  return { created, skipped, notes }
+  return { created, skipped, notes, sampleArea: withAreas && !areasExist }
 }
 
 export function formatInit(result: InitResult) {
@@ -183,12 +203,20 @@ export function formatInit(result: InitResult) {
   ].filter(Boolean).join("\n")
 }
 
-// default_agent in the OpenCode config of the directory the command ran in. A .opencode config wins over one at the root.
-async function setDefaultAgentFile(dir: string, home: string | undefined, result: InitResult) {
-  const label = (rel: string) => (home && home !== dir ? fromHome(home, path.join(dir, rel)) : rel)
-  let chosen = "opencode.jsonc"
+function shown(home: string | undefined, file: string) {
+  if (!home) return file
+  const rel = path.relative(home, file)
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return file
+  return rel.split(path.sep).join("/")
+}
+
+// default_agent in an OpenCode config directory. A .opencode config wins over one at the root when those names are listed.
+async function setDefaultAgentFile(dir: string, home: string | undefined, result: InitResult, names: readonly string[] = CONFIG_FILES) {
+  const label = (rel: string) => shown(home, path.join(dir, rel))
+  // No config yet: create opencode.jsonc. An existing .opencode config is the one OpenCode uses, so edit that instead.
+  let chosen = names.includes("opencode.jsonc") ? "opencode.jsonc" : (names[0] ?? "opencode.jsonc")
   let present = false
-  for (const rel of CONFIG_FILES) {
+  for (const rel of names) {
     if (await exists(path.join(dir, rel))) {
       chosen = rel
       present = true
@@ -225,48 +253,135 @@ async function setDefaultAgentFile(dir: string, home: string | undefined, result
   }
 }
 
-// AGENTS.md in the directory the command ran in, when that is not the home repo. Never replaces an existing file.
-async function ensureLocalAgents(dir: string, home: string | undefined, result: InitResult) {
-  const rel = home && home !== dir ? fromHome(home, path.join(dir, "AGENTS.md")) : "AGENTS.md"
-  const file = path.join(dir, "AGENTS.md")
+// The home repo's AGENTS.md: layout pointers, and the sample area list only when this init created it.
+async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRoot" | "wikiPath"> | undefined, sampleArea: boolean, result: InitResult) {
+  const wikiPath = (cfg?.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
+  const areaRoot = cfg?.areaRoot ?? "areas"
+  const withAreas = cfg?.areas !== false
+  const file = path.join(home, "AGENTS.md")
+  const pointers = agentsPointers(wikiPath)
+  const areas = withAreas && sampleArea ? AREAS_POINTERS.replace(/areas\//g, `${areaRoot}/`) : ""
   try {
     if (!(await exists(file))) {
-      const body = `# Repository\n\n${localAgents(home && home !== dir ? home : undefined)}`
+      await writeFile(file, `# Home repo\n\n${pointers}\n${areas ? areas + "\n" : ""}`)
+      result.created.push("AGENTS.md")
+      return
+    }
+    const text = await readFile(file, "utf8")
+    let changed = false
+    if (!text.includes("state/") || (!text.includes(`${wikiPath}/`) && !text.includes("wiki/"))) {
+      await appendFile(file, `\n${pointers}\n`)
+      changed = true
+      result.notes.push(`Appended the state/ and ${wikiPath}/ pointers to AGENTS.md.`)
+    }
+    if (areas && !text.includes(`${areaRoot}/`) && !text.includes("## Areas")) {
+      await appendFile(file, `\n${areas}\n`)
+      changed = true
+      result.notes.push(`Appended the ${areaRoot}/ pointers to AGENTS.md.`)
+    }
+    if (changed) result.created.push("AGENTS.md (pointers appended)")
+    else result.skipped.push("AGENTS.md")
+  } catch (error) {
+    result.notes.push(`Could not write AGENTS.md: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+// AGENTS.md for a sub-repo or the user config. Never replaces an existing file.
+async function ensureLocalAgents(dir: string, home: string | undefined, label: string, result: InitResult) {
+  const file = path.join(dir, "AGENTS.md")
+  const section = localAgents(home)
+  try {
+    if (!(await exists(file))) {
+      const body = `# Repository\n\n${section}`
+      await mkdir(path.dirname(file), { recursive: true })
       await writeFile(file, body.endsWith("\n") ? body : `${body}\n`)
-      result.created.push(rel)
+      result.created.push(label)
       return
     }
     const text = await readFile(file, "utf8")
     if (text.includes(CHIEF_SECTION)) {
-      result.skipped.push(rel)
+      result.skipped.push(label)
       return
     }
-    await appendFile(file, `${text.endsWith("\n") ? "" : "\n"}\n${localAgents(home && home !== dir ? home : undefined)}`)
-    result.created.push(`${rel} (chief of staff appended)`)
+    await appendFile(file, `${text.endsWith("\n") ? "" : "\n"}\n${section}`)
+    result.created.push(`${label} (chief of staff appended)`)
   } catch (error) {
-    result.notes.push(`Could not write ${rel}: ${error instanceof Error ? error.message : String(error)}`)
+    result.notes.push(`Could not write ${label}: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
-// Home skeleton when this directory is the agency home, plus AGENTS.md and default_agent wherever the command ran.
-export async function initAt(
-  here: string,
-  store: Store | undefined,
-  cfg: Pick<Config, "areas" | "areaRoot" | "wikiPath"> | undefined,
-  setDefault: () => Promise<void>,
-): Promise<InitResult> {
-  const result = store
-    ? await initHome(store, cfg)
-    : { created: [] as string[], skipped: [] as string[], notes: ["No home repo was found, so only this directory was initialised."] }
-  if (!store || store.home !== here) await ensureLocalAgents(here, store?.home, result)
-  await setDefaultAgentFile(here, store?.home, result)
+// Required only for a global install: the user config has no in-memory plugin registration of its own.
+async function writeAgentDefinitions(dir: string, cfg: Config, result: InitResult) {
+  const folder = path.join(dir, "agents")
+  await mkdir(folder, { recursive: true })
+  for (const spec of agentSpecs(cfg)) {
+    const file = path.join(folder, `${spec.id}.md`)
+    if (await exists(file)) {
+      result.skipped.push(file)
+      continue
+    }
+    await writeFile(file, agentFile(spec))
+    result.created.push(file)
+  }
+}
+
+async function activate(setDefault: () => Promise<void>, result: InitResult) {
   try {
     await setDefault()
     result.notes.push("The running default agent is now chief.")
   } catch (error) {
     result.notes.push(`Could not switch the running default agent to chief (${error instanceof Error ? error.message : String(error)}).`)
   }
-  if (store) await store.record({ event: "init", created: result.created, skipped: result.skipped, directory: here })
+}
+
+// Home skeleton when the agency home is known. default_agent and AGENTS.md follow the scope answer.
+export async function initAt(
+  here: string,
+  store: Store | undefined,
+  cfg: Config | undefined,
+  setDefault: () => Promise<void>,
+  ask: (sessionID: string) => Promise<ScopeChoice>,
+  sessionID: string,
+): Promise<InitResult> {
+  const ready = store
+    ? await initHome(store, cfg)
+    : { created: [] as string[], skipped: [] as string[], notes: ["No home repo was found, so only this directory was initialised."], sampleArea: false }
+  const result: InitResult = ready
+  const home = store?.home
+  let scope: ScopeChoice
+  try {
+    scope = await ask(sessionID)
+  } catch (error) {
+    scope = "local"
+    result.notes.push(`Could not ask where to install (${error instanceof Error ? error.message : String(error)}). This repo was used.`)
+  }
+  switch (scope) {
+    case "cancel":
+      result.notes.push("Left default_agent and AGENTS.md unwritten. Confirm the form to install them in this repo, or choose the OpenCode user config.")
+      break
+    case "local":
+      if (home && home === here) await writeHomeAgents(here, cfg, ready.sampleArea, result)
+      else await ensureLocalAgents(here, home, home ? shown(home, path.join(here, "AGENTS.md")) : "AGENTS.md", result)
+      await setDefaultAgentFile(here, home, result)
+      result.notes.push("Installed locally in this repo. No agent definition files were written.")
+      await activate(setDefault, result)
+      break
+    case "global": {
+      const dir = userConfigDir()
+      await ensureLocalAgents(dir, home, path.join(dir, "AGENTS.md"), result)
+      await setDefaultAgentFile(dir, home, result, ["opencode.jsonc", "opencode.json"])
+      if (cfg) await writeAgentDefinitions(dir, cfg, result)
+      else result.notes.push(`Could not write agent definitions in ${path.join(dir, "agents")}: the plugin config was missing.`)
+      result.notes.push(`Installed globally in ${dir}. default_agent and AGENTS.md are in that directory, and agent definitions are in ${path.join(dir, "agents")}.`)
+      await activate(setDefault, result)
+      break
+    }
+    default: {
+      const never: never = scope
+      throw new Error(never)
+    }
+  }
+  if (store) await store.record({ event: "init", created: result.created, skipped: result.skipped, directory: here, scope })
   return result
 }
 
@@ -275,17 +390,18 @@ export function initCommand(
   store: Store | undefined,
   say: (sessionID: string, text: string) => Promise<void>,
   setDefault: () => Promise<void>,
-  cfg?: Pick<Config, "areas" | "areaRoot" | "wikiPath">,
+  ask: (sessionID: string) => Promise<ScopeChoice>,
+  cfg?: Config,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   return {
     name: "chief-init",
     description:
-      `Create the home-repo skeleton: state/ (including state/briefs/_template.md), ${wikiPath}/, repos/ gitignore entries, AGENTS.md pointers`
+      `Create the home-repo skeleton: state/ (including state/briefs/_template.md), ${wikiPath}/, repos/ gitignore entries`
       + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template when no area files exist yet` : "")
-      + ". Sets the default agent to chief, and writes AGENTS.md in the repository where it is run. Does not overwrite existing files.",
+      + ". Asks whether default_agent and AGENTS.md go in this repo (the default if you confirm) or in the OpenCode user config. Does not overwrite existing files. Agent definition files are written only for a global install.",
     execute: async ({ sessionID }: { sessionID: string }) => {
-      await say(sessionID, formatInit(await initAt(here, store, cfg, setDefault)))
+      await say(sessionID, formatInit(await initAt(here, store, cfg, setDefault, ask, sessionID)))
     },
   }
 }

@@ -341,7 +341,13 @@ test("/chief-init creates the home skeleton without overwriting", async () => {
   const h = await fullHost()
   const msg = await h.runCommand("chief-init")
   assert.match(msg.text, /Chief of staff home initialised/)
+  assert.match(msg.text, /Installed locally in this repo/)
+  assert.match(msg.text, /No agent definition files were written/)
   assert.match(msg.text, /running default agent is now chief/)
+  assert.equal(h.world.lastForm.title, "Install chief of staff locally or globally?")
+  assert.equal(h.world.lastForm.fields[0].default, "local")
+  assert.match(h.world.lastForm.fields[0].description, /Confirm, or leave this as local/)
+  assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
   assert.match(msg.text, /Created:.*state\/briefs\/|state\/tasks\//)
   assert.equal(h.world.defaultAgent, "chief")
   assert.match(await readFile(path.join(h.home, "AGENTS.md"), "utf8"), /state\/.*wiki\//s)
@@ -385,6 +391,55 @@ test("/chief-init in a sub-repo sets the default agent and writes AGENTS.md ther
   assert.match(created, /## Chief of staff\n/)
   assert.match(created, /default agent is chief/)
   assert.match(await readFile(path.join(contractDir, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
+})
+
+test("a plain confirmation installs chief of staff in this repo", async () => {
+  const h = await fullHost()
+  h.world.formAnswer = { scope: "yes" }
+  const msg = await h.runCommand("chief-init")
+  assert.match(msg.text, /Installed locally/)
+  assert.match(msg.text, /No agent definition files were written/)
+  assert.match(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
+  assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
+  assert.equal(await exists(path.join(h.home, "AGENTS.md")), true)
+})
+
+test("/chief-init installs into the OpenCode user config when asked", async () => {
+  const h = await fullHost()
+  const dir = path.join(h.home, "user-config")
+  const previous = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = dir
+  try {
+    h.world.formAnswer = { scope: "global" }
+    const msg = await h.runCommand("chief-init")
+    const root = path.join(dir, "opencode")
+    assert.match(msg.text, new RegExp(`Installed globally in ${root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+    assert.match(await readFile(path.join(root, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
+    assert.match(await readFile(path.join(root, "AGENTS.md"), "utf8"), /## Chief of staff\n/)
+    assert.match(await readFile(path.join(root, "agents/chief.md"), "utf8"), /mode: primary/)
+    assert.equal(await exists(path.join(root, "agents/scout.md")), true)
+    assert.equal(await exists(path.join(root, "agents/worker.md")), true)
+    assert.equal(await exists(path.join(root, "agents/reviewer.md")), true)
+    assert.equal(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), "{}\n")
+    assert.equal(await exists(path.join(h.home, "AGENTS.md")), false)
+    assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
+    assert.equal(h.world.defaultAgent, "chief")
+  } finally {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = previous
+  }
+})
+
+test("/chief-init writes no agent config when the scope form is cancelled", async () => {
+  const h = await fullHost()
+  h.world.formCancel = true
+  const msg = await h.runCommand("chief-init")
+  assert.match(msg.text, /unwritten/)
+  assert.equal(await exists(path.join(h.home, "AGENTS.md")), false)
+  assert.equal(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), "{}\n")
+  assert.match(await readFile(path.join(h.home, "state/briefs/_template.md"), "utf8"), /^Done when:/m)
+  assert.equal(h.world.defaultAgent, undefined)
+  assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
 })
 
 test("/chief-init prefers an existing .opencode config and leaves a non-JSON config alone", async () => {

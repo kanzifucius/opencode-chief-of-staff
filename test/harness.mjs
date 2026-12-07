@@ -139,13 +139,32 @@ async function boot(directory, options, world) {
       synthetic: async ({ sessionID, text }) => {
         messages.push({ sessionID, text })
       },
+      form: {
+        create: async (input) => {
+          const id = "chief-init-scope"
+          const field = input.fields[0]
+          const answer = world.formAnswer ?? { scope: field?.default ?? "local" }
+          world.lastForm = {
+            id,
+            sessionID: input.sessionID,
+            title: input.title,
+            fields: input.fields,
+            state: world.formCancel ? { status: "cancelled" } : { status: "answered", answer },
+          }
+          return { id, sessionID: input.sessionID, title: input.title, fields: input.fields }
+        },
+        get: async () => {
+          if (!world.lastForm) throw new Error("No form")
+          return world.lastForm
+        },
+      },
     },
   })
   return { tools, hooks, agents, commands, messages, directory }
 }
 
 async function host(fx, options, models) {
-  const world = { models, sessions: {}, moveFails: false, stickToHome: false, asks: [], askDenied: false, defaultAgent: undefined }
+  const world = { models, sessions: {}, moveFails: false, stickToHome: false, asks: [], askDenied: false, defaultAgent: undefined, formAnswer: undefined, formCancel: false, lastForm: undefined }
   const at = await boot(fx.home, options, world)
   const call = (name) => async (input) => {
     const tool = at.tools[name]

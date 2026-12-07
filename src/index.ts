@@ -1,9 +1,10 @@
 import { Plugin } from "@opencode/plugin"
 import { readFile } from "node:fs/promises"
+import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
 import { indexTool } from "./areas.ts"
 import { PACKAGE, resolveConfig } from "./config.ts"
-import { formatInit, initAt, initCommand, initHome } from "./init.ts"
+import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, sizeTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real } from "./state.ts"
@@ -93,6 +94,28 @@ export default Plugin.define({
           await ctx.agent.transform((agent) => {
             agent.default("chief")
           })
+        }, async (sessionID): Promise<ScopeChoice> => {
+          const created = await ctx.session.form.create({
+            sessionID,
+            title: SCOPE_FORM.title,
+            fields: [SCOPE_FORM.field],
+          })
+          for (;;) {
+            const detail = await ctx.session.form.get({ sessionID, formID: created.id })
+            switch (detail.state.status) {
+              case "answered":
+                return scopeOf(detail.state.answer.scope)
+              case "cancelled":
+                return "cancel"
+              case "pending":
+                break
+              default: {
+                const never: never = detail.state.status
+                throw new Error(never)
+              }
+            }
+            await setTimeout(200)
+          }
         }, cfg))
       })
 
