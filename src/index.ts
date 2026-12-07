@@ -1,12 +1,13 @@
 import { Plugin } from "@opencode/plugin"
 import { readFile } from "node:fs/promises"
+import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
 import { indexTool } from "./areas.ts"
 import { PACKAGE, resolveConfig } from "./config.ts"
-import { formatInit, initCommand, initHome } from "./init.ts"
-import { makeRouter, REF, type Job } from "./routing.ts"
+import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
+import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, sizeTool } from "./sizing.ts"
-import { exists, findHome, openStore, real } from "./state.ts"
+import { exists, findHome, fromHome, openStore, real } from "./state.ts"
 import { statusTool } from "./status.ts"
 import { titleFromBrief, upsertTask } from "./tasks.ts"
 import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
@@ -51,6 +52,16 @@ export default Plugin.define({
     const pending = new Map<string, Job>()
     const jobs = new Map<string, Job | undefined>()
     const activity = cfg.narrate ? new Map<string, string[]>() : undefined
+    let modelNotes: string[] = []
+    if (atHome) {
+      try {
+        modelNotes = modelWarnings(cfg, (await ctx.model.list()).data)
+      } catch (error) {
+        modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so tier names were not checked.`]
+      }
+      for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
+      if (store && modelNotes.length) await store.record({ event: "models", warnings: modelNotes })
+    }
 
     if (cfg.agents)
       await ctx.agent.transform((editor) => {
@@ -73,6 +84,41 @@ export default Plugin.define({
       return jobs.get(sessionID)
     }
 
+    // /chief-init is registered in the home repo and in a sub-repo. It writes AGENTS.md and default_agent
+    // in the directory this instance is running in, and builds the home skeleton when that home is known.
+    if (cfg.init)
+      await ctx.command.transform((editor) => {
+        editor.add(initCommand(here, store, async (sessionID, text) => {
+          await ctx.session.synthetic({ sessionID, text })
+        }, async () => {
+          await ctx.agent.transform((agent) => {
+            agent.default("chief")
+          })
+        }, async (sessionID): Promise<ScopeChoice> => {
+          const created = await ctx.session.form.create({
+            sessionID,
+            title: SCOPE_FORM.title,
+            fields: [SCOPE_FORM.field],
+          })
+          for (;;) {
+            const detail = await ctx.session.form.get({ sessionID, formID: created.id })
+            switch (detail.state.status) {
+              case "answered":
+                return scopeOf(detail.state.answer.scope)
+              case "cancelled":
+                return "cancel"
+              case "pending":
+                break
+              default: {
+                const never: never = detail.state.status
+                throw new Error(never)
+              }
+            }
+            await setTimeout(200)
+          }
+        }, cfg))
+      })
+
     if (store && atHome) {
       await ctx.tool.transform((editor) => {
         const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
@@ -85,13 +131,6 @@ export default Plugin.define({
         if (cfg.status) add(statusTool(cfg, store))
         if (cfg.areas) add(indexTool(cfg, store))
       })
-
-      if (cfg.init)
-        await ctx.command.transform((editor) => {
-          editor.add(initCommand(store, async (sessionID, text) => {
-            await ctx.session.synthetic({ sessionID, text })
-          }, cfg))
-        })
 
       // A new child's first prompt carries the reference the router put there. This runs before the child's first
       // model request, so a child moved here starts with its worktree's AGENTS.md and skills.
@@ -115,8 +154,8 @@ export default Plugin.define({
             error
               ? `Could not move ${job.task} into ${job.worktree}: ${error}`
               : job.worktree
-                ? `Moved ${job.task} (${job.label}) into ${dir}.`
-                : `Started ${job.task} (${job.label}) in ${dir}.`,
+                ? `Bound ${job.task} to ${fromHome(store.home, job.worktree)}.`
+                : `Started ${job.task} (${job.label}) in ${fromHome(store.home, dir)}.`,
           )
           activity.set(job.call, lines)
         }
@@ -131,7 +170,7 @@ export default Plugin.define({
       })
     }
 
-    const route = store && atHome ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity) : undefined
+    const route = store && atHome ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity, modelNotes) : undefined
 
     await ctx.tool.hook("execute.before", async (event) => {
       if (event.tool === "shell" && PUSH.test(String((event.input as { command?: unknown }).command ?? ""))) {
@@ -180,14 +219,23 @@ export default Plugin.define({
         const job = await jobOf(event.sessionID)
         if (!job) return
         const report = job.report ? await exists(job.report) : undefined
-        await store.record({
-          event: "ran", child: event.sessionID, task: job.task, label: job.label, dir: here,
-          worktree: job.worktree, mismatch: job.worktree ? job.worktree !== here : undefined,
-          report,
-        })
+        const child = (await store.log()).reverse().find((entry) => entry.event === "child" && entry.child === event.sessionID)
+        // The home instance's directory stays the home repo after a successful move. Recording that as
+        // the run directory made every [impl] and [review] look like a mismatch.
+        const elsewhere = Boolean(atHome && job.worktree && here !== job.worktree && !child?.error)
+        const mismatch = job.worktree ? here !== job.worktree : undefined
+        if (!elsewhere) {
+          await store.record({
+            event: "ran", child: event.sessionID, task: job.task, label: job.label, dir: here,
+            worktree: job.worktree, mismatch, report,
+          })
+        }
         if (activity && job.call && activity.has(job.call)) {
+          const warn = !elsewhere && mismatch && job.worktree
+            ? ` Warning: the routing log recorded a mismatch (${fromHome(store.home, here)} is not ${fromHome(store.home, job.worktree)}).`
+            : ""
           activity.get(job.call)!.push(
-            `${job.task} (${job.label}) finished in ${here}.${job.report ? (report ? " Report written." : " No report file.") : ""}`,
+            `${job.task} (${job.label}) finished.${warn}${job.report ? (report ? " Report written." : " No report file.") : ""}`,
           )
         }
         if (cfg.tasks && atHome) {
@@ -206,5 +254,5 @@ export default Plugin.define({
 })
 
 // Re-exported for the stub-host tests that drive init without a slash command.
-export { formatInit, initHome }
+export { formatInit, initAt, initHome }
 export { loadAreas, parsePointerLine, ensureClone } from "./areas.ts"

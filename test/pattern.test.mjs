@@ -62,13 +62,15 @@ test("task_worktree creates a worktree of the sub-repo with git", async () => {
   const expected = path.join(h.home, "repos/app.wt/T-1")
   assert.equal(
     await h.worktree({ task: "T-1", repo: "app" }),
-    `Worktree: ${expected} on branch task/T-1 (created).\nRecorded. Every [impl/*] and [review] for T-1 will run inside it.`,
+    `Worktree: ${expected} on branch task/T-1 (created).\nStarted from origin/main.\nRecorded. Every [impl/*] and [review] for T-1 will run inside it.`,
   )
   assert.equal(git(expected, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1")
   assert.match(git(h.app, "worktree", "list"), /app\.wt\/T-1/)
   assert.match(await h.worktree({ task: "T-1", repo: "app" }), /Already recorded\./)
   const record = JSON.parse(await readFile(h.state("worktrees/T-1.json"), "utf8"))
   assert.deepEqual([record.repo, record.clone, record.path, record.branch, record.created], ["app", h.app, expected, "task/T-1", true])
+  assert.equal(record.base, "origin/main")
+  assert.equal(record.baseCommit, git(h.app, "rev-parse", "origin/main"))
   assert.deepEqual((await h.log()).map((e) => e.event), ["worktree"])
   await h.worktree({ task: "T-2", repo: "app", branch: "feat/two", base: "main" })
   assert.equal(git(path.join(h.home, "repos/app.wt/T-2"), "rev-parse", "--abbrev-ref", "HEAD"), "feat/two")
@@ -125,9 +127,9 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
   const h = await fullHost()
   await h.size({ task: "T-1", paths: [h.invoice, h.tax, h.contract] })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\. Write .*state\/briefs\/T-1\.md first; it needs a "Done when:" line/)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\. Write .*state\/briefs\/T-1\.md first, using .*_template\.md/)
   await h.brief("T-1", "# T-1\nGoal: x\n")
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1/)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /has no "Done when:" line/)
   await h.brief("T-1")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No worktree recorded for T-1, which touches app, contract under .*repos\. Call task_worktree/)
   await assert.rejects(h.delegate("reviewer", "[review] T-1"), /No worktree recorded for T-1/)
@@ -190,7 +192,8 @@ test("the child is moved into its worktree before it starts", async () => {
     tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: sent, result,
   })
   assert.match(result.content, /Chief of staff: Routed \[impl\/low\] T-1 via worker on cheap/)
-  assert.match(result.content, new RegExp(`Chief of staff: Moved T-1 \\(impl/low\\) into ${worktree.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+  assert.match(result.content, /Chief of staff: Bound T-1 to repos\/app\.wt\/T-1/)
+  assert.doesNotMatch(result.content, /mismatch/)
   assert.match(result.content, /No report file\./)
   assert.match(result.content, /\n\ndone$/)
   // A reference is used once: a second prompt carrying it moves nothing.
@@ -237,6 +240,12 @@ test("a child that is not in its worktree can do nothing but move there", async 
   await h.idle(h.at, child)
   const ran = (await h.log()).at(-1)
   assert.deepEqual([ran.event, ran.dir, ran.mismatch], ["ran", h.home, true])
+  const failed = { content: "stuck", metadata: {} }
+  await h.at.hooks["execute.after"]({
+    tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: {}, result: failed,
+  })
+  assert.match(failed.content, /Could not move T-1 into/)
+  assert.match(failed.content, /routing log recorded a mismatch \(the home repo is not repos\/app\.wt\/T-1\)/)
   // The same holds if it moves into some other worktree.
   await h.worktree({ task: "T-9", repo: "app" })
   const other = await h.boot(path.join(h.home, "repos/app.wt/T-9"))
@@ -332,14 +341,125 @@ test("/chief-init creates the home skeleton without overwriting", async () => {
   const h = await fullHost()
   const msg = await h.runCommand("chief-init")
   assert.match(msg.text, /Chief of staff home initialised/)
+  assert.match(msg.text, /Installed locally in this repo/)
+  assert.match(msg.text, /No agent definition files were written/)
+  assert.match(msg.text, /running default agent is now chief/)
+  assert.equal(h.world.lastForm.title, "Install chief of staff locally or globally?")
+  assert.equal(h.world.lastForm.fields[0].default, "local")
+  assert.match(h.world.lastForm.fields[0].description, /Confirm, or leave this as local/)
+  assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
   assert.match(msg.text, /Created:.*state\/briefs\/|state\/tasks\//)
+  assert.equal(h.world.defaultAgent, "chief")
   assert.match(await readFile(path.join(h.home, "AGENTS.md"), "utf8"), /state\/.*wiki\//s)
   assert.match(await readFile(path.join(h.home, "AGENTS.md"), "utf8"), /areas\//)
+  assert.match(await readFile(path.join(h.home, "AGENTS.md"), "utf8"), /default agent is `chief`/)
+  const configured = await readFile(path.join(h.home, "opencode.jsonc"), "utf8")
+  assert.match(configured, /"default_agent": "chief"/)
+  assert.equal(configured.match(/"default_agent"/g).length, 1)
   assert.match(await readFile(path.join(h.home, "areas/billing.md"), "utf8"), /payments-api/)
+  assert.match(await readFile(path.join(h.home, "state/briefs/_template.md"), "utf8"), /^Done when:/m)
   assert.match(await readFile(path.join(h.home, ".gitignore"), "utf8"), /\.opencode\/node_modules\//)
   const again = await h.runCommand("chief-init")
   assert.match(again.text, /Already present:/)
   assert.match(again.text, /Created: \(nothing new\)/)
+  assert.equal((await readFile(path.join(h.home, "opencode.jsonc"), "utf8")).match(/"default_agent"/g).length, 1)
+})
+
+test("/chief-init in a sub-repo sets the default agent and writes AGENTS.md there", async () => {
+  const h = await fullHost()
+  await writeFile(path.join(h.app, "AGENTS.md"), "# App\n\nKeep the invoices rounded.\n")
+  const there = await h.boot(h.app)
+  assert.equal(typeof there.commands["chief-init"].execute, "function")
+  await there.commands["chief-init"].execute({ sessionID: "app" })
+  const msg = there.messages.at(-1)
+  assert.match(msg.text, /running default agent is now chief/)
+  assert.equal(h.world.defaultAgent, "chief")
+  const agents = await readFile(path.join(h.app, "AGENTS.md"), "utf8")
+  assert.match(agents, /Keep the invoices rounded/)
+  assert.equal(agents.split("## Chief of staff\n").length, 2)
+  assert.match(agents, new RegExp(h.home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  assert.match(await readFile(path.join(h.app, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
+  assert.equal(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), "{}\n")
+  await there.commands["chief-init"].execute({ sessionID: "app" })
+  assert.equal((await readFile(path.join(h.app, "AGENTS.md"), "utf8")).split("## Chief of staff\n").length, 2)
+  assert.equal((await readFile(path.join(h.app, "opencode.jsonc"), "utf8")).match(/"default_agent"/g).length, 1)
+
+  const contractDir = path.join(h.home, "repos/contract")
+  const contract = await h.boot(contractDir)
+  await contract.commands["chief-init"].execute({ sessionID: "contract" })
+  const created = await readFile(path.join(contractDir, "AGENTS.md"), "utf8")
+  assert.match(created, /## Chief of staff\n/)
+  assert.match(created, /default agent is chief/)
+  assert.match(await readFile(path.join(contractDir, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
+})
+
+test("a plain confirmation installs chief of staff in this repo", async () => {
+  const h = await fullHost()
+  h.world.formAnswer = { scope: "yes" }
+  const msg = await h.runCommand("chief-init")
+  assert.match(msg.text, /Installed locally/)
+  assert.match(msg.text, /No agent definition files were written/)
+  assert.match(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
+  assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
+  assert.equal(await exists(path.join(h.home, "AGENTS.md")), true)
+})
+
+test("/chief-init installs into the OpenCode user config when asked", async () => {
+  const h = await fullHost()
+  const dir = path.join(h.home, "user-config")
+  const previous = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = dir
+  try {
+    h.world.formAnswer = { scope: "global" }
+    const msg = await h.runCommand("chief-init")
+    const root = path.join(dir, "opencode")
+    assert.match(msg.text, new RegExp(`Installed globally in ${root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+    assert.match(await readFile(path.join(root, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
+    assert.match(await readFile(path.join(root, "AGENTS.md"), "utf8"), /## Chief of staff\n/)
+    assert.match(await readFile(path.join(root, "agents/chief.md"), "utf8"), /mode: primary/)
+    assert.equal(await exists(path.join(root, "agents/scout.md")), true)
+    assert.equal(await exists(path.join(root, "agents/worker.md")), true)
+    assert.equal(await exists(path.join(root, "agents/reviewer.md")), true)
+    assert.equal(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), "{}\n")
+    assert.equal(await exists(path.join(h.home, "AGENTS.md")), false)
+    assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
+    assert.equal(h.world.defaultAgent, "chief")
+  } finally {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = previous
+  }
+})
+
+test("/chief-init writes no agent config when the scope form is cancelled", async () => {
+  const h = await fullHost()
+  h.world.formCancel = true
+  const msg = await h.runCommand("chief-init")
+  assert.match(msg.text, /unwritten/)
+  assert.equal(await exists(path.join(h.home, "AGENTS.md")), false)
+  assert.equal(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), "{}\n")
+  assert.match(await readFile(path.join(h.home, "state/briefs/_template.md"), "utf8"), /^Done when:/m)
+  assert.equal(h.world.defaultAgent, undefined)
+  assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
+})
+
+test("/chief-init prefers an existing .opencode config and leaves a non-JSON config alone", async () => {
+  const nested = await fullHost()
+  await nested.put(".opencode/opencode.jsonc", "{\n  // kept\n  \"model\": \"provider/m\"\n}\n")
+  await nested.runCommand("chief-init")
+  const inner = await readFile(path.join(nested.home, ".opencode/opencode.jsonc"), "utf8")
+  assert.match(inner, /"default_agent": "chief"/)
+  assert.match(inner, /\/\/ kept/)
+  assert.match(inner, /"model": "provider\/m"/)
+  assert.equal(await readFile(path.join(nested.home, "opencode.jsonc"), "utf8"), "{}\n")
+
+  const broken = await fullHost()
+  await broken.put("opencode.jsonc", "not json\n")
+  const msg = await broken.runCommand("chief-init")
+  assert.match(msg.text, /not a JSON object/)
+  assert.match(msg.text, /Chief of staff home initialised/)
+  assert.match(await readFile(path.join(broken.home, "AGENTS.md"), "utf8"), /state\//)
+  assert.equal(await readFile(path.join(broken.home, "opencode.jsonc"), "utf8"), "not json\n")
+  assert.equal(broken.world.defaultAgent, "chief")
 })
 
 test("repo_index lists areas, lists an area, and resolves a repo", async () => {
@@ -405,6 +525,139 @@ test("the built-in worktree tool is refused in the home repo", async () => {
   await h.use(there, "anyone", "opencode_worktree_create", {})
   const off = await fullHost({ worktrees: false })
   await off.use(off.at, "chief", "opencode_worktree_create", {})
+})
+
+async function withOrigin(dir) {
+  await mkdir(dir, { recursive: true })
+  await writeFile(path.join(dir, "README.md"), "x\n")
+  git(dir, "init", "-q", "-b", "main")
+  git(dir, "config", "user.email", "test@example.com")
+  git(dir, "config", "user.name", "Test")
+  git(dir, "add", "-A")
+  git(dir, "commit", "-q", "-m", "initial")
+  const bare = `${dir}.git`
+  git(path.dirname(bare), "init", "--bare", "-q", "-b", "main", path.basename(bare))
+  git(dir, "remote", "add", "origin", bare)
+  git(dir, "push", "-q", "-u", "origin", "HEAD:main")
+  git(dir, "remote", "set-head", "origin", "main")
+  return bare
+}
+
+test("narration names the bound worktree and does not warn when the session directory stays the home repo", async () => {
+  const h = await fullHost()
+  await ready(h)
+  h.world.stickToHome = true
+  const sent = await h.delegate("worker", "[impl/low] T-1 x")
+  const child = await h.start(sent)
+  await h.idle(h.at, child)
+  const result = { content: "done", metadata: {} }
+  await h.at.hooks["execute.after"]({
+    tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: sent, result,
+  })
+  assert.match(result.content, /Bound T-1 to repos\/app\.wt\/T-1/)
+  assert.doesNotMatch(result.content, /Moved |mismatch/)
+  assert.equal((await h.log()).some((entry) => entry.event === "ran" && entry.mismatch === true), false)
+  assert.equal(h.world.sessions[child], path.join(h.home, "repos/app.wt/T-1"))
+})
+
+test("a failed fetch is reported and does not branch from the local checkout", async () => {
+  const h = await fullHost()
+  git(h.app, "remote", "set-url", "origin", path.join(h.home, "remotes", "missing.git"))
+  await assert.rejects(
+    h.worktree({ task: "T-7", repo: "app" }),
+    /Could not fetch origin[\s\S]*not taken from the local checkout/,
+  )
+  assert.equal(await exists(path.join(h.home, "repos/app.wt/T-7")), false)
+})
+
+test("task_status uses the stored base, not a stale local main", async () => {
+  const h = await fullHost()
+  for (let i = 0; i < 4; i++) {
+    await writeFile(path.join(h.app, `extra-${i}.txt`), "x\n")
+    git(h.app, "add", "-A")
+    git(h.app, "commit", "-q", "-m", `extra ${i}`)
+  }
+  git(h.app, "push", "-q", "origin", "main")
+  git(h.app, "reset", "--hard", "HEAD~4")
+  await h.worktree({ task: "T-1", repo: "app" })
+  const worktree = path.join(h.home, "repos/app.wt/T-1")
+  assert.match(await h.status({ task: "T-1" }), /T-1\tqueued\tapp\ttask\/T-1\tclean\tahead=0\tbehind=0/)
+  assert.match(await h.status({ task: "T-1", base: "main" }), /ahead=4/)
+  await writeFile(path.join(worktree, "mine.txt"), "x\n")
+  git(worktree, "add", "-A")
+  git(worktree, "commit", "-q", "-m", "task")
+  assert.match(await h.status({ task: "T-1" }), /ahead=1/)
+})
+
+test("subRepoRoot accepts more than one folder", async () => {
+  const stamp = `side-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const h = await fullHost({ subRepoRoot: ["repos", `../${stamp}`] })
+  const root = path.resolve(h.home, `../${stamp}`)
+  const dir = path.join(root, "svc")
+  try {
+    await withOrigin(dir)
+    const made = path.join(root, "svc.wt/T-1")
+    assert.match(await h.worktree({ task: "T-1", repo: "svc" }), new RegExp(made.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    assert.equal(git(made, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1")
+    const there = await h.boot(made)
+    assert.deepEqual(Object.keys(there.tools), [])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("an area pointer may name a clone outside the sub-repo root", async () => {
+  const h = await fullHost()
+  const dir = path.join(path.dirname(h.home), `kanzi-${path.basename(h.home)}`)
+  try {
+    const bare = await withOrigin(dir)
+    await h.put("AGENTS.md", "# Home\n\n- billing — see areas/billing.md\n")
+    await h.put("areas/billing.md", `- kanzi — Side by side — ${dir} — ${bare}\n`)
+    const made = path.join(h.home, "repos", `${path.basename(dir)}.wt`, "T-1")
+    assert.match(await h.worktree({ task: "T-1", repo: "kanzi" }), /Started from origin\/main/)
+    assert.equal(git(made, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1")
+    assert.equal(await exists(dir), true)
+    assert.equal(path.dirname(dir), path.dirname(h.home))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+    await rm(`${dir}.git`, { recursive: true, force: true })
+  }
+})
+
+test("branchTemplate sets the worktree branch", async () => {
+  const h = await fullHost({ branchTemplate: "feat/{wi}-{task}" })
+  await h.worktree({ task: "T-12", repo: "app" })
+  assert.equal(git(path.join(h.home, "repos/app.wt/T-12"), "rev-parse", "--abbrev-ref", "HEAD"), "feat/12-T-12")
+  await h.worktree({ task: "T-13", repo: "app", branch: "hotfix/by-hand" })
+  assert.equal(git(path.join(h.home, "repos/app.wt/T-13"), "rev-parse", "--abbrev-ref", "HEAD"), "hotfix/by-hand")
+})
+
+test("pointerFormat reads existing area lines without a rewrite", async () => {
+  const piped = await fullHost({ pointerFormat: "{name} | {path} | {clone}" })
+  await piped.put("areas/billing.md", "app | repos/app | file:///tmp/app.git\n")
+  const one = await piped.index({ repo: "app" })
+  assert.match(one, /name: app/)
+  assert.match(one, /path: repos\/app/)
+  assert.match(one, /clone: file:\/\/\/tmp\/app.git/)
+  const loose = await fullHost({ pointerFormat: "loose" })
+  await loose.put("areas/billing.md", "- app repos/app file:///tmp/app.git\n")
+  assert.match(await loose.index({ repo: "app" }), /clone: file:\/\/\/tmp\/app.git/)
+  await loose.put("areas/other.md", "contract: repos/contract https://example.com/contract.git\n")
+  assert.match(await loose.index({ repo: "contract" }), /path: repos\/contract/)
+})
+
+test("/chief-init leaves an existing wiki and existing area files alone", async () => {
+  const h = await fullHost({ wikiPath: "docs/wiki" })
+  await rm(path.join(h.home, "wiki"), { recursive: true, force: true })
+  await h.put("docs/wiki/index.md", "# Existing wiki\n")
+  await h.put("areas/platform.md", "- app — Application — repos/app — file:///tmp/app.git\n")
+  const msg = await h.runCommand("chief-init")
+  assert.match(msg.text, /Already present:/)
+  assert.match(await readFile(path.join(h.home, "state/briefs/_template.md"), "utf8"), /^Done when:/m)
+  assert.equal(await exists(path.join(h.home, "wiki")), false)
+  assert.equal(await exists(path.join(h.home, "areas/billing.md")), false)
+  assert.match(await readFile(path.join(h.home, "docs/wiki/index.md"), "utf8"), /Existing wiki/)
+  assert.equal(h.agents.chief.permissions.some((rule) => rule.resource === "docs/wiki/**" && rule.effect === "allow"), true)
 })
 
 test("with worktrees off nothing is moved, and briefs still apply", async () => {

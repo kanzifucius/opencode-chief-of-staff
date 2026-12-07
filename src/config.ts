@@ -24,7 +24,7 @@ export const DEFAULTS = {
   tasks: true,
   // task_status: refresh each task's status from git (and from its report).
   status: true,
-  // /chief-init: create state/, wiki/, repos/ gitignore entries and AGENTS.md pointers.
+  // /chief-init: create state/, wiki/ and repos/ gitignore entries, then ask whether default_agent and AGENTS.md are local or global.
   init: true,
   // Area files and repo pointers (progressive disclosure). Powers repo_index and clone-if-missing.
   areas: true,
@@ -81,18 +81,29 @@ export const DEFAULTS = {
   lowMaxFiles: 2,
 
   // Where the sub-repo clones and their worktrees live, relative to the home repo (or absolute).
-  subRepoRoot: "repos",
-  // Where task_worktree puts a new worktree, relative to subRepoRoot, and the branch it creates.
+  // A list allows more than one folder, for example ["repos", "../kanzi"].
+  subRepoRoot: "repos" as string | string[],
+  // Where task_worktree puts a new worktree, relative to the root that holds the clone.
   worktreePath: "{repo}.wt/{task}",
+  // Branch made for a new worktree when branchTemplate is empty. {task} is the task id.
   branch: "task/{task}",
-  // The home repo. Leave empty to detect it: the directory above subRepoRoot that holds the OpenCode config.
+  // Branch pattern when set, for example "feat/{wi}-{task}". {task} is the task id, {wi} its trailing number, {repo} the clone name.
+  // An empty string keeps `branch`. A branch passed to task_worktree still wins.
+  branchTemplate: "",
+  // The home repo. Leave empty to detect it: the directory above a sub-repo root that holds the OpenCode config.
   home: "",
+  // Long-lived notes. /chief-init uses this path and does not create wiki/ when it already exists.
+  wikiPath: "wiki",
   // The reply cap written into each child's prompt.
   replyLines: 10,
-  // Branch each worktree is compared to by task_status.
+  // Fallback branch task_status compares with when a task record has no stored base.
   statusBase: "main",
   // Directory of area files relative to the home repo (each file holds repo pointer lines).
   areaRoot: "areas",
+  // How to read a repo pointer line. Empty uses the dash form (name — what it is — path — clone URL — hint).
+  // "loose" also accepts "name path url", "name: path url" and table rows.
+  // A template such as "{name} | {path} | {clone}" reads that shape, so existing area files need no rewrite.
+  pointerFormat: "" as string | string[],
 }
 export type Config = typeof DEFAULTS
 
@@ -108,4 +119,19 @@ export function resolveConfig(options: Record<string, unknown> | undefined): Con
   delete (given as { denyPush?: boolean }).denyPush
   delete (given as { askPush?: boolean }).askPush
   return { ...DEFAULTS, ...given, tiers: { ...DEFAULTS.tiers, ...given.tiers } }
+}
+
+// Every folder that may hold clones. A single string stays one entry.
+export function repoRoots(cfg: Config): string[] {
+  const value = cfg.subRepoRoot
+  const list = Array.isArray(value) ? value : [value]
+  return [...new Set(list.map((root) => root.trim()).filter(Boolean))]
+}
+
+// The branch task_worktree creates, unless the caller passes one.
+// {wi} is the trailing number in the task id (T-12 -> 12), or the whole id when it has none.
+export function branchName(cfg: Config, task: string, repo = "") {
+  const template = cfg.branchTemplate.trim() || cfg.branch
+  const wi = /(?:^|[^0-9])(\d+)$/.exec(task)?.[1] ?? task
+  return template.replaceAll("{task}", task).replaceAll("{wi}", wi).replaceAll("{repo}", repo)
 }

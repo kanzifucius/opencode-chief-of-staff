@@ -70,10 +70,10 @@ Done when: the exact commands that must pass.
 Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
 \`\`\`
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`state/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim.`)
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`state/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief with no line that starts with \`Done when:\` is refused. \`/chief-init\` writes the pattern to \`state/briefs/_template.md\`.`)
   sections.push(`## State
 
-What must outlast this session goes in files: \`state/\` for work in flight, \`wiki/\` for what should outlast the task. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
+What must outlast this session goes in files: \`state/\` for work in flight, \`${cfg.wikiPath}/\` for what should outlast the task. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
   return sections.join("\n\n")
 }
 
@@ -125,7 +125,7 @@ export function agentSpecs(cfg: Config): AgentSpec[] {
       permissions: [
         deny("edit", "*"),
         allow("edit", "state/**"),
-        allow("edit", "wiki/**"),
+        allow("edit", `${cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")}/**`),
         deny("subagent", "*"),
         allow("subagent", "scout"),
         allow("subagent", "worker"),

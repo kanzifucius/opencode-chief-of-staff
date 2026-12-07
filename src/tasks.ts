@@ -122,12 +122,15 @@ export type GitFacts = {
   head: string | undefined
 }
 
-export async function factsFor(store: Store, record: Worktree, base = "main"): Promise<GitFacts> {
+// `override` is an explicit task_status base. Otherwise compare with the commit the task started from.
+export async function factsFor(store: Store, record: Worktree, override?: string, fallback = "main"): Promise<GitFacts> {
+  const stored = !override && (record.baseCommit || record.base)
+  const chosen = override || record.baseCommit || record.base || fallback
   const present = await exists(path.join(record.path, ".git"))
   if (!present) {
     return {
       task: record.task, repo: record.repo, worktree: record.path, branch: record.branch,
-      exists: false, dirty: false, ahead: 0, behind: 0, base, lastCommitAgeHours: undefined, head: undefined,
+      exists: false, dirty: false, ahead: 0, behind: 0, base: chosen, lastCommitAgeHours: undefined, head: undefined,
     }
   }
   const dirty = Boolean(await git(record.path, "status", "--porcelain").catch(() => "x"))
@@ -135,7 +138,10 @@ export async function factsFor(store: Store, record: Worktree, base = "main"): P
   const branch = await git(record.path, "symbolic-ref", "--short", "-q", "HEAD").catch(() => record.branch)
   let ahead = 0
   let behind = 0
-  const baseRef = await git(record.clone, "rev-parse", "--verify", `refs/heads/${base}`).then(() => base, () => "HEAD")
+  // A stored commit is used as itself. A branch name such as main is the local branch, which may be stale.
+  const baseRef = stored
+    ? chosen
+    : await git(record.clone, "rev-parse", "--verify", `refs/heads/${chosen}`).then(() => chosen, () => chosen)
   const counts = await git(record.path, "rev-list", "--left-right", "--count", `${baseRef}...HEAD`).catch(() => "0\t0")
   const [behindText, aheadText] = counts.split(/\s+/)
   behind = Number(behindText) || 0

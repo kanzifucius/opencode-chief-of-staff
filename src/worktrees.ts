@@ -1,8 +1,8 @@
-import { mkdir } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { ensureClone } from "./areas.ts"
-import type { Config } from "./config.ts"
-import { exists, git, inside, isTaskId, real, type Store } from "./state.ts"
+import { ensureClone, loadAreas } from "./areas.ts"
+import { branchName, repoRoots, type Config } from "./config.ts"
+import { covers, exists, git, inside, isTaskId, real, type Store } from "./state.ts"
 import { titleFromBrief, upsertTask } from "./tasks.ts"
 
 export type Worktree = {
@@ -12,40 +12,124 @@ export type Worktree = {
   clone: string
   path: string
   branch: string
+  // The ref the branch started from (origin/<default> after fetch, or the caller's base) and that commit.
+  // task_status compares against baseCommit so a stale local main does not count as ahead.
+  base?: string
+  baseCommit?: string
   // True if task_worktree made it; false if it adopted one that existed.
   created: boolean
   at: string
 }
 type Request = { task: string; repo: string; base?: string; branch?: string; path?: string }
 
-export const subRepoRoot = (cfg: Config, home: string) => real(path.resolve(home, cfg.subRepoRoot))
+export async function containerRoots(cfg: Config, home: string) {
+  const roots = await Promise.all(repoRoots(cfg).map((root) => real(path.resolve(home, root))))
+  return roots.length ? roots : [await real(path.resolve(home, "repos"))]
+}
+
 const topLevel = async (dir: string) => real(await git(dir, "rev-parse", "--show-toplevel"))
 // The first entry of `git worktree list` is the main checkout.
 const mainCheckout = async (dir: string) =>
   real((await git(dir, "worktree", "list", "--porcelain")).split("\n")[0].replace(/^worktree /, ""))
 
+// Fetch failed. Say so and stop: branching from the local checkout would hide a stale base.
+function fetchFailure(clone: string, detail: string) {
+  const auth = /authenticat|credential|log.?in|unauthor|forbidden|401|403|terminal prompts disabled|could not read username|tf401/i.test(detail)
+  const remote = /no such remote|does not appear to be a git repository|unable to access/i.test(detail)
+  const parts = [
+    `Could not fetch origin in ${clone}, so the worktree was not created.`,
+    `The branch was not taken from the local checkout, which may be stale.`,
+    `Git said: ${detail}`,
+  ]
+  if (auth)
+    parts.push("git fetch needs a sign-in for this origin (Azure DevOps and other private remotes do). Sign in, then call task_worktree again.")
+  else if (remote)
+    parts.push("Check that this clone has an origin remote, or pass base to name the commit to branch from.")
+  return parts.join(" ")
+}
+
+async function originDefault(clone: string) {
+  const symbolic = await git(clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").catch(() => "")
+  if (symbolic) return symbolic
+  for (const name of ["main", "master"]) {
+    const ok = await git(clone, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`).then(() => true, () => false)
+    if (ok) return `origin/${name}`
+  }
+  throw new Error(`Fetched origin in ${clone}, but its default branch is not origin/HEAD, origin/main or origin/master. Pass base to name the start point.`)
+}
+
+// The commit a new branch starts from. With no base, fetch origin first and use its default branch.
+async function startPoint(clone: string, explicit?: string) {
+  if (explicit) {
+    const sha = await git(clone, "rev-parse", "--verify", `${explicit}^{commit}`)
+    return { ref: explicit, sha }
+  }
+  try {
+    await git(clone, "fetch", "origin")
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(fetchFailure(clone, detail))
+  }
+  const ref = await originDefault(clone)
+  const sha = await git(clone, "rev-parse", "--verify", `${ref}^{commit}`)
+  return { ref, sha }
+}
+
+// Prefer the root that already holds the clone. An outside clone (an area path, or another root)
+// gets its worktree beside it when that folder is a configured root, and under the home repo's
+// first root otherwise, so the session can still find the home repo.
+function placeFor(home: string, containers: string[], clone: string) {
+  const holding = containers.find((root) => covers(root, clone) && root !== clone)
+  if (holding) return holding
+  const inHome = containers.find((root) => covers(home, root))
+  if (inHome && !covers(inHome, clone)) return inHome
+  return path.dirname(clone)
+}
+
+async function markHome(worktree: string, home: string) {
+  if (covers(home, worktree)) return
+  const gitdir = await git(worktree, "rev-parse", "--absolute-git-dir").catch(() => "")
+  if (gitdir) await writeFile(path.join(gitdir, "chief-home"), `${home}\n`)
+}
+
 // Creates the task's worktree with `git worktree add`, or adopts an existing one, and records it.
 export async function bind(cfg: Config, store: Store, input: Request) {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
-  const root = await subRepoRoot(cfg, store.home)
+  const containers = await containerRoots(cfg, store.home)
+  const root = containers[0]
   let cloned = false
+  let fromPointer = false
   let given = path.resolve(root, input.repo)
   if (cfg.areas) {
     const ensured = await ensureClone(cfg, store, input.repo)
     cloned = ensured.cloned
+    fromPointer = ensured.pointer !== undefined && ensured.pointer !== null
     given = ensured.path
+  } else {
+    for (const candidate of containers) {
+      const at = path.resolve(candidate, input.repo)
+      if (await exists(at)) {
+        given = at
+        break
+      }
+    }
   }
-  if (!(await exists(given))) throw new Error(`No sub-repo at ${given}. Clone it under ${root} first.`)
+  if (!(await exists(given))) throw new Error(`No sub-repo at ${given}. Clone it under ${containers.join(" or ")} first.`)
   const top = await topLevel(given).catch(() => undefined)
-  if (!top || !inside(root, top)) throw new Error(`${given} is not a git repository of its own under ${root}.`)
+  // A folder named in an area pointer is allowed even when it sits outside subRepoRoot.
+  if (!top || (!containers.some((item) => covers(item, top)) && !fromPointer))
+    throw new Error(`${given} is not a git repository of its own under ${containers.join(" or ")}.`)
   const clone = await mainCheckout(top)
   const repo = path.basename(clone)
-  const branch = input.branch ?? cfg.branch.replace("{task}", input.task)
+  const branch = input.branch ?? branchName(cfg, input.task, repo)
+  const place = placeFor(store.home, containers, clone)
   const wanted = input.path
     ? path.resolve(store.home, input.path)
-    : path.resolve(root, cfg.worktreePath.replace("{repo}", repo).replace("{task}", input.task))
+    : path.resolve(place, cfg.worktreePath.replace("{repo}", repo).replace("{task}", input.task))
   const target = (await exists(wanted)) ? await real(wanted) : wanted
-  if (!inside(root, target)) throw new Error(`${target} is outside the sub-repo root ${root}.`)
+  const beside = covers(path.dirname(clone), target)
+  if (!containers.some((item) => covers(item, target)) && !beside)
+    throw new Error(`${target} is outside the sub-repo root (${containers.join(", ")}).`)
 
   const records = await store.all<Worktree>("worktrees")
   const before = records.find((r) => r.task === input.task)
@@ -55,26 +139,36 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     throw new Error(`${input.task} already has the worktree ${before.path}. Call task_worktree_remove first to change it.`)
 
   let created = before?.created ?? false
+  let base = before?.base
+  let baseCommit = before?.baseCommit
   if (await exists(target)) {
     const own = await topLevel(target).catch(() => undefined)
     if (own !== target) throw new Error(`${target} exists but is not the top of a git worktree.`)
     if ((await mainCheckout(target)) !== clone) throw new Error(`${target} is not a worktree of ${clone}.`)
   } else {
+    // Fetch before creating the branch. A passed base skips the fetch and names the start commit.
+    const start = await startPoint(clone, input.base)
     await mkdir(path.dirname(target), { recursive: true })
     const has = await git(clone, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).then(() => true, () => false)
     if (has) await git(clone, "worktree", "add", target, branch)
-    else await git(clone, "worktree", "add", "-b", branch, target, input.base ?? "HEAD")
+    else await git(clone, "worktree", "add", "-b", branch, target, start.ref)
+    base = start.ref
+    baseCommit = start.sha
     created = true
   }
   const at = await real(target)
   const head = await git(at, "symbolic-ref", "--short", "-q", "HEAD").catch(() => "")
   if (!head) throw new Error(`${at} has a detached HEAD. Put it on a branch first: git -C ${at} switch -c ${branch}`)
+  await markHome(at, store.home)
 
-  const worktree: Worktree = { task: input.task, repo, clone, path: at, branch: head, created, at: new Date().toISOString() }
+  const worktree: Worktree = {
+    task: input.task, repo, clone, path: at, branch: head, created, at: new Date().toISOString(),
+    ...(base && baseCommit ? { base, baseCommit } : {}),
+  }
   const same = before !== undefined && before.path === at && before.branch === head
   if (!same) {
     await store.save("worktrees", input.task, worktree)
-    await store.record({ event: "worktree", task: input.task, repo, path: at, branch: head, created, cloned })
+    await store.record({ event: "worktree", task: input.task, repo, path: at, branch: head, created, cloned, base, baseCommit })
   }
   return { worktree, same, cloned }
 }
@@ -104,18 +198,30 @@ export async function unbind(store: Store, task: string) {
 // The worktree an [impl/*] or [review] for this task must run in. `touched` is every file in the task's size
 // and complexity records, `changed` the files it expects to edit. Undefined means the task stays in the home repo.
 export async function worktreeFor(cfg: Config, store: Store, task: string, touched: string[], changed: string[]) {
-  const root = await subRepoRoot(cfg, store.home)
+  const roots = await containerRoots(cfg, store.home)
+  const pointers = cfg.areas ? (await loadAreas(cfg, store.home)).all : []
+  const pointerDirs = await Promise.all(pointers.map(async (pointer) => ({
+    name: pointer.name,
+    dir: await real(path.isAbsolute(pointer.path) ? pointer.path : path.resolve(store.home, pointer.path)),
+  })))
+  const inScope = (file: string) =>
+    roots.some((item) => inside(item, file)) || pointerDirs.some((pointer) => inside(pointer.dir, file))
+  const repoOf = (file: string) => {
+    const holder = roots.find((item) => inside(item, file))
+    if (holder) return path.relative(holder, file).split(path.sep)[0]
+    return pointerDirs.find((pointer) => inside(pointer.dir, file))?.name
+  }
   const record = await store.load<Worktree>("worktrees", task)
   if (!record) {
-    const repos = [...new Set(touched.filter((p) => inside(root, p)).map((p) => path.relative(root, p).split(path.sep)[0]))]
+    const repos = [...new Set(touched.map(repoOf).filter((name): name is string => Boolean(name)))]
     if (touched.length > 0 && repos.length === 0) return undefined
     throw new Error(
-      `No worktree recorded for ${task}${repos.length ? `, which touches ${repos.join(", ")} under ${root}` : ""}. Call task_worktree with the task id and the sub-repo, then delegate again.`,
+      `No worktree recorded for ${task}${repos.length ? `, which touches ${repos.join(", ")} under ${roots.join(" or ")}` : ""}. Call task_worktree with the task id and the sub-repo, then delegate again.`,
     )
   }
   if (!(await exists(path.join(record.path, ".git"))))
     throw new Error(`The worktree recorded for ${task} (${record.path}) no longer exists. Call task_worktree_remove, then task_worktree.`)
-  const foreign = changed.filter((p) => inside(root, p) && !inside(record.clone, p) && !inside(record.path, p))
+  const foreign = changed.filter((file) => inScope(file) && !inside(record.clone, file) && !inside(record.path, file))
   if (foreign.length)
     throw new Error(
       `${task} changes files outside its worktree's repository (${record.repo}): ${foreign.join(", ")}. One task per repository: split it, with a task id and a worktree for each part.`,
@@ -137,9 +243,9 @@ export function worktreeTool(cfg: Config, store: Store) {
       type: "object",
       properties: {
         task: taskId,
-        repo: { type: "string", description: `Name of the sub-repo's clone under ${cfg.subRepoRoot}/, for example payments-api` },
-        base: { type: "string", description: "Commit or branch the new branch starts from. Defaults to the clone's HEAD." },
-        branch: { type: "string", description: `Branch name. Defaults to ${cfg.branch.replace("{task}", "<task>")}.` },
+        repo: { type: "string", description: `Name of the sub-repo's clone under ${repoRoots(cfg).join(" or ")}/, or the name in an area pointer. For example payments-api` },
+        base: { type: "string", description: "Commit or branch the new branch starts from. Leave out to fetch origin and branch from its default branch. Passing base skips the fetch." },
+        branch: { type: "string", description: `Branch name. Defaults to ${(cfg.branchTemplate.trim() || cfg.branch).replaceAll("{task}", "<task>").replaceAll("{wi}", "<work item>").replaceAll("{repo}", "<repo>")}.` },
         path: { type: "string", description: "An existing worktree to adopt, or where to create the new one. Leave out for the default place." },
       },
       required: ["task", "repo"],
@@ -161,8 +267,9 @@ export function worktreeTool(cfg: Config, store: Store) {
         ? ""
         : "\nThis worktree is outside the home repo: agents and skills defined only in the home repo are not found from there."
       const clonedNote = cloned ? `\nCloned ${worktree.repo} from its area pointer into ${worktree.clone}.` : ""
+      const started = !same && worktree.created && worktree.base ? `\nStarted from ${worktree.base}.` : ""
       return {
-        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${outside}`,
+        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).${started}\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${outside}`,
       }
     },
   }

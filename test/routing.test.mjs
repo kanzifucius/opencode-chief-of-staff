@@ -202,6 +202,20 @@ test("narration names the route on the subagent result and the tool title while 
   assert.equal(quiet.at.hooks["execute.after"], undefined)
 })
 
+test("startup warns about a tier model that is missing or mistyped", async () => {
+  const h = await host({ tiers: { cheap: [`${PROVIDER}/tier-cheep`, `${PROVIDER}/tier-cheap`] } })
+  const entry = (await h.log()).find((event) => event.event === "models")
+  assert.ok(entry)
+  assert.match(entry.warnings.join("\n"), /tier-cheep/)
+  assert.match(entry.warnings.join("\n"), /not in the model list/)
+  assert.match(entry.warnings.join("\n"), /Did you mean .*tier-cheap/)
+  const ok = await host()
+  const quiet = await readFile(path.join(ok.home, "state/routing.jsonl"), "utf8").catch(() => "")
+  assert.equal(quiet.includes('"event":"models"'), false)
+  const variant = await host({ tiers: { strong: [`${PROVIDER}/tier-strong#hight`] } })
+  assert.match((await variant.log()).find((event) => event.event === "models").warnings.join("\n"), /no variant "hight"/)
+})
+
 test("by default a task rated low still needs a size record", async () => {
   const h = await host()
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
