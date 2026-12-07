@@ -24,7 +24,7 @@ export const DEFAULTS = {
   tasks: true,
   // task_status: refresh each task's status from git (and from its report).
   status: true,
-  // /chief-init: create state/, wiki/ and repos/ gitignore entries, then ask whether default_agent and AGENTS.md are local or global.
+  // /chief-init: create state/, wiki/ and repos/ gitignore entries, then ask whether default_agent, AGENTS.md and the agent files are local or global.
   init: true,
   // Area files and repo pointers (progressive disclosure). Powers repo_index and clone-if-missing.
   areas: true,

@@ -13,13 +13,13 @@ export const SCOPE_FORM = {
     type: "string" as const,
     title: "Where should default_agent and AGENTS.md be written?",
     description:
-      "Local writes them in this repo and does not write agent definition files. Global writes them in your OpenCode user config, and writes agent definitions there so chief exists in every project. Confirm, or leave this as local, to write only in this repo.",
+      "Local writes them in this repo, including .opencode/agents/chief.md, scout.md, worker.md and reviewer.md. Global writes them in your OpenCode user config, including agents/ there. Confirm, or leave this as local, to write only in this repo.",
     default: "local",
     options: [
       {
         value: "local",
         label: "This repo",
-        description: "This repo's opencode.jsonc and AGENTS.md. The plugin registers the agents when it loads.",
+        description: "This repo's opencode.jsonc, AGENTS.md, and .opencode/agents/chief.md, scout.md, worker.md and reviewer.md.",
       },
       {
         value: "global",
@@ -94,13 +94,10 @@ const DEFAULT_CONFIG = `{
 }
 `
 
-// Sets "default_agent" to chief without dropping comments or other keys. A file that is not an object is left alone.
+// Adds "default_agent": "chief" when the key is absent. An existing value is left as it is, so a later
+// /chief-init does not replace an agent the repo already names. A file that is not an object is left alone.
 function withDefaultAgent(text: string): { text: string; changed: boolean; unusable: boolean } {
-  const current = text.match(/"default_agent"\s*:\s*"((?:\\.|[^"\\])*)"/)
-  if (current) {
-    if (current[1] === "chief") return { text, changed: false, unusable: false }
-    return { text: text.replace(current[0], `"default_agent": "chief"`), changed: true, unusable: false }
-  }
+  if (/"default_agent"\s*:/.test(text)) return { text, changed: false, unusable: false }
   const brace = text.indexOf("{")
   if (brace < 0) return { text, changed: false, unusable: true }
   return { text: `${text.slice(0, brace + 1)}\n  "default_agent": "chief",${text.slice(brace + 1)}`, changed: true, unusable: false }
@@ -269,7 +266,8 @@ async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRo
     }
     const text = await readFile(file, "utf8")
     let changed = false
-    if (!text.includes("state/") || (!text.includes(`${wikiPath}/`) && !text.includes("wiki/"))) {
+    // The Chief of staff section is created once. A later run does not rewrite it or append a second copy.
+    if (!text.includes("## Chief of staff")) {
       await appendFile(file, `\n${pointers}\n`)
       changed = true
       result.notes.push(`Appended the state/ and ${wikiPath}/ pointers to AGENTS.md.`)
@@ -310,9 +308,8 @@ async function ensureLocalAgents(dir: string, home: string | undefined, label: s
   }
 }
 
-// Required only for a global install: the user config has no in-memory plugin registration of its own.
-async function writeAgentDefinitions(dir: string, cfg: Config, result: InitResult) {
-  const folder = path.join(dir, "agents")
+// chief.md, scout.md, worker.md and reviewer.md. An existing file is left as it is.
+async function writeAgentDefinitions(folder: string, cfg: Config, result: InitResult) {
   await mkdir(folder, { recursive: true })
   for (const spec of agentSpecs(cfg)) {
     const file = path.join(folder, `${spec.id}.md`)
@@ -359,20 +356,26 @@ export async function initAt(
     case "cancel":
       result.notes.push("Left default_agent and AGENTS.md unwritten. Confirm the form to install them in this repo, or choose the OpenCode user config.")
       break
-    case "local":
+    case "local": {
+      const agentsDir = path.join(here, ".opencode", "agents")
       if (home && home === here) await writeHomeAgents(here, cfg, ready.sampleArea, result)
       else await ensureLocalAgents(here, home, home ? shown(home, path.join(here, "AGENTS.md")) : "AGENTS.md", result)
       await setDefaultAgentFile(here, home, result)
-      result.notes.push("Installed locally in this repo. No agent definition files were written.")
+      if (cfg) await writeAgentDefinitions(agentsDir, cfg, result)
+      else result.notes.push(`Could not write agent definitions in ${agentsDir}: the plugin config was missing.`)
+      const where = home ? shown(home, agentsDir) : agentsDir
+      result.notes.push(`Installed locally in this repo. default_agent and AGENTS.md are in this repo, and agent definitions are in ${where}.`)
       await activate(setDefault, result)
       break
+    }
     case "global": {
       const dir = userConfigDir()
+      const agentsDir = path.join(dir, "agents")
       await ensureLocalAgents(dir, home, path.join(dir, "AGENTS.md"), result)
       await setDefaultAgentFile(dir, home, result, ["opencode.jsonc", "opencode.json"])
-      if (cfg) await writeAgentDefinitions(dir, cfg, result)
-      else result.notes.push(`Could not write agent definitions in ${path.join(dir, "agents")}: the plugin config was missing.`)
-      result.notes.push(`Installed globally in ${dir}. default_agent and AGENTS.md are in that directory, and agent definitions are in ${path.join(dir, "agents")}.`)
+      if (cfg) await writeAgentDefinitions(agentsDir, cfg, result)
+      else result.notes.push(`Could not write agent definitions in ${agentsDir}: the plugin config was missing.`)
+      result.notes.push(`Installed globally in ${dir}. default_agent and AGENTS.md are in that directory, and agent definitions are in ${agentsDir}.`)
       await activate(setDefault, result)
       break
     }
@@ -399,7 +402,7 @@ export function initCommand(
     description:
       `Create the home-repo skeleton: state/ (including state/briefs/_template.md), ${wikiPath}/, repos/ gitignore entries`
       + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template when no area files exist yet` : "")
-      + ". Asks whether default_agent and AGENTS.md go in this repo (the default if you confirm) or in the OpenCode user config. Does not overwrite existing files. Agent definition files are written only for a global install.",
+      + ". Asks whether default_agent, AGENTS.md and the agent files go in this repo (the default if you confirm) or in the OpenCode user config. Local writes .opencode/agents/. A later run creates only what is missing: it leaves existing agent files, an existing default_agent, and an existing Chief of staff section.",
     execute: async ({ sessionID }: { sessionID: string }) => {
       await say(sessionID, formatInit(await initAt(here, store, cfg, setDefault, ask, sessionID)))
     },
