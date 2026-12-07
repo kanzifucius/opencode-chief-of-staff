@@ -14,7 +14,7 @@ registerHooks({
     return next(specifier, context)
   },
 })
-const { default: plugin, formatInit, initHome } = await import("../src/index.ts")
+const { default: plugin, formatInit, initAt, initHome } = await import("../src/index.ts")
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
@@ -23,7 +23,7 @@ const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
 export const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim()
-export { formatInit, initHome }
+export { formatInit, initAt, initHome }
 
 async function emptyHome() {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-of-staff-")))
@@ -112,6 +112,9 @@ async function boot(directory, options, world) {
             agents[id] ??= { id, mode: "all", permissions: [{ action: "*", resource: "*", effect: "allow" }] }
             change(agents[id])
           },
+          default: (id) => {
+            world.defaultAgent = id
+          },
         }),
     },
     tool: { transform: async (edit) => edit({ add: (tool) => (tools[tool.name] = tool) }), hook: async (name, cb) => (hooks[name] = cb) },
@@ -142,7 +145,7 @@ async function boot(directory, options, world) {
 }
 
 async function host(fx, options, models) {
-  const world = { models, sessions: {}, moveFails: false, stickToHome: false, asks: [], askDenied: false }
+  const world = { models, sessions: {}, moveFails: false, stickToHome: false, asks: [], askDenied: false, defaultAgent: undefined }
   const at = await boot(fx.home, options, world)
   const call = (name) => async (input) => {
     const tool = at.tools[name]

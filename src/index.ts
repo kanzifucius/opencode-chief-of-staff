@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { agentSpecs } from "./agents.ts"
 import { indexTool } from "./areas.ts"
 import { PACKAGE, resolveConfig } from "./config.ts"
-import { formatInit, initCommand, initHome } from "./init.ts"
+import { formatInit, initAt, initCommand, initHome } from "./init.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, sizeTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real } from "./state.ts"
@@ -83,6 +83,19 @@ export default Plugin.define({
       return jobs.get(sessionID)
     }
 
+    // /chief-init is registered in the home repo and in a sub-repo. It writes AGENTS.md and default_agent
+    // in the directory this instance is running in, and builds the home skeleton when that home is known.
+    if (cfg.init)
+      await ctx.command.transform((editor) => {
+        editor.add(initCommand(here, store, async (sessionID, text) => {
+          await ctx.session.synthetic({ sessionID, text })
+        }, async () => {
+          await ctx.agent.transform((agent) => {
+            agent.default("chief")
+          })
+        }, cfg))
+      })
+
     if (store && atHome) {
       await ctx.tool.transform((editor) => {
         const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
@@ -95,13 +108,6 @@ export default Plugin.define({
         if (cfg.status) add(statusTool(cfg, store))
         if (cfg.areas) add(indexTool(cfg, store))
       })
-
-      if (cfg.init)
-        await ctx.command.transform((editor) => {
-          editor.add(initCommand(store, async (sessionID, text) => {
-            await ctx.session.synthetic({ sessionID, text })
-          }, cfg))
-        })
 
       // A new child's first prompt carries the reference the router put there. This runs before the child's first
       // model request, so a child moved here starts with its worktree's AGENTS.md and skills.
@@ -225,5 +231,5 @@ export default Plugin.define({
 })
 
 // Re-exported for the stub-host tests that drive init without a slash command.
-export { formatInit, initHome }
+export { formatInit, initAt, initHome }
 export { loadAreas, parsePointerLine, ensureClone } from "./areas.ts"

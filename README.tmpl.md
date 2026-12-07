@@ -19,7 +19,7 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Push | `push` | `"deny"` (default) refuses `git push`; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. |
 | Task files | `tasks` | Writes `state/tasks/<id>.md` when a worktree, session or status changes. |
 | Status | `status` | `task_status` refreshes each task from git (and its report) and prints a board. Groups by area when area files exist. |
-| Init | `init` | `/chief-init` creates `state/` (including `state/briefs/_template.md`), the wiki directory (`wikiPath`, default `wiki/`), `.gitignore` entries and `AGENTS.md` pointers. It adds an `areas/` sample only when no area files exist yet, and it does not create a second wiki when `wikiPath` already exists. Does not overwrite. |
+| Init | `init` | `/chief-init` creates `state/` (including `state/briefs/_template.md`), the wiki directory (`wikiPath`, default `wiki/`), `.gitignore` entries and `AGENTS.md` pointers. It sets `default_agent` to `chief` and writes `AGENTS.md` in the repository where it is run, home or sub-repo. It adds an `areas/` sample only when no area files exist yet, and it does not create a second wiki when `wikiPath` already exists. Does not overwrite. |
 | Areas | `areas` | Progressive disclosure: `AGENTS.md` lists areas; each `areas/<name>.md` holds repo pointer lines. Flat pointers in `AGENTS.md` / `repos.md` also work. `repo_index` reads them. |
 | Clone if missing | `cloneMissing` | When on (default), `task_worktree` clones a missing repo from its recorded pointer URL only — never from an arbitrary caller URL. |
 | Narration | `narrate` | Shows what the plugin is doing on the tool the agent called. Each plugin tool gets a live title. A subagent result starts with the route, the worktree move and, when it is known, where the child finished. |
@@ -84,7 +84,7 @@ home/                      the home repo; start OpenCode here, with the chief ag
     payments-api.wt/T-12/  a task's worktree, made by task_worktree
 ```
 
-1. Run `/chief-init` once (or create the layout by hand). It adds `state/` (including `state/briefs/_template.md`), the wiki at `wikiPath` (default `wiki/`), `repos/` gitignore entries and short pointers in `AGENTS.md`. It adds an `areas/` sample only when that folder has no area files yet. Set `wikiPath` (for example `docs/wiki`) when the wiki already lives somewhere else.
+1. Run `/chief-init` once in the home repo, and again in a sub-repo if you open that repo on its own. It adds `state/` (including `state/briefs/_template.md`), the wiki at `wikiPath` (default `wiki/`), `repos/` gitignore entries and short pointers in `AGENTS.md`. It sets `default_agent` to `chief` in that repo's OpenCode config, and writes `AGENTS.md` in the directory where the command runs. It adds an `areas/` sample only when that folder has no area files yet. Set `wikiPath` (for example `docs/wiki`) when the wiki already lives somewhere else.
 2. Fill in area pointer lines (name — what it is — local path — clone URL — optional hint), or for a small setup put those lines directly in `AGENTS.md` / `repos.md`. If your files use another shape, set `pointerFormat` to `"loose"` or to a template such as `"{name} | {path} | {clone}"` instead of rewriting them.
 3. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead. At startup the plugin checks these names against the models OpenCode can see, and warns when a name is a typo or is not in that list.
 
@@ -168,7 +168,7 @@ The first word after the label is the task id.
 
 | Command | What it does |
 | --- | --- |
-| `/chief-init` | Creates the home-repo skeleton, including `state/briefs/_template.md`. Never overwrites a file that already exists. Skips the sample area file and the wiki directory when those already exist (`wikiPath`). |
+| `/chief-init` | Creates the home-repo skeleton, including `state/briefs/_template.md`. Sets the default agent to `chief` and writes `AGENTS.md` in the repository where it is run (the home repo or a sub-repo). Never overwrites a file that already exists. Skips the sample area file and the wiki directory when those already exist (`wikiPath`). |
 
 ### Files
 

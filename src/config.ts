@@ -24,7 +24,7 @@ export const DEFAULTS = {
   tasks: true,
   // task_status: refresh each task's status from git (and from its report).
   status: true,
-  // /chief-init: create state/, wiki/, repos/ gitignore entries and AGENTS.md pointers.
+  // /chief-init: create state/, wiki/, repos/ gitignore entries and AGENTS.md pointers, and set the default agent to chief.
   init: true,
   // Area files and repo pointers (progressive disclosure). Powers repo_index and clone-if-missing.
   areas: true,
