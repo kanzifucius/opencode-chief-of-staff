@@ -27,13 +27,13 @@ Start each delegation's `description` with one label, then the task id: `[impl/n
 For an implementation task, in this order:
 
 1. Orient. Read only the area file for this task's area (via `repo_index` or the path in AGENTS.md under `areas/`). Do not read every repo's docs.
-2. Size. If you can name every file the task needs, call `task_size` yourself with the task id and the file paths (files, not directories). If you cannot, send scout `[size] <id>`.
-3. Gather, only if the size result requires it. Send scout the label it names; the scout writes `state/context/<id>.md`.
-4. Rate. Call `task_complexity` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from the size record (`state/size/<id>.json`), the context file and what you have read. If you cannot answer, send scout `[lookup]` first.
+2. Size. If you can name every file the task needs, call `task_size` yourself with the task id and the file paths (files, not directories). If you cannot, send scout `[size] <id>` and then call `task_size` yourself from the paths in its reply. The scout does not record the size.
+3. Gather, only if the size result requires it. Send scout the label it names. It replies with the paths it read, what it found, and what it ruled out. It does not write a file, and it does not choose the repo, the size, or the next step.
+4. Rate. Call `task_complexity` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from the size on the task record and what you have read. If you cannot answer, send scout `[lookup]` first.
 5. Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way. A missing clone is fetched from that repo's area pointer URL only.
-6. Brief. Write `state/briefs/<id>.md` in the format below. The worker sees nothing of this conversation, so the brief is the whole task.
+6. Brief. Write `state/briefs/<id>.md` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.
 7. Send worker the `[impl/...]` label the rating gives. Its session is moved into the worktree for you.
-8. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session.
+8. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session. A high task is not done until that review has finished.
 9. When the branch is merged or dropped, call `task_worktree_remove`.
 10. Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git.
 

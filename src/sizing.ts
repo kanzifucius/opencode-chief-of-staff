@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
 import { exists, isTaskId, type Store } from "./state.ts"
+import { loadTask, upsertTask } from "./tasks.ts"
 
 export type Size = {
   task: string
@@ -106,16 +107,13 @@ export function sizeTool(cfg: Config, store: Store) {
     execute: async (raw: unknown) => {
       const input = raw as { task: string; paths: string[] }
       const size = await measure(cfg, store.home, checked(input.task), input.paths)
-      const before = await store.load<Size>("size", size.task)
+      const before = (await loadTask(store, size.task))?.size
       const same = before !== undefined && before.bytes === size.bytes && before.paths.join() === size.paths.join()
-      if (!same) {
-        await store.save("size", size.task, size)
-        await store.record({ event: "size", task: size.task, load: size.load, gather: size.gather, tokens: size.tokens, files: size.files, repos: size.repos })
-      }
-      const rated = cfg.complexity ? await store.load<Rating>("complexity", size.task) : undefined
+      if (!same) await upsertTask(store, size.task, { size })
+      const rated = cfg.complexity ? (await loadTask(store, size.task))?.complexity : undefined
       const then = rated ? `worker "[impl/${rated.level}] ${size.task}"` : cfg.complexity ? `call task_complexity for ${size.task}` : "send the worker"
       const next = size.gather
-        ? `Context load: heavy. Required next: scout "[${size.gather}] ${size.task}" to write state/context/${size.task}.md. Then ${then}.`
+        ? `Context load: heavy. Required next: scout "[${size.gather}] ${size.task}" replies with the paths it read, what it found, and what it ruled out. Then ${then}.`
         : `Context load: light. No gathering. Next: ${then}.`
       return { content: `${loadLine(size)}\n${next}\n${same ? "Already recorded" : "Recorded"}. Do not call task_size again for this list; report this result now.` }
     },
@@ -141,17 +139,16 @@ export function complexityTool(cfg: Config, store: Store) {
     options: { codemode: false },
     execute: async (raw: unknown) => {
       const input = raw as Rubric
-      const size = cfg.sizing ? await store.load<Size>("size", checked(input.task)) : (checked(input.task), undefined)
+      const taskId = checked(input.task)
+      const task = await loadTask(store, taskId)
+      const size = cfg.sizing ? task?.size : undefined
       const rating = await rate(cfg, store.home, input, size)
-      const before = await store.load<Rating>("complexity", rating.task)
+      const before = task?.complexity
       const same = before !== undefined && ratingLine(before) === ratingLine(rating) && before.paths.join() === rating.paths.join()
-      if (!same) {
-        await store.save("complexity", rating.task, rating)
-        await store.record({ event: "complexity", task: rating.task, level: rating.level, files: rating.files, dirs: rating.dirs, cause_known: rating.cause_known, design_choice: rating.design_choice })
-      }
+      if (!same) await upsertTask(store, rating.task, { complexity: rating })
       const sized = !cfg.sizing || size !== undefined || (!cfg.lowNeedsSize && rating.level === "low")
       const next = sized
-        ? `Next: worker "[impl/${rating.level}] ${rating.task}"${size?.gather ? `, once state/context/${rating.task}.md exists` : ""}${rating.level === "high" ? `. Then reviewer "[review] ${rating.task}"` : ""}.`
+        ? `Next: worker "[impl/${rating.level}] ${rating.task}"${rating.level === "high" ? `. Then reviewer "[review] ${rating.task}". Do not mark it done until that review has finished` : ""}.`
         : `Required next: a size record. Call task_size for ${rating.task}, or send scout "[size] ${rating.task}".`
       return { content: `${ratingLine(rating)}\n${next}\n${same ? "Already recorded" : "Recorded"}. Do not call task_complexity again with the same answers.` }
     },

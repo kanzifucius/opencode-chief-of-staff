@@ -79,14 +79,12 @@ export function statusTool(cfg: Config, store: Store) {
           }
           lines.push(row.line)
         }
-        await store.record({ event: "status", tasks: rows.map((r) => ({ task: r.task, status: r.status, area: r.area })), base, grouped: true })
         return {
           content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated state/tasks/. Grouped by area; report decisions and blocked tasks first.`,
         }
       }
 
       rows.sort((a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
-      await store.record({ event: "status", tasks: rows.map((r) => ({ task: r.task, status: r.status })), base })
       return {
         content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated state/tasks/. Report decisions and blocked tasks first.`,
       }

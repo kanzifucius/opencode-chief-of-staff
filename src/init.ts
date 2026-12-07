@@ -69,7 +69,7 @@ function agentsPointers(wikiPath: string) {
   return `## Chief of staff layout
 
 - The default agent is \`chief\` (chief of staff). It coordinates; it does not implement.
-- \`state/\` — work in flight: briefs, reports, context, task files, routing log
+- \`state/\` — work in flight: briefs, reports and task files
 - \`${wikiPath}/\` — long-lived notes (see \`${wikiPath}/index.md\`)
 - \`repos/\` — gitignored sub-repo clones and their task worktrees
 `
@@ -153,11 +153,10 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
     return content
   }
 
-  for (const dir of ["state", "state/briefs", "state/reports", "state/context", "state/tasks", "state/size", "state/complexity", "state/worktrees", "repos"])
+  for (const dir of ["state", "state/briefs", "state/reports", "state/tasks", "state/worktrees", "repos"])
     await ensureDir(dir)
 
   await ensureFile("state/briefs/_template.md", BRIEF_TEMPLATE)
-  await ensureFile("state/routing.jsonl", "")
 
   if (await exists(path.join(home, wikiPath))) skipped.push(`${wikiPath}/`)
   else await ensureDir(wikiPath)
@@ -384,7 +383,6 @@ export async function initAt(
       throw new Error(never)
     }
   }
-  if (store) await store.record({ event: "init", created: result.created, skipped: result.skipped, directory: here, scope })
   return result
 }
 

@@ -3,7 +3,7 @@ import path from "node:path"
 import { ensureClone, loadAreas } from "./areas.ts"
 import { branchName, repoRoots, type Config } from "./config.ts"
 import { covers, exists, git, inside, isTaskId, real, type Store } from "./state.ts"
-import { titleFromBrief, upsertTask } from "./tasks.ts"
+import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
 
 export type Worktree = {
   task: string
@@ -166,10 +166,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     ...(base && baseCommit ? { base, baseCommit } : {}),
   }
   const same = before !== undefined && before.path === at && before.branch === head
-  if (!same) {
-    await store.save("worktrees", input.task, worktree)
-    await store.record({ event: "worktree", task: input.task, repo, path: at, branch: head, created, cloned, base, baseCommit })
-  }
+  if (!same) await store.save("worktrees", input.task, worktree)
   return { worktree, same, cloned }
 }
 
@@ -191,7 +188,6 @@ export async function unbind(store: Store, task: string) {
     notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
   }
   await store.remove("worktrees", task)
-  await store.record({ event: "worktree-removed", task, path: record.path, branch: record.branch })
   return notes
 }
 
@@ -260,6 +256,8 @@ export function worktreeTool(cfg: Config, store: Store) {
           repo: worktree.repo,
           worktree: worktree.path,
           branch: worktree.branch,
+          base: worktree.base,
+          baseCommit: worktree.baseCommit,
           title: await titleFromBrief(store, worktree.task),
         })
       }
@@ -285,7 +283,15 @@ export function worktreeRemoveTool(cfg: Config, store: Store) {
     execute: async (raw: unknown) => {
       const input = raw as { task: string }
       const notes = await unbind(store, input.task)
-      if (cfg.tasks) await upsertTask(store, input.task, { status: "done", worktree: undefined, branch: undefined })
+      if (cfg.tasks) {
+        const task = await loadTask(store, input.task)
+        const open = task?.complexity?.level === "high" && task.review !== "finished"
+        await upsertTask(store, input.task, {
+          status: open ? (task?.status ?? "in-review") : "done",
+          worktree: undefined,
+          branch: undefined,
+        })
+      }
       return { content: `${input.task}: ${notes.join("; ")}.` }
     },
   }

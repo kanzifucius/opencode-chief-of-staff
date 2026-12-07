@@ -201,8 +201,6 @@ async function host(fx, options, models) {
       return sessionID
     },
     idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
-    log: async () => (await readFile(state("routing.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line)),
-    context: async (task, text = "# Context\n") => fx.put(`state/context/${task}.md`, text),
     brief: async (task, text = `# ${task}\nGoal: x\nDone when: npm test\n`) => fx.put(`state/briefs/${task}.md`, text),
     taskFile: (task) => readFile(state("tasks", `${task}.md`), "utf8"),
   }

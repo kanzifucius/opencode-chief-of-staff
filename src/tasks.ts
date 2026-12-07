@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
+import type { Rating, Size } from "./sizing.ts"
 import { exists, git, type Store } from "./state.ts"
 import type { Worktree } from "./worktrees.ts"
 
@@ -11,7 +12,16 @@ export type TaskFile = {
   repo?: string
   worktree?: string
   branch?: string
+  // The ref and commit the worktree branched from. task_status compares against baseCommit.
+  base?: string
+  baseCommit?: string
   session?: string
+  // The label of the child session bound to this task, for example impl/low or review.
+  label?: string
+  // Set when a high task's review has finished in its worktree.
+  review?: "finished"
+  size?: Size
+  complexity?: Rating
   title?: string
   updated: string
   body: string
@@ -38,10 +48,25 @@ function parse(task: string, text: string): TaskFile {
     repo: meta.repo || undefined,
     worktree: meta.worktree || undefined,
     branch: meta.branch || undefined,
+    base: meta.base || undefined,
+    baseCommit: meta.base_commit || undefined,
     session: meta.session || undefined,
+    label: meta.label || undefined,
+    review: meta.review === "finished" ? "finished" : undefined,
+    size: readJson<Size>(meta.size),
+    complexity: readJson<Rating>(meta.complexity),
     title,
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
+  }
+}
+
+function readJson<T>(value: string | undefined): T | undefined {
+  if (!value) return undefined
+  try {
+    return JSON.parse(value) as T
+  } catch {
+    return undefined
   }
 }
 
@@ -52,7 +77,13 @@ function render(file: TaskFile) {
     ...(file.repo ? [`repo: ${file.repo}`] : []),
     ...(file.worktree ? [`worktree: ${file.worktree}`] : []),
     ...(file.branch ? [`branch: ${file.branch}`] : []),
+    ...(file.base ? [`base: ${file.base}`] : []),
+    ...(file.baseCommit ? [`base_commit: ${file.baseCommit}`] : []),
     ...(file.session ? [`session: ${file.session}`] : []),
+    ...(file.label ? [`label: ${file.label}`] : []),
+    ...(file.review ? [`review: ${file.review}`] : []),
+    ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
+    ...(file.complexity ? [`complexity: ${JSON.stringify(file.complexity)}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,
     "---",
@@ -66,6 +97,11 @@ function render(file: TaskFile) {
 export async function loadTask(store: Store, task: string) {
   const text = await readFile(store.file("tasks", `${task}.md`), "utf8").catch(() => undefined)
   return text === undefined ? undefined : parse(task, text)
+}
+
+export async function taskForSession(store: Store, sessionID: string) {
+  const files = await listTasks(store)
+  return files.find((file) => file.session === sessionID)
 }
 
 export async function listTasks(store: Store) {
@@ -154,6 +190,22 @@ export async function factsFor(store: Store, record: Worktree, override?: string
   }
 }
 
+// A high task stays in review until the task record says the review finished.
+function openReview(current: TaskFile | undefined) {
+  return current?.complexity?.level === "high" && current.review !== "finished"
+}
+
+// Status when a child finishes. `reviewNow` is a review that just finished in the task's worktree.
+export function statusAfterRun(current: TaskFile | undefined, claimed: string | undefined, label: string, reviewNow: boolean): TaskStatus {
+  const reviewed = reviewNow || current?.review === "finished"
+  const high = current?.complexity?.level === "high"
+  if (claimed === "blocked") return "blocked"
+  if (claimed === "needs-decision") return "needs-decision"
+  if (claimed === "done") return high && !reviewed ? "in-review" : "done"
+  if (label === "review" || current?.status === "in-review") return "in-review"
+  return "running"
+}
+
 // Maps git facts and the optional report into a status. The report's first status line wins when present.
 export async function statusFrom(store: Store, facts: GitFacts, current?: TaskFile): Promise<TaskStatus> {
   if (!facts.exists) return "queued"
@@ -161,9 +213,10 @@ export async function statusFrom(store: Store, facts: GitFacts, current?: TaskFi
   const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(report)?.[1]?.toLowerCase()
   if (claimed === "blocked") return "blocked"
   if (claimed === "needs-decision") return "needs-decision"
+  // A high task is not done until its review has finished. That fact is on the task, not in a log.
+  if (claimed === "done" && !facts.dirty) return openReview(current) ? "in-review" : "done"
   if (current?.status === "in-review") return "in-review"
-  if (claimed === "done" && !facts.dirty) return "done"
-  if (!facts.dirty && facts.ahead === 0 && claimed === "done") return "done"
+  if (!facts.dirty && facts.ahead === 0 && claimed === "done") return openReview(current) ? "in-review" : "done"
   if (facts.dirty || facts.ahead > 0 || current?.status === "running") return "running"
   return current?.status === "done" ? "done" : "queued"
 }

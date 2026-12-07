@@ -1,0 +1,135 @@
+import { readFile } from "node:fs/promises"
+import path from "node:path"
+import type { Config } from "./config.ts"
+import { findHome, fromHome, openStore, type Store } from "./state.ts"
+import { factsFor, listTasks } from "./tasks.ts"
+import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
+import type { Worktree } from "./worktrees.ts"
+
+// The lines a brief must show. A missing one is named at the top of the brief screen.
+export const BRIEF_HEADINGS = ["Goal", "Scope", "Done when"] as const
+
+export type TaskRow = {
+  task: string
+  status: string
+  worktree: string
+  branch: string
+  ahead: string
+  base: string
+}
+
+export type BoardDialog = {
+  select<Value>(options: {
+    title: string
+    options: readonly { title: string; value: Value; description?: string }[]
+    current?: Value
+    actions?: readonly {
+      bind: string
+      title: string
+      selection: "none"
+      onTrigger: () => void
+    }[]
+  }): Promise<Value | undefined>
+  alert(options: { title: string; message: string }): Promise<void>
+}
+
+function place(home: string, value: string | undefined) {
+  if (!value) return "-"
+  return path.isAbsolute(value) ? fromHome(home, value) : value
+}
+
+// Reads the task record and, when a worktree is recorded, how far HEAD is ahead of the stored base.
+// Does not write the task, the brief, or a log.
+export async function taskRows(store: Store): Promise<TaskRow[]> {
+  const files = await listTasks(store)
+  const trees = await store.all<Worktree>("worktrees")
+  const ids = new Set<string>([...files.map((file) => file.task), ...trees.map((tree) => tree.task)])
+  const rows: TaskRow[] = []
+  for (const task of [...ids].sort()) {
+    const file = files.find((item) => item.task === task)
+    const tree = trees.find((item) => item.task === task)
+    let ahead = "-"
+    let base = file?.base ?? tree?.base ?? "-"
+    if (tree) {
+      const facts = await factsFor(store, tree)
+      if (facts.exists) ahead = String(facts.ahead)
+      if (base === "-") base = facts.base
+    }
+    rows.push({
+      task,
+      status: file?.status ?? "queued",
+      worktree: place(store.home, file?.worktree ?? tree?.path),
+      branch: file?.branch ?? tree?.branch ?? "-",
+      ahead,
+      base,
+    })
+  }
+  return rows
+}
+
+export function briefScreen(task: string, text: string | undefined) {
+  const missing = BRIEF_HEADINGS.filter((heading) => !text || !new RegExp(`^${heading}:`, "im").test(text))
+  const head = missing.length
+    ? missing.map((heading) => `Missing: ${heading}`).join("\n")
+    : "Goal, Scope and Done when are present."
+  const body = text?.trim() ? text.trimEnd() : "(no brief)"
+  return `${head}\n\n${body}`
+}
+
+// First screen: the task list. Second: the brief for the chosen task. Escape closes the list.
+export async function presentBoard(dialog: BoardDialog, store: Store, install: () => Promise<void>) {
+  for (;;) {
+    const rows = await taskRows(store)
+    if (rows.length === 0) {
+      await dialog.alert({ title: "Chief of staff", message: "No tasks in state/tasks." })
+      return
+    }
+    const picked = await dialog.select({
+      title: "Tasks",
+      options: rows.map((row) => ({
+        title: `${row.task}  ${row.status}`,
+        value: row.task,
+        description: `${row.worktree}  ${row.branch}  ahead=${row.ahead} of ${row.base}`,
+      })),
+      actions: [
+        {
+          bind: "i",
+          title: "Install",
+          selection: "none",
+          onTrigger: () => {
+            void install()
+          },
+        },
+      ],
+    })
+    if (!picked) return
+    const text = await readFile(store.file("briefs", `${picked}.md`), "utf8").catch(() => undefined)
+    await dialog.alert({ title: picked, message: briefScreen(picked, text) })
+  }
+}
+
+// The same local-or-global question as /chief-init. Confirming, or leaving the default, stays local.
+export async function askScope(dialog: BoardDialog): Promise<ScopeChoice> {
+  const choice = await dialog.select({
+    title: SCOPE_FORM.title,
+    current: SCOPE_FORM.field.default,
+    options: SCOPE_FORM.field.options.map((option) => ({
+      title: option.label,
+      value: option.value,
+      description: option.description,
+    })),
+  })
+  if (choice === undefined) return "cancel"
+  return scopeOf(choice)
+}
+
+// The TUI cannot switch the live default agent. The config file still records it.
+export async function tuiSetDefault(): Promise<void> {
+  throw new Error("start a new session to use chief")
+}
+
+export async function installFromPrompt(here: string, cfg: Config, dialog: BoardDialog, setDefault: () => Promise<void> = tuiSetDefault) {
+  const found = await findHome(here, cfg)
+  const store = found.home ? openStore(found.home) : undefined
+  return initAt(here, store, cfg, setDefault, () => askScope(dialog), "tui")
+}

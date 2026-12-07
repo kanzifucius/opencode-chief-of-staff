@@ -67,7 +67,7 @@ export const DEFAULTS = {
   } as Record<string, string[]>,
   maxStrongPerSession: 3,
 
-  // Context load. Heavy (more tokens than this): a scout must write a context file before any [impl/*].
+  // Context load. Heavy (more tokens than this): the chief sends a scout, which replies instead of writing a file.
   lightMaxTokens: 30_000,
   // Deep (this many repos or more): that gathering runs on the mid tier.
   deepMinRepos: 3,
