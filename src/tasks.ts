@@ -251,8 +251,9 @@ export async function statusFrom(store: Store, facts: GitFacts, current?: TaskFi
   return current?.status === "done" ? "done" : "queued"
 }
 
-export function statusLine(facts: GitFacts, status: TaskStatus) {
+export function statusLine(facts: GitFacts, status: TaskStatus, title?: string) {
   const age = facts.lastCommitAgeHours === undefined ? "no commits" : `${facts.lastCommitAgeHours}h ago`
   const tree = facts.exists ? facts.worktree : "(missing)"
-  return `${facts.task}\t${status}\t${facts.repo}\t${facts.branch}\t${facts.dirty ? "dirty" : "clean"}\tahead=${facts.ahead}\tbehind=${facts.behind}\t${age}\t${tree}`
+  const label = title?.trim() && title.trim() !== facts.task ? title.trim() : "-"
+  return `${facts.task}\t${label}\t${status}\t${facts.repo}\t${facts.branch}\t${facts.dirty ? "dirty" : "clean"}\tahead=${facts.ahead}\tbehind=${facts.behind}\t${age}\t${tree}`
 }

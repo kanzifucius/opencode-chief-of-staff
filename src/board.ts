@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
 import { findHome, fromHome, openStore, type Store } from "./state.ts"
-import { factsFor, listTasks } from "./tasks.ts"
+import { factsFor, listTasks, titleFromBrief } from "./tasks.ts"
 import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import type { Worktree } from "./worktrees.ts"
 
@@ -11,6 +11,7 @@ export const BRIEF_HEADINGS = ["Goal", "Scope", "Done when"] as const
 
 export type TaskRow = {
   task: string
+  title: string
   status: string
   worktree: string
   branch: string
@@ -55,8 +56,10 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       if (facts.exists) ahead = String(facts.ahead)
       if (base === "-") base = facts.base
     }
+    const title = file?.title || (await titleFromBrief(store, task)) || ""
     rows.push({
       task,
+      title,
       status: file?.status ?? "queued",
       worktree: place(store.home, file?.worktree ?? tree?.path),
       branch: file?.branch ?? tree?.branch ?? "-",
@@ -65,6 +68,11 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
     })
   }
   return rows
+}
+
+export function boardLabel(row: Pick<TaskRow, "task" | "title" | "status">) {
+  const name = row.title && row.title !== row.task ? `${row.task} — ${row.title}` : row.task
+  return `${name}  ${row.status}`
 }
 
 export function briefScreen(task: string, text: string | undefined) {
@@ -87,7 +95,7 @@ export async function presentBoard(dialog: BoardDialog, store: Store, install: (
     const picked = await dialog.select({
       title: "Tasks",
       options: rows.map((row) => ({
-        title: `${row.task}  ${row.status}`,
+        title: boardLabel(row),
         value: row.task,
         description: `${row.worktree}  ${row.branch}  ahead=${row.ahead} of ${row.base}`,
       })),
@@ -104,7 +112,9 @@ export async function presentBoard(dialog: BoardDialog, store: Store, install: (
     })
     if (!picked) return
     const text = await readFile(store.file("briefs", `${picked}.md`), "utf8").catch(() => undefined)
-    await dialog.alert({ title: picked, message: briefScreen(picked, text) })
+    const row = rows.find((item) => item.task === picked)
+    const heading = row?.title && row.title !== picked ? `${picked} — ${row.title}` : picked
+    await dialog.alert({ title: heading, message: briefScreen(picked, text) })
   }
 }
 

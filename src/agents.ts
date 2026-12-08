@@ -51,6 +51,9 @@ function customRows(cfg: Config, custom: CustomAgents) {
 
 function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
   const steps: string[] = []
+  steps.push(
+    "Name. Call `task_open` with a short title (and optional `workItem` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example `billing-fix-invoice` or `ope-10-readable-names`. Use that id for `state/briefs/<id>.md`, the worktree, and every later tool. Pass `task` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as `T-12` remain valid.",
+  )
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Do not read every repo's docs.`)
   if (cfg.sizing) {
@@ -94,7 +97,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
     `You coordinate; you do not implement. You triage, delegate, track status and report. You never edit product code, and you do not read source, diffs or logs yourself: send scout \`[lookup]\` for a fact.`,
     `## Delegating
 
-Start each delegation's \`description\` with one label, then the task id: \`[impl/normal] T-12 short title\`. Built-in labels pick a tier model; never pass \`model\`.${passHint}${mapHint}
+Start each delegation's \`description\` with one label, then the task id: \`[impl/normal] billing-fix-invoice short title\`. Built-in labels pick a tier model; never pass \`model\`.${passHint}${mapHint}
 
 | Label | Agent |
 | --- | --- |
