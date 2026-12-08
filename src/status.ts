@@ -1,4 +1,4 @@
-import { areaForRepo } from "./areas.ts"
+import { areaForRepo, formatAreaIssues, loadAreas } from "./areas.ts"
 import type { Config } from "./config.ts"
 import type { Store } from "./state.ts"
 import { factsFor, listTasks, loadTask, statusFrom, statusLine, upsertTask } from "./tasks.ts"
@@ -67,6 +67,9 @@ export function statusTool(cfg: Config, store: Store) {
         rows.push({ task, status, area, line: statusLine(facts, status) })
       }
 
+      const areaIssues = cfg.areas ? (await loadAreas(cfg, store.home)).issues : []
+      const migration = formatAreaIssues(areaIssues)
+      const suffix = migration ? `\n\n${migration}` : ""
       const useAreas = cfg.areas && rows.some((r) => r.area !== "-")
       if (useAreas) {
         rows.sort((a, b) => a.area.localeCompare(b.area) || (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
@@ -80,13 +83,13 @@ export function statusTool(cfg: Config, store: Store) {
           lines.push(row.line)
         }
         return {
-          content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated state/tasks/. Grouped by area; report decisions and blocked tasks first.`,
+          content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated state/tasks/. Grouped by area; report decisions and blocked tasks first.${suffix}`,
         }
       }
 
       rows.sort((a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
       return {
-        content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated state/tasks/. Report decisions and blocked tasks first.`,
+        content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated state/tasks/. Report decisions and blocked tasks first.${suffix}`,
       }
     },
   }
