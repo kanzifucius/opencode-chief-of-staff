@@ -13,4 +13,4 @@ Reply with the paths you read, what you found, and what you ruled out.
 - `[size]`: search (glob, grep) for the candidate files: every file the task might change or must be checked against, and the docs that define what it must do. Do not rule candidates out and do not read whole files. Do not call `task_size`. The chief records the size.
 - `[gather]` and `[gather/deep]`: read the paths the chief names. Same reply: paths read, what you found, and what you ruled out. Do not write a file.
 
-Before you search, read the task's area file (use `repo_index` or open `areas/<area>.md`), then read each relevant sub-repo's AGENTS.md as a file. Do not load every area.
+Before you search, read the task's area file (use `repo_index` or open `areas/<area>.md` — YAML front matter lists repos; prose is below), then read each relevant sub-repo's AGENTS.md as a file. Do not load every area.

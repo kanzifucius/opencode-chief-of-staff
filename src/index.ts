@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin"
 import { readFile } from "node:fs/promises"
 import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
-import { indexTool } from "./areas.ts"
+import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
 import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, resolveConfig, stateDirOf } from "./config.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
@@ -56,6 +56,7 @@ export default Plugin.define({
     const jobs = new Map<string, Job | undefined>()
     const activity = cfg.narrate ? new Map<string, string[]>() : undefined
     let modelNotes: string[] = []
+    let areaIssues: Awaited<ReturnType<typeof loadAreas>>["issues"] = []
     if (atHome) {
       try {
         modelNotes = modelWarnings(cfg, (await ctx.model.list()).data)
@@ -63,6 +64,16 @@ export default Plugin.define({
         modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so tier names were not checked.`]
       }
       for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
+      if (cfg.areas && home) {
+        try {
+          areaIssues = (await loadAreas(cfg, home)).issues
+          for (const warning of await areaStartupWarnings(cfg, home)) console.warn(warning)
+        } catch (error) {
+          console.warn(
+            `opencode-chief-of-staff: could not validate area files (${error instanceof Error ? error.message : String(error)}).`,
+          )
+        }
+      }
     }
 
     // Optional discovery fills the `[agent/<name>]` allowlist and chief prompt descriptions.
@@ -94,7 +105,7 @@ export default Plugin.define({
 
     if (cfg.agents)
       await ctx.agent.transform((editor) => {
-        for (const spec of agentSpecs(cfg, custom))
+        for (const spec of agentSpecs(cfg, custom, areaIssues))
           editor.update(spec.id, (agent) => {
             agent.description = spec.description
             agent.mode = spec.mode
@@ -313,4 +324,11 @@ export default Plugin.define({
 
 // Re-exported for the stub-host tests that drive init without a slash command.
 export { formatInit, initAt, initHome }
-export { loadAreas, parsePointerLine, ensureClone } from "./areas.ts"
+export {
+  loadAreas,
+  parseAreaFile,
+  splitFrontMatter,
+  areaMigrationInstruction,
+  formatAreaIssues,
+  ensureClone,
+} from "./areas.ts"

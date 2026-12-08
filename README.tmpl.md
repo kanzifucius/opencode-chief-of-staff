@@ -23,8 +23,8 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Status | `status` | `task_status` refreshes each task from git (and its report) and prints a board. Groups by area when area files exist. Closed tasks are absent once `task_close` has deleted their files. |
 | Close | always on | `task_close` / `/chief-close` apply the gates, remove the worktree when safe, then delete the brief, report, task record and worktree state. By default they also fold Done when and a short outcome into one wiki line (`wikiPath/closed-tasks.md`); set `closeWikiLine: false` to skip that line. No archive. Refuses dirty or unmerged worktrees, unfinished high review, and pending findings. A reopen needs a new task id. |
 | Init | `init` | `/chief-init` creates the working-state folder (`stateDir`, default `.chief/`, including `briefs/_template.md`), the wiki directory (`wikiPath`, default `wiki/`) and `.gitignore` entries for that state folder and `repos/`. It asks whether `default_agent`, `AGENTS.md` and the agent files go in this repo or in the OpenCode user config. Confirming keeps this repo and writes `.opencode/agents/`. It adds an `areas/` sample only when no area files exist yet, and it does not create a second wiki when `wikiPath` already exists. A later run creates only what is missing: existing agent files, an existing `default_agent`, and an existing Chief of staff section are left as they are. Also registers `/chief-close`. |
-| Areas | `areas` | Progressive disclosure: `AGENTS.md` lists areas; each `areas/<name>.md` holds repo pointer lines. Flat pointers in `AGENTS.md` / `repos.md` also work. `repo_index` reads them. |
-| Clone if missing | `cloneMissing` | When on (default), `task_worktree` clones a missing repo from its recorded pointer URL only — never from an arbitrary caller URL. |
+| Areas | `areas` | Progressive disclosure: `AGENTS.md` lists areas; each `areas/<name>.md` is YAML front matter (`repos:`) plus free prose. `repo_index` reads them. An old loose pointer-line file is flagged (startup warning, `repo_index` / `task_status`, chief prompt) until the chief rewrites it; there is no automatic converter. |
+| Clone if missing | `cloneMissing` | When on (default), `task_worktree` clones a missing repo from its recorded area-file clone URL only — never from an arbitrary caller URL. |
 | Narration | `narrate` | Shows what the plugin is doing on the tool the agent called. Each plugin tool gets a live title. A subagent result starts with the route, the worktree move and, when it is known, where the child finished. |
 
 Every part except routing can be switched off. See [Using routing alone](#using-routing-alone).
@@ -82,14 +82,14 @@ home/                      the home repo; start OpenCode here, with the chief ag
   opencode.jsonc
   .chief/                  working state (tasks, briefs, reports, worktrees); gitignored
   wiki/                    long-lived notes; the chief may edit it; committed
-  areas/                   area files with repo pointers; committed
+  areas/                   area files (YAML front matter + prose); committed
   repos/
     payments-api/          a clone of a sub-repo
     payments-api.wt/T-12/  a task's worktree, made by task_worktree
 ```
 
 1. Run `/chief-init` once in the home repo, and again in a sub-repo if you open that repo on its own. It adds `.chief/` (including `.chief/briefs/_template.md`) for new installs, the wiki at `wikiPath` (default `wiki/`), and gitignore entries for the state folder and `repos/`. Existing installs that already have a `state/` folder keep using it when `stateDir` is unset; there is no migration or rename. It then asks where to put `default_agent`, `AGENTS.md` and the agent files. Confirm, or leave the answer as local, and this repo gets `opencode.jsonc`, `AGENTS.md`, and `.opencode/agents/chief.md`, `scout.md`, `worker.md` and `reviewer.md`. Choose the OpenCode user config and the same files are written under `~/.config/opencode/` (or `$XDG_CONFIG_HOME/opencode`), with the agent files in `agents/` rather than `.opencode/agents/`. It adds an `areas/` sample only when that folder has no area files yet. Set `wikiPath` (for example `docs/wiki`) when the wiki already lives somewhere else. Run it again on a directory that is already set up and it creates only what is missing. Existing agent files, an existing `default_agent`, and the Chief of staff section in `AGENTS.md` are left as they are.
-2. Fill in area pointer lines (name — what it is — local path — clone URL — optional hint), or for a small setup put those lines directly in `AGENTS.md` / `repos.md`. If your files use another shape, set `pointerFormat` to `"loose"` or to a template such as `"{name} | {path} | {clone}"` instead of rewriting them.
+2. Fill in each area file under `areas/` with YAML front matter listing repos (`name`, `path`, `clone`, optional `branch`, `notes`, and `settings` such as `branchTemplate`), and free prose below for people. An old loose pointer-line file is left for the chief to rewrite (see [Areas](#areas-progressive-disclosure)); the plugin does not convert it.
 3. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead. At startup the plugin checks these names against the models OpenCode can see, and warns when a name is a typo or is not in that list.
 
 ```jsonc
@@ -112,7 +112,7 @@ home/                      the home repo; start OpenCode here, with the chief ag
 
 ### Areas (progressive disclosure)
 
-Keep the home `AGENTS.md` to a short list of areas. Each area file holds the repo pointers for that slice of the organisation:
+Keep the home `AGENTS.md` to a short list of areas. Each area file holds structured repo metadata in YAML front matter, with free prose below for people:
 
 ```md
 ## Areas
@@ -120,11 +120,25 @@ Keep the home `AGENTS.md` to a short list of areas. Each area file holds the rep
 ```
 
 ```md
+---
+repos:
+  - name: payments-api
+    path: repos/payments-api
+    clone: https://github.com/acme/payments-api.git
+    branch: main
+    notes: read its AGENTS.md first
+    settings:
+      branchTemplate: feat/{wi}-{task}
+---
+
 # Billing
-- payments-api — Billing and invoices — repos/payments-api — https://github.com/acme/payments-api.git — read its AGENTS.md first
+
+Repos in this area. Prose for people belongs here.
 ```
 
-For a handful of repos, put the same pointer lines directly in `AGENTS.md` or `repos.md` instead of area files. The chief reads only the task's area; the scout reads that area file and each relevant repo's `AGENTS.md` before gathering.
+Required per repo: `name` and `path` (`path` defaults to `<subRepoRoot>/<name>` when omitted). Optional: `clone`, `branch` (default branch), `notes`, and `settings` (string map; `branchTemplate` overrides the plugin option for that repo). The chief may edit `areas/**` so it can fix area files. The chief reads only the task's area; the scout reads that area file and each relevant repo's `AGENTS.md` before gathering.
+
+If an area file still uses the old loose pointer lines (or has no valid front matter), the plugin does **not** rewrite it. Startup logs a warning, `repo_index` and `task_status` include a reformat instruction (exact schema plus a short before/after), and the chief prompt gains the same section until the file is valid. Detection is cheap and idempotent: once the front matter parses cleanly, the warnings stop.
 
 `examples/opencode.jsonc` is a complete configuration.
 
@@ -167,11 +181,11 @@ The first word after the label is the task id.
 | `task_complexity` | Records the rating on the task record. High: the cause is unknown, a design choice is open, or the change spans `highMinDirs` directories. Low: none of those and at most `lowMaxFiles` files. Otherwise normal. A high task stays open until its review has finished. |
 | `task_stakes` | Records `low` or `high` on the task. High stakes refuse cheap-tier implement work and raise it to mid. Use when a mistake would touch production, auth, payments, secrets, schema, or be hard to reverse. |
 | `task_findings` | Records confirmation of review or scout findings: `confirmed` (with file:line citations), `not-reproduced`, or `none`. Required after a review before `[escalate]` or a repair `[impl/*]`. |
-| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `<stateDir>/tasks/<id>.md`. Fetches `origin` and branches from its default branch, and stores that commit on the task. With `areas` + `cloneMissing`, clones a missing repo from its pointer URL first. |
+| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `<stateDir>/tasks/<id>.md`. Fetches `origin` and branches from its default branch, and stores that commit on the task. With `areas` + `cloneMissing`, clones a missing repo from its area-file clone URL first. Per-repo `settings.branchTemplate` in the area file overrides the plugin `branchTemplate` when set. |
 | `task_worktree_remove` | Removes a worktree it created. Refuses if there are uncommitted changes. Deletes the branch only if it is merged. |
 | `task_close` | Closes a finished task: removes the worktree when safe, then deletes the brief, report, task record and worktree state. By default also folds Done when and a short outcome into `wikiPath/closed-tasks.md` (`closeWikiLine`, default `true`). No archive. Refuses if not done (unless `force`), if a high review is unfinished, if findings are pending, or if the worktree is dirty or unmerged. Custom-agent (`delegate` / `[agent/…]`) tasks use the same path; stakes and findings live on the task record and go with it. A reopen needs a new task id. |
 | `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Ahead and behind are against the commit the task started from, not the local default branch. Writes `<stateDir>/tasks/` and prints decisions first. Groups by area when area files exist. Closed tasks no longer appear. |
-| `repo_index` | Lists areas, lists an area's repos, or resolves one repo by name (path, clone URL, hint). Does not clone. |
+| `repo_index` | Lists areas, lists an area's repos, or resolves one repo by name (path, clone URL, notes). Does not clone. Includes a reformat instruction when an area file is still in the old loose format. |
 
 ### Commands
 
@@ -208,7 +222,7 @@ A sub-agent started from the home repo runs in the home repo, so it does not see
 - `[gather]` children are not moved. They read across repos and reply to the chief. They do not write a findings file.
 - In the home repo, the built-in `opencode_worktree_create` tool is refused: from there it makes a worktree of the home repo, not of a sub-repo.
 
-`subRepoRoot` may be one path or a list (`["repos", "../kanzi"]`). A folder named in an area pointer is also allowed, so a clone can stay outside `repos/` (the worktree is still created under a root inside the home repo, unless that clone's folder is itself a configured root). When a worktree sits outside the home repo, the plugin records the home path in the worktree's git directory. Install the plugin globally for that layout: OpenCode finds configuration by walking up from the session's directory, so a plugin defined only in the home repo is not found from a sibling directory.
+`subRepoRoot` may be one path or a list (`["repos", "../kanzi"]`). A folder named in an area file's `path` is also allowed, so a clone can stay outside `repos/` (the worktree is still created under a root inside the home repo, unless that clone's folder is itself a configured root). When a worktree sits outside the home repo, the plugin records the home path in the worktree's git directory. Install the plugin globally for that layout: OpenCode finds configuration by walking up from the session's directory, so a plugin defined only in the home repo is not found from a sibling directory.
 
 ## Options
 
@@ -218,7 +232,7 @@ Defaults are in `src/config.ts`.
 | --- | --- | --- |
 | `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `tasks`, `status`, `init`, `areas`, `cloneMissing`, `narrate` | `true` | Switch a part off with `false`. |
 | `push` | `"deny"` | `"deny"` refuses `git push`; `"ask"` uses `permission.assert`; `"allow"` lets it through. Legacy `denyPush` / `askPush` still work. |
-| `areaRoot` | `"areas"` | Directory of area files relative to the home repo. |
+| `areaRoot` | `"areas"` | Directory of area files relative to the home repo. Each file is YAML front matter plus prose. |
 | `tiers` | four `github-copilot/tier-*` lists | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). The first one in the live model list wins. `provider/model#variant` selects a variant. |
 | `maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |
 | `lightMaxTokens` | `30000` | Above this a task is heavy. Tokens are bytes divided by four. |
@@ -226,11 +240,10 @@ Defaults are in `src/config.ts`.
 | `lowNeedsSize` | `true` | `false` lets a task rated low skip the size record. |
 | `highMinDirs` | `3` | Directories from which a change is rated high. |
 | `lowMaxFiles` | `2` | Files up to which a change is rated low. |
-| `subRepoRoot` | `"repos"` | Where the clones and worktrees live, relative to the home repo, or absolute. A list of folders is allowed. An area pointer path is allowed as well. |
+| `subRepoRoot` | `"repos"` | Where the clones and worktrees live, relative to the home repo, or absolute. A list of folders is allowed. An area-file `path` is allowed as well. |
 | `worktreePath` | `"{repo}.wt/{task}"` | Where a new worktree goes, relative to the root that holds the clone. |
 | `branch` | `"task/{task}"` | Branch made for a new worktree when `branchTemplate` is empty. |
-| `branchTemplate` | `""` | Branch pattern, for example `"feat/{wi}-{task}"`. `{task}` is the task id, `{wi}` its trailing number, `{repo}` the clone name. Empty keeps `branch`. |
-| `pointerFormat` | `""` | Empty reads dash pointer lines. `"loose"` also reads `name path url`, `name: path url` and table rows. A template such as `"{name} \| {path} \| {clone}"` reads that shape. |
+| `branchTemplate` | `""` | Branch pattern, for example `"feat/{wi}-{task}"`. `{task}` is the task id, `{wi}` its trailing number, `{repo}` the clone name. Empty keeps `branch`. A per-repo `settings.branchTemplate` in an area file overrides this. |
 | `wikiPath` | `"wiki"` | Wiki directory `/chief-init` uses, and where `task_close` writes `closed-tasks.md` when `closeWikiLine` is on. Set `docs/wiki` when the wiki already lives there. Committed shared knowledge; not under `stateDir`. |
 | `stateDir` | `""` (auto → `.chief`) | Working-state folder for tasks, briefs, reports and worktrees. Empty means auto: keep using `state/` when that folder already exists (legacy installs, no migration); otherwise `.chief`. Set explicitly to force a path. `/chief-init` and the TUI install prompt create it and idempotently add `<stateDir>/` to `.gitignore`. |
 | `closeWikiLine` | `true` | When `true`, `task_close` / `/chief-close` fold Done when and a short outcome into `wikiPath/closed-tasks.md`. Set `false` to skip that line and only apply the gates, remove the worktree and delete per-task state. |

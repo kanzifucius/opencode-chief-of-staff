@@ -99,11 +99,13 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   const root = containers[0]
   let cloned = false
   let fromPointer = false
+  let pointerBranchTemplate = ""
   let given = path.resolve(root, input.repo)
   if (cfg.areas) {
     const ensured = await ensureClone(cfg, store, input.repo)
     cloned = ensured.cloned
     fromPointer = ensured.pointer !== undefined && ensured.pointer !== null
+    pointerBranchTemplate = ensured.pointer?.settings?.branchTemplate?.trim() ?? ""
     given = ensured.path
   } else {
     for (const candidate of containers) {
@@ -116,12 +118,13 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   }
   if (!(await exists(given))) throw new Error(`No sub-repo at ${given}. Clone it under ${containers.join(" or ")} first.`)
   const top = await topLevel(given).catch(() => undefined)
-  // A folder named in an area pointer is allowed even when it sits outside subRepoRoot.
+  // A folder named in an area file is allowed even when it sits outside subRepoRoot.
   if (!top || (!containers.some((item) => covers(item, top)) && !fromPointer))
     throw new Error(`${given} is not a git repository of its own under ${containers.join(" or ")}.`)
   const clone = await mainCheckout(top)
   const repo = path.basename(clone)
-  const branch = input.branch ?? branchName(cfg, input.task, repo)
+  const branchCfg = pointerBranchTemplate ? { ...cfg, branchTemplate: pointerBranchTemplate } : cfg
+  const branch = input.branch ?? branchName(branchCfg, input.task, repo)
   const place = placeFor(store.home, containers, clone)
   const wanted = input.path
     ? path.resolve(store.home, input.path)

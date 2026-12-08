@@ -105,12 +105,8 @@ export const DEFAULTS = {
   replyLines: 10,
   // Fallback branch task_status compares with when a task record has no stored base.
   statusBase: "main",
-  // Directory of area files relative to the home repo (each file holds repo pointer lines).
+  // Directory of area files relative to the home repo. Each file is YAML front matter (repos list) plus prose.
   areaRoot: "areas",
-  // How to read a repo pointer line. Empty uses the dash form (name — what it is — path — clone URL — hint).
-  // "loose" also accepts "name path url", "name: path url" and table rows.
-  // A template such as "{name} | {path} | {clone}" reads that shape, so existing area files need no rewrite.
-  pointerFormat: "" as string | string[],
 
   // Stable bindings from a class label to a user agent id. Keys may include brackets (`[pr]` or `pr`).
   // A string value is the agent id. An object may set `work` (move into the task worktree like impl/review)
