@@ -24,6 +24,9 @@ function chiefPrompt(cfg: Config) {
   }
   if (cfg.complexity)
     steps.push(`Rate. Call \`task_complexity\` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from ${cfg.sizing ? "the size on the task record and " : ""}what you have read. If you cannot answer, send scout \`[lookup]\` first.`)
+  steps.push(
+    "Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.",
+  )
   if (cfg.worktrees)
     steps.push(
       "Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way."
@@ -35,6 +38,9 @@ function chiefPrompt(cfg: Config) {
     `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
   )
   steps.push(`Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session. A high task is not done until that review has finished.`)
+  steps.push(
+    "Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).",
+  )
   if (cfg.worktrees) steps.push("When the branch is merged or dropped, call `task_worktree_remove`.")
   if (cfg.status) steps.push("Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git.")
 
@@ -55,7 +61,7 @@ For an implementation task, in this order:
 
 ${numbered(steps)}
 
-Code checks these steps. If a delegation is rejected, do what the error says. If a reply says blocked, or its checks fail twice, follow up the same \`sessionID\` with a description starting \`[escalate]\`.`,
+Code checks these steps. If a delegation is rejected, do what the error says. If a reply says blocked, or its checks fail twice, confirm any open findings first, then follow up the same \`sessionID\` with a description starting \`[escalate]\`.`,
   ]
   if (cfg.briefs)
     sections.push(`## Brief format

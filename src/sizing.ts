@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
 import { exists, isTaskId, type Store } from "./state.ts"
-import { loadTask, upsertTask } from "./tasks.ts"
+import { isFindings, isStakes, loadTask, upsertTask, type Findings, type Stakes } from "./tasks.ts"
 
 export type Size = {
   task: string
@@ -151,6 +151,90 @@ export function complexityTool(cfg: Config, store: Store) {
         ? `Next: worker "[impl/${rating.level}] ${rating.task}"${rating.level === "high" ? `. Then reviewer "[review] ${rating.task}". Do not mark it done until that review has finished` : ""}.`
         : `Required next: a size record. Call task_size for ${rating.task}, or send scout "[size] ${rating.task}".`
       return { content: `${ratingLine(rating)}\n${next}\n${same ? "Already recorded" : "Recorded"}. Do not call task_complexity again with the same answers.` }
+    },
+  }
+}
+
+export const stakesLine = (stakes: Stakes) => `Stakes: ${stakes}`
+
+// Records whether a mistake would be high-consequence (production, auth, payments, secrets, schema, irreversible).
+export function stakesTool(_cfg: Config, store: Store) {
+  return {
+    name: "task_stakes",
+    description:
+      "Record a task's stakes: low or high. High means a mistake is costly (production path, auth, payments, secrets, schema, or irreversible). Separate from size and complexity. A high-stakes task is refused on the cheap implement tier.",
+    input: {
+      type: "object",
+      properties: {
+        task: taskId,
+        stakes: { type: "string", enum: ["low", "high"], description: "low when a mistake is cheap to reverse; high when it is not" },
+      },
+      required: ["task", "stakes"],
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown) => {
+      const input = raw as { task: string; stakes: string }
+      const task = checked(input.task)
+      if (!isStakes(input.stakes)) throw new Error(`Stakes must be "low" or "high", not "${input.stakes}".`)
+      const stakes: Stakes = input.stakes
+      const before = (await loadTask(store, task))?.stakes
+      const same = before === stakes
+      if (!same) await upsertTask(store, task, { stakes })
+      const next = stakes === "high"
+        ? `High stakes. An [impl/low] delegation will be raised off the cheap tier (at least mid).`
+        : `Low stakes. The implement tier follows complexity as usual.`
+      return { content: `${stakesLine(stakes)}\n${next}\n${same ? "Already recorded" : "Recorded"}.` }
+    },
+  }
+}
+
+export const findingsLine = (findings: Findings, citations?: string) =>
+  `Findings: ${findings}${citations ? ` (${citations})` : ""}`
+
+// Records confirmation of a reviewer or scout finding before escalate or repair.
+export function findingsTool(_cfg: Config, store: Store) {
+  return {
+    name: "task_findings",
+    description:
+      "Record whether review or scout findings were confirmed. After a review finishes, findings are pending. Call with confirmed (and file:line citations), not-reproduced, or none (approve / nothing to repair) before [escalate] or a follow-up [impl/*].",
+    input: {
+      type: "object",
+      properties: {
+        task: taskId,
+        findings: {
+          type: "string",
+          enum: ["confirmed", "not-reproduced", "none"],
+          description: "confirmed if the finding holds; not-reproduced if it does not; none when the review approved or there is nothing to repair",
+        },
+        citations: {
+          type: "string",
+          description: "Required when confirmed: file:line references that were re-read or cheap-checked",
+        },
+      },
+      required: ["task", "findings"],
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown) => {
+      const input = raw as { task: string; findings: string; citations?: string }
+      const task = checked(input.task)
+      if (!isFindings(input.findings) || input.findings === "pending")
+        throw new Error(`Findings must be "confirmed", "not-reproduced" or "none", not "${input.findings}".`)
+      const findings: Findings = input.findings
+      const citations = input.citations?.trim()
+      if (findings === "confirmed" && !citations)
+        throw new Error(`Confirmed findings need citations (file:line). Re-read the cited paths or run a cheap check, then call again.`)
+      const before = await loadTask(store, task)
+      const same = before?.findings === findings
+      if (!same) await upsertTask(store, task, { findings })
+      const next =
+        findings === "confirmed"
+          ? `Confirmed. You may [escalate] or send a repair [impl/*] for ${task}.`
+          : findings === "not-reproduced"
+            ? `Not reproduced. Do not escalate or repair from those findings.`
+            : `No findings to repair. You may close the review path for ${task}.`
+      return { content: `${findingsLine(findings, citations)}\n${next}\n${same ? "Already recorded" : "Recorded"}.` }
     },
   }
 }

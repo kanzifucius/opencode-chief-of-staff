@@ -13,6 +13,8 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Routing | always on | Every delegation starts with a label such as `[impl/normal]`. The label picks the model tier. A model passed by the caller is dropped. |
 | Sizing | `sizing` | `task_size` counts the files a task needs and stores that on the task record. A heavy task is gathered by a scout, which replies to the chief, before it is implemented. |
 | Complexity | `complexity` | `task_complexity` maps three factual answers to `low`, `normal` or `high`. An `[impl/*]` label that disagrees is corrected. |
+| Stakes | always on | `task_stakes` records `low` or `high` on the task. High means a mistake is costly (production, auth, payments, secrets, schema, irreversible). A high-stakes `[impl/low]` is raised off the cheap tier to mid. |
+| Findings | always on | After a review finishes, findings on the task are `pending`. `[escalate]` and a follow-up `[impl/*]` are refused until `task_findings` records `confirmed` (with file:line citations), `not-reproduced`, or `none`. |
 | Briefs | `briefs` | An `[impl/*]` or `[review]` needs `state/briefs/<id>.md` with a line that starts with `Done when:`. The child is told where the brief is, where to write its report, and how long its reply may be. `/chief-init` writes `state/briefs/_template.md`. |
 | Worktrees | `worktrees` | `task_worktree` gives a task its own worktree of a sub-repo. Each `[impl/*]` and `[review]` child is moved into it before its first model request, so the sub-repo's `AGENTS.md` and skills are loaded. |
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
@@ -131,12 +133,14 @@ The chief does these in order. Code checks each one.
 1. **Size.** `task_size` with the task id and the candidate files. The result says whether the task is light or heavy.
 2. **Gather**, if heavy. A scout replies to the chief with the paths it read, what it found, and what it ruled out. It does not write a file, and it does not choose the repo, the size, or the next step.
 3. **Rate.** `task_complexity` with the files expected to change and two facts: is the cause known, is a design choice open. The rating is stored on the task record.
-4. **Worktree.** `task_worktree` with the task id and the sub-repo. It fetches `origin` and branches from `origin/<default branch>` unless you pass `base`.
-5. **Brief.** The chief writes `state/briefs/<id>.md` (Goal, Scope, Done when). It must contain a line that starts with `Done when:` and names the commands that must pass. Copy `state/briefs/_template.md`. Without that line the worker is refused. The brief is the only task the worker and the reviewer see.
-6. **Implement.** `[impl/<level>] <id>` to the worker. The worker's session is moved into the worktree.
-7. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only. A high task is not done until that review has finished. The task record says `review: finished`.
-8. **Status.** `task_status` when you want a board; it updates `state/tasks/` from git and each report.
-9. **Clean up.** `task_worktree_remove` once the branch is merged or dropped.
+4. **Stakes.** `task_stakes` with `low` or `high`. High when a mistake is costly (production path, auth, payments, secrets, schema, irreversible). Separate from size and complexity; high stakes raises cheap implement work to mid.
+5. **Worktree.** `task_worktree` with the task id and the sub-repo. It fetches `origin` and branches from `origin/<default branch>` unless you pass `base`.
+6. **Brief.** The chief writes `state/briefs/<id>.md` (Goal, Scope, Done when). It must contain a line that starts with `Done when:` and names the commands that must pass. Copy `state/briefs/_template.md`. Without that line the worker is refused. The brief is the only task the worker and the reviewer see.
+7. **Implement.** `[impl/<level>] <id>` to the worker. The worker's session is moved into the worktree. The routed tier, model and any correction are written onto the task record.
+8. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only. A high task is not done until that review has finished. The task record says `review: finished`, and findings become `pending`.
+9. **Confirm findings.** Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read cited paths (or run a cheap check), then `task_findings` with `confirmed` and citations, `not-reproduced`, or `none`.
+10. **Status.** `task_status` when you want a board; it updates `state/tasks/` from git and each report.
+11. **Clean up.** `task_worktree_remove` once the branch is merged or dropped.
 
 The first word after the label is the task id.
 
@@ -159,6 +163,8 @@ The first word after the label is the task id.
 | --- | --- |
 | `task_size` | Records files, repositories, bytes and approximate tokens on the task record. More than `lightMaxTokens` is heavy. `deepMinRepos` or more repositories sends the gathering to the mid tier. |
 | `task_complexity` | Records the rating on the task record. High: the cause is unknown, a design choice is open, or the change spans `highMinDirs` directories. Low: none of those and at most `lowMaxFiles` files. Otherwise normal. A high task stays open until its review has finished. |
+| `task_stakes` | Records `low` or `high` on the task. High stakes refuse cheap-tier implement work and raise it to mid. Use when a mistake would touch production, auth, payments, secrets, schema, or be hard to reverse. |
+| `task_findings` | Records confirmation of review or scout findings: `confirmed` (with file:line citations), `not-reproduced`, or `none`. Required after a review before `[escalate]` or a repair `[impl/*]`. |
 | `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `state/tasks/<id>.md`. Fetches `origin` and branches from its default branch, and stores that commit on the task. With `areas` + `cloneMissing`, clones a missing repo from its pointer URL first. |
 | `task_worktree_remove` | Removes a worktree it created. Refuses if there are uncommitted changes. Deletes the branch only if it is merged. |
 | `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Ahead and behind are against the commit the task started from, not the local default branch. Writes `state/tasks/` and prints decisions first. Groups by area when area files exist. |
@@ -180,7 +186,7 @@ Everything is under `state/` in the home repo.
 
 | Path | Written by |
 | --- | --- |
-| `state/tasks/<id>.md` | the task record: status, worktree, base, size, complexity, and `review: finished` once a high task's review has finished |
+| `state/tasks/<id>.md` | the task record: status, worktree, base, size, complexity, stakes, the last routed `tier` / `model` / `corrected`, findings confirmation, and `review: finished` once a high task's review has finished |
 | `state/worktrees/<id>.json` | `task_worktree`, for git: clone, path, branch, base |
 | `state/briefs/<id>.md` | the chief. Must contain a line that starts with `Done when:`. The only task the worker and the reviewer see |
 | `state/briefs/_template.md` | `/chief-init`: the pattern for a brief, including that line |
@@ -255,7 +261,7 @@ An agent file with the same name as a registered agent is applied on top of it: 
 
 Ran on OpenCode 2.4.5:
 
-- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files (including size, complexity and a finished review), `task_status`, `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
+- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier and a finished review), `task_status`, `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
 - Type-check against `@opencode/plugin` 2.4.5.
 - Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape).
 - On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.
