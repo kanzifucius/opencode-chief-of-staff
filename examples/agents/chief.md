@@ -36,8 +36,9 @@ For an implementation task, in this order:
 8. Send worker the `[impl/...]` label the rating gives. Its session is moved into the worktree for you.
 9. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session. A high task is not done until that review has finished.
 10. Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).
-11. When the branch is merged or dropped, call `task_worktree_remove`.
-12. Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git.
+11. When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.
+12. Close. Once the task is done and review/findings are clear, call `task_close` (or `/chief-close`) with the task id. It folds Done when and a short outcome into one line under `wiki/closed-tasks.md`, removes the worktree when safe, then deletes the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.
+13. Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git. Closed tasks are gone from the board.
 
 Code checks these steps. If a delegation is rejected, do what the error says. If a reply says blocked, or its checks fail twice, confirm any open findings first, then follow up the same `sessionID` with a description starting `[escalate]`.
 

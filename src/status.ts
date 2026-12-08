@@ -17,7 +17,7 @@ export function statusTool(cfg: Config, store: Store) {
   return {
     name: "task_status",
     description:
-      "Refresh each task's status from git (and from its report, when it has one). Writes state/tasks/<id>.md and prints one line per task, decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file."
+      "Refresh each task's status from git (and from its report, when it has one). Writes state/tasks/<id>.md and prints one line per task, decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file. Closed tasks are absent: task_close deletes their files."
       + (cfg.areas ? " When area files exist, groups the board by area." : ""),
     input: {
       type: "object",

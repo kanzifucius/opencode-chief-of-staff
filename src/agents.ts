@@ -76,8 +76,11 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
   steps.push(
     "Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).",
   )
-  if (cfg.worktrees) steps.push("When the branch is merged or dropped, call `task_worktree_remove`.")
-  if (cfg.status) steps.push("Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git.")
+  if (cfg.worktrees) steps.push("When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.")
+  steps.push(
+    `Close. Once the task is done and review/findings are clear, call \`task_close\` (or \`/chief-close\`) with the task id. It folds Done when and a short outcome into one line under \`${cfg.wikiPath}/closed-tasks.md\`, removes the worktree when safe, then deletes the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
+  )
+  if (cfg.status) steps.push("Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git. Closed tasks are gone from the board.")
 
   const extras = customRows(cfg, custom)
   const customBlock = extras.length ? `\n${extras.join("\n")}\n` : ""
