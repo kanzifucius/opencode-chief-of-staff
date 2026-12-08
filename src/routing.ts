@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { DEFAULTS, type Config } from "./config.ts"
 import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
-import { loadTask } from "./tasks.ts"
+import { loadTask, upsertTask } from "./tasks.ts"
 import { worktreeFor } from "./worktrees.ts"
 
 // Class label at the start of a delegation's description -> tier.
@@ -150,19 +150,21 @@ export function makeRouter(
         throw reject(`Start the description with one class label: ${Object.keys(ROUTES).map((k) => `[${k}]`).join(" ")}. [escalate] needs a sessionID.`)
 
       // The gate: code, not the caller, decides whether gathering is needed, on which tier, how complex the task is,
-      // and where the child runs.
+      // stakes, findings confirmation, and where the child runs.
       const kind = label.split("/")[0]
       const work = kind === "impl" || kind === "review"
+      const repair = kind === "impl" || label === "escalate"
       const gated =
         (cfg.sizing && (kind === "size" || kind === "gather" || kind === "impl")) ||
         (cfg.complexity && kind === "impl") ||
         ((cfg.briefs || cfg.worktrees) && work)
       if (gated && !task) throw reject(`Put the task id straight after the label, for example "[${label}] T-12 short title".`)
-      const recorded = cfg.sizing || cfg.complexity ? await loadTask(store, task) : undefined
+      const recorded = task ? await loadTask(store, task) : undefined
       const size = cfg.sizing && gated ? recorded?.size : undefined
       const rated = cfg.complexity && gated && work ? recorded?.complexity : undefined
       const notes: string[] = []
       let track: { ref: string; job: Job } | undefined
+      let raised = ""
 
       if (cfg.sizing && kind === "size")
         notes.push(`Task id: ${task}. Reply with the paths you read, what you found, and what you ruled out. Do not choose the repo, the size, or the next step.`)
@@ -178,6 +180,13 @@ export function makeRouter(
         if (!rated) throw reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
         if (label !== `impl/${rated.level}`) relabel(`impl/${rated.level}`)
       }
+      // Findings from a finished review stay pending until the chief confirms, clears, or marks them not reproduced.
+      if (repair && recorded?.findings === "pending")
+        throw reject(
+          `Findings for ${task} are unconfirmed. Send scout "[lookup] ${task}" to re-read the cited paths (or run a cheap check), then call task_findings with confirmed and citations, not-reproduced, or none.`,
+        )
+      if (repair && recorded?.findings === "not-reproduced")
+        throw reject(`Findings for ${task} were not reproduced. Do not escalate or repair from them. Call task_findings with none if the review path is clear.`)
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
         if (kind === "review" && followUp) throw reject("A review starts a fresh session. Send [review] without a sessionID.")
@@ -215,7 +224,12 @@ export function makeRouter(
           notes.push(...mine, `Ref: ${track.ref}`)
         }
       }
-      const tier = ROUTES[label]
+      // Stakes is a third axis: high stakes must not stay on the cheap implement tier even when complexity is low.
+      let tier = ROUTES[label]
+      if (kind === "impl" && recorded?.stakes === "high" && tier === "cheap") {
+        raised = `cheap -> mid (high stakes)`
+        tier = "mid"
+      }
       if (tier === "strong") {
         const used = strong.get(event.sessionID) ?? 0
         if (used >= cfg.maxStrongPerSession)
@@ -226,7 +240,16 @@ export function makeRouter(
       input.model = picked.model
       if (track) pending.set(track.ref, track.job)
       input.prompt = (input.prompt ?? "") + notes.map((note) => `\n\n${note}`).join("")
-      const correctedNote = corrected ? ` Corrected ${corrected}.` : ""
+      const noteParts = [corrected && `Corrected ${corrected}.`, raised && `Raised ${raised}.`].filter(Boolean)
+      const correctedNote = noteParts.length ? ` ${noteParts.join(" ")}` : ""
+      const routeNote = [corrected, raised].filter(Boolean).join("; ")
+      if (task) {
+        await upsertTask(store, task, {
+          tier,
+          model: picked.model,
+          corrected: routeNote || undefined,
+        })
+      }
       const named = task && /^(size|gather|impl|review)/.test(String(label)) ? ` ${task}` : ""
       if (!told && warnings.length) {
         told = true

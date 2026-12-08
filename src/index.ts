@@ -6,7 +6,7 @@ import { indexTool } from "./areas.ts"
 import { PACKAGE, resolveConfig } from "./config.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
-import { complexityTool, sizeTool } from "./sizing.ts"
+import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real } from "./state.ts"
 import { statusTool } from "./status.ts"
 import { loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
@@ -132,6 +132,8 @@ export default Plugin.define({
         const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
         if (cfg.sizing) add(sizeTool(cfg, store))
         if (cfg.complexity) add(complexityTool(cfg, store))
+        add(stakesTool(cfg, store))
+        add(findingsTool(cfg, store))
         if (cfg.worktrees) {
           add(worktreeTool(cfg, store))
           add(worktreeRemoveTool(cfg, store))
@@ -247,7 +249,9 @@ export default Plugin.define({
             status: statusAfterRun(task, claimed, job.label, finishingReview),
             session: event.sessionID,
             ...(stored ? { worktree: stored } : {}),
-            ...(finishingReview ? { review: "finished" as const } : {}),
+            ...(finishingReview
+              ? { review: "finished" as const, findings: "pending" as const }
+              : {}),
           })
         }
       })

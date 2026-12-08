@@ -6,6 +6,12 @@ import type { Worktree } from "./worktrees.ts"
 
 export type TaskStatus = "queued" | "running" | "blocked" | "needs-decision" | "in-review" | "done"
 
+// Consequence of a mistake, separate from size (reading load) and complexity (cause / design / span).
+export type Stakes = "low" | "high"
+
+// After a review finishes, findings stay pending until the chief confirms or clears them.
+export type Findings = "pending" | "confirmed" | "not-reproduced" | "none"
+
 export type TaskFile = {
   task: string
   status: TaskStatus
@@ -22,13 +28,24 @@ export type TaskFile = {
   review?: "finished"
   size?: Size
   complexity?: Rating
+  stakes?: Stakes
+  // What the router last chose for this task: tier, model, and any label or stakes correction.
+  tier?: string
+  model?: string
+  corrected?: string
+  // Finding check after review: pending until confirmed, not-reproduced, or none (approve / no repair).
+  findings?: Findings
   title?: string
   updated: string
   body: string
 }
 
 const STATUSES: readonly TaskStatus[] = ["queued", "running", "blocked", "needs-decision", "in-review", "done"]
+const STAKES: readonly Stakes[] = ["low", "high"]
+const FINDINGS: readonly Findings[] = ["pending", "confirmed", "not-reproduced", "none"]
 const isStatus = (value: string): value is TaskStatus => (STATUSES as readonly string[]).includes(value)
+export const isStakes = (value: string): value is Stakes => (STAKES as readonly string[]).includes(value)
+export const isFindings = (value: string): value is Findings => (FINDINGS as readonly string[]).includes(value)
 
 function parse(task: string, text: string): TaskFile {
   const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text)
@@ -55,6 +72,11 @@ function parse(task: string, text: string): TaskFile {
     review: meta.review === "finished" ? "finished" : undefined,
     size: readJson<Size>(meta.size),
     complexity: readJson<Rating>(meta.complexity),
+    stakes: meta.stakes && isStakes(meta.stakes) ? meta.stakes : undefined,
+    tier: meta.tier || undefined,
+    model: meta.model || undefined,
+    corrected: meta.corrected || undefined,
+    findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     title,
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
@@ -84,6 +106,11 @@ function render(file: TaskFile) {
     ...(file.review ? [`review: ${file.review}`] : []),
     ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
     ...(file.complexity ? [`complexity: ${JSON.stringify(file.complexity)}`] : []),
+    ...(file.stakes ? [`stakes: ${file.stakes}`] : []),
+    ...(file.tier ? [`tier: ${file.tier}`] : []),
+    ...(file.model ? [`model: ${file.model}`] : []),
+    ...(file.corrected ? [`corrected: ${file.corrected}`] : []),
+    ...(file.findings ? [`findings: ${file.findings}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,
     "---",

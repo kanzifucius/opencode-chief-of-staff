@@ -182,7 +182,8 @@ async function host(fx, options, models) {
   return {
     ...fx, world, at, state,
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
-    size: call("task_size"), rate: call("task_complexity"), worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"),
+    size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
+    worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"),
     status: call("task_status"), index: call("repo_index"),
     boot: (directory) => boot(directory, options, world),
     use,
