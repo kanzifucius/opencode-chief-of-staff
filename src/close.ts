@@ -138,30 +138,38 @@ async function deleteArtefacts(store: Store, task: string) {
   return deleted
 }
 
-// Explicit close: gates, safe worktree remove, one wiki line, then delete brief/report/task/worktree state. No archive.
-export async function closeTask(cfg: Pick<Config, "wikiPath">, store: Store, input: CloseInput): Promise<CloseResult> {
+// Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
+export async function closeTask(
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine">,
+  store: Store,
+  input: CloseInput,
+): Promise<CloseResult> {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
   const task = await loadTask(store, input.task)
   gateClose(task, input.task, Boolean(input.force))
 
   const notes = await removeWorktreeIfSafe(store, input.task)
 
-  const brief = await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => "")
-  const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
-  const doneWhen = doneWhenOf(brief)
-  const outcome = outcomeOf(report, input.outcome)
-  const title = titleOf(brief, task)
-  const line = foldLine(input.task, { title, outcome, doneWhen })
-  const useful = Boolean(doneWhen || outcome || title)
   let wikiFile: string | undefined
   let wikiLine: string | undefined
-  if (useful) {
-    const folded = await foldIntoWiki(cfg, store, line)
-    wikiFile = folded.file
-    wikiLine = folded.line
-    notes.push(`folded into ${path.relative(store.home, folded.file).split(path.sep).join("/")}`)
+  if (cfg.closeWikiLine !== false) {
+    const brief = await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => "")
+    const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+    const doneWhen = doneWhenOf(brief)
+    const outcome = outcomeOf(report, input.outcome)
+    const title = titleOf(brief, task)
+    const line = foldLine(input.task, { title, outcome, doneWhen })
+    const useful = Boolean(doneWhen || outcome || title)
+    if (useful) {
+      const folded = await foldIntoWiki(cfg, store, line)
+      wikiFile = folded.file
+      wikiLine = folded.line
+      notes.push(`folded into ${path.relative(store.home, folded.file).split(path.sep).join("/")}`)
+    } else {
+      notes.push("nothing useful to fold into the wiki")
+    }
   } else {
-    notes.push("nothing useful to fold into the wiki")
+    notes.push("closeWikiLine is off; skipped the wiki line")
   }
 
   const deleted = await deleteArtefacts(store, input.task)
@@ -176,26 +184,43 @@ export function formatClose(result: CloseResult) {
     `Closed ${result.task}.`,
     result.wikiLine ? `Wiki: ${result.wikiLine}` : undefined,
     result.deleted.length ? `Deleted: ${result.deleted.join(", ")}` : "Deleted: (nothing left on disk)",
-    ...result.notes.filter((note) => !note.startsWith("folded into") && !note.startsWith("nothing useful")),
-    result.notes.find((note) => note.startsWith("folded into") || note.startsWith("nothing useful")),
+    ...result.notes.filter(
+      (note) =>
+        !note.startsWith("folded into") &&
+        !note.startsWith("nothing useful") &&
+        !note.startsWith("closeWikiLine is off"),
+    ),
+    result.notes.find(
+      (note) =>
+        note.startsWith("folded into") ||
+        note.startsWith("nothing useful") ||
+        note.startsWith("closeWikiLine is off"),
+    ),
   ]
   return parts.filter(Boolean).join("\n")
 }
 
 const taskId = { type: "string", description: "Task id, for example T-12" } as const
 
+function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine">) {
+  const wiki =
+    cfg.closeWikiLine !== false
+      ? `fold Done when and a short outcome into one wiki line (under ${cfg.wikiPath}/closed-tasks.md), `
+      : "skip the wiki line (closeWikiLine is off), "
+  return `Close a finished task: ${wiki}remove the worktree when safe, then delete the brief, report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged. A reopen needs a new task id.`
+}
+
 export function closeTool(cfg: Config, store: Store) {
   return {
     name: "task_close",
-    description:
-      "Close a finished task: fold Done when and a short outcome into one wiki line (under wikiPath/closed-tasks.md), remove the worktree when safe, then delete the brief, report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged. A reopen needs a new task id.",
+    description: closeDescription(cfg),
     input: {
       type: "object",
       properties: {
         task: taskId,
         outcome: {
           type: "string",
-          description: "Short outcome for the wiki line. Leave out to take a line from the report when present.",
+          description: "Short outcome for the wiki line when closeWikiLine is on. Leave out to take a line from the report when present.",
         },
         force: {
           type: "boolean",
@@ -267,10 +292,14 @@ export function closeCommand(
   ask: (sessionID: string) => Promise<CloseChoice>,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
+  const wikiBit =
+    cfg?.closeWikiLine !== false
+      ? `fold Done when and a short outcome into ${wikiPath}/closed-tasks.md, `
+      : "skip the wiki line (closeWikiLine is off), "
   return {
     name: "chief-close",
     description:
-      `Close a finished task: fold Done when and a short outcome into ${wikiPath}/closed-tasks.md, remove the worktree when safe, then delete the brief, report, task record and worktree state. Asks for the task id. Refuses dirty or unmerged worktrees and open review or findings. No archive; a reopen needs a new task id.`,
+      `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, report, task record and worktree state. Asks for the task id. Refuses dirty or unmerged worktrees and open review or findings. No archive; a reopen needs a new task id.`,
     execute: async ({ sessionID }: { sessionID: string }) => {
       if (!store || !cfg) {
         await say(sessionID, "No home repo was found, so nothing was closed.")

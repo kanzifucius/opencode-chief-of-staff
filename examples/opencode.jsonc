@@ -22,7 +22,8 @@
         // "subRepoRoot": "repos", // or ["repos", "../kanzi"]
         // "branchTemplate": "feat/{wi}-{task}",
         // "pointerFormat": "loose", // or "{name} | {path} | {clone}"
-        // "wikiPath": "docs/wiki"
+        // "wikiPath": "docs/wiki",
+        // "closeWikiLine": false
       }
     }
   ],
