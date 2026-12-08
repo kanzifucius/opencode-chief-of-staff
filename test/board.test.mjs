@@ -122,7 +122,7 @@ test("the TUI install prompt writes local agent files and does not write a routi
   assert.match(await readFile(path.join(here, ".opencode/agents/chief.md"), "utf8"), /mode: primary/)
   for (const name of ["scout", "worker", "reviewer"])
     assert.equal(await exists(path.join(here, ".opencode/agents", `${name}.md`)), true)
-  assert.equal(await exists(path.join(here, "state/routing.jsonl")), false)
+  assert.equal(await exists(path.join(here, ".chief/routing.jsonl")), false)
   assert.match(await readFile(path.join(here, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
 })
 

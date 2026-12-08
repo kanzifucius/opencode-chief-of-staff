@@ -132,7 +132,7 @@ async function deleteArtefacts(store: Store, task: string) {
     const file = store.file(kind, name)
     if (await exists(file)) {
       await rm(file, { force: true })
-      deleted.push(`state/${kind}/${name}`)
+      deleted.push(`${store.stateDir}/${kind}/${name}`)
     }
   }
   return deleted

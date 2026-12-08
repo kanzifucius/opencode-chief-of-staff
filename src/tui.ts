@@ -2,12 +2,12 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { installFromPrompt, presentBoard, type BoardDialog } from "./board.ts"
 import { PACKAGE, resolveConfig } from "./config.ts"
 import { formatInit } from "./init.ts"
-import { findHome, openStore } from "./state.ts"
+import { findHome, openStore, resolveStateDir } from "./state.ts"
 
 // Opens the task panel. Also in the command palette as "Chief of staff tasks".
 export const TASK_PANEL_KEY = "ctrl+shift+b"
 
-// OpenCode loads this file from the package export "./tui". It reads state/ and draws it.
+// OpenCode loads this file from the package export "./tui". It reads the resolved state folder and draws it.
 // It does not route delegations or write briefs. /chief-init stays the server command in src/index.ts.
 const plugin: Plugin.Definition = {
   id: PACKAGE.name,
@@ -31,7 +31,7 @@ const plugin: Plugin.Definition = {
         {
           id: "chief.board",
           title: "Chief of staff tasks",
-          description: "Task list, then the brief. Reads state only.",
+          description: "Task list, then the brief. Reads the working-state folder only.",
           bind: TASK_PANEL_KEY,
           palette: true,
           group: "Chief of staff",
@@ -39,7 +39,8 @@ const plugin: Plugin.Definition = {
             const here = ctx.location?.directory
             if (!here) return
             void (async () => {
-              const found = await findHome(here, resolveConfig({ ...ctx.options }))
+              const cfg = resolveConfig({ ...ctx.options })
+              const found = await findHome(here, cfg)
               if (!found.home) {
                 ctx.ui.toast.show({
                   title: "Chief of staff",
@@ -48,7 +49,8 @@ const plugin: Plugin.Definition = {
                 })
                 return
               }
-              await presentBoard(ctx.ui.dialog as BoardDialog, openStore(found.home), install)
+              const stateDir = await resolveStateDir(found.home, cfg)
+              await presentBoard(ctx.ui.dialog as BoardDialog, openStore(found.home, stateDir), install)
             })()
           },
         },

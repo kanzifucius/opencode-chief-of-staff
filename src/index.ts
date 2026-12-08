@@ -4,11 +4,11 @@ import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
 import { indexTool } from "./areas.ts"
 import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
-import { discoverableAgents, PACKAGE, resolveConfig } from "./config.ts"
+import { discoverableAgents, PACKAGE, resolveConfig, stateDirOf } from "./config.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
-import { exists, findHome, fromHome, openStore, real } from "./state.ts"
+import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
 import { loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
 import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
@@ -44,12 +44,14 @@ function withActivity<T extends RunningTool>(tool: T): T {
 export default Plugin.define({
   id: PACKAGE.name,
   async setup(ctx) {
-    const cfg = resolveConfig(ctx.options)
+    const base = resolveConfig(ctx.options)
     // A session moved into a sub-repo worktree is served by a second instance of this plugin, located there.
     // Both instances register the agents and the guards; only the one in the home repo routes delegations.
-    const { here, home } = await findHome(ctx.location.directory, cfg)
+    const { here, home } = await findHome(ctx.location.directory, base)
+    const stateDir = home ? await resolveStateDir(home, base) : stateDirOf(base)
+    const cfg = { ...base, stateDir }
     const atHome = home === here
-    const store = home ? openStore(home) : undefined
+    const store = home ? openStore(home, stateDir) : undefined
     const pending = new Map<string, Job>()
     const jobs = new Map<string, Job | undefined>()
     const activity = cfg.narrate ? new Map<string, string[]>() : undefined

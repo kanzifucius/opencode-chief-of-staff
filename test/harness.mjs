@@ -15,6 +15,7 @@ registerHooks({
   },
 })
 const { default: plugin, formatInit, initAt, initHome } = await import("../src/index.ts")
+const { resolveStateDir } = await import("../src/state.ts")
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
@@ -185,13 +186,15 @@ async function host(fx, options, models) {
     listedAgents: options?.listedAgents,
   }
   const { listedAgents: _listedAgents, ...pluginOptions } = options ?? {}
+  const stateDir = await resolveStateDir(fx.home, { stateDir: pluginOptions.stateDir ?? "" })
   const at = await boot(fx.home, pluginOptions, world)
   const call = (name) => async (input) => {
     const tool = at.tools[name]
     if (!tool) throw new Error(`No tool ${name}`)
     return (await tool.execute(input)).content
   }
-  const state = (...parts) => path.join(fx.home, "state", ...parts)
+  const state = (...parts) => path.join(fx.home, stateDir, ...parts)
+  const putState = (rel, content) => fx.put(`${stateDir}/${rel}`.replace(/\\/g, "/"), content)
   let children = 0
   // A tool call by a session, seen by the instance at the session's current directory.
   const use = async (instance, sessionID, tool, input = {}) => {
@@ -200,7 +203,7 @@ async function host(fx, options, models) {
     return event.input
   }
   return {
-    ...fx, world, at, state,
+    ...fx, world, at, state, stateDir, putState,
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
     worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"), close: call("task_close"),
@@ -222,7 +225,7 @@ async function host(fx, options, models) {
       return sessionID
     },
     idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
-    brief: async (task, text = `# ${task}\nGoal: x\nDone when: npm test\n`) => fx.put(`state/briefs/${task}.md`, text),
+    brief: async (task, text = `# ${task}\nGoal: x\nDone when: npm test\n`) => putState(`briefs/${task}.md`, text),
     taskFile: (task) => readFile(state("tasks", `${task}.md`), "utf8"),
   }
 }

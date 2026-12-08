@@ -1,4 +1,4 @@
-import { parseDelegate, type Config } from "./config.ts"
+import { parseDelegate, stateDirOf, type Config } from "./config.ts"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 export type AgentSpec = {
@@ -50,6 +50,7 @@ function customRows(cfg: Config, custom: CustomAgents) {
 }
 
 function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
+  const state = stateDirOf(cfg)
   const steps: string[] = []
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Do not read every repo's docs.`)
@@ -68,7 +69,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
         + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area pointer URL only." : ""),
     )
   if (cfg.briefs)
-    steps.push("Brief. Write `state/briefs/<id>.md` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.")
+    steps.push(`Brief. Write \`${state}/briefs/<id>.md\` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`)
   steps.push(
     `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
   )
@@ -84,7 +85,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
   steps.push(
     `Close. Once the task is done and review/findings are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
   )
-  if (cfg.status) steps.push("Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git. Closed tasks are gone from the board.")
+  if (cfg.status) steps.push(`Refresh status with \`task_status\` when you need a board view; it updates \`${state}/tasks/\` from git. Closed tasks are gone from the board.`)
 
   const extras = customRows(cfg, custom)
   const customBlock = extras.length ? `\n${extras.join("\n")}\n` : ""
@@ -126,10 +127,10 @@ Done when: the exact commands that must pass.
 Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
 \`\`\`
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`state/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief with no line that starts with \`Done when:\` is refused. \`/chief-init\` writes the pattern to \`state/briefs/_template.md\`.`)
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief with no line that starts with \`Done when:\` is refused. \`/chief-init\` writes the pattern to \`${state}/briefs/_template.md\`.`)
   sections.push(`## State
 
-What must outlast this session goes in files: \`state/\` for work in flight, \`${cfg.wikiPath}/\` for what should outlast the task. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
+What must outlast this session goes in files: \`${state}/\` for work in flight, \`${cfg.wikiPath}/\` for what should outlast the task. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
   return sections.join("\n\n")
 }
 
@@ -176,6 +177,7 @@ ${orient}`
 // `custom` adds per-id `allow subagent` rules and chief table rows for mapped / allowlisted user agents.
 export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }): AgentSpec[] {
   const subagents = allowedSubagents(cfg, custom)
+  const state = stateDirOf(cfg)
   return [
     {
       id: "chief",
@@ -183,7 +185,7 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }): A
       mode: "primary",
       permissions: [
         deny("edit", "*"),
-        allow("edit", "state/**"),
+        allow("edit", `${state}/**`),
         allow("edit", `${cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")}/**`),
         deny("subagent", "*"),
         ...subagents.map((id) => allow("subagent", id)),

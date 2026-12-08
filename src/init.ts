@@ -2,7 +2,7 @@ import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promise
 import os from "node:os"
 import path from "node:path"
 import { agentFile, agentSpecs } from "./agents.ts"
-import type { Config } from "./config.ts"
+import { stateDirOf, type Config } from "./config.ts"
 import { exists, fromHome, type Store } from "./state.ts"
 
 // Asked once per /chief-init, before default_agent and AGENTS.md are written. Confirming keeps local.
@@ -65,20 +65,20 @@ Done when: the commands that must pass (for example \`npm test\`)
 The line above has to start with "Done when:". An [impl] or [review] delegation is refused without it.
 `
 
-function agentsPointers(wikiPath: string) {
+function agentsPointers(wikiPath: string, stateDir: string) {
   return `## Chief of staff layout
 
 - The default agent is \`chief\` (chief of staff). It coordinates; it does not implement.
-- \`state/\` — work in flight: briefs, reports and task files
+- \`${stateDir}/\` — work in flight: briefs, reports and task files (gitignored)
 - \`${wikiPath}/\` — long-lived notes (see \`${wikiPath}/index.md\`)
 - \`repos/\` — gitignored sub-repo clones and their task worktrees
 `
 }
 
 // Written into the repo where /chief-init actually runs, when that is not the home repo.
-function localAgents(home: string | undefined) {
+function localAgents(home: string | undefined, stateDir: string) {
   const where = home
-    ? ` The agency home is \`${home}\`. Briefs, reports and the routing log are in that repo under \`state/\`.`
+    ? ` The agency home is \`${home}\`. Briefs, reports and task files are in that repo under \`${stateDir}/\`.`
     : ""
   return `## Chief of staff
 
@@ -119,11 +119,16 @@ Repos in this area. One pointer line per repo: name — what it is — local pat
 
 const GITIGNORE_LINES = ["repos/", ".opencode/node_modules/"]
 
-export type InitResult = { created: string[]; skipped: string[]; notes: string[] }
+function gitignoreEntry(stateDir: string) {
+  const rel = stateDir.replace(/\\/g, "/").replace(/\/$/, "") || ".chief"
+  return `${rel}/`
+}
+
+export type InitResult = { created: string[]; skipped: string[]; notes: string[]; stateDir?: string }
 
 // Creates the home-repo skeleton the pattern expects. Never overwrites a file that already has content.
 // Skips the sample area file when area files already exist, and uses wikiPath instead of always creating wiki/.
-export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaRoot" | "wikiPath">): Promise<InitResult & { sampleArea: boolean }> {
+export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir">): Promise<InitResult & { sampleArea: boolean }> {
   const created: string[] = []
   const skipped: string[] = []
   const notes: string[] = []
@@ -131,6 +136,7 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
   const withAreas = cfg?.areas !== false
   const areaRoot = cfg?.areaRoot ?? "areas"
   const wikiPath = (cfg?.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
+  const stateDir = store.stateDir || stateDirOf(cfg ?? { stateDir: "" })
 
   const ensureDir = async (rel: string) => {
     const dir = path.join(home, rel)
@@ -153,10 +159,10 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
     return content
   }
 
-  for (const dir of ["state", "state/briefs", "state/reports", "state/tasks", "state/worktrees", "repos"])
+  for (const dir of [stateDir, `${stateDir}/briefs`, `${stateDir}/reports`, `${stateDir}/tasks`, `${stateDir}/worktrees`, "repos"])
     await ensureDir(dir)
 
-  await ensureFile("state/briefs/_template.md", BRIEF_TEMPLATE)
+  await ensureFile(`${stateDir}/briefs/_template.md`, BRIEF_TEMPLATE)
 
   if (await exists(path.join(home, wikiPath))) skipped.push(`${wikiPath}/`)
   else await ensureDir(wikiPath)
@@ -176,26 +182,28 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
 
   const ignorePath = path.join(home, ".gitignore")
   const ignore = await readFile(ignorePath, "utf8").catch(() => "")
-  const missing = GITIGNORE_LINES.filter((line) => !ignore.split(/\r?\n/).includes(line))
+  const wanted = [...GITIGNORE_LINES, gitignoreEntry(stateDir)]
+  const missing = wanted.filter((line) => !ignore.split(/\r?\n/).includes(line))
   if (missing.length) {
     await appendFile(ignorePath, `${ignore && !ignore.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`)
     created.push(`.gitignore (+ ${missing.join(", ")})`)
   } else if (await exists(ignorePath)) skipped.push(".gitignore")
   else {
-    await writeFile(ignorePath, missing.join("\n") + "\n")
+    await writeFile(ignorePath, `${wanted.join("\n")}\n`)
     created.push(".gitignore")
   }
 
-  return { created, skipped, notes, sampleArea: withAreas && !areasExist }
+  return { created, skipped, notes, stateDir, sampleArea: withAreas && !areasExist }
 }
 
 export function formatInit(result: InitResult) {
+  const stateDir = result.stateDir || ".chief"
   return [
     "Chief of staff home initialised.",
     result.created.length ? `Created: ${result.created.join(", ")}` : "Created: (nothing new)",
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
-    "Next: copy state/briefs/_template.md when you write a brief (it needs a Done when: line), fill in area pointer lines (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.",
+    `Next: copy ${stateDir}/briefs/_template.md when you write a brief (it needs a Done when: line), fill in area pointer lines (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.`,
   ].filter(Boolean).join("\n")
 }
 
@@ -250,12 +258,13 @@ async function setDefaultAgentFile(dir: string, home: string | undefined, result
 }
 
 // The home repo's AGENTS.md: layout pointers, and the sample area list only when this init created it.
-async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRoot" | "wikiPath"> | undefined, sampleArea: boolean, result: InitResult) {
+async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir"> | undefined, sampleArea: boolean, result: InitResult) {
   const wikiPath = (cfg?.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
+  const stateDir = result.stateDir || stateDirOf(cfg ?? { stateDir: "" })
   const areaRoot = cfg?.areaRoot ?? "areas"
   const withAreas = cfg?.areas !== false
   const file = path.join(home, "AGENTS.md")
-  const pointers = agentsPointers(wikiPath)
+  const pointers = agentsPointers(wikiPath, stateDir)
   const areas = withAreas && sampleArea ? AREAS_POINTERS.replace(/areas\//g, `${areaRoot}/`) : ""
   try {
     if (!(await exists(file))) {
@@ -269,7 +278,7 @@ async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRo
     if (!text.includes("## Chief of staff")) {
       await appendFile(file, `\n${pointers}\n`)
       changed = true
-      result.notes.push(`Appended the state/ and ${wikiPath}/ pointers to AGENTS.md.`)
+      result.notes.push(`Appended the ${stateDir}/ and ${wikiPath}/ pointers to AGENTS.md.`)
     }
     if (areas && !text.includes(`${areaRoot}/`) && !text.includes("## Areas")) {
       await appendFile(file, `\n${areas}\n`)
@@ -284,9 +293,9 @@ async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRo
 }
 
 // AGENTS.md for a sub-repo or the user config. Never replaces an existing file.
-async function ensureLocalAgents(dir: string, home: string | undefined, label: string, result: InitResult) {
+async function ensureLocalAgents(dir: string, home: string | undefined, label: string, result: InitResult, stateDir: string) {
   const file = path.join(dir, "AGENTS.md")
-  const section = localAgents(home)
+  const section = localAgents(home, stateDir)
   try {
     if (!(await exists(file))) {
       const body = `# Repository\n\n${section}`
@@ -339,10 +348,12 @@ export async function initAt(
   ask: (sessionID: string) => Promise<ScopeChoice>,
   sessionID: string,
 ): Promise<InitResult> {
+  const stateDir = store?.stateDir || stateDirOf(cfg ?? { stateDir: "" })
   const ready = store
     ? await initHome(store, cfg)
-    : { created: [] as string[], skipped: [] as string[], notes: ["No home repo was found, so only this directory was initialised."], sampleArea: false }
+    : { created: [] as string[], skipped: [] as string[], notes: ["No home repo was found, so only this directory was initialised."], sampleArea: false, stateDir }
   const result: InitResult = ready
+  result.stateDir ??= stateDir
   const home = store?.home
   let scope: ScopeChoice
   try {
@@ -358,7 +369,7 @@ export async function initAt(
     case "local": {
       const agentsDir = path.join(here, ".opencode", "agents")
       if (home && home === here) await writeHomeAgents(here, cfg, ready.sampleArea, result)
-      else await ensureLocalAgents(here, home, home ? shown(home, path.join(here, "AGENTS.md")) : "AGENTS.md", result)
+      else await ensureLocalAgents(here, home, home ? shown(home, path.join(here, "AGENTS.md")) : "AGENTS.md", result, stateDir)
       await setDefaultAgentFile(here, home, result)
       if (cfg) await writeAgentDefinitions(agentsDir, cfg, result)
       else result.notes.push(`Could not write agent definitions in ${agentsDir}: the plugin config was missing.`)
@@ -370,7 +381,7 @@ export async function initAt(
     case "global": {
       const dir = userConfigDir()
       const agentsDir = path.join(dir, "agents")
-      await ensureLocalAgents(dir, home, path.join(dir, "AGENTS.md"), result)
+      await ensureLocalAgents(dir, home, path.join(dir, "AGENTS.md"), result, stateDir)
       await setDefaultAgentFile(dir, home, result, ["opencode.jsonc", "opencode.json"])
       if (cfg) await writeAgentDefinitions(agentsDir, cfg, result)
       else result.notes.push(`Could not write agent definitions in ${agentsDir}: the plugin config was missing.`)
@@ -395,10 +406,11 @@ export function initCommand(
   cfg?: Config,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
+  const stateDir = stateDirOf(cfg ?? { stateDir: "" })
   return {
     name: "chief-init",
     description:
-      `Create the home-repo skeleton: state/ (including state/briefs/_template.md), ${wikiPath}/, repos/ gitignore entries`
+      `Create the home-repo skeleton: ${stateDir}/ (including ${stateDir}/briefs/_template.md), ${wikiPath}/, and gitignore entries for ${stateDir}/ and repos/`
       + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template when no area files exist yet` : "")
       + ". Asks whether default_agent, AGENTS.md and the agent files go in this repo (the default if you confirm) or in the OpenCode user config. Local writes .opencode/agents/. A later run creates only what is missing: it leaves existing agent files, an existing default_agent, and an existing Chief of staff section.",
     execute: async ({ sessionID }: { sessionID: string }) => {

@@ -23,6 +23,7 @@
         // "branchTemplate": "feat/{wi}-{task}",
         // "pointerFormat": "loose", // or "{name} | {path} | {clone}"
         // "wikiPath": "docs/wiki",
+        // "stateDir": ".chief", // empty/auto: keep legacy state/ when present, else .chief
         // "closeWikiLine": false
       }
     }
