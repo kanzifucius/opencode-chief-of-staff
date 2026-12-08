@@ -1,3 +1,5 @@
+import type { AreaIssue } from "./areas.ts"
+import { areasPromptSection } from "./areas.ts"
 import { parseDelegate, type Config } from "./config.ts"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
@@ -49,10 +51,10 @@ function customRows(cfg: Config, custom: CustomAgents) {
   return rows
 }
 
-function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
+function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssues: AreaIssue[] = []) {
   const steps: string[] = []
   if (cfg.areas)
-    steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Do not read every repo's docs.`)
+    steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Area files use YAML front matter (\`repos:\` list) plus free prose. Do not read every repo's docs.`)
   if (cfg.sizing) {
     steps.push("Size. If you can name every file the task needs, call `task_size` yourself with the task id and the file paths (files, not directories). If you cannot, send scout `[size] <id>` and then call `task_size` yourself from the paths in its reply. The scout does not record the size.")
     steps.push("Gather, only if the size result requires it. Send scout the label it names. It replies with the paths it read, what it found, and what it ruled out. It does not write a file, and it does not choose the repo, the size, or the next step.")
@@ -65,7 +67,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
   if (cfg.worktrees)
     steps.push(
       "Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way."
-        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area pointer URL only." : ""),
+        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area file clone URL only." : ""),
     )
   if (cfg.briefs)
     steps.push("Brief. Write `state/briefs/<id>.md` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.")
@@ -127,9 +129,15 @@ Stop and report if: scope must grow, a check cannot pass, or anything destructiv
 \`\`\`
 
 The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`state/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief with no line that starts with \`Done when:\` is refused. \`/chief-init\` writes the pattern to \`state/briefs/_template.md\`.`)
+  const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
+  const editPlaces = cfg.areas
+    ? `\`state/\`, \`${cfg.wikiPath}/\` and \`${areaRoot}/\` (area files only)`
+    : `\`state/\` for work in flight, \`${cfg.wikiPath}/\` for what should outlast the task`
   sections.push(`## State
 
-What must outlast this session goes in files: \`state/\` for work in flight, \`${cfg.wikiPath}/\` for what should outlast the task. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
+What must outlast this session goes in files: ${editPlaces}. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
+  const migration = areasPromptSection(areaIssues)
+  if (migration) sections.push(migration)
   return sections.join("\n\n")
 }
 
@@ -159,7 +167,7 @@ function reviewerPrompt(cfg: Config) {
 
 function scoutPrompt(cfg: Config) {
   const orient = cfg.areas
-    ? `Before you search, read the task's area file (use \`repo_index\` or open \`${cfg.areaRoot}/<area>.md\`), then read each relevant sub-repo's AGENTS.md as a file. Do not load every area.`
+    ? `Before you search, read the task's area file (use \`repo_index\` or open \`${cfg.areaRoot}/<area>.md\` — YAML front matter lists repos; prose is below), then read each relevant sub-repo's AGENTS.md as a file. Do not load every area.`
     : `Read a sub-repo's AGENTS.md as a file before you search in it.`
   return `You find and read, and you reply to the chief. You never change code. You do not write a findings file. You do not choose the repo, the size, or the next step.
 
@@ -174,8 +182,9 @@ ${orient}`
 
 // The four agents of the pattern. The plugin registers them; an agent file with the same name overrides it.
 // `custom` adds per-id `allow subagent` rules and chief table rows for mapped / allowlisted user agents.
-export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }): AgentSpec[] {
+export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssues: AreaIssue[] = []): AgentSpec[] {
   const subagents = allowedSubagents(cfg, custom)
+  const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
   return [
     {
       id: "chief",
@@ -185,11 +194,12 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }): A
         deny("edit", "*"),
         allow("edit", "state/**"),
         allow("edit", `${cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")}/**`),
+        ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),
         deny("subagent", "*"),
         ...subagents.map((id) => allow("subagent", id)),
         ...noPush(cfg),
       ],
-      prompt: chiefPrompt(cfg, custom),
+      prompt: chiefPrompt(cfg, custom, areaIssues),
     },
     {
       id: "scout",

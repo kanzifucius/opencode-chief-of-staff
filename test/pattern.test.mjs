@@ -12,6 +12,23 @@ const exists = (p) => access(p).then(() => true, () => false)
 
 const known = { cause_known: true, design_choice: false }
 
+function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n" } = {}) {
+  const lines = ["---", "repos:"]
+  for (const repo of repos) {
+    lines.push(`  - name: ${repo.name}`)
+    if (repo.path) lines.push(`    path: ${repo.path}`)
+    if (repo.clone) lines.push(`    clone: ${repo.clone}`)
+    if (repo.branch) lines.push(`    branch: ${repo.branch}`)
+    if (repo.notes) lines.push(`    notes: ${repo.notes}`)
+    if (repo.branchTemplate) {
+      lines.push("    settings:")
+      lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+    }
+  }
+  lines.push("---", "", `# ${title}`, "", prose)
+  return lines.join("\n")
+}
+
 // A task sized, rated, briefed and given a worktree: ready to delegate.
 async function ready(h, task = "T-1") {
   await h.size({ task, paths: [h.invoice, h.tax, h.contract] })
@@ -27,7 +44,7 @@ test("registers the four agents with their permission rules", async () => {
   const rules = (id) => h.agents[id].permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
   assert.deepEqual(rules("chief"), [
     "* * allow",
-    "edit * deny", "edit state/** allow", "edit wiki/** allow",
+    "edit * deny", "edit state/** allow", "edit wiki/** allow", "edit areas/** allow",
     "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow",
     "shell git push * deny",
   ])
@@ -582,18 +599,50 @@ test("repo_index lists areas, lists an area, and resolves a repo", async () => {
   await h.put("AGENTS.md", `# Home\n\n## Areas\n\n- billing — see areas/billing.md\n`)
   await h.put(
     "areas/billing.md",
-    `# Billing\n\n- app — Application service — repos/app — file:///tmp/unused.git — read its AGENTS.md first\n- contract — API contract — repos/contract — https://example.com/contract.git\n`,
+    areaMarkdown([
+      { name: "app", path: "repos/app", clone: "file:///tmp/unused.git", notes: "read its AGENTS.md first" },
+      { name: "contract", path: "repos/contract", clone: "https://example.com/contract.git" },
+    ]),
   )
   assert.match(await h.index({}), /Areas:[\s\S]*billing\tareas\/billing\.md\t2 repo/)
-  assert.match(await h.index({ area: "billing" }), /app\tApplication service\trepos\/app/)
+  assert.match(await h.index({ area: "billing" }), /app\trepos\/app/)
   const one = await h.index({ repo: "app" })
   assert.match(one, /name: app/)
   assert.match(one, /clone: file:\/\/\/tmp\/unused\.git/)
-  assert.match(one, /hint: read its AGENTS.md first/)
+  assert.match(one, /notes: read its AGENTS.md first/)
   await assert.rejects(h.index({ repo: "missing" }), /No pointer for "missing"/)
-  // Flat form in repos.md
-  await h.put("repos.md", `- orphan — Alone — repos/orphan — https://example.com/orphan.git\n`)
-  assert.match(await h.index({ repo: "orphan" }), /area: flat/)
+})
+
+test("old area pointer lines are flagged until rewritten, with schema and before/after", async () => {
+  const h = await fullHost()
+  await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`)
+  await h.put(
+    "areas/billing.md",
+    `# Billing\n\n- app — Application — repos/app — file:///tmp/x.git — read AGENTS.md\n`,
+  )
+  const listed = await h.index({})
+  assert.match(listed, /Areas:[\s\S]*billing\tareas\/billing\.md\t0 repo/)
+  assert.match(listed, /not in the structured front-matter format/)
+  assert.match(listed, /Target schema:/)
+  assert.match(listed, /Before \(old loose pointer lines\):/)
+  assert.match(listed, /After:/)
+  assert.match(listed, /repos:\n {2}- name: payments-api/)
+  // Chief prompt is built at setup; reboot after writing the old file so the migration section is injected.
+  const warned = await h.boot(h.home)
+  assert.match(warned.agents.chief.system, /Area files needing reformat/)
+  assert.match(warned.agents.chief.system, /areas\/billing\.md/)
+  assert.match(warned.agents.chief.system, /Target schema:/)
+  await ready(h, "T-1")
+  assert.match(await h.status({}), /not in the structured front-matter format/)
+
+  await h.put(
+    "areas/billing.md",
+    areaMarkdown([{ name: "app", path: "repos/app", clone: "file:///tmp/x.git", branch: "main" }]),
+  )
+  assert.doesNotMatch(await h.index({}), /not in the structured front-matter format/)
+  assert.match(await h.index({ repo: "app" }), /branch: main/)
+  const fixed = await h.boot(h.home)
+  assert.doesNotMatch(fixed.agents.chief.system, /Area files needing reformat/)
 })
 
 test("task_worktree clones a missing repo from its area pointer only", async () => {
@@ -607,17 +656,17 @@ test("task_worktree clones a missing repo from its area pointer only", async () 
   await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`)
   await h.put(
     "areas/billing.md",
-    `- newsvc — New service — repos/newsvc — ${bare}\n`,
+    areaMarkdown([{ name: "newsvc", path: "repos/newsvc", clone: bare, branch: "main" }]),
   )
   assert.equal(await exists(path.join(h.home, "repos/newsvc")), false)
   assert.match(await h.worktree({ task: "T-9", repo: "newsvc" }), /Cloned newsvc from its area pointer/)
   assert.equal(git(path.join(h.home, "repos/newsvc"), "rev-parse", "--is-inside-work-tree"), "true")
   assert.match(git(path.join(h.home, "repos/newsvc.wt/T-9"), "rev-parse", "--abbrev-ref", "HEAD"), /task\/T-9/)
   // No pointer: refuse rather than take an arbitrary URL
-  await assert.rejects(h.worktree({ task: "T-10", repo: "ghost" }), /no clone URL in an area pointer/)
+  await assert.rejects(h.worktree({ task: "T-10", repo: "ghost" }), /no clone URL in an area file/)
   // cloneMissing off: still refuses without a local clone
   const off = await fullHost({ cloneMissing: false })
-  await off.put("areas/x.md", `- ghost — x — repos/ghost — ${bare}\n`)
+  await off.put("areas/x.md", areaMarkdown([{ name: "ghost", path: "repos/ghost", clone: bare }]))
   await assert.rejects(off.worktree({ task: "T-11", repo: "ghost" }), /Clone it under/)
 })
 
@@ -626,7 +675,7 @@ test("task_status groups by area when area files exist", async () => {
   await ready(h, "T-1")
   await ready(h, "T-2")
   await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`)
-  await h.put("areas/billing.md", `- app — Application — repos/app — file:///tmp/x.git\n`)
+  await h.put("areas/billing.md", areaMarkdown([{ name: "app", path: "repos/app", clone: "file:///tmp/x.git" }]))
   const out = await h.status({})
   assert.match(out, /# billing/)
   assert.match(out, /Grouped by area/)
@@ -733,7 +782,7 @@ test("an area pointer may name a clone outside the sub-repo root", async () => {
   try {
     const bare = await withOrigin(dir)
     await h.put("AGENTS.md", "# Home\n\n- billing — see areas/billing.md\n")
-    await h.put("areas/billing.md", `- kanzi — Side by side — ${dir} — ${bare}\n`)
+    await h.put("areas/billing.md", areaMarkdown([{ name: "kanzi", path: dir, clone: bare }]))
     const made = path.join(h.home, "repos", `${path.basename(dir)}.wt`, "T-1")
     assert.match(await h.worktree({ task: "T-1", repo: "kanzi" }), /Started from origin\/main/)
     assert.equal(git(made, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1")
@@ -753,25 +802,22 @@ test("branchTemplate sets the worktree branch", async () => {
   assert.equal(git(path.join(h.home, "repos/app.wt/T-13"), "rev-parse", "--abbrev-ref", "HEAD"), "hotfix/by-hand")
 })
 
-test("pointerFormat reads existing area lines without a rewrite", async () => {
-  const piped = await fullHost({ pointerFormat: "{name} | {path} | {clone}" })
-  await piped.put("areas/billing.md", "app | repos/app | file:///tmp/app.git\n")
-  const one = await piped.index({ repo: "app" })
-  assert.match(one, /name: app/)
-  assert.match(one, /path: repos\/app/)
-  assert.match(one, /clone: file:\/\/\/tmp\/app.git/)
-  const loose = await fullHost({ pointerFormat: "loose" })
-  await loose.put("areas/billing.md", "- app repos/app file:///tmp/app.git\n")
-  assert.match(await loose.index({ repo: "app" }), /clone: file:\/\/\/tmp\/app.git/)
-  await loose.put("areas/other.md", "contract: repos/contract https://example.com/contract.git\n")
-  assert.match(await loose.index({ repo: "contract" }), /path: repos\/contract/)
+test("per-repo settings.branchTemplate overrides the plugin option", async () => {
+  const h = await fullHost({ branchTemplate: "feat/{wi}-{task}" })
+  await h.put("AGENTS.md", "# Home\n\n- billing — see areas/billing.md\n")
+  await h.put(
+    "areas/billing.md",
+    areaMarkdown([{ name: "app", path: "repos/app", clone: "file:///tmp/app.git", branchTemplate: "topic/{task}" }]),
+  )
+  await h.worktree({ task: "T-20", repo: "app" })
+  assert.equal(git(path.join(h.home, "repos/app.wt/T-20"), "rev-parse", "--abbrev-ref", "HEAD"), "topic/T-20")
 })
 
 test("/chief-init leaves an existing wiki and existing area files alone", async () => {
   const h = await fullHost({ wikiPath: "docs/wiki" })
   await rm(path.join(h.home, "wiki"), { recursive: true, force: true })
   await h.put("docs/wiki/index.md", "# Existing wiki\n")
-  await h.put("areas/platform.md", "- app — Application — repos/app — file:///tmp/app.git\n")
+  await h.put("areas/platform.md", areaMarkdown([{ name: "app", path: "repos/app", clone: "file:///tmp/app.git" }], { title: "Platform" }))
   const msg = await h.runCommand("chief-init")
   assert.match(msg.text, /Already present:/)
   assert.match(await readFile(path.join(h.home, "state/briefs/_template.md"), "utf8"), /^Done when:/m)
@@ -779,6 +825,7 @@ test("/chief-init leaves an existing wiki and existing area files alone", async 
   assert.equal(await exists(path.join(h.home, "areas/billing.md")), false)
   assert.match(await readFile(path.join(h.home, "docs/wiki/index.md"), "utf8"), /Existing wiki/)
   assert.equal(h.agents.chief.permissions.some((rule) => rule.resource === "docs/wiki/**" && rule.effect === "allow"), true)
+  assert.equal(h.agents.chief.permissions.some((rule) => rule.resource === "areas/**" && rule.effect === "allow"), true)
 })
 
 test("with worktrees off nothing is moved, and briefs still apply", async () => {

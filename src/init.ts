@@ -105,16 +105,23 @@ function withDefaultAgent(text: string): { text: string; changed: boolean; unusa
 
 const AREAS_POINTERS = `## Areas
 
-List areas here; each area file holds repo pointers (progressive disclosure). For a small setup, put pointer lines directly in this file or in \`repos.md\` instead.
+List areas here; each \`areas/<name>.md\` file holds YAML front matter (\`repos:\`) plus free prose (progressive disclosure).
 
 - billing — see \`areas/billing.md\`
 `
 
-const AREA_TEMPLATE = `# Billing
+const AREA_TEMPLATE = `---
+repos:
+  - name: payments-api
+    path: repos/payments-api
+    clone: https://github.com/example/payments-api.git
+    branch: main
+    notes: read its AGENTS.md first
+---
 
-Repos in this area. One pointer line per repo: name — what it is — local path — clone URL — optional hint.
+# Billing
 
-- payments-api — Billing and invoices — repos/payments-api — https://github.com/example/payments-api.git — read its AGENTS.md first
+Repos in this area. The YAML front matter above is what the plugin reads; keep prose for people below.
 `
 
 const GITIGNORE_LINES = ["repos/", ".opencode/node_modules/"]
@@ -195,7 +202,7 @@ export function formatInit(result: InitResult) {
     result.created.length ? `Created: ${result.created.join(", ")}` : "Created: (nothing new)",
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
-    "Next: copy state/briefs/_template.md when you write a brief (it needs a Done when: line), fill in area pointer lines (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.",
+    "Next: copy state/briefs/_template.md when you write a brief (it needs a Done when: line), fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.",
   ].filter(Boolean).join("\n")
 }
 
