@@ -104,8 +104,25 @@ export const DEFAULTS = {
   // "loose" also accepts "name path url", "name: path url" and table rows.
   // A template such as "{name} | {path} | {clone}" reads that shape, so existing area files need no rewrite.
   pointerFormat: "" as string | string[],
+
+  // Stable bindings from a class label to a user agent id. Keys may include brackets (`[pr]` or `pr`).
+  // A string value is the agent id. An object may set `work` (move into the task worktree like impl/review)
+  // and an optional `tier` (when omitted, the user agent's own model wins).
+  delegate: {} as Record<string, string | DelegateOption>,
+  // Explicit allowlist for the `[agent/<name>]` pass-through label. Empty means none unless discovery fills it.
+  allowAgents: [] as string[],
+  // When true, `ctx.agent.list()` adds eligible user agents (mode subagent|all, not hidden, not built-in)
+  // to the pass-through allowlist and to the chief prompt table. Permissions stay per-id; never `subagent *`.
+  discoverAgents: true,
 }
+
+// A map entry: agent id, optional worktree move, optional tier override.
+export type DelegateOption = { agent: string; work?: boolean; tier?: string }
+export type DelegateEntry = { agent: string; work: boolean; tier?: string }
 export type Config = typeof DEFAULTS
+
+const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer"])
+const TIER_NAMES = new Set(["cheap", "wide", "mid", "strong"])
 
 export function resolveConfig(options: Record<string, unknown> | undefined): Config {
   const raw = (options ?? {}) as Partial<Config> & { denyPush?: boolean; askPush?: boolean }
@@ -118,7 +135,58 @@ export function resolveConfig(options: Record<string, unknown> | undefined): Con
   }
   delete (given as { denyPush?: boolean }).denyPush
   delete (given as { askPush?: boolean }).askPush
-  return { ...DEFAULTS, ...given, tiers: { ...DEFAULTS.tiers, ...given.tiers } }
+  const delegate = given.delegate ?? DEFAULTS.delegate
+  const allowAgents = Array.isArray(given.allowAgents)
+    ? [...new Set(given.allowAgents.map((id) => String(id).trim()).filter(Boolean))]
+    : DEFAULTS.allowAgents
+  return {
+    ...DEFAULTS,
+    ...given,
+    tiers: { ...DEFAULTS.tiers, ...given.tiers },
+    delegate,
+    allowAgents,
+  }
+}
+
+// Normalise plugin options into label -> entry. Unknown tiers are dropped so the agent model wins.
+export function parseDelegate(delegate: Config["delegate"]): Map<string, DelegateEntry> {
+  const out = new Map<string, DelegateEntry>()
+  for (const [rawKey, raw] of Object.entries(delegate ?? {})) {
+    const key = rawKey.trim().replace(/^\[|\]$/g, "")
+    if (!key || !/^[a-z][a-z0-9/-]*$/.test(key)) continue
+    const kind = key.split("/")[0]
+    const builtinWork = kind === "impl" || kind === "review"
+    let agent = ""
+    let work = builtinWork
+    let tier: string | undefined
+    if (typeof raw === "string") {
+      agent = raw.trim()
+    } else if (raw && typeof raw === "object") {
+      agent = String(raw.agent ?? "").trim()
+      // Custom labels need an explicit work: true for the worktree move; remapped impl/review keep it unless false.
+      work = raw.work === undefined ? builtinWork : raw.work === true
+      tier = raw.tier && TIER_NAMES.has(raw.tier) ? raw.tier : undefined
+    } else continue
+    if (!agent || !/^[a-z][\w-]*$/.test(agent)) continue
+    out.set(key, { agent, work, tier })
+  }
+  return out
+}
+
+// User agents eligible for discovery into the allowlist and chief prompt.
+export function discoverableAgents(
+  listed: readonly { id: string; description?: string; mode?: string; hidden?: boolean }[],
+) {
+  return listed.filter((agent) => {
+    if (!agent?.id || BUILTIN_AGENTS.has(agent.id)) return false
+    if (agent.hidden) return false
+    const mode = agent.mode ?? "all"
+    return mode === "subagent" || mode === "all"
+  })
+}
+
+export function builtinAgentIds() {
+  return BUILTIN_AGENTS
 }
 
 // Every folder that may hold clones. A single string stays one entry.

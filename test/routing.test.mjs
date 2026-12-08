@@ -293,3 +293,80 @@ test("pending findings block escalate and repair until confirmed", async () => {
   await upsertTask(store, "T-1", { findings: "not-reproduced" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 again"), /Findings for T-1 were not reproduced/)
 })
+
+test("a delegate map sends a custom label to that agent and keeps its model", async () => {
+  const h = await host({
+    delegate: { "[pr]": { agent: "pr", work: false }, "impl/high": "senior-worker" },
+  })
+  const sent = await h.delegate("worker", "[pr] T-9 open the pull request")
+  assert.equal(sent.agent, "pr")
+  assert.equal(sent.model, undefined)
+  assert.equal(sent.prompt, "P")
+  const record = await readFile(path.join(h.home, "state/tasks/T-9.md"), "utf8")
+  assert.match(record, /agent: pr/)
+  assert.doesNotMatch(record, /tier:/)
+  assert.doesNotMatch(record, /model:/)
+  await h.size({ task: "T-1", paths: h.small })
+  await h.rate({ task: "T-1", files: [h.invoice], cause_known: false, design_choice: false })
+  const high = await h.delegate("worker", "[impl/high] T-1 x")
+  assert.equal(high.agent, "senior-worker")
+  assert.equal(high.model, `${PROVIDER}/tier-strong#high`)
+  assert.match(await readFile(path.join(h.home, "state/tasks/T-1.md"), "utf8"), /agent: senior-worker/)
+})
+
+test("delegate work true attaches the brief and worktree notes like implement", async () => {
+  const { fullHost } = await import("./harness.mjs")
+  const h = await fullHost({
+    sizing: false,
+    complexity: false,
+    delegate: { "[pr]": { agent: "pr", work: true } },
+    discoverAgents: false,
+  })
+  await h.brief("T-1")
+  await h.worktree({ task: "T-1", repo: "app" })
+  const sent = await h.delegate("worker", "[pr] T-1 ship it")
+  assert.equal(sent.agent, "pr")
+  assert.equal(sent.model, undefined)
+  assert.match(sent.prompt, /Brief:/)
+  assert.match(sent.prompt, /Worktree:/)
+  assert.match(sent.prompt, /Report:/)
+  assert.match(sent.prompt, /Ref: cos-/)
+  assert.match(await h.taskFile("T-1"), /agent: pr/)
+})
+
+test("agent pass-through is allowlisted and leaves the model alone", async () => {
+  const h = await host({
+    allowAgents: ["pr"],
+    discoverAgents: false,
+  })
+  const sent = await h.delegate("scout", "[agent/pr] T-8 draft the PR")
+  assert.equal(sent.agent, "pr")
+  assert.equal(sent.model, undefined)
+  assert.match(await readFile(path.join(h.home, "state/tasks/T-8.md"), "utf8"), /agent: pr/)
+  await assert.rejects(h.delegate("scout", "[agent/build] T-8 x"), /not allowlisted/)
+})
+
+test("discovery fills the pass-through allowlist from ctx.agent.list", async () => {
+  const h = await host({
+    discoverAgents: true,
+    listedAgents: [
+      { id: "pr", mode: "subagent", description: "Opens pull requests" },
+      { id: "chief", mode: "primary" },
+      { id: "hidden-bot", mode: "subagent", hidden: true },
+      { id: "build", mode: "primary" },
+    ],
+  })
+  const sent = await h.delegate("scout", "[agent/pr] T-2 open it")
+  assert.equal(sent.agent, "pr")
+  assert.equal(sent.model, undefined)
+  await assert.rejects(h.delegate("scout", "[agent/build] T-2 x"), /not allowlisted/)
+  await assert.rejects(h.delegate("scout", "[agent/hidden-bot] T-2 x"), /not allowlisted/)
+})
+
+test("a successful built-in route records the dispatched agent", async () => {
+  const h = await host()
+  await h.size({ task: "T-1", paths: h.small })
+  await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.delegate("worker", "[impl/low] T-1 x")
+  assert.match(await readFile(path.join(h.home, "state/tasks/T-1.md"), "utf8"), /agent: worker/)
+})

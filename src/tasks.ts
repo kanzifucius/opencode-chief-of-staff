@@ -29,9 +29,10 @@ export type TaskFile = {
   size?: Size
   complexity?: Rating
   stakes?: Stakes
-  // What the router last chose for this task: tier, model, and any label or stakes correction.
+  // What the router last chose for this task: tier, model, dispatched agent, and any label or stakes correction.
   tier?: string
   model?: string
+  agent?: string
   corrected?: string
   // Finding check after review: pending until confirmed, not-reproduced, or none (approve / no repair).
   findings?: Findings
@@ -75,6 +76,7 @@ function parse(task: string, text: string): TaskFile {
     stakes: meta.stakes && isStakes(meta.stakes) ? meta.stakes : undefined,
     tier: meta.tier || undefined,
     model: meta.model || undefined,
+    agent: meta.agent || undefined,
     corrected: meta.corrected || undefined,
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     title,
@@ -109,6 +111,7 @@ function render(file: TaskFile) {
     ...(file.stakes ? [`stakes: ${file.stakes}`] : []),
     ...(file.tier ? [`tier: ${file.tier}`] : []),
     ...(file.model ? [`model: ${file.model}`] : []),
+    ...(file.agent ? [`agent: ${file.agent}`] : []),
     ...(file.corrected ? [`corrected: ${file.corrected}`] : []),
     ...(file.findings ? [`findings: ${file.findings}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),

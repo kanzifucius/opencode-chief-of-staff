@@ -230,6 +230,9 @@ Defaults are in `src/config.ts`.
 | `home` | detected | The home repo. Detected as the directory above a sub-repo root that holds the OpenCode configuration. |
 | `replyLines` | `10` | The reply cap written into each child's prompt. |
 | `statusBase` | `"main"` | Fallback branch `task_status` compares with when the task record has no stored base. |
+| `delegate` | `{}` | Map of class label → user agent id (or `{ agent, work?, tier? }`). Example: `"[pr]": { "agent": "pr", "work": true }`. Remaps which agent runs; optional `tier` picks a plugin tier, otherwise the agent model wins. |
+| `allowAgents` | `[]` | Explicit allowlist for `[agent/<name>]` pass-through. Permissions stay per-id. |
+| `discoverAgents` | `true` | When true, `ctx.agent.list()` adds eligible user agents (`mode` `subagent` or `all`, not hidden, not the four built-ins) to that allowlist and to the chief prompt table. |
 
 ### Using routing alone
 
@@ -248,6 +251,34 @@ Labels then pick the model and nothing else is checked. Add parts back one at a 
 
 An agent file with the same name as a registered agent is applied on top of it: the file's description, mode and prompt replace the plugin's; its permission rules are appended after the plugin's (they do not remove them). To use files only, set `agents: false` and copy `examples/agents/*.md` into `.opencode/agents/`. Those files are generated from the same source as the registered agents.
 
+The plugin never invents or overwrites a user agent file such as `pr.md`. `/chief-init` still writes only `chief`, `scout`, `worker` and `reviewer`, and skips any file that already exists. To let the chief call agents you already keep under `.opencode/agents/` (or in `opencode.jsonc`), use one of:
+
+1. **`delegate` map** — stable bindings, for example `"[pr]": { "agent": "pr", "work": true }`. The chief starts a description with `[pr] <task-id> …`. The router sets `agent` to `pr`, keeps the user agent's model unless you set `tier`, and applies brief / worktree / findings gates when `work` is true (or when the key is an `impl` / `review` label). Remap a built-in label the same way (`"impl/high": "senior-worker"`).
+2. **`[agent/<name>]` pass-through** — one-off use of an allowlisted id. Same brief and worktree gates as implement by default; the child agent's own model wins. The name must appear in `allowAgents` and/or in discovery (`discoverAgents`, default on).
+
+Chief permissions stay tight: `deny subagent *`, then `allow subagent <id>` only for scout / worker / reviewer, mapped agents, and allowlisted / discovered ids. There is no broad allow.
+
+```jsonc
+{
+  "plugins": [{
+    "package": "/path/to/{{name}}",
+    "options": {
+      "delegate": {
+        "[pr]": { "agent": "pr", "work": true }
+      },
+      "allowAgents": ["docs"],
+      "discoverAgents": true
+    }
+  }]
+}
+```
+
+#### AGENTS.md (home and sub-repos)
+
+Custom agents that mutate a sub-repo or open a PR need `work: true` (or an `impl`-like mapped label) so the session is moved into the task worktree before the first model request. That is how the child picks up the sub-repo's `AGENTS.md` and skills — the same path as `[impl]` / `[review]`. Without a move, the child stays in the home repo and only sees the home `AGENTS.md` unless it reads the sub-repo file itself (as scout is told to do).
+
+OpenCode loads global, then every `AGENTS.md` from the session workspace upward. A worktree under `home/repos/...` may still see the home repo's `AGENTS.md` as an ancestor; OpenCode combines files and does not resolve conflicts. `/chief-init` never replaces an existing `AGENTS.md`: it appends a Chief of staff section once. Do not invent a separate AGENTS injection for custom agents — rely on the worktree move plus OpenCode discovery.
+
 ## Limits
 
 - The plugin trusts the facts it is given. A chief that lists the wrong files gets the wrong size.
@@ -261,7 +292,7 @@ An agent file with the same name as a registered agent is applied on top of it: 
 
 Ran on OpenCode 2.4.5:
 
-- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier and a finished review), `task_status`, `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
+- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier/agent and a finished review), custom `delegate` / `[agent/<name>]` pass-through and discovery, `task_status`, `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
 - Type-check against `@opencode/plugin` 2.4.5.
 - Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape).
 - On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.

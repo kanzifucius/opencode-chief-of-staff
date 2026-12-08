@@ -22,7 +22,7 @@ async function ready(h, task = "T-1") {
 }
 
 test("registers the four agents with their permission rules", async () => {
-  const h = await fullHost()
+  const h = await fullHost({ discoverAgents: false })
   assert.deepEqual(Object.keys(h.agents), ["chief", "scout", "worker", "reviewer"])
   const rules = (id) => h.agents[id].permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
   assert.deepEqual(rules("chief"), [
@@ -42,6 +42,21 @@ test("registers the four agents with their permission rules", async () => {
   assert.equal(h.agents.worker.mode, "all")
   assert.match(h.agents.chief.system, /task_worktree/)
   assert.deepEqual(Object.keys((await fullHost({ agents: false })).agents), [])
+})
+
+test("delegate and discovery add per-id allows and chief table rows", async () => {
+  const h = await fullHost({
+    delegate: { "[pr]": { agent: "pr", work: true } },
+    listedAgents: [{ id: "docs", mode: "subagent", description: "Writes release notes" }],
+  })
+  const rules = h.agents.chief.permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
+  assert.equal(rules.includes("subagent pr allow"), true)
+  assert.equal(rules.includes("subagent docs allow"), true)
+  assert.equal(rules.includes("subagent * allow"), false)
+  assert.match(h.agents.chief.system, /`\[pr\]`/)
+  assert.match(h.agents.chief.system, /`\[agent\/docs\]`/)
+  assert.match(h.agents.chief.system, /Writes release notes/)
+  assert.match(h.agents.chief.system, /work: true/)
 })
 
 test("each part can be switched off", async () => {
