@@ -6,6 +6,7 @@ import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
 import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, resolveConfig, stateDirOf } from "./config.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
+import { openTool } from "./open.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
@@ -191,6 +192,7 @@ export default Plugin.define({
     if (store && atHome) {
       await ctx.tool.transform((editor) => {
         const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
+        add(openTool(store))
         if (cfg.sizing) add(sizeTool(cfg, store))
         if (cfg.complexity) add(complexityTool(cfg, store))
         add(stakesTool(cfg, store))

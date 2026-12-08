@@ -8,12 +8,56 @@ const run = promisify(execFile)
 
 export const exists = (p: string) => stat(p).then(() => true, () => false)
 export const isTaskId = (id: string) => /^[A-Za-z0-9][\w.-]*$/.test(id)
+// Cap for derived ids so branch names, worktree folders and wiki lines stay readable.
+export const TASK_ID_MAX = 48
 export const real = (p: string) => realpath(p).catch(() => path.resolve(p))
 export const inside = (parent: string, child: string) => {
   const rel = path.relative(parent, child)
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
 }
 export const covers = (parent: string, child: string) => parent === child || inside(parent, child)
+
+// Lowercase hyphenated slug for human-readable task ids. Empty input becomes "".
+export function slugify(text: string) {
+  return text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-+/g, "-")
+}
+
+function fitId(value: string, maxLen: number) {
+  let out = value.slice(0, maxLen).replace(/-+$/g, "")
+  if (!out || !/^[A-Za-z0-9]/.test(out)) out = "task"
+  if (!isTaskId(out)) out = `t-${out}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, maxLen).replace(/-+$/g, "") || "task"
+  return out
+}
+
+// Stable readable id from a title, optionally prefixed with a work-item key. Collision-safe via -2, -3, …
+// Existing opaque ids (T-12 and the like) stay valid; this only allocates new ones.
+export function deriveTaskId(input: {
+  title: string
+  workItem?: string
+  taken?: ReadonlySet<string> | readonly string[]
+  maxLen?: number
+}) {
+  const maxLen = input.maxLen ?? TASK_ID_MAX
+  const taken = input.taken instanceof Set ? input.taken : new Set(input.taken ?? [])
+  const work = input.workItem ? slugify(input.workItem) : ""
+  let body = slugify(input.title) || "task"
+  let base = work ? `${work}-${body}` : body
+  if (!/^[A-Za-z0-9]/.test(base)) base = `t-${base}`
+  base = fitId(base, maxLen)
+  if (!taken.has(base)) return base
+  for (let n = 2; n < 1000; n++) {
+    const suffix = `-${n}`
+    const candidate = fitId(base, maxLen - suffix.length) + suffix
+    if (!taken.has(candidate) && isTaskId(candidate)) return candidate
+  }
+  throw new Error("Could not allocate a free task id.")
+}
 
 // A path shown to the user, relative to the home repo when that stays readable.
 export function fromHome(home: string, target: string) {
@@ -87,4 +131,18 @@ export function openStore(home: string, stateDir = ".chief") {
       await writeFile(file(kind, `${task}.json`), JSON.stringify(value, null, 2) + "\n")
     },
   }
+}
+
+// Ids already used as filenames under the store's stateDir (tasks, briefs, reports, worktrees). Skips _template and similar.
+export async function takenTaskIds(store: Store) {
+  const taken = new Set<string>()
+  for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
+    const names = await readdir(store.file(kind)).catch(() => [] as string[])
+    for (const name of names) {
+      if (name.startsWith("_")) continue
+      if (name.endsWith(".md")) taken.add(name.slice(0, -3))
+      else if (name.endsWith(".json")) taken.add(name.slice(0, -5))
+    }
+  }
+  return taken
 }

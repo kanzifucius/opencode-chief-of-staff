@@ -1,7 +1,7 @@
 import { areaForRepo, formatAreaIssues, loadAreas } from "./areas.ts"
 import type { Config } from "./config.ts"
 import type { Store } from "./state.ts"
-import { factsFor, listTasks, loadTask, statusFrom, statusLine, upsertTask } from "./tasks.ts"
+import { factsFor, listTasks, loadTask, statusFrom, statusLine, titleFromBrief, upsertTask } from "./tasks.ts"
 import type { Worktree } from "./worktrees.ts"
 
 const URGENCY: Record<string, number> = {
@@ -18,7 +18,7 @@ export function statusTool(cfg: Config, store: Store) {
   return {
     name: "task_status",
     description:
-      `Refresh each task's status from git (and from its report, when it has one). Writes ${tasksPath}/<id>.md and prints one line per task, decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file. Closed tasks are absent: task_close deletes their files.`
+      `Refresh each task's status from git (and from its report, when it has one). Writes ${tasksPath}/<id>.md and prints one line per task (id, title, status, …), decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file. Closed tasks are absent: task_close deletes their files.`
       + (cfg.areas ? " When area files exist, groups the board by area." : ""),
     input: {
       type: "object",
@@ -51,10 +51,12 @@ export function statusTool(cfg: Config, store: Store) {
         const before = await loadTask(store, task)
         const repo = record?.repo ?? before?.repo
         const area = cfg.areas && repo ? (await areaForRepo(cfg, store.home, repo))?.name ?? "-" : "-"
+        const title = before?.title || (await titleFromBrief(store, task)) || ""
         if (!record) {
           const status = before?.status ?? "queued"
-          await upsertTask(store, task, { status })
-          rows.push({ task, status, area, line: `${task}\t${status}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)` })
+          await upsertTask(store, task, { status, ...(title ? { title } : {}) })
+          const label = title && title !== task ? title : "-"
+          rows.push({ task, status, area, line: `${task}\t${label}\t${status}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)` })
           continue
         }
         const facts = await factsFor(store, record, base, cfg.statusBase)
@@ -64,8 +66,9 @@ export function statusTool(cfg: Config, store: Store) {
           repo: facts.repo,
           worktree: facts.worktree,
           branch: facts.branch,
+          ...(title ? { title } : {}),
         })
-        rows.push({ task, status, area, line: statusLine(facts, status) })
+        rows.push({ task, status, area, line: statusLine(facts, status, title) })
       }
 
       const areaIssues = cfg.areas ? (await loadAreas(cfg, store.home)).issues : []
@@ -84,13 +87,13 @@ export function statusTool(cfg: Config, store: Store) {
           lines.push(row.line)
         }
         return {
-          content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated ${tasksPath}/. Grouped by area; report decisions and blocked tasks first.${suffix}`,
+          content: `task\ttitle\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated ${tasksPath}/. Grouped by area; report decisions and blocked tasks first.${suffix}`,
         }
       }
 
       rows.sort((a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
       return {
-        content: `task\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated ${tasksPath}/. Report decisions and blocked tasks first.${suffix}`,
+        content: `task\ttitle\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated ${tasksPath}/. Report decisions and blocked tasks first.${suffix}`,
       }
     },
   }

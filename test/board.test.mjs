@@ -34,18 +34,20 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   const task = [
     "---",
     "status: running",
+    "title: Fix rounding",
     "worktree: repos/app.wt/T-1",
     "branch: task/T-1",
     "base: origin/main",
     "---",
     "",
-    "# T-1",
+    "# Fix rounding",
     "",
   ].join("\n")
-  const { store } = await homeWith(task, "# T-1\nScope: billing\n")
+  const { store } = await homeWith(task, "# T-1 Fix rounding\nScope: billing\n")
   const before = await readFile(store.file("tasks", "T-1.md"), "utf8")
   const rows = await taskRows(store)
   assert.equal(rows[0].status, "running")
+  assert.equal(rows[0].title, "Fix rounding")
   assert.equal(rows[0].worktree, "repos/app.wt/T-1")
   assert.equal(rows[0].branch, "task/T-1")
   assert.equal(rows[0].ahead, "-")
@@ -55,6 +57,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   await presentBoard({
     async select(options) {
       selects += 1
+      assert.equal(options.options[0].title, "T-1 — Fix rounding  running")
       assert.match(options.options[0].description, /repos\/app\.wt\/T-1\s+task\/T-1\s+ahead=- of origin\/main/)
       assert.equal(options.actions[0].bind, "i")
       return selects === 1 ? "T-1" : undefined
@@ -63,6 +66,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
       alerts.push(options)
     },
   }, store, async () => {})
+  assert.equal(alerts[0].title, "T-1 — Fix rounding")
   assert.match(alerts[0].message, /Missing: Goal/)
   assert.match(alerts[0].message, /Missing: Done when/)
   assert.equal(await readFile(store.file("tasks", "T-1.md"), "utf8"), before)

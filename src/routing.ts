@@ -205,7 +205,7 @@ export function makeRouter(
         (cfg.sizing && (kind === "size" || kind === "gather" || kind === "impl")) ||
         (cfg.complexity && kind === "impl") ||
         ((cfg.briefs || cfg.worktrees) && work)
-      if (gated && !task) throw reject(`Put the task id straight after the label, for example "[${label}] T-12 short title".`)
+      if (gated && !task) throw reject(`Put the task id straight after the label, for example "[${label}] billing-fix-invoice short title".`)
       const recorded = task ? await loadTask(store, task) : undefined
       const size = cfg.sizing && gated ? recorded?.size : undefined
       const rated = cfg.complexity && gated && (kind === "impl" || kind === "review") ? recorded?.complexity : undefined
