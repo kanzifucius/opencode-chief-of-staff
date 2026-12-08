@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
 import { indexTool } from "./areas.ts"
-import { PACKAGE, resolveConfig } from "./config.ts"
+import { discoverableAgents, PACKAGE, resolveConfig } from "./config.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
@@ -62,9 +62,36 @@ export default Plugin.define({
       for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
     }
 
+    // Optional discovery fills the `[agent/<name>]` allowlist and chief prompt descriptions.
+    // Permissions stay per-id (never `subagent *`). User agent files are never created or overwritten here.
+    const discovered: { id: string; description?: string }[] = []
+    if (cfg.discoverAgents) {
+      try {
+        const listed = await ctx.agent.list()
+        discovered.push(
+          ...discoverableAgents(listed.data).map((agent) => ({
+            id: agent.id,
+            description: agent.description,
+          })),
+        )
+      } catch (error) {
+        console.warn(
+          `opencode-chief-of-staff: could not list agents for discovery (${error instanceof Error ? error.message : String(error)}).`,
+        )
+      }
+    }
+    const custom = {
+      allow: [...new Set([...cfg.allowAgents, ...discovered.map((agent) => agent.id)])],
+      descriptions: Object.fromEntries(
+        discovered
+          .filter((agent) => agent.description)
+          .map((agent) => [agent.id, agent.description!]),
+      ),
+    }
+
     if (cfg.agents)
       await ctx.agent.transform((editor) => {
-        for (const spec of agentSpecs(cfg))
+        for (const spec of agentSpecs(cfg, custom))
           editor.update(spec.id, (agent) => {
             agent.description = spec.description
             agent.mode = spec.mode
@@ -178,7 +205,9 @@ export default Plugin.define({
       })
     }
 
-    const route = store && atHome ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity, modelNotes) : undefined
+    const route = store && atHome
+      ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity, modelNotes, { allow: custom.allow })
+      : undefined
 
     await ctx.tool.hook("execute.before", async (event) => {
       if (event.tool === "shell" && PUSH.test(String((event.input as { command?: unknown }).command ?? ""))) {

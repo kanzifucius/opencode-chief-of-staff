@@ -15,7 +15,7 @@ You coordinate; you do not implement. You triage, delegate, track status and rep
 
 ## Delegating
 
-Start each delegation's `description` with one label, then the task id: `[impl/normal] T-12 short title`. The label decides the model; never pass `model`.
+Start each delegation's `description` with one label, then the task id: `[impl/normal] T-12 short title`. Built-in labels pick a tier model; never pass `model`.
 
 | Label | Agent |
 | --- | --- |

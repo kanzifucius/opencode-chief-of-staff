@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { readFile } from "node:fs/promises"
-import { DEFAULTS, type Config } from "./config.ts"
+import { DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
@@ -105,6 +105,17 @@ export type Job = {
 }
 export const REF = /Ref: (cos-[0-9a-f]{8})/
 
+export type RouterCustoms = {
+  // Allowlisted ids for `[agent/<name>]`. Mapped agents are always accepted from config.
+  allow: readonly string[]
+}
+
+function labelHelp(cfg: Config, allow: readonly string[]) {
+  const mapped = [...parseDelegate(cfg.delegate).keys()].map((key) => `[${key}]`)
+  const pass = allow.length ? " [agent/<name>]" : ""
+  return `${[...Object.keys(ROUTES).map((k) => `[${k}]`), ...mapped].join(" ")}${pass}`
+}
+
 export function makeRouter(
   cfg: Config,
   store: Store,
@@ -112,8 +123,11 @@ export function makeRouter(
   pending: Map<string, Job>,
   activity?: Map<string, string[]>,
   warnings: readonly string[] = [],
+  customs: RouterCustoms = { allow: [] },
 ) {
   const strong = new Map<string, number>()
+  const delegates = parseDelegate(cfg.delegate)
+  const allow = new Set([...cfg.allowAgents, ...customs.allow])
   let told = false
 
   const pick = async (tier: string) => {
@@ -131,7 +145,7 @@ export function makeRouter(
   // Runs before every `subagent` call in the home repo. Rejects by throwing; otherwise rewrites the call.
   return async (event: Call) => {
     const input: Input = { ...(event.input as Input) }
-    const match = /^\[([a-z/-]+)\](?:\s+([A-Za-z0-9][\w.-]*))?/.exec(input.description ?? "")
+    const match = /^\[([a-z][a-z0-9/-]*)\](?:\s+([A-Za-z0-9][\w.-]*))?/.exec(input.description ?? "")
     let label = match?.[1]
     const task = match?.[2] ?? ""
     const followUp = input.sessionID !== undefined
@@ -142,18 +156,51 @@ export function makeRouter(
       input.description = input.description!.replace(`[${label}]`, `[${to}]`)
       label = to
     }
-    // The label decides the model, so drop any model the caller passed.
+    // Drop any model the caller passed. Built-in / mapped tiers set one below; pass-through leaves the agent model.
     delete input.model
     // New delegations need a label. A follow-up may omit it to keep the child's model.
     if (label !== undefined || !followUp) {
-      if (label === undefined || !(label in ROUTES) || (label === "escalate" && !followUp))
-        throw reject(`Start the description with one class label: ${Object.keys(ROUTES).map((k) => `[${k}]`).join(" ")}. [escalate] needs a sessionID.`)
+      const pass = label ? /^agent\/([a-z][\w-]*)$/.exec(label) : null
+      let mapped: DelegateEntry | undefined = label ? delegates.get(label) : undefined
+      const builtin = label !== undefined && label in ROUTES
+      if (label === undefined || (label === "escalate" && !followUp) || (!builtin && !mapped && !pass))
+        throw reject(`Start the description with one class label: ${labelHelp(cfg, [...allow])}. [escalate] needs a sessionID.`)
+      if (pass && !allow.has(pass[1]))
+        throw reject(`Agent "${pass[1]}" is not allowlisted. Add it to allowAgents, enable discoverAgents, or map it under delegate.`)
+
+      // Resolve which agent runs, whether the worktree/brief gates apply, and which tier (if any) picks the model.
+      const originalAgent = input.agent
+      let kind = label!.split("/")[0]
+      let work = kind === "impl" || kind === "review"
+      let repair = kind === "impl" || label === "escalate"
+      let tier: string | undefined = builtin ? ROUTES[label!] : undefined
+      const applyMapped = (entry: DelegateEntry | undefined, asBuiltin: boolean) => {
+        mapped = entry
+        if (entry) {
+          input.agent = entry.agent
+          work = entry.work
+          tier = entry.tier ?? (asBuiltin ? ROUTES[label!] : undefined)
+          if (!asBuiltin) {
+            kind = "custom"
+            repair = entry.work
+          }
+          return
+        }
+        input.agent = originalAgent
+        if (asBuiltin) tier = ROUTES[label!]
+      }
+      if (pass) {
+        input.agent = pass[1]
+        work = true
+        repair = true
+        tier = undefined
+        kind = "agent"
+      } else if (mapped) {
+        applyMapped(mapped, builtin)
+      }
 
       // The gate: code, not the caller, decides whether gathering is needed, on which tier, how complex the task is,
       // stakes, findings confirmation, and where the child runs.
-      const kind = label.split("/")[0]
-      const work = kind === "impl" || kind === "review"
-      const repair = kind === "impl" || label === "escalate"
       const gated =
         (cfg.sizing && (kind === "size" || kind === "gather" || kind === "impl")) ||
         (cfg.complexity && kind === "impl") ||
@@ -161,7 +208,7 @@ export function makeRouter(
       if (gated && !task) throw reject(`Put the task id straight after the label, for example "[${label}] T-12 short title".`)
       const recorded = task ? await loadTask(store, task) : undefined
       const size = cfg.sizing && gated ? recorded?.size : undefined
-      const rated = cfg.complexity && gated && work ? recorded?.complexity : undefined
+      const rated = cfg.complexity && gated && (kind === "impl" || kind === "review") ? recorded?.complexity : undefined
       const notes: string[] = []
       let track: { ref: string; job: Job } | undefined
       let raised = ""
@@ -173,12 +220,18 @@ export function makeRouter(
       if (kind === "gather" && size) {
         if (!size.gather)
           throw reject(`${task} is light (${loadLine(size)}). No gathering; ${cfg.complexity ? "call task_complexity, then send the worker" : "send the worker"}.`)
-        if (label !== size.gather) relabel(size.gather)
+        if (label !== size.gather) {
+          relabel(size.gather)
+          applyMapped(delegates.get(label!), true)
+        }
         notes.push(`Reply to the chief with the paths you read, what you found, and what you ruled out. Do not write a file. Do not choose the repo, the size, or the next step. Read: ${size.paths.join(", ")}`)
       }
       if (kind === "impl" && cfg.complexity) {
         if (!rated) throw reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
-        if (label !== `impl/${rated.level}`) relabel(`impl/${rated.level}`)
+        if (label !== `impl/${rated.level}`) {
+          relabel(`impl/${rated.level}`)
+          applyMapped(delegates.get(label!), true)
+        }
       }
       // Findings from a finished review stay pending until the chief confirms, clears, or marks them not reproduced.
       if (repair && recorded?.findings === "pending")
@@ -190,7 +243,7 @@ export function makeRouter(
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
         if (kind === "review" && followUp) throw reject("A review starts a fresh session. Send [review] without a sessionID.")
-        const job: Job = { parent: event.sessionID, task, label, call: event.id }
+        const job: Job = { parent: event.sessionID, task, label: label!, call: event.id }
         const mine: string[] = []
         if (cfg.briefs) {
           const brief = store.file("briefs", `${task}.md`)
@@ -212,7 +265,7 @@ export function makeRouter(
             mine.push(`Worktree: ${worktree.path} on branch ${worktree.branch}. Your session has been moved there, so its AGENTS.md and skills are loaded. Work only inside it.`)
           }
         }
-        if (cfg.briefs && kind === "impl") {
+        if (cfg.briefs && kind !== "review") {
           job.report = store.file("reports", `${task}.md`)
           mine.push(`Report: write ${job.report}, then reply in at most ${cfg.replyLines} lines: status (done, blocked or needs-decision), decisions needed, what changed, and the checks you ran with their results.`)
         }
@@ -225,19 +278,23 @@ export function makeRouter(
         }
       }
       // Stakes is a third axis: high stakes must not stay on the cheap implement tier even when complexity is low.
-      let tier = ROUTES[label]
-      if (kind === "impl" && recorded?.stakes === "high" && tier === "cheap") {
+      // Custom work with an explicit cheap tier is treated like implement for this raise.
+      if ((kind === "impl" || (work && kind !== "review")) && recorded?.stakes === "high" && tier === "cheap") {
         raised = `cheap -> mid (high stakes)`
         tier = "mid"
       }
-      if (tier === "strong") {
-        const used = strong.get(event.sessionID) ?? 0
-        if (used >= cfg.maxStrongPerSession)
-          throw reject(`Strong-tier limit of ${cfg.maxStrongPerSession} reached for this session. Ask the user before using it again.`)
-        strong.set(event.sessionID, used + 1)
+      let pickedModel: string | undefined
+      if (tier) {
+        if (tier === "strong") {
+          const used = strong.get(event.sessionID) ?? 0
+          if (used >= cfg.maxStrongPerSession)
+            throw reject(`Strong-tier limit of ${cfg.maxStrongPerSession} reached for this session. Ask the user before using it again.`)
+          strong.set(event.sessionID, used + 1)
+        }
+        const picked = await pick(tier)
+        pickedModel = picked.model
+        input.model = picked.model
       }
-      const picked = await pick(tier)
-      input.model = picked.model
       if (track) pending.set(track.ref, track.job)
       input.prompt = (input.prompt ?? "") + notes.map((note) => `\n\n${note}`).join("")
       const noteParts = [corrected && `Corrected ${corrected}.`, raised && `Raised ${raised}.`].filter(Boolean)
@@ -245,17 +302,23 @@ export function makeRouter(
       const routeNote = [corrected, raised].filter(Boolean).join("; ")
       if (task) {
         await upsertTask(store, task, {
-          tier,
-          model: picked.model,
+          ...(tier ? { tier } : {}),
+          ...(pickedModel ? { model: pickedModel } : {}),
+          agent: input.agent,
           corrected: routeNote || undefined,
         })
       }
-      const named = task && /^(size|gather|impl|review)/.test(String(label)) ? ` ${task}` : ""
+      const namedTask = task && (/^(size|gather|impl|review)/.test(String(label)) || String(label).startsWith("agent/") || Boolean(mapped))
+        ? ` ${task}`
+        : ""
       if (!told && warnings.length) {
         told = true
         remember(activity, event.id, warnings.join(" "))
       }
-      remember(activity, event.id, `Routed [${label}]${named} via ${input.agent} on ${tier} (${picked.model}).${correctedNote}`)
+      const via = pickedModel && tier
+        ? `on ${tier} (${pickedModel})`
+        : "on its agent model"
+      remember(activity, event.id, `Routed [${label}]${namedTask} via ${input.agent} ${via}.${correctedNote}`)
     } else {
       if (!told && warnings.length) {
         told = true

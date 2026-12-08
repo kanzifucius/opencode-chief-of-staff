@@ -1,4 +1,4 @@
-import type { Config } from "./config.ts"
+import { parseDelegate, type Config } from "./config.ts"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 export type AgentSpec = {
@@ -9,12 +9,47 @@ export type AgentSpec = {
   prompt: string
 }
 
+export type CustomAgents = {
+  // Pass-through allowlist for `[agent/<name>]` (explicit + optional discovery).
+  allow: readonly string[]
+  // Optional descriptions for the chief table (from discovery or config).
+  descriptions?: Readonly<Record<string, string>>
+}
+
 const deny = (action: string, resource: string): Rule => ({ action, resource, effect: "deny" })
 const allow = (action: string, resource: string): Rule => ({ action, resource, effect: "allow" })
 const noPush = (cfg: Config) => (cfg.push === "deny" ? [deny("shell", "git push *")] : [])
 const numbered = (steps: string[]) => steps.map((step, index) => `${index + 1}. ${step}`).join("\n")
 
-function chiefPrompt(cfg: Config) {
+// Mapped agent ids plus pass-through allowlist. Never returns a wildcard.
+export function allowedSubagents(cfg: Config, custom: CustomAgents = { allow: [] }) {
+  const ids = new Set<string>(["scout", "worker", "reviewer"])
+  for (const entry of parseDelegate(cfg.delegate).values()) ids.add(entry.agent)
+  for (const id of custom.allow) if (id) ids.add(id)
+  for (const id of cfg.allowAgents) if (id) ids.add(id)
+  return [...ids]
+}
+
+function customRows(cfg: Config, custom: CustomAgents) {
+  const rows: string[] = []
+  const seen = new Set<string>()
+  for (const [label, entry] of parseDelegate(cfg.delegate)) {
+    if (seen.has(label)) continue
+    seen.add(label)
+    const note = entry.work ? " (worktree)" : ""
+    const tier = entry.tier ? `, tier ${entry.tier}` : ", agent model"
+    rows.push(`| \`[${label}]\` | ${entry.agent}${note}${tier} |`)
+  }
+  const pass = [...new Set([...cfg.allowAgents, ...custom.allow])].sort()
+  for (const id of pass) {
+    const description = custom.descriptions?.[id]
+    const suffix = description ? ` — ${description}` : ""
+    rows.push(`| \`[agent/${id}]\` | ${id} (worktree, agent model)${suffix} |`)
+  }
+  return rows
+}
+
+function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }) {
   const steps: string[] = []
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Do not read every repo's docs.`)
@@ -44,11 +79,19 @@ function chiefPrompt(cfg: Config) {
   if (cfg.worktrees) steps.push("When the branch is merged or dropped, call `task_worktree_remove`.")
   if (cfg.status) steps.push("Refresh status with `task_status` when you need a board view; it updates `state/tasks/` from git.")
 
+  const extras = customRows(cfg, custom)
+  const customBlock = extras.length ? `\n${extras.join("\n")}\n` : ""
+  const passHint = extras.some((row) => row.includes("[agent/"))
+    ? ` For an allowlisted user agent, use \`[agent/<name>]\` (its own model; same brief and worktree gates as implement).`
+    : ""
+  const mapHint = parseDelegate(cfg.delegate).size
+    ? ` Mapped labels send the configured agent; set \`work: true\` on a mutating agent so it moves into the task worktree.`
+    : ""
   const sections = [
     `You coordinate; you do not implement. You triage, delegate, track status and report. You never edit product code, and you do not read source, diffs or logs yourself: send scout \`[lookup]\` for a fact.`,
     `## Delegating
 
-Start each delegation's \`description\` with one label, then the task id: \`[impl/normal] T-12 short title\`. The label decides the model; never pass \`model\`.
+Start each delegation's \`description\` with one label, then the task id: \`[impl/normal] T-12 short title\`. Built-in labels pick a tier model; never pass \`model\`.${passHint}${mapHint}
 
 | Label | Agent |
 | --- | --- |
@@ -56,7 +99,7 @@ Start each delegation's \`description\` with one label, then the task id: \`[imp
 | \`[impl/low]\`, \`[impl/normal]\`, \`[impl/high]\` | worker |
 | \`[review]\` | reviewer |
 | \`[escalate]\` | follow-up to an existing worker or scout session |
-
+${customBlock}
 For an implementation task, in this order:
 
 ${numbered(steps)}
@@ -123,7 +166,9 @@ ${orient}`
 }
 
 // The four agents of the pattern. The plugin registers them; an agent file with the same name overrides it.
-export function agentSpecs(cfg: Config): AgentSpec[] {
+// `custom` adds per-id `allow subagent` rules and chief table rows for mapped / allowlisted user agents.
+export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }): AgentSpec[] {
+  const subagents = allowedSubagents(cfg, custom)
   return [
     {
       id: "chief",
@@ -134,12 +179,10 @@ export function agentSpecs(cfg: Config): AgentSpec[] {
         allow("edit", "state/**"),
         allow("edit", `${cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")}/**`),
         deny("subagent", "*"),
-        allow("subagent", "scout"),
-        allow("subagent", "worker"),
-        allow("subagent", "reviewer"),
+        ...subagents.map((id) => allow("subagent", id)),
         ...noPush(cfg),
       ],
-      prompt: chiefPrompt(cfg),
+      prompt: chiefPrompt(cfg, custom),
     },
     {
       id: "scout",

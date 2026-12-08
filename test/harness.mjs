@@ -106,6 +106,13 @@ async function boot(directory, options, world) {
       }),
     },
     agent: {
+      list: async () => ({
+        data: (world.listedAgents ?? []).map((agent) =>
+          typeof agent === "string"
+            ? { id: agent, mode: "subagent", hidden: false, description: `${agent} agent` }
+            : { mode: "subagent", hidden: false, ...agent },
+        ),
+      }),
       transform: async (edit) =>
         edit({
           update: (id, change) => {
@@ -164,8 +171,21 @@ async function boot(directory, options, world) {
 }
 
 async function host(fx, options, models) {
-  const world = { models, sessions: {}, moveFails: false, stickToHome: false, asks: [], askDenied: false, defaultAgent: undefined, formAnswer: undefined, formCancel: false, lastForm: undefined }
-  const at = await boot(fx.home, options, world)
+  const world = {
+    models,
+    sessions: {},
+    moveFails: false,
+    stickToHome: false,
+    asks: [],
+    askDenied: false,
+    defaultAgent: undefined,
+    formAnswer: undefined,
+    formCancel: false,
+    lastForm: undefined,
+    listedAgents: options?.listedAgents,
+  }
+  const { listedAgents: _listedAgents, ...pluginOptions } = options ?? {}
+  const at = await boot(fx.home, pluginOptions, world)
   const call = (name) => async (input) => {
     const tool = at.tools[name]
     if (!tool) throw new Error(`No tool ${name}`)
