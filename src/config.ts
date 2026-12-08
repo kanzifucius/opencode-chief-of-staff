@@ -94,6 +94,9 @@ export const DEFAULTS = {
   home: "",
   // Long-lived notes. /chief-init uses this path and does not create wiki/ when it already exists.
   wikiPath: "wiki",
+  // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
+  // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
+  closeWikiLine: true,
   // The reply cap written into each child's prompt.
   replyLines: 10,
   // Fallback branch task_status compares with when a task record has no stored base.
