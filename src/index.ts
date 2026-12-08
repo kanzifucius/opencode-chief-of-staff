@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
 import { indexTool } from "./areas.ts"
+import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, resolveConfig } from "./config.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
@@ -119,8 +120,9 @@ export default Plugin.define({
       return jobs.get(sessionID)
     }
 
-    // /chief-init is registered in the home repo and in a sub-repo. It writes AGENTS.md and default_agent
-    // in the directory this instance is running in, and builds the home skeleton when that home is known.
+    // /chief-init and /chief-close are registered in the home repo and in a sub-repo.
+    // Init writes AGENTS.md and default_agent here, and builds the home skeleton when that home is known.
+    // Close folds the outcome into the wiki and deletes per-task state under the home store.
     if (cfg.init)
       await ctx.command.transform((editor) => {
         editor.add(initCommand(here, store, async (sessionID, text) => {
@@ -152,6 +154,25 @@ export default Plugin.define({
             await setTimeout(200)
           }
         }, cfg))
+        editor.add(closeCommand(store, cfg, async (sessionID, text) => {
+          await ctx.session.synthetic({ sessionID, text })
+        }, async (sessionID): Promise<CloseChoice> => {
+          const created = await ctx.session.form.create({
+            sessionID,
+            title: CLOSE_FORM.title,
+            // The SDK types forms as a non-empty field tuple; the close form is three string fields.
+            fields: CLOSE_FORM.fields as [typeof CLOSE_FORM.fields[0], ...typeof CLOSE_FORM.fields],
+          })
+          for (;;) {
+            const detail = await ctx.session.form.get({ sessionID, formID: created.id })
+            const status = detail.state.status
+            if (status === "answered")
+              return closeOf(detail.state.answer as { task?: unknown; outcome?: unknown; force?: unknown })
+            if (status === "cancelled") return "cancel"
+            if (status !== "pending") throw new Error(`Unexpected form status: ${String(status)}`)
+            await setTimeout(200)
+          }
+        }))
       })
 
     if (store && atHome) {
@@ -165,6 +186,7 @@ export default Plugin.define({
           add(worktreeTool(cfg, store))
           add(worktreeRemoveTool(cfg, store))
         }
+        add(closeTool(cfg, store))
         if (cfg.status) add(statusTool(cfg, store))
         if (cfg.areas) add(indexTool(cfg, store))
       })

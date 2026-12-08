@@ -148,9 +148,9 @@ async function boot(directory, options, world) {
       },
       form: {
         create: async (input) => {
-          const id = "chief-init-scope"
-          const field = input.fields[0]
-          const answer = world.formAnswer ?? { scope: field?.default ?? "local" }
+          const id = "chief-form"
+          const defaults = Object.fromEntries((input.fields ?? []).map((field) => [field.key, field.default ?? ""]))
+          const answer = world.formAnswer ?? defaults
           world.lastForm = {
             id,
             sessionID: input.sessionID,
@@ -203,7 +203,7 @@ async function host(fx, options, models) {
     ...fx, world, at, state,
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
-    worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"),
+    worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"), close: call("task_close"),
     status: call("task_status"), index: call("repo_index"),
     boot: (directory) => boot(directory, options, world),
     use,

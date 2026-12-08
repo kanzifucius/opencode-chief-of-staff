@@ -1,0 +1,300 @@
+import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import path from "node:path"
+import type { Config } from "./config.ts"
+import { exists, git, isTaskId, type Store } from "./state.ts"
+import { loadTask, type TaskFile } from "./tasks.ts"
+import { unbind, type Worktree } from "./worktrees.ts"
+
+export type CloseInput = {
+  task: string
+  // Short outcome folded into the wiki line. Optional; title / report can fill in.
+  outcome?: string
+  // Skip the status=done requirement (abandon). Review and findings gates, and worktree safety, still apply.
+  force?: boolean
+}
+
+export type CloseResult = {
+  task: string
+  wikiLine: string | undefined
+  wikiFile: string | undefined
+  deleted: string[]
+  notes: string[]
+}
+
+const CLOSED_HEADING = "# Closed tasks"
+
+function wikiDir(cfg: Pick<Config, "wikiPath">, home: string) {
+  const rel = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
+  return path.join(home, rel)
+}
+
+function doneWhenOf(brief: string) {
+  const match = /^Done when:\s*(.+)$/im.exec(brief)
+  return match?.[1]?.trim() || undefined
+}
+
+function titleOf(brief: string, task: TaskFile | undefined) {
+  if (task?.title) return task.title.replace(new RegExp(`^${task.task}\\s+`), "").trim() || task.title
+  const heading = /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
+  if (!heading) return undefined
+  return heading.replace(new RegExp(`^${task?.task ?? ""}\\s+`), "").trim() || heading
+}
+
+function outcomeOf(report: string, given: string | undefined) {
+  const trimmed = given?.trim()
+  if (trimmed) return trimmed
+  const lines = report
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^#/.test(line) && !/^status\s*:/i.test(line))
+  return lines[0] || undefined
+}
+
+// One durable line: outcome and Done when, kept in the wiki after per-task files are deleted.
+export function foldLine(task: string, parts: { title?: string; outcome?: string; doneWhen?: string }) {
+  const label = parts.title && parts.title !== task ? `${task} ${parts.title}` : task
+  const body = [parts.outcome, parts.doneWhen ? `Done when: ${parts.doneWhen}` : undefined].filter(Boolean).join(". ")
+  return body ? `- ${label} — ${body}` : `- ${label}`
+}
+
+export async function foldIntoWiki(
+  cfg: Pick<Config, "wikiPath">,
+  store: Store,
+  line: string,
+): Promise<{ file: string; line: string }> {
+  const dir = wikiDir(cfg, store.home)
+  const file = path.join(dir, "closed-tasks.md")
+  await mkdir(dir, { recursive: true })
+  if (!(await exists(file))) {
+    await writeFile(file, `${CLOSED_HEADING}\n\n${line}\n`)
+  } else {
+    const text = await readFile(file, "utf8")
+    const prefix = text.trimEnd().length ? (text.endsWith("\n") ? "" : "\n") : `${CLOSED_HEADING}\n\n`
+    await appendFile(file, `${prefix}${line}\n`)
+  }
+  return { file, line }
+}
+
+// Refuses a dirty worktree or an unmerged branch before any delete. Adopted trees are only forgotten.
+async function removeWorktreeIfSafe(store: Store, task: string) {
+  const record = await store.load<Worktree>("worktrees", task)
+  if (!record) return [] as string[]
+  if (record.created) {
+    if (await exists(record.path)) {
+      const dirty = await git(record.path, "status", "--porcelain").catch(() => "x")
+      if (dirty)
+        throw new Error(
+          `${record.path} has uncommitted changes. Have them committed or discarded, then call task_close again. Close does not remove a dirty worktree.`,
+        )
+    }
+    const hasBranch = await git(record.clone, "rev-parse", "--verify", "--quiet", `refs/heads/${record.branch}`).then(
+      () => true,
+      () => false,
+    )
+    if (hasBranch) {
+      const merged = (await git(record.clone, "branch", "--merged").catch(() => ""))
+        .split("\n")
+        .map((line) => line.replace(/^\*?\s+/, "").trim())
+        .includes(record.branch)
+      if (!merged)
+        throw new Error(
+          `Branch ${record.branch} is not merged. Merge or drop it, then call task_close again. Close does not remove an unmerged worktree.`,
+        )
+    }
+  }
+  return unbind(store, task)
+}
+
+function gateClose(task: TaskFile | undefined, id: string, force: boolean) {
+  if (!task) throw new Error(`No task record for ${id}. Nothing to close.`)
+  if (!force && task.status !== "done")
+    throw new Error(
+      `${id} is ${task.status}, not done. Finish the work (or pass force to abandon), then call task_close. Close does not delete before the task is done.`,
+    )
+  if (task.complexity?.level === "high" && task.review !== "finished")
+    throw new Error(
+      `${id} is rated high and its review has not finished. Send [review] ${id}, then call task_close. Close does not delete while review is open.`,
+    )
+  if (task.findings === "pending")
+    throw new Error(
+      `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
+    )
+}
+
+async function deleteArtefacts(store: Store, task: string) {
+  const deleted: string[] = []
+  for (const [kind, name] of [
+    ["briefs", `${task}.md`],
+    ["reports", `${task}.md`],
+    ["tasks", `${task}.md`],
+    ["worktrees", `${task}.json`],
+  ] as const) {
+    const file = store.file(kind, name)
+    if (await exists(file)) {
+      await rm(file, { force: true })
+      deleted.push(`state/${kind}/${name}`)
+    }
+  }
+  return deleted
+}
+
+// Explicit close: gates, safe worktree remove, one wiki line, then delete brief/report/task/worktree state. No archive.
+export async function closeTask(cfg: Pick<Config, "wikiPath">, store: Store, input: CloseInput): Promise<CloseResult> {
+  if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
+  const task = await loadTask(store, input.task)
+  gateClose(task, input.task, Boolean(input.force))
+
+  const notes = await removeWorktreeIfSafe(store, input.task)
+
+  const brief = await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => "")
+  const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+  const doneWhen = doneWhenOf(brief)
+  const outcome = outcomeOf(report, input.outcome)
+  const title = titleOf(brief, task)
+  const line = foldLine(input.task, { title, outcome, doneWhen })
+  const useful = Boolean(doneWhen || outcome || title)
+  let wikiFile: string | undefined
+  let wikiLine: string | undefined
+  if (useful) {
+    const folded = await foldIntoWiki(cfg, store, line)
+    wikiFile = folded.file
+    wikiLine = folded.line
+    notes.push(`folded into ${path.relative(store.home, folded.file).split(path.sep).join("/")}`)
+  } else {
+    notes.push("nothing useful to fold into the wiki")
+  }
+
+  const deleted = await deleteArtefacts(store, input.task)
+  notes.push(
+    "Reopen needs a new task id (or a fresh brief and worktree). Closed state is not resurrected.",
+  )
+  return { task: input.task, wikiLine, wikiFile, deleted, notes }
+}
+
+export function formatClose(result: CloseResult) {
+  const parts = [
+    `Closed ${result.task}.`,
+    result.wikiLine ? `Wiki: ${result.wikiLine}` : undefined,
+    result.deleted.length ? `Deleted: ${result.deleted.join(", ")}` : "Deleted: (nothing left on disk)",
+    ...result.notes.filter((note) => !note.startsWith("folded into") && !note.startsWith("nothing useful")),
+    result.notes.find((note) => note.startsWith("folded into") || note.startsWith("nothing useful")),
+  ]
+  return parts.filter(Boolean).join("\n")
+}
+
+const taskId = { type: "string", description: "Task id, for example T-12" } as const
+
+export function closeTool(cfg: Config, store: Store) {
+  return {
+    name: "task_close",
+    description:
+      "Close a finished task: fold Done when and a short outcome into one wiki line (under wikiPath/closed-tasks.md), remove the worktree when safe, then delete the brief, report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged. A reopen needs a new task id.",
+    input: {
+      type: "object",
+      properties: {
+        task: taskId,
+        outcome: {
+          type: "string",
+          description: "Short outcome for the wiki line. Leave out to take a line from the report when present.",
+        },
+        force: {
+          type: "boolean",
+          description: "Abandon a task that is not done. Review, findings and worktree safety gates still apply.",
+        },
+      },
+      required: ["task"],
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown) => {
+      const input = raw as CloseInput
+      const result = await closeTask(cfg, store, {
+        task: input.task,
+        outcome: input.outcome,
+        force: input.force === true,
+      })
+      return { content: formatClose(result) }
+    },
+  }
+}
+
+const CLOSE_FORM = {
+  title: "Close a chief of staff task",
+  fields: [
+    {
+      key: "task",
+      type: "string" as const,
+      title: "Task id",
+      description: "The task to close, for example T-12. It must be done (or you must set force), with review and findings clear.",
+      default: "",
+    },
+    {
+      key: "outcome",
+      type: "string" as const,
+      title: "Outcome (optional)",
+      description: "One short line for the wiki. Leave blank to take a line from the report when present.",
+      default: "",
+    },
+    {
+      key: "force",
+      type: "string" as const,
+      title: "Force abandon?",
+      description: "Set to yes only to abandon a task that is not done. Review, findings and worktree safety still apply.",
+      default: "no",
+      options: [
+        { value: "no", label: "No — require done", description: "Refuse unless the task status is done." },
+        { value: "yes", label: "Yes — abandon", description: "Skip the done check. Still refuses dirty or unmerged worktrees and open review or findings." },
+      ],
+    },
+  ],
+}
+
+export type CloseChoice = { task: string; outcome?: string; force: boolean } | "cancel"
+
+export function closeOf(answer: { task?: unknown; outcome?: unknown; force?: unknown }): Exclude<CloseChoice, "cancel"> {
+  const task = String(answer.task ?? "").trim()
+  if (!task) throw new Error("A task id is required to close.")
+  const outcome = String(answer.outcome ?? "").trim() || undefined
+  const forceRaw = String(answer.force ?? "no").trim().toLowerCase()
+  const force = forceRaw === "yes" || forceRaw === "true" || forceRaw === "force"
+  return { task, outcome, force }
+}
+
+export function closeCommand(
+  store: Store | undefined,
+  cfg: Config | undefined,
+  say: (sessionID: string, text: string) => Promise<void>,
+  ask: (sessionID: string) => Promise<CloseChoice>,
+) {
+  const wikiPath = cfg?.wikiPath ?? "wiki"
+  return {
+    name: "chief-close",
+    description:
+      `Close a finished task: fold Done when and a short outcome into ${wikiPath}/closed-tasks.md, remove the worktree when safe, then delete the brief, report, task record and worktree state. Asks for the task id. Refuses dirty or unmerged worktrees and open review or findings. No archive; a reopen needs a new task id.`,
+    execute: async ({ sessionID }: { sessionID: string }) => {
+      if (!store || !cfg) {
+        await say(sessionID, "No home repo was found, so nothing was closed.")
+        return
+      }
+      let choice: CloseChoice
+      try {
+        choice = await ask(sessionID)
+      } catch (error) {
+        await say(sessionID, `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}).`)
+        return
+      }
+      if (choice === "cancel") {
+        await say(sessionID, "Left the task open. Confirm the form with a task id to close.")
+        return
+      }
+      try {
+        const result = await closeTask(cfg, store, choice)
+        await say(sessionID, formatClose(result))
+      } catch (error) {
+        await say(sessionID, error instanceof Error ? error.message : String(error))
+      }
+    },
+  }
+}
+
+export { CLOSE_FORM }

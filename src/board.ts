@@ -39,7 +39,7 @@ function place(home: string, value: string | undefined) {
 }
 
 // Reads the task record and, when a worktree is recorded, how far HEAD is ahead of the stored base.
-// Does not write the task, the brief, or a log.
+// Does not write the task, the brief, or a log. Closed tasks are absent: task_close deletes their files.
 export async function taskRows(store: Store): Promise<TaskRow[]> {
   const files = await listTasks(store)
   const trees = await store.all<Worktree>("worktrees")

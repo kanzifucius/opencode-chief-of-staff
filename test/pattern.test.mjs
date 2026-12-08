@@ -61,20 +61,21 @@ test("delegate and discovery add per-id allows and chief table rows", async () =
 
 test("each part can be switched off", async () => {
   const h = await routingHost({ sizing: false, complexity: false })
-  assert.deepEqual(Object.keys(h.tools), ["task_stakes", "task_findings"])
+  assert.deepEqual(Object.keys(h.tools), ["task_stakes", "task_findings", "task_close"])
   assert.equal((await h.delegate("worker", "[impl/normal] fix the rounding")).model, `${PROVIDER}/tier-mid`)
   assert.equal((await h.delegate("scout", "[gather] anything")).prompt, "P")
   const sized = await routingHost({ complexity: false })
-  assert.deepEqual(Object.keys(sized.tools), ["task_size", "task_stakes", "task_findings"])
+  assert.deepEqual(Object.keys(sized.tools), ["task_size", "task_stakes", "task_findings", "task_close"])
   assert.match(await sized.size({ task: "T-1", paths: sized.small }), /No gathering\. Next: send the worker\./)
   assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, "[impl/high] T-1 x")
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
-  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_size", "task_complexity", "task_stakes", "task_findings", "task_worktree", "task_worktree_remove", "task_status", "repo_index"])
-  assert.deepEqual(Object.keys((await fullHost()).commands), ["chief-init"])
-  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_size", "task_complexity", "task_stakes", "task_findings", "task_worktree", "task_worktree_remove"])
+  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_size", "task_complexity", "task_stakes", "task_findings", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
+  assert.deepEqual(Object.keys((await fullHost()).commands), ["chief-init", "chief-close"])
+  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_size", "task_complexity", "task_stakes", "task_findings", "task_worktree", "task_worktree_remove", "task_close"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), [])
   assert.match((await fullHost()).agents.chief.system, /repo_index|area file/)
+  assert.match((await fullHost()).agents.chief.system, /task_close/)
   assert.match((await fullHost()).agents.scout.system, /area file|repo_index/)
   assert.doesNotMatch((await fullHost({ areas: false })).agents.chief.system, /repo_index|area file/)
 })
@@ -795,4 +796,114 @@ test("with worktrees off nothing is moved, and briefs still apply", async () => 
   assert.match(await h.taskFile("T-1"), /status: running/)
   assert.doesNotMatch(await h.taskFile("T-1"), /^worktree:/m)
   assert.equal(await exists(h.state("routing.jsonl")), false)
+})
+
+async function markDone(h, task = "T-1") {
+  const text = await h.taskFile(task)
+  const next = text.replace(/^status: .+$/m, "status: done")
+  await writeFile(h.state("tasks", `${task}.md`), next)
+}
+
+test("task_close folds into the wiki, deletes artefacts, and drops the task from status and the board", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  await h.stakes({ task: "T-1", stakes: "low" })
+  await h.put("state/reports/T-1.md", "status: done\nRounded the invoice total.\n")
+  await markDone(h)
+  assert.match(await h.removeWorktree({ task: "T-1" }), /removed/)
+  assert.equal(await exists(worktree), false)
+  assert.match(
+    await h.close({ task: "T-1", outcome: "Shipped the rounding fix" }),
+    /Closed T-1[\s\S]*Wiki: - T-1 — Shipped the rounding fix\. Done when: npm test[\s\S]*Deleted:.*state\/briefs\/T-1\.md/,
+  )
+  const wiki = await readFile(path.join(h.home, "wiki/closed-tasks.md"), "utf8")
+  assert.match(wiki, /^# Closed tasks/m)
+  assert.match(wiki, /- T-1 — Shipped the rounding fix\. Done when: npm test/)
+  assert.equal(await exists(h.state("briefs/T-1.md")), false)
+  assert.equal(await exists(h.state("reports/T-1.md")), false)
+  assert.equal(await exists(h.state("tasks/T-1.md")), false)
+  assert.equal(await exists(h.state("worktrees/T-1.json")), false)
+  assert.match(await h.status({}), /No tasks recorded/)
+  assert.deepEqual(await taskRows(openStore(h.home)), [])
+})
+
+test("task_close refuses before gates pass and refuses a dirty or unmerged worktree", async () => {
+  const h = await fullHost()
+  await ready(h)
+  await assert.rejects(h.close({ task: "T-1" }), /is queued, not done/)
+  await markDone(h)
+  await writeFile(path.join(h.home, "repos/app.wt/T-1", "scratch.txt"), "x")
+  await assert.rejects(h.close({ task: "T-1" }), /uncommitted changes[\s\S]*does not remove a dirty worktree/)
+  await rm(path.join(h.home, "repos/app.wt/T-1", "scratch.txt"))
+  await writeFile(path.join(h.home, "repos/app.wt/T-1", "new.ts"), "x")
+  git(path.join(h.home, "repos/app.wt/T-1"), "add", "-A")
+  git(path.join(h.home, "repos/app.wt/T-1"), "commit", "-q", "-m", "work")
+  await assert.rejects(h.close({ task: "T-1" }), /is not merged[\s\S]*does not remove an unmerged worktree/)
+  assert.equal(await exists(h.state("tasks/T-1.md")), true)
+  assert.equal(await exists(h.state("briefs/T-1.md")), true)
+
+  const high = await fullHost()
+  await high.size({ task: "T-2", paths: [high.invoice] })
+  await high.rate({ task: "T-2", files: [high.invoice], cause_known: true, design_choice: true })
+  await high.brief("T-2")
+  await high.worktree({ task: "T-2", repo: "app" })
+  await high.put("state/reports/T-2.md", "status: done\n")
+  await markDone(high, "T-2")
+  await assert.rejects(high.close({ task: "T-2" }), /review has not finished/)
+  const reviewTree = path.join(high.home, "repos/app.wt/T-2")
+  const review = await high.start(await high.delegate("reviewer", "[review] T-2"))
+  await high.idle(await high.boot(reviewTree), review)
+  const afterReview = await high.taskFile("T-2")
+  assert.match(afterReview, /review: finished/)
+  assert.match(afterReview, /findings: pending/)
+  assert.match(afterReview, /status: done/)
+  await assert.rejects(high.close({ task: "T-2" }), /Findings for T-2 are still pending/)
+  await high.findings({ task: "T-2", findings: "none" })
+  await high.removeWorktree({ task: "T-2" })
+  assert.match(await high.close({ task: "T-2", outcome: "Approved" }), /Closed T-2/)
+})
+
+test("task_close force-abandons a non-done task and respects wikiPath for custom-agent work", async () => {
+  const h = await fullHost({
+    wikiPath: "docs/wiki",
+    delegate: { "[pr]": { agent: "pr", work: true } },
+  })
+  await rm(path.join(h.home, "wiki"), { recursive: true, force: true })
+  await h.put("docs/wiki/index.md", "# Wiki\n")
+  await ready(h)
+  await h.stakes({ task: "T-1", stakes: "high" })
+  await h.put("state/reports/T-1.md", "status: blocked\nWaiting on review of the PR agent change.\n")
+  await h.removeWorktree({ task: "T-1" })
+  // task_worktree_remove marks the task done; put it back to blocked to exercise force-abandon.
+  const blocked = (await h.taskFile("T-1")).replace(/^status: .+$/m, "status: blocked")
+  await writeFile(h.state("tasks/T-1.md"), blocked)
+  await assert.rejects(h.close({ task: "T-1" }), /is blocked, not done/)
+  assert.match(await h.taskFile("T-1"), /stakes: high/)
+  assert.match(
+    await h.close({ task: "T-1", force: true, outcome: "Abandoned the PR agent attempt" }),
+    /Closed T-1[\s\S]*Wiki: - T-1 — Abandoned the PR agent attempt\. Done when: npm test/,
+  )
+  assert.match(
+    await readFile(path.join(h.home, "docs/wiki/closed-tasks.md"), "utf8"),
+    /Abandoned the PR agent attempt\. Done when: npm test/,
+  )
+  assert.equal(await exists(path.join(h.home, "wiki/closed-tasks.md")), false)
+  assert.equal(await exists(h.state("tasks/T-1.md")), false)
+  assert.equal(await exists(h.state("briefs/T-1.md")), false)
+  assert.equal(await exists(h.state("reports/T-1.md")), false)
+  assert.match(h.agents.chief.system, /docs\/wiki\/closed-tasks\.md/)
+})
+
+test("/chief-close asks for the task and runs the same close", async () => {
+  const h = await fullHost()
+  await ready(h)
+  await h.put("state/reports/T-1.md", "status: done\nAll checks green.\n")
+  await markDone(h)
+  await h.removeWorktree({ task: "T-1" })
+  h.world.formAnswer = { task: "T-1", outcome: "Merged", force: "no" }
+  const msg = await h.runCommand("chief-close")
+  assert.match(msg.text, /Closed T-1/)
+  assert.match(msg.text, /Wiki: - T-1 — Merged\. Done when: npm test/)
+  assert.equal(await exists(h.state("tasks/T-1.md")), false)
+  assert.equal(h.world.lastForm.title, "Close a chief of staff task")
 })
