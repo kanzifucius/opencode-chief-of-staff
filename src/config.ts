@@ -36,6 +36,11 @@ export const DEFAULTS = {
   // After task_worktree succeeds, run a dependency install in the worktree before the first [impl/*].
   // Off by default: installs need network and can be long. Prefer per-repo settings.install; else lockfile detection.
   installDeps: false,
+  // On chief/worker idle, if the bound task is still running (or a review still in-review),
+  // inject a short steer to finish the next gated step or mark needs-decision/blocked.
+  continuation: true,
+  // How many idle steers to inject before marking needs-decision. 0 means mark on the first idle.
+  continuationRetries: 2,
 
   // Ordered preferences per tier. The first entry that exists in the live model list wins.
   // Entry 1 is the alias from opencode.jsonc; the rest are fallbacks for when policy removes it.
@@ -107,7 +112,8 @@ export const DEFAULTS = {
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
   // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
   closeWikiLine: true,
-  // The reply cap written into each child's prompt.
+  // The reply cap written into each child's prompt, and the line budget the context hook
+  // uses when trimming prior assistant text on a bound child's outgoing request.
   replyLines: 10,
   // Per-command timeout for task_verify (Done when: checks in the worktree).
   verifyTimeoutMs: 120_000,
@@ -150,12 +156,18 @@ export function resolveConfig(options: Record<string, unknown> | undefined): Con
   const allowAgents = Array.isArray(given.allowAgents)
     ? [...new Set(given.allowAgents.map((id) => String(id).trim()).filter(Boolean))]
     : DEFAULTS.allowAgents
+  const retriesRaw = given.continuationRetries
+  const continuationRetries =
+    retriesRaw === undefined || retriesRaw === null || Number.isNaN(Number(retriesRaw))
+      ? DEFAULTS.continuationRetries
+      : Math.max(0, Math.floor(Number(retriesRaw)))
   return {
     ...DEFAULTS,
     ...given,
     tiers: { ...DEFAULTS.tiers, ...given.tiers },
     delegate,
     allowAgents,
+    continuationRetries,
   }
 }
 

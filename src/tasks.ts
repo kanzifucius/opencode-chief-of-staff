@@ -46,6 +46,8 @@ export type TaskFile = {
   installCommand?: string
   // Truncated install output or failure detail.
   installDetail?: string
+  // Current implement phase from a brief ## Phases list (index and name), when scoped.
+  phase?: string
   title?: string
   updated: string
   body: string
@@ -94,6 +96,7 @@ function parse(task: string, text: string): TaskFile {
     install: meta.install && isInstallStatus(meta.install) ? meta.install : undefined,
     installCommand: meta.install_command || undefined,
     installDetail: meta.install_detail || undefined,
+    phase: meta.phase || undefined,
     title,
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
@@ -134,6 +137,7 @@ function render(file: TaskFile) {
     ...(file.install ? [`install: ${file.install}`] : []),
     ...(file.installCommand ? [`install_command: ${file.installCommand}`] : []),
     ...(file.installDetail ? [`install_detail: ${file.installDetail}`] : []),
+    ...(file.phase ? [`phase: ${file.phase}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,
     "---",
