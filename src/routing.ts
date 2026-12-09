@@ -340,7 +340,7 @@ export function makeRouter(
           if (!resolved) {
             const hint = recorded?.briefSession
               ? `Add a checklist entry for ${task} on the session brief (or call task_open from that chief session), and ensure Goal:, Scope:, and a per-task Done when: are filled. See ${sessionTemplate}.`
-              : `Write ${store.file("briefs", `${task}.md`)} first, using ${legacyTemplate} as the pattern, or bind the task to a session brief via brief_ensure + task_open. It needs Goal:, Scope:, and a Done when: line that names the commands that must pass.`
+              : `Call brief_ensure + task_open (or brief_migrate for open legacy briefs). Do not write new ${store.file("briefs", `${task}.md`)} files. The task needs Goal:, Scope:, and a Done when: line that names the commands that must pass (see ${sessionTemplate}; legacy pattern ${legacyTemplate}).`
             throw reject(`No brief for ${task}. ${hint}`)
           }
           const gaps = briefGaps(resolved.text)

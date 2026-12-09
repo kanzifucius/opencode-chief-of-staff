@@ -60,7 +60,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   }
   steps.push(
-    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` From a chief session with a session brief, it appends a checklist entry and sets \`brief_session\` on \`${state}/tasks/<id>.md\`.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Legacy tasks without \`brief_session\` still use \`${state}/briefs/<id>.md\`.` : ""} Pass \`task\` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
+    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` From a chief session with a session brief, it appends a checklist entry and sets \`brief_session\` on \`${state}/tasks/<id>.md\`.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
   )
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Area files use YAML front matter (\`repos:\` list) plus free prose. Do not read every repo's docs.`)
@@ -86,7 +86,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   if (cfg.briefs) {
     steps.push(
-      `Brief. Prefer filling Goal / Scope on the session brief and Done when / AC on each checklist entry. For tasks without \`brief_session\`, write \`${state}/briefs/<id>.md\` in the format below. Dual-read prefers the session checklist entry when \`brief_session\` is set. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
+      `Brief. Fill Goal / Scope on the session brief and Done when / AC on each checklist entry after \`task_open\`. Do not write new \`${state}/briefs/<id>.md\` files. Dual-read still accepts a legacy brief for unbound tasks until they are migrated or closed. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
     )
   }
   steps.push(
@@ -157,7 +157,7 @@ Stop and report if: scope must grow, a check cannot pass, or anything destructiv
 - [ ] …
 \`\`\`
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief missing \`Goal:\`, \`Scope:\`, or a \`Done when:\` that names a runnable check (for example \`npm test\`) is refused. When \`## Phases\` lists more than one open item, each \`[impl/*]\` must name one phase (\`phase N\` or \`phase <name>\`); bare implement is refused. Prefer checklist tasks on the session brief over new phases. \`/chief-init\` writes \`${state}/sessions/_template.md\` (session brief) and \`${state}/briefs/_template.md\` (legacy per-task).`)
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief missing \`Goal:\`, \`Scope:\`, or a \`Done when:\` that names a runnable check (for example \`npm test\`) is refused. Prefer checklist tasks on the session brief over new phases; legacy \`## Phases\` still work on unbound legacy briefs. \`/chief-init\` writes \`${state}/sessions/_template.md\`. Call \`brief_migrate\` once to absorb open legacy \`${state}/briefs/<id>.md\` files into the session brief.`)
   const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
   const editPlaces = cfg.areas
     ? `\`${state}/\`, \`${cfg.wikiPath}/\` and \`${areaRoot}/\` (area files only)`
