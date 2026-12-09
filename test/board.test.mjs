@@ -207,7 +207,7 @@ test("the TUI install prompt writes local agent files and does not write a routi
   assert.match(await readFile(path.join(here, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
 })
 
-test("ctrl+shift+b opens the task panel and init is not a second slash command", () => {
+test("ctrl+shift+b and /chief-board open the task panel; init stays palette-only in the TUI", () => {
   const commands = []
   plugin.setup({
     location: undefined,
@@ -228,7 +228,8 @@ test("ctrl+shift+b opens the task panel and init is not a second slash command",
   const init = commands.find((command) => command.id === "chief.init")
   assert.equal(board.bind, TASK_PANEL_KEY)
   assert.equal(TASK_PANEL_KEY, "ctrl+shift+b")
-  assert.equal(board.slash, undefined)
+  assert.deepEqual(board.slash, { name: "chief-board", aliases: ["chief-tasks", "board"] })
+  assert.match(board.description, /\/chief-board/)
   assert.equal(status.slash, undefined)
   assert.match(status.description, /needs-decision/)
   assert.match(board.description, /Kanban board/)
