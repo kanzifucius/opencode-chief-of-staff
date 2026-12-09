@@ -33,6 +33,9 @@ export const DEFAULTS = {
   // Shows what the plugin is doing on the tool the agent called: a live title while it runs,
   // and the routing, move and finish lines on the subagent result.
   narrate: true,
+  // After task_worktree succeeds, run a dependency install in the worktree before the first [impl/*].
+  // Off by default: installs need network and can be long. Prefer per-repo settings.install; else lockfile detection.
+  installDeps: false,
 
   // Ordered preferences per tier. The first entry that exists in the live model list wins.
   // Entry 1 is the alias from opencode.jsonc; the rest are fallbacks for when policy removes it.

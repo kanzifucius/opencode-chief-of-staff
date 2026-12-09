@@ -241,6 +241,14 @@ export function makeRouter(
         )
       if (repair && recorded?.findings === "not-reproduced")
         throw reject(`Findings for ${task} were not reproduced. Do not escalate or repair from them. Call task_findings with none if the review path is clear.`)
+      // A failed post-worktree install blocks work until the chief fixes deps and re-runs task_worktree.
+      if (work && cfg.installDeps && recorded?.install === "fail") {
+        const cmd = recorded.installCommand ? ` (${recorded.installCommand})` : ""
+        const detail = recorded.installDetail ? ` Last error: ${recorded.installDetail}` : ""
+        throw reject(
+          `Dependency install for ${task} failed${cmd}.${detail} Fix the install, then call task_worktree again so installDeps can retry before [impl/*] or [review].`,
+        )
+      }
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
         if (kind === "review" && followUp) throw reject("A review starts a fresh session. Send [review] without a sessionID.")

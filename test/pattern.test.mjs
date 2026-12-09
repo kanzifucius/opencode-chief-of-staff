@@ -20,9 +20,10 @@ function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n
     if (repo.clone) lines.push(`    clone: ${repo.clone}`)
     if (repo.branch) lines.push(`    branch: ${repo.branch}`)
     if (repo.notes) lines.push(`    notes: ${repo.notes}`)
-    if (repo.branchTemplate) {
+    if (repo.branchTemplate || repo.install) {
       lines.push("    settings:")
-      lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+      if (repo.branchTemplate) lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+      if (repo.install) lines.push(`      install: ${repo.install}`)
     }
   }
   lines.push("---", "", `# ${title}`, "", prose)

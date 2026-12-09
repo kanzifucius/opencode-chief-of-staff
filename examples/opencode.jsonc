@@ -23,7 +23,8 @@
         // "branchTemplate": "feat/{wi}-{task}",
         // "wikiPath": "docs/wiki",
         // "stateDir": ".chief", // empty/auto: keep legacy state/ when present, else .chief
-        // "closeWikiLine": false
+        // "closeWikiLine": false,
+        // "installDeps": true // after task_worktree, run settings.install or a lockfile default
         // Area files use YAML front matter (repos:) under areaRoot; pointerFormat is gone.
       }
     }
