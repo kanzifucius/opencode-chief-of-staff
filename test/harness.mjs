@@ -65,6 +65,8 @@ async function gitFixture() {
     git(dir, "init", "-q", "-b", "main")
     git(dir, "config", "user.email", "test@example.com")
     git(dir, "config", "user.name", "Test")
+    // Stub fixtures never sign; a host commit.gpgsign would hang every gitFixture on ssh-keygen.
+    git(dir, "config", "commit.gpgsign", "false")
     git(dir, "add", "-A")
     git(dir, "commit", "-q", "-m", "initial")
   }
