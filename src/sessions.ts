@@ -288,3 +288,94 @@ export function briefEnsureTool(store: Store) {
     },
   }
 }
+
+// Append a checklist entry. Refuses a closed session brief or a duplicate task id.
+export async function appendSessionTask(
+  store: Store,
+  sessionID: string,
+  entry: SessionTaskEntry,
+): Promise<SessionBrief> {
+  const brief = await loadSessionBrief(store, sessionID)
+  if (!brief) {
+    throw new Error(
+      `No session brief for ${sessionID}. Call brief_ensure first, then task_open.`,
+    )
+  }
+  if (brief.status === "closed") {
+    throw new Error(
+      `Session brief ${sessionID} is closed. Open a new chief session (or reopen the brief) before adding tasks.`,
+    )
+  }
+  if (brief.tasks.some((task) => task.id === entry.id)) {
+    throw new Error(`Task ${entry.id} is already on the session brief for ${sessionID}.`)
+  }
+  return saveSessionBrief(store, {
+    ...brief,
+    tasks: [...brief.tasks, { ...entry, open: entry.open !== false }],
+  })
+}
+
+export async function updateSessionTask(
+  store: Store,
+  sessionID: string,
+  taskId: string,
+  patch: Partial<SessionTaskEntry>,
+): Promise<SessionBrief> {
+  const brief = await loadSessionBrief(store, sessionID)
+  if (!brief) throw new Error(`No session brief for ${sessionID}.`)
+  const index = brief.tasks.findIndex((task) => task.id === taskId)
+  if (index < 0) throw new Error(`Task ${taskId} is not on the session brief for ${sessionID}.`)
+  const tasks = brief.tasks.map((task, i) => (i === index ? { ...task, ...patch, id: task.id } : task))
+  return saveSessionBrief(store, { ...brief, tasks })
+}
+
+export type ResolvedBrief = {
+  source: "session" | "legacy"
+  path: string
+  // Text shaped like a legacy brief for gates / verify / hand-off (Goal/Scope/Done when).
+  text: string
+  entry?: SessionTaskEntry
+  sessionBrief?: SessionBrief
+}
+
+// Build a child-facing slice: session Goal/Scope plus this task's Done when and AC (not sibling tasks).
+export function taskSliceText(brief: SessionBrief, entry: SessionTaskEntry) {
+  const lines = [
+    `# ${entry.id} ${entry.title}`,
+    `Goal: ${brief.goal ?? ""}`,
+    ...(brief.pointers ? [`Pointers: ${brief.pointers}`] : []),
+    ...(brief.ruledOut ? [`Ruled out: ${brief.ruledOut}`] : []),
+    `Scope: ${brief.scope ?? ""}`,
+    ...(entry.doneWhen ? [`Done when: ${entry.doneWhen}`] : []),
+    ...(entry.ac ? [`AC: ${entry.ac}`] : []),
+    "",
+  ]
+  return lines.join("\n")
+}
+
+// Dual-read: prefer the session brief entry when the task has brief_session; else legacy briefs/<id>.md.
+export async function resolveTaskBrief(
+  store: Store,
+  taskId: string,
+  briefSession: string | undefined,
+): Promise<ResolvedBrief | undefined> {
+  if (briefSession) {
+    const sessionBrief = await loadSessionBrief(store, briefSession)
+    if (sessionBrief) {
+      const entry = sessionBrief.tasks.find((task) => task.id === taskId)
+      if (entry) {
+        return {
+          source: "session",
+          path: sessionBriefPath(store, briefSession),
+          text: taskSliceText(sessionBrief, entry),
+          entry,
+          sessionBrief,
+        }
+      }
+    }
+  }
+  const legacyPath = store.file("briefs", `${taskId}.md`)
+  const text = await readFile(legacyPath, "utf8").catch(() => undefined)
+  if (text === undefined) return undefined
+  return { source: "legacy", path: legacyPath, text }
+}
