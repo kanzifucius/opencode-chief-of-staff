@@ -1,5 +1,14 @@
 import type { Plugin } from "@opencode/plugin/tui"
-import { installFromPrompt, needsDecision, presentBoard, statusStrip, taskRows, type BoardDialog } from "./board.ts"
+import {
+  briefKeysForSession,
+  filterRowsBySession,
+  installFromPrompt,
+  needsDecision,
+  presentBoard,
+  statusStrip,
+  taskRows,
+  type BoardDialog,
+} from "./board.ts"
 import { PACKAGE, resolveConfig } from "./config.ts"
 import { formatInit } from "./init.ts"
 import { findHome, openStore, resolveStateDir } from "./state.ts"
@@ -150,12 +159,13 @@ const plugin: Plugin.Definition = {
           ctx.ui.tabs?.list?.()?.find((tab) => tab.active)?.sessionID ??
           ctx.ui.panel?.current?.()?.sessionID
         const allRows = await taskRows(store)
-        const rows = activeSession
-          ? allRows.filter((row) => !row.briefSession || row.briefSession === activeSession)
-          : allRows
+        const briefKeys = activeSession
+          ? await briefKeysForSession(store, activeSession)
+          : undefined
+        const rows = filterRowsBySession(allRows, activeSession, briefKeys)
         // Prefer filtering to this chief session when the TUI knows it and any bound tasks exist.
         const sessionFilter =
-          activeSession && allRows.some((row) => row.briefSession === activeSession)
+          activeSession && rows.some((row) => row.briefSession && briefKeys?.has(row.briefSession))
             ? activeSession
             : undefined
         const strip = await remindIfNeeded(ctx, sessionFilter ? rows : allRows, seenDecisions)
@@ -170,6 +180,7 @@ const plugin: Plugin.Definition = {
         await presentBoard(ctx.ui.dialog as BoardDialog, store, install, {
           renderBoard,
           sessionFilter,
+          sessionBriefKeys: briefKeys,
           showSessionBrief: true,
         })
       })()

@@ -1,4 +1,4 @@
-import { appendSessionTask, loadSessionBrief } from "./sessions.ts"
+import { appendSessionTask, findSessionBrief } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
 
@@ -34,18 +34,20 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
   const title = input.title.trim()
   if (!title) throw new Error("A title is required to open a task.")
   const sessionID = input.session?.trim() || ""
+  let briefKey = ""
   if (sessionID) {
-    const brief = await loadSessionBrief(store, sessionID)
+    const brief = await findSessionBrief(store, sessionID)
     if (!brief) {
       throw new Error(
-        `No session brief for ${sessionID}. Call brief_ensure first, then task_open.`,
+        `No session brief for ${sessionID}. Call brief_ensure (or brief_resume) first, then task_open.`,
       )
     }
     if (brief.status === "closed") {
       throw new Error(
-        `Session brief ${sessionID} is closed. Use a new chief session (or reopen the brief) before opening tasks.`,
+        `Session brief ${brief.session} is closed. Use a new chief session (or reopen the brief) before opening tasks.`,
       )
     }
+    briefKey = brief.session
   }
   const taken = await takenTaskIds(store)
   let task = input.task?.trim() || ""
@@ -62,10 +64,10 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
   await upsertTask(store, task, {
     title,
     status: "queued",
-    ...(sessionID ? { briefSession: sessionID } : {}),
+    ...(briefKey ? { briefSession: briefKey } : {}),
   })
-  if (sessionID) {
-    await appendSessionTask(store, sessionID, {
+  if (briefKey) {
+    await appendSessionTask(store, briefKey, {
       id: task,
       title,
       open: true,
@@ -73,7 +75,7 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
       ac: input.ac?.trim() || undefined,
     })
   }
-  return { task, title, created: true, briefSession: sessionID || undefined }
+  return { task, title, created: true, briefSession: briefKey || undefined }
 }
 
 export function formatOpen(result: OpenResult, stateDir = ".chief") {

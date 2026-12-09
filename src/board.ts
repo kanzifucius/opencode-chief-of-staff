@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
-import { loadSessionBrief, resolveTaskBrief, sessionBriefPath } from "./sessions.ts"
+import {
+  briefKeysForSession,
+  findSessionBrief,
+  loadSessionBrief,
+  resolveTaskBrief,
+  sessionBriefPath,
+} from "./sessions.ts"
 import { findHome, fromHome, openStore, resolveStateDir, type Store } from "./state.ts"
 import { factsFor, listTasks, titleFromBrief, type Findings, type TaskStatus } from "./tasks.ts"
 import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
@@ -41,7 +47,7 @@ export type TaskRow = {
   base: string
   // Last routed agent id from the task record (built-in or user-defined).
   agent?: string
-  // Chief session brief id when the task is bound via brief_session.
+  // Session brief file key when the task is bound via brief_session (slug or first OpenCode id).
   briefSession?: string
   load?: "light" | "heavy"
   complexity?: "low" | "normal" | "high"
@@ -152,11 +158,19 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
   return rows
 }
 
-// Optional board filter: only tasks bound to this chief session brief.
-export function filterRowsBySession(rows: readonly TaskRow[], sessionID: string | undefined) {
+// Optional board filter: tasks bound to briefs visible to this OpenCode chief session.
+// `briefKeys` should include the file key / slug for every brief that lists sessionID in sessions:.
+export function filterRowsBySession(
+  rows: readonly TaskRow[],
+  sessionID: string | undefined,
+  briefKeys?: ReadonlySet<string>,
+) {
   if (!sessionID) return [...rows]
-  return rows.filter((row) => row.briefSession === sessionID)
+  const keys = briefKeys ?? new Set([sessionID])
+  return rows.filter((row) => Boolean(row.briefSession) && keys.has(row.briefSession))
 }
+
+export { briefKeysForSession }
 
 export function boardLabel(row: Pick<TaskRow, "task" | "title" | "status">) {
   const name = row.title && row.title !== row.task ? `${row.task} — ${row.title}` : row.task
@@ -392,8 +406,10 @@ async function pickWithKanban(
 export type PresentBoardOptions = {
   width?: number
   renderBoard?: BoardRenderFactory
-  // When set, only show tasks bound to this chief session brief.
+  // When set, only show tasks bound to briefs for this OpenCode chief session.
   sessionFilter?: string
+  // File keys / slugs for briefs attached to sessionFilter (from briefKeysForSession).
+  sessionBriefKeys?: ReadonlySet<string>
   // Stub-host tests inject a pick without hosting OpenTUI/Solid.
   pick?: (rows: TaskRow[]) => Promise<string | undefined>
   // After the task slice, optionally show the full session brief checklist (read-only).
@@ -410,7 +426,10 @@ export async function presentBoard(
   const width = options.width ?? 116
   for (;;) {
     const all = await taskRows(store)
-    const rows = filterRowsBySession(all, options.sessionFilter)
+    const briefKeys =
+      options.sessionBriefKeys ??
+      (options.sessionFilter ? await briefKeysForSession(store, options.sessionFilter) : undefined)
+    const rows = filterRowsBySession(all, options.sessionFilter, briefKeys)
     if (rows.length === 0) {
       const hint = options.sessionFilter
         ? `No tasks for session ${options.sessionFilter} in ${store.stateDir}/tasks.`
@@ -426,7 +445,10 @@ export async function presentBoard(
     if (!picked) return
     const row = rows.find((item) => item.task === picked)
     const resolved = await resolveTaskBrief(store, picked, row?.briefSession)
-    const sessionBrief = row?.briefSession ? await loadSessionBrief(store, row.briefSession) : undefined
+    const sessionBrief = row?.briefSession
+      ? (await findSessionBrief(store, row.briefSession)) ??
+        (await loadSessionBrief(store, row.briefSession))
+      : undefined
     const heading = row?.title && row.title !== picked ? `${picked} — ${row.title}` : picked
     await dialog.alert({
       title: heading,
