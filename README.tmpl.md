@@ -251,7 +251,7 @@ Defaults are in `src/config.ts`.
 | `stateDir` | `""` (auto → `.chief`) | Working-state folder for tasks, briefs, reports and worktrees. Empty means auto: keep using `state/` when that folder already exists (legacy installs, no migration); otherwise `.chief`. Set explicitly to force a path. `/chief-init` and the TUI install prompt create it and idempotently add `<stateDir>/` to `.gitignore`. |
 | `closeWikiLine` | `true` | When `true`, `task_close` / `/chief-close` fold Done when and a short outcome into `wikiPath/closed-tasks.md`. Set `false` to skip that line and only apply the gates, remove the worktree and delete per-task state. |
 | `home` | detected | The home repo. Detected as the directory above a sub-repo root that holds the OpenCode configuration. |
-| `replyLines` | `10` | The reply cap written into each child's prompt. |
+| `replyLines` | `10` | The reply cap written into each child's prompt, and the line budget the `context` hook uses when trimming prior assistant text on a bound child's request. |
 | `statusBase` | `"main"` | Fallback branch `task_status` compares with when the task record has no stored base. |
 | `delegate` | `{}` | Map of class label → user agent id (or `{ agent, work?, tier? }`). Example: `"[pr]": { "agent": "pr", "work": true }`. Remaps which agent runs; optional `tier` picks a plugin tier, otherwise the agent model wins. |
 | `allowAgents` | `[]` | Explicit allowlist for `[agent/<name>]` pass-through. Permissions stay per-id. |
@@ -305,7 +305,7 @@ OpenCode loads global, then every `AGENTS.md` from the session workspace upward.
 ## Limits
 
 - The plugin trusts the facts it is given. A chief that lists the wrong files gets the wrong size.
-- The reply cap is an instruction. Nothing trims a long reply.
+- The reply cap is written into each child's prompt. For a session bound to a task, the `context` hook also trims prior assistant text over `replyLines` and oversized tool results on the outgoing request (not in saved history).
 - The push guard matches the command text. It stops an agent pushing by habit; it is not a security boundary. Use branch protection for that.
 - `task_worktree` may clone from a recorded pointer (`cloneMissing`), but it does not install dependencies. A new worktree fetches `origin` and starts from `origin/<default branch>` unless you pass `base`. If the fetch fails, the worktree is not created and the error includes what git said (a sign-in failure stays visible). It does not quietly branch from the local checkout.
 - Clone URLs come only from pointer files. The tool never takes a URL from the caller.
@@ -315,7 +315,7 @@ OpenCode loads global, then every `AGENTS.md` from the session workspace upward.
 
 Ran on OpenCode 2.4.5:
 
-- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier/agent and a finished review), custom `delegate` / `[agent/<name>]` pass-through and discovery, `task_open` (slug ids, collisions, titles), `task_status` (title column), `task_close` / `/chief-close` (gates, wiki fold, `closeWikiLine: false`, deletes, worktree safety), `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
+- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, the `context` hook hand-off (brief excerpt injection, write-tool stripping for review/scout, reply/tool trimming), push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier/agent and a finished review), custom `delegate` / `[agent/<name>]` pass-through and discovery, `task_open` (slug ids, collisions, titles), `task_status` (title column), `task_close` / `/chief-close` (gates, wiki fold, `closeWikiLine: false`, deletes, worktree safety), `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
 - Type-check against `@opencode/plugin` 2.4.5.
 - Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape).
 - On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.

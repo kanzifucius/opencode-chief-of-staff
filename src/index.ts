@@ -5,6 +5,7 @@ import { agentSpecs } from "./agents.ts"
 import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
 import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, resolveConfig, stateDirOf } from "./config.ts"
+import { applyContextHandoff } from "./context.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { openTool } from "./open.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
@@ -321,11 +322,37 @@ export default Plugin.define({
           })
         }
       })
+
+    // Outgoing model requests for bound children: inject the brief excerpt, strip write tools for
+    // review/scout, and trim oversized assistant text / tool results. Changes the request only.
+    if (store)
+      await ctx.session.hook("context", async (event) => {
+        const job = await jobOf(event.sessionID)
+        const briefPath = cfg.briefs && job?.task ? store.file("briefs", `${job.task}.md`) : undefined
+        const briefText = briefPath ? await readFile(briefPath, "utf8").catch(() => undefined) : undefined
+        applyContextHandoff(event, {
+          cfg,
+          bound: Boolean(job),
+          label: job?.label,
+          briefPath,
+          briefText,
+        })
+      })
   },
 })
 
 // Re-exported for the stub-host tests that drive init without a slash command.
 export { formatInit, initAt, initHome }
+export {
+  briefHeadings,
+  handoffNote,
+  isReadOnlyLabel,
+  stripWriteTools,
+  trimLines,
+  trimMessages,
+  applyContextHandoff,
+  WRITE_TOOLS,
+} from "./context.ts"
 export {
   loadAreas,
   parseAreaFile,
