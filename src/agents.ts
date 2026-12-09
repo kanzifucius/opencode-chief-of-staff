@@ -88,7 +88,10 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       ? `It folds Done when and a short outcome into one line under \`${cfg.wikiPath}/closed-tasks.md\`, removes the worktree when safe, then deletes`
       : "With `closeWikiLine` off it skips the wiki line, removes the worktree when safe, then deletes"
   steps.push(
-    `Close. Once the task is done and review/findings are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
+    "Verify. For high or high-stakes tasks, call `task_verify` so the brief's Done when: commands run in the worktree. Close refuses those tasks until verify passes (unless force).",
+  )
+  steps.push(
+    `Close. Once the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
   )
   if (cfg.status) steps.push(`Refresh status with \`task_status\` when you need a board view; it updates \`${state}/tasks/\` from git. Closed tasks are gone from the board.`)
 

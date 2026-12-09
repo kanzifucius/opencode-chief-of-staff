@@ -207,6 +207,7 @@ async function host(fx, options, models) {
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
     size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
+    verify: call("task_verify"),
     worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"), close: call("task_close"),
     status: call("task_status"), index: call("repo_index"),
     boot: (directory) => boot(directory, options, world),

@@ -12,6 +12,7 @@ import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
 import { loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
+import { verifyTool } from "./verify.ts"
 import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
 
 // `git push`, allowing for git's own options before the subcommand (git -C dir push), but not `git stash push`.
@@ -197,6 +198,7 @@ export default Plugin.define({
         if (cfg.complexity) add(complexityTool(cfg, store))
         add(stakesTool(cfg, store))
         add(findingsTool(cfg, store))
+        add(verifyTool(cfg, store))
         if (cfg.worktrees) {
           add(worktreeTool(cfg, store))
           add(worktreeRemoveTool(cfg, store))
