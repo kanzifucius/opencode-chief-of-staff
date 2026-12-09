@@ -4,7 +4,26 @@ import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { askScope, briefScreen, installFromPrompt, needsDecision, presentBoard, statusStrip, taskRows } from "../src/board.ts"
+import {
+  askScope,
+  briefScreen,
+  cardFlags,
+  cardLines,
+  columnHeading,
+  columnWindowCount,
+  dialogSizeFor,
+  groupColumns,
+  initialCursor,
+  installFromPrompt,
+  moveCard,
+  moveColumn,
+  needsDecision,
+  presentBoard,
+  selectedRow,
+  statusStrip,
+  taskRows,
+  visibleColumns,
+} from "../src/board.ts"
 import { openStore } from "../src/state.ts"
 import { resolveConfig } from "../src/config.ts"
 import plugin, { TASK_PANEL_KEY } from "../src/tui.ts"
@@ -52,6 +71,11 @@ test("the task list shows status, worktree, branch and ahead, and does not write
     "worktree: repos/app.wt/T-1",
     "branch: task/T-1",
     "base: origin/main",
+    'size: {"load":"light","files":1,"repos":1,"bytes":10,"tokens":3,"paths":[],"task":"T-1","at":"2026-01-01T00:00:00.000Z"}',
+    'complexity: {"level":"low","files":1,"dirs":1,"cause_known":true,"design_choice":false,"paths":[],"task":"T-1","at":"2026-01-01T00:00:00.000Z"}',
+    "stakes: low",
+    "review: finished",
+    "findings: pending",
     "---",
     "",
     "# Fix rounding",
@@ -66,6 +90,11 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   assert.equal(rows[0].branch, "task/T-1")
   assert.equal(rows[0].ahead, "-")
   assert.equal(rows[0].base, "origin/main")
+  assert.equal(rows[0].load, "light")
+  assert.equal(rows[0].complexity, "low")
+  assert.equal(rows[0].stakes, "low")
+  assert.equal(rows[0].review, "finished")
+  assert.equal(rows[0].findings, "pending")
   const alerts = []
   let selects = 0
   await presentBoard({
@@ -168,6 +197,92 @@ test("ctrl+shift+b opens the task panel and init is not a second slash command",
   assert.equal(board.slash, undefined)
   assert.equal(status.slash, undefined)
   assert.match(status.description, /needs-decision/)
+  assert.match(board.description, /Kanban board/)
   assert.equal(init.slash, undefined)
   assert.match(init.description, /\/chief-init/)
+})
+
+
+test("kanban columns group by status and window on narrow widths", () => {
+  const rows = [
+    { task: "T-1", title: "Auth", status: "running", worktree: "-", branch: "feat/auth", ahead: "3", base: "main", load: "heavy", complexity: "high", stakes: "high", review: "finished" },
+    { task: "T-2", title: "Docs", status: "done", worktree: "-", branch: "docs", ahead: "0", base: "main", load: "light", complexity: "low", stakes: "low" },
+    { task: "T-3", title: "Fix", status: "queued", worktree: "-", branch: "feat/t3", ahead: "0", base: "main", load: "light", complexity: "low", stakes: "low" },
+    { task: "T-4", title: "Pay", status: "needs-decision", worktree: "-", branch: "feat/pay", ahead: "1", base: "main", load: "heavy", complexity: "high", stakes: "high", findings: "pending" },
+  ]
+  const columns = groupColumns(rows)
+  assert.equal(columns.map((column) => column.id).join(","), "queued,running,blocked,decide,review,done")
+  assert.equal(columnHeading(columns[0]), "Queued(1)")
+  assert.equal(columnHeading(columns[2]), "Blocked")
+  assert.equal(columnWindowCount(116), 6)
+  assert.equal(columnWindowCount(90), 3)
+  assert.equal(columnWindowCount(60), 2)
+  assert.equal(dialogSizeFor(116), "xlarge")
+  assert.equal(dialogSizeFor(90), "large")
+  assert.equal(dialogSizeFor(60), "medium")
+  let cursor = initialCursor(columns, 60)
+  assert.equal(columns[cursor.column].id, "decide")
+  cursor = moveColumn(columns, cursor, 60, -1)
+  assert.equal(columns[cursor.column].id, "blocked")
+  cursor = moveColumn(columns, cursor, 60, -1)
+  assert.equal(columns[cursor.column].id, "running")
+  const shown = visibleColumns(columns, cursor, 60)
+  assert.equal(shown.columns.map((column) => column.id).join(","), "running,blocked")
+  cursor = moveCard(columns, cursor, 60, 1)
+  assert.equal(selectedRow(columns, cursor)?.task, "T-1")
+  assert.equal(cardFlags({ review: "finished", findings: "pending" }), "★R !")
+  assert.match(cardLines(rows[0]).join("\n"), /heavy hi/)
+  assert.match(cardLines(rows[0]).join("\n"), /★R/)
+  assert.match(cardLines(rows[3]).join("\n"), /!$/)
+})
+
+test("presentBoard uses dialog.show when a board render is supplied", async () => {
+  const task = [
+    "---",
+    "status: queued",
+    "title: Ship board",
+    "---",
+    "",
+  ].join("\n")
+  const { store } = await homeWith(task, "Goal: a\nScope: b\nDone when: c\n")
+  const sizes = []
+  const alerts = []
+  let picks = 0
+  await presentBoard(
+    {
+      show(render, onClose) {
+        assert.equal(typeof render, "function")
+        // Stub host: resolve the pick without mounting Solid.
+        picks += 1
+        if (picks === 1) {
+          // The real render closes via clear(); here we just settle through onPick path by calling clear after set.
+        }
+      },
+      set(options) {
+        sizes.push(options)
+      },
+      clear() {},
+      async select() {
+        throw new Error("select should not run when show+renderBoard are present")
+      },
+      async alert(options) {
+        alerts.push(options)
+      },
+    },
+    store,
+    async () => {},
+    {
+      renderBoard: (props) => {
+        // Immediately pick then dismiss on the second present loop.
+        queueMicrotask(() => {
+          if (picks === 1) props.onPick("T-1")
+          else props.onDismiss()
+        })
+        return () => null
+      },
+    },
+  )
+  assert.deepEqual(sizes[0], { size: "xlarge", centered: true })
+  assert.equal(alerts[0].title, "T-1 — Ship board")
+  assert.match(alerts[0].message, /are present/)
 })
