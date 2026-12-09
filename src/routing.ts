@@ -24,6 +24,16 @@ export const ROUTES: Record<string, string> = {
 type Input = { agent: string; description?: string; prompt?: string; model?: string; sessionID?: string }
 type Listed = { providerID: string; id: string; variants: readonly { id: string }[] }
 
+// OpenCode's child-session Composer omits the model row (anomalyco/opencode#50795). The subagent
+// tool uses `description` as the child session title, so append the routed model there.
+export function titleWithModel(description: string | undefined, model: string) {
+  const base = (description ?? "").trimEnd()
+  if (!model) return base
+  const mark = ` · ${model}`
+  if (base.endsWith(mark) || base.includes(mark)) return base
+  return base ? `${base}${mark}` : model
+}
+
 function editDistance(a: string, b: string) {
   if (Math.abs(a.length - b.length) > 2) return 3
   let prev = Array.from({ length: b.length + 1 }, (_, index) => index)
@@ -342,6 +352,8 @@ export function makeRouter(
         const picked = await pick(tier)
         pickedModel = picked.model
         input.model = picked.model
+        // New children only: follow-ups keep the existing session title.
+        if (!followUp) input.description = titleWithModel(input.description, picked.model)
       }
       if (track) pending.set(track.ref, track.job)
       input.prompt = (input.prompt ?? "") + notes.map((note) => `\n\n${note}`).join("")
