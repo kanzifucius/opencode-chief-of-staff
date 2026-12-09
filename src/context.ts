@@ -46,16 +46,42 @@ export function briefHeadings(text: string): BriefHeadings {
   return out
 }
 
+export type HandoffNoteInput = {
+  briefPath: string
+  text?: string
+  replyLines: number
+  // When set, the path is a session brief and the child only sees this task's slice.
+  taskId?: string
+  source?: "session" | "legacy"
+  ac?: string
+}
+
 // A short system note for a bound child: brief path plus heading excerpts when present.
-export function handoffNote(briefPath: string, text: string | undefined, replyLines: number): string {
-  const lines = [`Chief of staff hand-off. Brief: ${briefPath}. Read it first; it is the whole task.`]
-  if (text) {
-    const headings = briefHeadings(text)
+export function handoffNote(
+  briefPathOrInput: string | HandoffNoteInput,
+  text?: string,
+  replyLines?: number,
+): string {
+  const input: HandoffNoteInput =
+    typeof briefPathOrInput === "string"
+      ? { briefPath: briefPathOrInput, text, replyLines: replyLines ?? 10 }
+      : briefPathOrInput
+  const lines =
+    input.source === "session" && input.taskId
+      ? [
+          `Chief of staff hand-off. Session brief: ${input.briefPath}; Task: \`${input.taskId}\`. Read the session Goal/Scope and this task's acceptance criteria; do not assume sibling tasks.`,
+        ]
+      : [`Chief of staff hand-off. Brief: ${input.briefPath}. Read it first; it is the whole task.`]
+  if (input.text) {
+    const headings = briefHeadings(input.text)
     if (headings.goal) lines.push(`Goal: ${headings.goal}`)
     if (headings.scope) lines.push(`Scope: ${headings.scope}`)
     if (headings.doneWhen) lines.push(`Done when: ${headings.doneWhen}`)
   }
-  lines.push(`Reply in at most ${replyLines} lines. Longer assistant text and oversized tool results in this request are trimmed.`)
+  if (input.ac) lines.push(`AC: ${input.ac}`)
+  lines.push(
+    `Reply in at most ${input.replyLines} lines. Longer assistant text and oversized tool results in this request are trimmed.`,
+  )
   return lines.join("\n")
 }
 
@@ -146,15 +172,25 @@ export function applyContextHandoff(
     label?: string
     briefPath?: string
     briefText?: string
+    taskId?: string
+    source?: "session" | "legacy"
+    ac?: string
   },
 ) {
-  const { cfg, bound, label, briefPath, briefText } = input
+  const { cfg, bound, label, briefPath, briefText, taskId, source, ac } = input
   const readOnly = isReadOnlyLabel(label, event.agent)
   if (readOnly) stripWriteTools(event.tools)
   // Brief injection and reply/tool trimming are for sessions this plugin bound to a task.
   if (!bound) return
   if (cfg.briefs && briefPath) {
-    const note = handoffNote(briefPath, briefText, cfg.replyLines)
+    const note = handoffNote({
+      briefPath,
+      text: briefText,
+      replyLines: cfg.replyLines,
+      taskId,
+      source,
+      ac,
+    })
     event.system.push({ type: "text", text: note })
   }
   trimMessages(event.messages, cfg.replyLines)

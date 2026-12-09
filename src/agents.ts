@@ -86,7 +86,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   if (cfg.briefs) {
     steps.push(
-      `Brief (legacy per-task). For tasks without \`brief_session\`, write \`${state}/briefs/<id>.md\` in the format below. Dual-read prefers the session checklist entry when \`brief_session\` is set. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`,
+      `Brief. Prefer filling Goal / Scope on the session brief and Done when / AC on each checklist entry. For tasks without \`brief_session\`, write \`${state}/briefs/<id>.md\` in the format below. Dual-read prefers the session checklist entry when \`brief_session\` is set. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
     )
   }
   steps.push(

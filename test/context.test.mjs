@@ -57,6 +57,21 @@ test("handoffNote names the brief path and excerpts", () => {
   assert.match(note, /at most 8 lines/)
 })
 
+test("handoffNote names a session brief task slice", () => {
+  const note = handoffNote({
+    briefPath: "/home/.chief/sessions/ses_1.md",
+    text: "Goal: ship it\nScope: one file\nDone when: npm test\n",
+    replyLines: 8,
+    source: "session",
+    taskId: "billing-fix",
+    ac: "WHEN decimals, SHALL round.",
+  })
+  assert.match(note, /Session brief: \/home\/\.chief\/sessions\/ses_1\.md; Task: `billing-fix`/)
+  assert.match(note, /^Goal: ship it$/m)
+  assert.match(note, /^AC: WHEN decimals, SHALL round\.$/m)
+  assert.doesNotMatch(note, /^Brief:/m)
+})
+
 test("isReadOnlyLabel covers review, scout labels and scout/reviewer agents", () => {
   assert.equal(isReadOnlyLabel("review", "worker"), true)
   assert.equal(isReadOnlyLabel("gather/deep", "worker"), true)

@@ -11,7 +11,7 @@ import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { mapTool } from "./maps.ts"
 import { openTool } from "./open.ts"
-import { briefEnsureTool } from "./sessions.ts"
+import { briefEnsureTool, resolveTaskBrief } from "./sessions.ts"
 import { agentWarnings, makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
@@ -435,14 +435,29 @@ export default Plugin.define({
     if (store)
       await ctx.session.hook("context", async (event) => {
         const job = await jobOf(event.sessionID)
-        const briefPath = cfg.briefs && job?.task ? store.file("briefs", `${job.task}.md`) : undefined
-        const briefText = briefPath ? await readFile(briefPath, "utf8").catch(() => undefined) : undefined
+        let briefPath: string | undefined
+        let briefText: string | undefined
+        let source: "session" | "legacy" | undefined
+        let ac: string | undefined
+        if (cfg.briefs && job?.task) {
+          const taskFile = await loadTask(store, job.task)
+          const resolved = await resolveTaskBrief(store, job.task, taskFile?.briefSession)
+          if (resolved) {
+            briefPath = resolved.path
+            briefText = resolved.text
+            source = resolved.source
+            ac = resolved.entry?.ac
+          }
+        }
         applyContextHandoff(event, {
           cfg,
           bound: Boolean(job),
           label: job?.label,
           briefPath,
           briefText,
+          taskId: job?.task,
+          source,
+          ac,
         })
       })
   },
