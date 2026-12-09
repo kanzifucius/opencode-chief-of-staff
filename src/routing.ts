@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import { briefGaps } from "./board.ts"
 import { DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { budgetBlocks } from "./cost.ts"
+import { mapMaxLines, mapsForPaths, resolveMapRepo } from "./maps.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
 import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
@@ -13,6 +14,7 @@ import { worktreeFor } from "./worktrees.ts"
 export const ROUTES: Record<string, string> = {
   "lookup": "cheap",
   "size": "cheap",
+  "map": "cheap",
   "gather": "wide",
   "gather/deep": "mid",
   "impl/low": "cheap",
@@ -209,7 +211,9 @@ export function makeRouter(
         (cfg.complexity && kind === "impl") ||
         ((cfg.briefs || cfg.worktrees) && work)
       if (gated && !task) throw reject(`Put the task id straight after the label, for example "[${label}] billing-fix-invoice short title".`)
-      const recorded = task ? await loadTask(store, task) : undefined
+      if (kind === "map" && !task)
+        throw reject(`Put the repo name straight after the label, for example "[map] app".`)
+      const recorded = task && kind !== "map" ? await loadTask(store, task) : undefined
       const size = cfg.sizing && gated ? recorded?.size : undefined
       const rated = cfg.complexity && gated && (kind === "impl" || kind === "review") ? recorded?.complexity : undefined
       const notes: string[] = []
@@ -219,6 +223,14 @@ export function makeRouter(
 
       if (cfg.sizing && kind === "size")
         notes.push(`Task id: ${task}. Reply with the paths you read, what you found, and what you ruled out. Do not choose the repo, the size, or the next step.`)
+      if (kind === "map") {
+        const target = await resolveMapRepo(cfg, store.home, task)
+        const cap = mapMaxLines(cfg)
+        const wiki = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
+        notes.push(
+          `Repo: ${target.name} at ${target.path}. Survey its layout and entry points only. Produce a compact map (no code dumps), then call repo_map with repo "${target.name}" and that markdown (at most ${cap} lines; writes ${wiki}/maps/${target.name}.md). Do not choose the next step. A gather does not require this map.`,
+        )
+      }
       if (cfg.sizing && (kind === "gather" || kind === "impl") && !size && (cfg.lowNeedsSize || rated?.level !== "low"))
         throw reject(`No size recorded for ${task}. If you can name every file the task needs, call task_size yourself; otherwise send scout "[size] ${task}".`)
       if (kind === "gather" && size) {
@@ -229,6 +241,11 @@ export function makeRouter(
           applyMapped(delegates.get(label!), true)
         }
         notes.push(`Reply to the chief with the paths you read, what you found, and what you ruled out. Do not write a file. Do not choose the repo, the size, or the next step. Read: ${size.paths.join(", ")}`)
+        const maps = await mapsForPaths(cfg, store.home, size.paths)
+        if (maps.length)
+          notes.push(
+            `Navigation maps (read first for orientation only; not evidence): ${maps.map((m) => m.rel).join(", ")}. Use them to choose where to look, then read the task paths above for findings.`,
+          )
       }
       if (kind === "impl" && cfg.complexity) {
         if (!rated) throw reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
@@ -370,7 +387,7 @@ export function makeRouter(
       ].filter(Boolean)
       const correctedNote = noteParts.length ? ` ${noteParts.join(" ")}` : ""
       const routeNote = [corrected, raised, independence].filter(Boolean).join("; ")
-      if (task) {
+      if (task && kind !== "map") {
         await upsertTask(store, task, {
           ...(tier ? { tier } : {}),
           ...(pickedModel ? { model: pickedModel } : {}),
@@ -379,7 +396,7 @@ export function makeRouter(
           ...(phaseRecord ? { phase: phaseRecord } : {}),
         })
       }
-      const namedTask = task && (/^(size|gather|impl|review)/.test(String(label)) || String(label).startsWith("agent/") || Boolean(mapped))
+      const namedTask = task && (/^(size|gather|impl|review|map)/.test(String(label)) || String(label).startsWith("agent/") || Boolean(mapped))
         ? ` ${task}`
         : ""
       if (!told && warnings.length) {

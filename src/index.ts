@@ -9,6 +9,7 @@ import { applyContextHandoff } from "./context.ts"
 import { decideContinuation, exhaustReport } from "./continuation.ts"
 import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
+import { mapTool } from "./maps.ts"
 import { openTool } from "./open.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
@@ -204,6 +205,7 @@ export default Plugin.define({
         add(stakesTool(cfg, store))
         add(findingsTool(cfg, store))
         add(verifyTool(cfg, store))
+        add(mapTool(cfg, store))
         if (cfg.worktrees) {
           add(worktreeTool(cfg, store))
           add(worktreeRemoveTool(cfg, store))

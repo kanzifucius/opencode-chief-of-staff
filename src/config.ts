@@ -115,6 +115,8 @@ export const DEFAULTS = {
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
   // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
   closeWikiLine: true,
+  // Hard line budget for wiki/maps/<repo>.md written by repo_map after scout "[map] <repo>".
+  mapMaxLines: 300,
   // The reply cap written into each child's prompt, and the line budget the context hook
   // uses when trimming prior assistant text on a bound child's outgoing request.
   replyLines: 10,
