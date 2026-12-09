@@ -35,12 +35,13 @@ For an implementation task, in this order:
 6. Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.
 7. Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way. A missing clone is fetched from that repo's area file clone URL only.
 8. Brief. Write `.chief/briefs/<id>.md` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.
-9. Send worker the `[impl/...]` label the rating gives. Its session is moved into the worktree for you.
+9. Send worker the `[impl/...]` label the rating gives. If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`. Its session is moved into the worktree for you.
 10. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session. A high task is not done until that review has finished.
 11. Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).
 12. When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.
-13. Close. Once the task is done and review/findings are clear, call `task_close` (or `/chief-close`) with the task id. It folds Done when and a short outcome into one line under `wiki/closed-tasks.md`, removes the worktree when safe, then deletes the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.
-14. Refresh status with `task_status` when you need a board view; it updates `.chief/tasks/` from git. Closed tasks are gone from the board.
+13. Verify. For high or high-stakes tasks, call `task_verify` so the brief's Done when: commands run in the worktree. Close refuses those tasks until verify passes (unless force).
+14. Close. Once the task is done and review/findings/verify are clear, call `task_close` (or `/chief-close`) with the task id. It folds Done when and a short outcome into one line under `wiki/closed-tasks.md`, removes the worktree when safe, then deletes the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.
+15. Refresh status with `task_status` when you need a board view; it updates `.chief/tasks/` from git. Closed tasks are gone from the board.
 
 Code checks these steps. If a delegation is rejected, do what the error says. If a reply says blocked, or its checks fail twice, confirm any open findings first, then follow up the same `sessionID` with a description starting `[escalate]`.
 
@@ -54,9 +55,13 @@ Ruled out: what was tried or decided against.
 Scope: what may change; what must not.
 Done when: the exact commands that must pass.
 Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
+
+## Phases
+- [ ] optional: only when the work should be one phase per worker session
+- [ ] …
 ```
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief with no line that starts with `Done when:` is refused. `/chief-init` writes the pattern to `.chief/briefs/_template.md`.
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable check (for example `npm test`) is refused. When `## Phases` lists more than one open item, each `[impl/*]` must name one phase (`phase N` or `phase <name>`); bare implement is refused. `/chief-init` writes the pattern to `.chief/briefs/_template.md`.
 
 ## State
 

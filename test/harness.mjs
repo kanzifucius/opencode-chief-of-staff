@@ -19,7 +19,7 @@ const { resolveStateDir } = await import("../src/state.ts")
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
-const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false }
+const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false, continuation: false }
 const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
@@ -146,8 +146,8 @@ async function boot(directory, options, world) {
       get: async ({ sessionID }) => ({
         location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
       }),
-      synthetic: async ({ sessionID, text }) => {
-        messages.push({ sessionID, text })
+      synthetic: async ({ sessionID, text, resume }) => {
+        messages.push({ sessionID, text, resume })
       },
       form: {
         create: async (input) => {
@@ -209,6 +209,7 @@ async function host(fx, options, models) {
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
     size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
+    verify: call("task_verify"),
     worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"), close: call("task_close"),
     status: call("task_status"), index: call("repo_index"),
     boot: (directory) => boot(directory, options, world),
@@ -228,7 +229,7 @@ async function host(fx, options, models) {
       return sessionID
     },
     idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
-    brief: async (task, text = `# ${task}\nGoal: x\nDone when: npm test\n`) => putState(`briefs/${task}.md`, text),
+    brief: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => putState(`briefs/${task}.md`, text),
     taskFile: (task) => readFile(state("tasks", `${task}.md`), "utf8"),
   }
 }
