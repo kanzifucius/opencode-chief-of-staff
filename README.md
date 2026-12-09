@@ -236,7 +236,7 @@ Defaults are in `src/config.ts`.
 | `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `tasks`, `status`, `init`, `areas`, `cloneMissing`, `narrate` | `true` | Switch a part off with `false`. |
 | `push` | `"deny"` | `"deny"` refuses `git push`; `"ask"` uses `permission.assert`; `"allow"` lets it through. Legacy `denyPush` / `askPush` still work. |
 | `areaRoot` | `"areas"` | Directory of area files relative to the home repo. Each file is YAML front matter plus prose. |
-| `tiers` | four `github-copilot/tier-*` lists | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). The first one in the live model list wins. `provider/model#variant` selects a variant. |
+| `tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
 | `maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |
 | `lightMaxTokens` | `30000` | Above this a task is heavy. Tokens are bytes divided by four. |
 | `deepMinRepos` | `3` | Repositories from which gathering runs on the mid tier. |
