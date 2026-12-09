@@ -4,14 +4,14 @@ import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
 import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
 import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
-import { discoverableAgents, PACKAGE, resolveConfig, stateDirOf } from "./config.ts"
+import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf } from "./config.ts"
 import { applyContextHandoff } from "./context.ts"
 import { decideContinuation, exhaustReport } from "./continuation.ts"
 import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { mapTool } from "./maps.ts"
 import { openTool } from "./open.ts"
-import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
+import { agentWarnings, makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
@@ -65,6 +65,7 @@ export default Plugin.define({
     const continuationSteers = new Map<string, number>()
     const activity = cfg.narrate ? new Map<string, string[]>() : undefined
     let modelNotes: string[] = []
+    let agentNotes: string[] = []
     let areaIssues: Awaited<ReturnType<typeof loadAreas>>["issues"] = []
     if (atHome) {
       try {
@@ -87,21 +88,36 @@ export default Plugin.define({
 
     // Optional discovery fills the `[agent/<name>]` allowlist and chief prompt descriptions.
     // Permissions stay per-id (never `subagent *`). User agent files are never created or overwritten here.
+    // The same list also soft-checks mapped / allowlisted ids (warn once; never refuse the route).
     const discovered: { id: string; description?: string }[] = []
-    if (cfg.discoverAgents) {
+    const needAgentList =
+      cfg.discoverAgents || parseDelegate(cfg.delegate).size > 0 || cfg.allowAgents.length > 0
+    let listedAgents: { id: string; description?: string; mode?: string; hidden?: boolean }[] = []
+    let listedAgentsOk = false
+    if (atHome && needAgentList) {
       try {
-        const listed = await ctx.agent.list()
-        discovered.push(
-          ...discoverableAgents(listed.data).map((agent) => ({
-            id: agent.id,
-            description: agent.description,
-          })),
-        )
+        listedAgents = (await ctx.agent.list()).data
+        listedAgentsOk = true
       } catch (error) {
-        console.warn(
-          `opencode-chief-of-staff: could not list agents for discovery (${error instanceof Error ? error.message : String(error)}).`,
-        )
+        const detail = error instanceof Error ? error.message : String(error)
+        console.warn(`opencode-chief-of-staff: could not list agents (${detail}).`)
+        if (parseDelegate(cfg.delegate).size > 0 || cfg.allowAgents.length > 0)
+          agentNotes = [`Could not list agents (${detail}), so mapped and allowlisted agent ids were not checked.`]
       }
+    }
+    if (cfg.discoverAgents && listedAgentsOk) {
+      discovered.push(
+        ...discoverableAgents(listedAgents).map((agent) => ({
+          id: agent.id,
+          description: agent.description,
+        })),
+      )
+    }
+    if (atHome && listedAgentsOk) {
+      agentNotes = agentWarnings(cfg, listedAgents)
+      for (const warning of agentNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
+    } else if (atHome) {
+      for (const warning of agentNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
     }
     const custom = {
       allow: [...new Set([...cfg.allowAgents, ...discovered.map((agent) => agent.id)])],
@@ -276,7 +292,7 @@ export default Plugin.define({
     }
 
     const route = store && atHome
-      ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity, modelNotes, { allow: custom.allow })
+      ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity, [...modelNotes, ...agentNotes], { allow: custom.allow })
       : undefined
 
     await ctx.tool.hook("execute.before", async (event) => {

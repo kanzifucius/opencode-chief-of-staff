@@ -50,6 +50,13 @@ test("statusStrip summarises open tasks and decisions", () => {
     ]),
     "Chief: 2 open · decide 1 (Auth) · active 1",
   )
+  assert.equal(
+    statusStrip([
+      { task: "a", title: "Auth", status: "needs-decision", agent: "pr" },
+      { task: "b", title: "b", status: "running", agent: "senior-worker" },
+    ]),
+    "Chief: 2 open · decide 1 (Auth · pr) · active 1 via senior-worker",
+  )
   assert.equal(needsDecision([{ status: "running" }]), false)
   assert.equal(needsDecision([{ status: "needs-decision" }]), true)
 })
@@ -75,6 +82,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
     'size: {"load":"light","files":1,"repos":1,"bytes":10,"tokens":3,"paths":[],"task":"T-1","at":"2026-01-01T00:00:00.000Z"}',
     'complexity: {"level":"low","files":1,"dirs":1,"cause_known":true,"design_choice":false,"paths":[],"task":"T-1","at":"2026-01-01T00:00:00.000Z"}',
     "stakes: low",
+    "agent: senior-worker",
     "review: finished",
     "findings: pending",
     "---",
@@ -91,11 +99,13 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   assert.equal(rows[0].branch, "task/T-1")
   assert.equal(rows[0].ahead, "-")
   assert.equal(rows[0].base, "origin/main")
+  assert.equal(rows[0].agent, "senior-worker")
   assert.equal(rows[0].load, "light")
   assert.equal(rows[0].complexity, "low")
   assert.equal(rows[0].stakes, "low")
   assert.equal(rows[0].review, "finished")
   assert.equal(rows[0].findings, "pending")
+  assert.match(cardLines(rows[0]).join("\n"), /^T-1 Fix rounding\nsenior-worker\n/)
   const alerts = []
   let selects = 0
   await presentBoard({
@@ -206,10 +216,10 @@ test("ctrl+shift+b opens the task panel and init is not a second slash command",
 
 test("kanban columns group by status and window on narrow widths", () => {
   const rows = [
-    { task: "T-1", title: "Auth", status: "running", worktree: "-", branch: "feat/auth", ahead: "3", base: "main", load: "heavy", complexity: "high", stakes: "high", review: "finished" },
+    { task: "T-1", title: "Auth", status: "running", worktree: "-", branch: "feat/auth", ahead: "3", base: "main", agent: "worker", load: "heavy", complexity: "high", stakes: "high", review: "finished" },
     { task: "T-2", title: "Docs", status: "done", worktree: "-", branch: "docs", ahead: "0", base: "main", load: "light", complexity: "low", stakes: "low" },
     { task: "T-3", title: "Fix", status: "queued", worktree: "-", branch: "feat/t3", ahead: "0", base: "main", load: "light", complexity: "low", stakes: "low" },
-    { task: "T-4", title: "Pay", status: "needs-decision", worktree: "-", branch: "feat/pay", ahead: "1", base: "main", load: "heavy", complexity: "high", stakes: "high", findings: "pending" },
+    { task: "T-4", title: "Pay", status: "needs-decision", worktree: "-", branch: "feat/pay", ahead: "1", base: "main", agent: "pr", load: "heavy", complexity: "high", stakes: "high", findings: "pending" },
   ]
   const columns = groupColumns(rows)
   assert.equal(columns.map((column) => column.id).join(","), "queued,running,blocked,decide,review,done")
@@ -233,8 +243,11 @@ test("kanban columns group by status and window on narrow widths", () => {
   assert.equal(selectedRow(columns, cursor)?.task, "T-1")
   assert.equal(cardFlags({ review: "finished", findings: "pending" }), "★R !")
   assert.match(cardLines(rows[0]).join("\n"), /heavy hi/)
+  assert.match(cardLines(rows[0]).join("\n"), /^T-1 Auth\nworker\n/)
   assert.match(cardLines(rows[0]).join("\n"), /★R/)
   assert.match(cardLines(rows[3]).join("\n"), /!$/)
+  assert.match(cardLines(rows[3]).join("\n"), /^T-4 Pay\npr\n/)
+  assert.doesNotMatch(cardLines(rows[2]).join("\n"), /\npr\n|\nworker\n/)
 })
 
 test("presentBoard uses dialog.show when a board render is supplied", async () => {

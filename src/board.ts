@@ -38,6 +38,8 @@ export type TaskRow = {
   branch: string
   ahead: string
   base: string
+  // Last routed agent id from the task record (built-in or user-defined).
+  agent?: string
   load?: "light" | "heavy"
   complexity?: "low" | "normal" | "high"
   stakes?: "low" | "high"
@@ -135,6 +137,7 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       branch: file?.branch ?? tree?.branch ?? "-",
       ahead,
       base,
+      agent: file?.agent,
       load: file?.size?.load,
       complexity: file?.complexity?.level,
       stakes: file?.stakes,
@@ -235,7 +238,11 @@ export function cardLines(row: TaskRow) {
   const stakes = row.stakes ? `stakes ${row.stakes === "high" ? "hi" : "lo"}` : "stakes -"
   const flags = cardFlags(row)
   const ahead = `ahead ${row.ahead}${flags ? ` ${flags}` : ""}`
-  return [cardTitle(row), `${load} ${complexity}`, stakes, row.branch === "-" ? "-" : row.branch, ahead]
+  const lines = [cardTitle(row)]
+  // Only add a line when the task record has an agent, so cards stay short for unset tasks.
+  if (row.agent) lines.push(row.agent)
+  lines.push(`${load} ${complexity}`, stakes, row.branch === "-" ? "-" : row.branch, ahead)
+  return lines
 }
 
 export function initialCursor(columns: readonly BoardColumn[], width: number): BoardCursor {
@@ -246,8 +253,13 @@ export function initialCursor(columns: readonly BoardColumn[], width: number): B
   return clampCursor(columns, { windowStart: 0, column: column < 0 ? 0 : column, card: 0 }, width)
 }
 
+function stripSample(row: Pick<TaskRow, "task" | "title" | "agent">) {
+  const name = row.title && row.title !== row.task ? row.title : row.task
+  return row.agent ? `${name} · ${row.agent}` : name
+}
+
 // Compact strip for the TUI footer / status toast: open count and decisions first.
-export function statusStrip(rows: readonly Pick<TaskRow, "task" | "title" | "status">[]) {
+export function statusStrip(rows: readonly Pick<TaskRow, "task" | "title" | "status" | "agent">[]) {
   const open = rows.filter((row) => row.status !== "done")
   if (open.length === 0) return "Chief: no open tasks"
   const decide = open.filter((row) => row.status === "needs-decision")
@@ -255,14 +267,16 @@ export function statusStrip(rows: readonly Pick<TaskRow, "task" | "title" | "sta
   const running = open.filter((row) => row.status === "running" || row.status === "in-review")
   const parts = [`Chief: ${open.length} open`]
   if (decide.length) {
-    const sample = decide
-      .slice(0, 2)
-      .map((row) => (row.title && row.title !== row.task ? row.title : row.task))
-      .join(", ")
+    const sample = decide.slice(0, 2).map(stripSample).join(", ")
     parts.push(`decide ${decide.length}${sample ? ` (${sample}${decide.length > 2 ? ",…" : ""})` : ""}`)
   }
   if (blocked.length) parts.push(`blocked ${blocked.length}`)
-  if (running.length) parts.push(`active ${running.length}`)
+  if (running.length) {
+    const agents = [...new Set(running.map((row) => row.agent).filter(Boolean))] as string[]
+    // Name the agent only when a single distinct id is active, so the strip stays short.
+    const via = agents.length === 1 ? ` via ${agents[0]}` : ""
+    parts.push(`active ${running.length}${via}`)
+  }
   return parts.join(" · ")
 }
 

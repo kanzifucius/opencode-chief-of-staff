@@ -169,10 +169,10 @@ test("a new child's description carries the routed model for the session title",
   assert.equal(size.description, `[size] T-7 what does it need · ${PROVIDER}/tier-cheap`)
   const review = await h.delegate("reviewer", "[review] T-7")
   assert.equal(review.description, `[review] T-7 · ${PROVIDER}/tier-strong#high`)
-  const pass = await host({ allowAgents: ["pr"], discoverAgents: false })
+  const pass = await host({ allowAgents: ["pr"], discoverAgents: false, listedAgents: ["pr"] })
   const sent = await pass.delegate("scout", "[agent/pr] T-8 draft the PR")
   assert.equal(sent.model, undefined)
-  assert.equal(sent.description, "[agent/pr] T-8 draft the PR")
+  assert.equal(sent.description, "[agent/pr] T-8 draft the PR · pr (pass-through)")
 })
 
 test("the strong tier is capped per chief session", async () => {
@@ -335,11 +335,12 @@ test("pending findings block escalate and repair until confirmed", async () => {
 test("a delegate map sends a custom label to that agent and keeps its model", async () => {
   const h = await host({
     delegate: { "[pr]": { agent: "pr", work: false }, "impl/high": "senior-worker" },
+    listedAgents: ["pr", "senior-worker", "worker", "scout", "reviewer", "chief"],
   })
   const sent = await h.delegate("worker", "[pr] T-9 open the pull request")
   assert.equal(sent.agent, "pr")
   assert.equal(sent.model, undefined)
-  assert.equal(sent.description, "[pr] T-9 open the pull request")
+  assert.equal(sent.description, "[pr] T-9 open the pull request · pr (mapped)")
   assert.equal(sent.prompt, "P")
   const record = await readFile(h.state("tasks", "T-9.md"), "utf8")
   assert.match(record, /agent: pr/)
@@ -350,7 +351,7 @@ test("a delegate map sends a custom label to that agent and keeps its model", as
   const high = await h.delegate("worker", "[impl/high] T-1 x")
   assert.equal(high.agent, "senior-worker")
   assert.equal(high.model, `${PROVIDER}/tier-strong#high`)
-  assert.equal(high.description, `[impl/high] T-1 x · ${PROVIDER}/tier-strong#high`)
+  assert.equal(high.description, `[impl/high] T-1 x · senior-worker (mapped) · ${PROVIDER}/tier-strong#high`)
   assert.match(await readFile(h.state("tasks", "T-1.md"), "utf8"), /agent: senior-worker/)
 })
 
@@ -361,12 +362,14 @@ test("delegate work true attaches the brief and worktree notes like implement", 
     complexity: false,
     delegate: { "[pr]": { agent: "pr", work: true } },
     discoverAgents: false,
+    listedAgents: ["pr"],
   })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const sent = await h.delegate("worker", "[pr] T-1 ship it")
   assert.equal(sent.agent, "pr")
   assert.equal(sent.model, undefined)
+  assert.equal(sent.description, "[pr] T-1 ship it · pr (mapped)")
   assert.match(sent.prompt, /Brief:/)
   assert.match(sent.prompt, /Worktree:/)
   assert.match(sent.prompt, /Report:/)
@@ -378,10 +381,12 @@ test("agent pass-through is allowlisted and leaves the model alone", async () =>
   const h = await host({
     allowAgents: ["pr"],
     discoverAgents: false,
+    listedAgents: ["pr"],
   })
   const sent = await h.delegate("scout", "[agent/pr] T-8 draft the PR")
   assert.equal(sent.agent, "pr")
   assert.equal(sent.model, undefined)
+  assert.equal(sent.description, "[agent/pr] T-8 draft the PR · pr (pass-through)")
   assert.match(await readFile(h.state("tasks", "T-8.md"), "utf8"), /agent: pr/)
   await assert.rejects(h.delegate("scout", "[agent/build] T-8 x"), /not allowlisted/)
 })
@@ -409,4 +414,72 @@ test("a successful built-in route records the dispatched agent", async () => {
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.delegate("worker", "[impl/low] T-1 x")
   assert.match(await readFile(h.state("tasks", "T-1.md"), "utf8"), /agent: worker/)
+})
+
+test("startup warns when a mapped or allowlisted agent is missing from the agent list", async () => {
+  const { agentWarnings } = await import("../src/routing.ts")
+  assert.deepEqual(
+    agentWarnings(
+      { delegate: { "[pr]": { agent: "pr", work: true }, "impl/high": "senior-worker" }, allowAgents: ["docs", "pr"] },
+      [{ id: "pr" }, { id: "worker" }],
+    ),
+    [
+      'Mapped agent "senior-worker" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.',
+      'Allowlisted agent "docs" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.',
+    ],
+  )
+  assert.deepEqual(agentWarnings({ delegate: {}, allowAgents: [] }, []), [])
+
+  const heard = []
+  const original = console.warn
+  console.warn = (...args) => {
+    heard.push(args.map(String).join(" "))
+  }
+  try {
+    await host({
+      delegate: { "[pr]": "missing-bot" },
+      allowAgents: ["also-missing"],
+      discoverAgents: false,
+      listedAgents: ["worker"],
+    })
+    const text = heard.join("\n")
+    assert.match(text, /Mapped agent "missing-bot" is not in the agent list/)
+    assert.match(text, /Allowlisted agent "also-missing" is not in the agent list/)
+  } finally {
+    console.warn = original
+  }
+})
+
+test("narration and title tag mapped and pass-through agents", async () => {
+  const { titleWithAgent } = await import("../src/routing.ts")
+  assert.equal(titleWithAgent("[pr] T-1", "pr", "mapped"), "[pr] T-1 · pr (mapped)")
+  assert.equal(titleWithAgent("[pr] T-1 · pr (mapped)", "pr", "mapped"), "[pr] T-1 · pr (mapped)")
+  assert.equal(titleWithAgent("[agent/docs] T-1", "docs", "pass-through"), "[agent/docs] T-1 · docs (pass-through)")
+
+  const mapped = await host({
+    delegate: { "[pr]": { agent: "pr", work: false } },
+    listedAgents: ["pr"],
+    narrate: true,
+  })
+  const routed = await mapped.delegate("worker", "[pr] T-9 open the pull request")
+  const result = { content: "Opened.", metadata: {} }
+  await mapped.at.hooks["execute.after"]({
+    tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: routed, result,
+  })
+  assert.match(result.metadata.title, /via pr \(mapped\) on its agent model/)
+  assert.match(result.content, /via pr \(mapped\) on its agent model/)
+
+  const pass = await host({
+    allowAgents: ["pr"],
+    discoverAgents: false,
+    listedAgents: ["pr"],
+    narrate: true,
+  })
+  const sent = await pass.delegate("scout", "[agent/pr] T-8 draft the PR")
+  const after = { content: "Drafted.", metadata: {} }
+  await pass.at.hooks["execute.after"]({
+    tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: sent, result: after,
+  })
+  assert.match(after.metadata.title, /via pr \(pass-through\) on its agent model/)
+  assert.equal(sent.description, "[agent/pr] T-8 draft the PR · pr (pass-through)")
 })
