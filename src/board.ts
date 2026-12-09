@@ -75,6 +75,30 @@ export function boardLabel(row: Pick<TaskRow, "task" | "title" | "status">) {
   return `${name}  ${row.status}`
 }
 
+// Compact strip for the TUI footer / status toast: open count and decisions first.
+export function statusStrip(rows: readonly Pick<TaskRow, "task" | "title" | "status">[]) {
+  const open = rows.filter((row) => row.status !== "done")
+  if (open.length === 0) return "Chief: no open tasks"
+  const decide = open.filter((row) => row.status === "needs-decision")
+  const blocked = open.filter((row) => row.status === "blocked")
+  const running = open.filter((row) => row.status === "running" || row.status === "in-review")
+  const parts = [`Chief: ${open.length} open`]
+  if (decide.length) {
+    const sample = decide
+      .slice(0, 2)
+      .map((row) => (row.title && row.title !== row.task ? row.title : row.task))
+      .join(", ")
+    parts.push(`decide ${decide.length}${sample ? ` (${sample}${decide.length > 2 ? ",…" : ""})` : ""}`)
+  }
+  if (blocked.length) parts.push(`blocked ${blocked.length}`)
+  if (running.length) parts.push(`active ${running.length}`)
+  return parts.join(" · ")
+}
+
+export function needsDecision(rows: readonly Pick<TaskRow, "status">[]) {
+  return rows.some((row) => row.status === "needs-decision")
+}
+
 export function briefScreen(task: string, text: string | undefined) {
   const missing = BRIEF_HEADINGS.filter((heading) => !text || !new RegExp(`^${heading}:`, "im").test(text))
   const head = missing.length
