@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto"
-import { readFile } from "node:fs/promises"
 import { briefGaps } from "./board.ts"
 import { DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { budgetBlocks } from "./cost.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "./maps.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
+import { resolveTaskBrief } from "./sessions.ts"
 import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
@@ -334,29 +334,44 @@ export function makeRouter(
         const job: Job = { parent: event.sessionID, task, label: label!, call: event.id }
         const mine: string[] = []
         if (cfg.briefs) {
-          const brief = store.file("briefs", `${task}.md`)
-          const template = store.file("briefs", "_template.md")
-          const text = await readFile(brief, "utf8").catch(() => undefined)
-          if (text === undefined)
+          const legacyTemplate = store.file("briefs", "_template.md")
+          const sessionTemplate = store.file("sessions", "_template.md")
+          const resolved = await resolveTaskBrief(store, task, recorded?.briefSession)
+          if (!resolved) {
+            const hint = recorded?.briefSession
+              ? `Add a checklist entry for ${task} on the session brief (or call task_open from that chief session), and ensure Goal:, Scope:, and a per-task Done when: are filled. See ${sessionTemplate}.`
+              : `Write ${store.file("briefs", `${task}.md`)} first, using ${legacyTemplate} as the pattern, or bind the task to a session brief via brief_ensure + task_open. It needs Goal:, Scope:, and a Done when: line that names the commands that must pass.`
+            throw reject(`No brief for ${task}. ${hint}`)
+          }
+          const gaps = briefGaps(resolved.text)
+          if (gaps.length) {
+            const where =
+              resolved.source === "session"
+                ? `session brief ${resolved.path} (task \`${task}\` entry)`
+                : `brief ${resolved.path}`
             throw reject(
-              `No brief for ${task}. Write ${brief} first, using ${template} as the pattern. It needs Goal:, Scope:, and a Done when: line that names the commands that must pass.`,
+              `The ${where} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line that names at least one runnable check (for example \`npm test\`). See ${resolved.source === "session" ? sessionTemplate : legacyTemplate}.`,
             )
-          const gaps = briefGaps(text)
-          if (gaps.length)
-            throw reject(
-              `The brief ${brief} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line that names at least one runnable check (for example \`npm test\`). See ${template}.`,
+          }
+          if (resolved.source === "session") {
+            mine.push(
+              `Session brief: ${resolved.path}; Task: \`${task}\`. Read the session Goal/Scope and this task's Done when / AC; do not assume sibling tasks.`,
             )
-          mine.push(`Brief: ${brief}. Read it first; it is the whole task.`)
-          // Optional ## Phases: more than one open item means each [impl/*] must name one phase.
-          if (kind === "impl") {
-            const phases = phasesOf(text)
+            if (resolved.entry?.ac) mine.push(`AC: ${resolved.entry.ac}`)
+          } else {
+            mine.push(`Brief: ${resolved.path}. Read it first; it is the whole task.`)
+          }
+          // Optional ## Phases on legacy briefs only: more than one open item means each [impl/*] must name one phase.
+          // Prefer checklist tasks on the session brief over new phases.
+          if (kind === "impl" && resolved.source === "legacy") {
+            const phases = phasesOf(resolved.text)
             if (phases && openPhases(phases).length > 1) {
               const open = openPhases(phases)
               const listed = open.map((phase) => `${phase.index}. ${phase.name}`).join("; ")
               const ref = phaseRefIn(input.description ?? "", phases)
               if (!ref) {
                 throw reject(
-                  `The brief for ${task} has ${open.length} open phases. Name one in the description, for example "[${label}] ${task} phase ${open[0].index}" or "[${label}] ${task} phase ${open[0].name}". Open: ${listed}.`,
+                  `The brief for ${task} has ${open.length} open phases. Name one in the description, for example "[${label}] ${task} phase ${open[0].index}" or "[${label}] ${task} phase ${open[0].name}". Open: ${listed}. Prefer checklist tasks on the session brief for new work.`,
                 )
               }
               const picked = resolvePhase(phases, ref)
