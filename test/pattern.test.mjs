@@ -20,9 +20,10 @@ function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n
     if (repo.clone) lines.push(`    clone: ${repo.clone}`)
     if (repo.branch) lines.push(`    branch: ${repo.branch}`)
     if (repo.notes) lines.push(`    notes: ${repo.notes}`)
-    if (repo.branchTemplate) {
+    if (repo.branchTemplate || repo.install) {
       lines.push("    settings:")
-      lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+      if (repo.branchTemplate) lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+      if (repo.install) lines.push(`      install: ${repo.install}`)
     }
   }
   lines.push("---", "", `# ${title}`, "", prose)
@@ -915,6 +916,8 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   assert.match(afterReview, /status: done/)
   await assert.rejects(high.close({ task: "T-2" }), /Findings for T-2 are still pending/)
   await high.findings({ task: "T-2", findings: "none" })
+  await high.brief("T-2", "# T-2\nGoal: x\nScope: x\nDone when: `node -e \"process.exit(0)\"`\n")
+  assert.match(await high.verify({ task: "T-2" }), /^Verify: pass/)
   await high.removeWorktree({ task: "T-2" })
   assert.match(await high.close({ task: "T-2", outcome: "Approved" }), /Closed T-2/)
 })

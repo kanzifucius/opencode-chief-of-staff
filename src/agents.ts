@@ -74,12 +74,15 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   if (cfg.worktrees)
     steps.push(
       "Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way."
-        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area file clone URL only." : ""),
+        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area file clone URL only." : "")
+        + (cfg.installDeps
+          ? " With `installDeps` on, the plugin then installs dependencies in that worktree (per-repo `settings.install`, or a lockfile default) and records pass/fail on the task; a failed install refuses `[impl/*]` and `[review]` until you fix it and call `task_worktree` again."
+          : ""),
     )
   if (cfg.briefs)
     steps.push(`Brief. Write \`${state}/briefs/<id>.md\` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`)
   steps.push(
-    `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
+    `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
   )
   steps.push(`Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session. A high task is not done until that review has finished.`)
   steps.push(
@@ -136,9 +139,13 @@ Ruled out: what was tried or decided against.
 Scope: what may change; what must not.
 Done when: the exact commands that must pass.
 Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
+
+## Phases
+- [ ] optional: only when the work should be one phase per worker session
+- [ ] …
 \`\`\`
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief missing \`Goal:\`, \`Scope:\`, or a \`Done when:\` that names a runnable check (for example \`npm test\`) is refused. \`/chief-init\` writes the pattern to \`${state}/briefs/_template.md\`.`)
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief missing \`Goal:\`, \`Scope:\`, or a \`Done when:\` that names a runnable check (for example \`npm test\`) is refused. When \`## Phases\` lists more than one open item, each \`[impl/*]\` must name one phase (\`phase N\` or \`phase <name>\`); bare implement is refused. \`/chief-init\` writes the pattern to \`${state}/briefs/_template.md\`.`)
   const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
   const editPlaces = cfg.areas
     ? `\`${state}/\`, \`${cfg.wikiPath}/\` and \`${areaRoot}/\` (area files only)`

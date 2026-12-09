@@ -36,7 +36,7 @@ For an implementation task, in this order:
 7. Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.
 8. Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way. A missing clone is fetched from that repo's area file clone URL only.
 9. Brief. Write `.chief/briefs/<id>.md` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.
-10. Send worker the `[impl/...]` label the rating gives. Its session is moved into the worktree for you.
+10. Send worker the `[impl/...]` label the rating gives. If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`. Its session is moved into the worktree for you.
 11. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session. A high task is not done until that review has finished.
 12. Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).
 13. When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.
@@ -56,9 +56,13 @@ Ruled out: what was tried or decided against.
 Scope: what may change; what must not.
 Done when: the exact commands that must pass.
 Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
+
+## Phases
+- [ ] optional: only when the work should be one phase per worker session
+- [ ] …
 ```
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable check (for example `npm test`) is refused. `/chief-init` writes the pattern to `.chief/briefs/_template.md`.
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable check (for example `npm test`) is refused. When `## Phases` lists more than one open item, each `[impl/*]` must name one phase (`phase N` or `phase <name>`); bare implement is refused. `/chief-init` writes the pattern to `.chief/briefs/_template.md`.
 
 ## State
 
