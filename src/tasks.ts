@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { isInstallStatus, type InstallStatus } from "./install.ts"
 import type { Rating, Size } from "./sizing.ts"
 import { exists, git, type Store } from "./state.ts"
 import type { Worktree } from "./worktrees.ts"
@@ -39,6 +40,12 @@ export type TaskFile = {
   // Mechanical Done when: run via task_verify.
   verify?: "pass" | "fail"
   verifyDetail?: string
+  // Dependency install after task_worktree when installDeps is on: pass, fail, or skipped (no command).
+  install?: InstallStatus
+  // The command that was run (or would have been), for the task record and refusal messages.
+  installCommand?: string
+  // Truncated install output or failure detail.
+  installDetail?: string
   // Current implement phase from a brief ## Phases list (index and name), when scoped.
   phase?: string
   title?: string
@@ -86,6 +93,9 @@ function parse(task: string, text: string): TaskFile {
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,
+    install: meta.install && isInstallStatus(meta.install) ? meta.install : undefined,
+    installCommand: meta.install_command || undefined,
+    installDetail: meta.install_detail || undefined,
     phase: meta.phase || undefined,
     title,
     updated: meta.updated || new Date().toISOString(),
@@ -124,6 +134,9 @@ function render(file: TaskFile) {
     ...(file.findings ? [`findings: ${file.findings}`] : []),
     ...(file.verify ? [`verify: ${file.verify}`] : []),
     ...(file.verifyDetail ? [`verify_detail: ${file.verifyDetail}`] : []),
+    ...(file.install ? [`install: ${file.install}`] : []),
+    ...(file.installCommand ? [`install_command: ${file.installCommand}`] : []),
+    ...(file.installDetail ? [`install_detail: ${file.installDetail}`] : []),
     ...(file.phase ? [`phase: ${file.phase}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,

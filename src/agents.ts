@@ -71,7 +71,10 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   if (cfg.worktrees)
     steps.push(
       "Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way."
-        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area file clone URL only." : ""),
+        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area file clone URL only." : "")
+        + (cfg.installDeps
+          ? " With `installDeps` on, the plugin then installs dependencies in that worktree (per-repo `settings.install`, or a lockfile default) and records pass/fail on the task; a failed install refuses `[impl/*]` and `[review]` until you fix it and call `task_worktree` again."
+          : ""),
     )
   if (cfg.briefs)
     steps.push(`Brief. Write \`${state}/briefs/<id>.md\` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`)
