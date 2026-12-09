@@ -3,6 +3,7 @@ import path from "node:path"
 import type { Config } from "./config.ts"
 import { loadSessionBrief, resolveTaskBrief, sessionBriefPath } from "./sessions.ts"
 import { findHome, fromHome, openStore, resolveStateDir, type Store } from "./state.ts"
+import type { TaskSpend } from "./cost.ts"
 import { factsFor, listTasks, titleFromBrief, type Findings, type TaskStatus } from "./tasks.ts"
 import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import type { Worktree } from "./worktrees.ts"
@@ -43,6 +44,15 @@ export type TaskRow = {
   agent?: string
   // Chief session brief id when the task is bound via brief_session.
   briefSession?: string
+  // Bound child OpenCode session id, when recorded.
+  session?: string
+  // Last routed label (impl/low, agent/pr, custom map key, …).
+  label?: string
+  tier?: string
+  model?: string
+  spend?: TaskSpend
+  verify?: "pass" | "fail"
+  verifyDetail?: string
   load?: "light" | "heavy"
   complexity?: "low" | "normal" | "high"
   stakes?: "low" | "high"
@@ -142,6 +152,13 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       base,
       agent: file?.agent,
       briefSession: file?.briefSession,
+      session: file?.session,
+      label: file?.label,
+      tier: file?.tier,
+      model: file?.model,
+      spend: file?.spend,
+      verify: file?.verify,
+      verifyDetail: file?.verifyDetail,
       load: file?.size?.load,
       complexity: file?.complexity?.level,
       stakes: file?.stakes,
