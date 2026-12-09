@@ -11,7 +11,7 @@ test("task_open without a session keeps the legacy path", async () => {
   const h = await fullHost()
   const out = await h.open({ title: "Legacy open" })
   assert.match(out, /Opened legacy-open/)
-  assert.match(out, /briefs\/legacy-open\.md/)
+  assert.match(out, /do not write .*briefs\/legacy-open\.md/)
   const task = await h.taskFile("legacy-open")
   assert.doesNotMatch(task, /brief_session:/)
 })

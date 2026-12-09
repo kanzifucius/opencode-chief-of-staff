@@ -11,7 +11,7 @@ export const DEFAULTS = {
   sizing: true,
   // task_complexity, and the correction of [impl/*] labels to the recorded level.
   complexity: true,
-  // An [impl/*] or [review] needs <stateDir>/briefs/<id>.md; the child is told where to write its report.
+  // An [impl/*] or [review] needs Goal/Scope/Done when from the session brief task entry (or a legacy briefs/<id>.md until migrated).
   briefs: true,
   // task_worktree, and the move of each [impl/*] and [review] child into its task's worktree.
   worktrees: true,

@@ -237,6 +237,7 @@ async function host(fx, options, models) {
     open: call("task_open"),
     briefEnsure: call("brief_ensure"),
     briefClose: call("brief_close"),
+    briefMigrate: call("brief_migrate"),
     size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
     verify: call("task_verify"),
     map: call("repo_map"),

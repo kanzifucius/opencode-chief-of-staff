@@ -227,7 +227,7 @@ export function formatInit(result: InitResult) {
     result.created.length ? `Created: ${result.created.join(", ")}` : "Created: (nothing new)",
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
-    `Next: call brief_ensure for this chief session (pattern in ${stateDir}/sessions/_template.md), or copy ${stateDir}/briefs/_template.md for a legacy per-task brief (it needs a Done when: line). Fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.`,
+    `Next: call brief_ensure for this chief session (pattern in ${stateDir}/sessions/_template.md), then task_open. Do not write new ${stateDir}/briefs/<id>.md files; call brief_migrate if open legacy briefs remain. Fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.`,
   ].filter(Boolean).join("\n")
 }
 

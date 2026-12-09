@@ -1,5 +1,7 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { briefHeadings } from "./context.ts"
 import type { Store } from "./state.ts"
+import { listTasks, upsertTask } from "./tasks.ts"
 
 // One session brief per chief OpenCode session. Keyed by sessionID under sessions/<id>.md.
 // Task runtime fields stay on tasks/<id>.md; the checklist here is the human/chief view.
@@ -454,6 +456,164 @@ export function briefCloseTool(store: Store) {
       }
       const result = await closeSessionBrief(store, sessionID, { force: input.force === true })
       return { content: formatBriefClose(result, store.stateDir) }
+    },
+  }
+}
+
+export type MigrateResult = {
+  session: string
+  path: string
+  linked: string[]
+  skipped: string[]
+  removedLegacy: string[]
+  created: boolean
+}
+
+// One-shot migrate: ensure session brief, link open tasks that still use legacy briefs/<id>.md.
+// Does not silently delete legacy files unless cleanup is set.
+export async function migrateLegacyBriefs(
+  store: Store,
+  sessionID: string,
+  input: { title?: string; cleanup?: boolean } = {},
+): Promise<MigrateResult> {
+  if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
+  const ensured = await ensureSessionBrief(store, sessionID, { title: input.title })
+  let brief = (await loadSessionBrief(store, sessionID))!
+  const linked: string[] = []
+  const skipped: string[] = []
+  const removedLegacy: string[] = []
+
+  const names = await readdir(store.file("briefs")).catch(() => [] as string[])
+  const legacyIds = names
+    .filter((name) => name.endsWith(".md") && !name.startsWith("_"))
+    .map((name) => name.slice(0, -3))
+
+  const tasks = await listTasks(store)
+  const byId = new Map(tasks.map((task) => [task.task, task]))
+
+  for (const id of legacyIds) {
+    const task = byId.get(id)
+    if (!task) {
+      skipped.push(`${id} (no task record)`)
+      continue
+    }
+    if (task.briefSession) {
+      skipped.push(
+        task.briefSession === sessionID
+          ? `${id} (already bound)`
+          : `${id} (bound to another session ${task.briefSession})`,
+      )
+      continue
+    }
+    if (task.status === "done") {
+      skipped.push(`${id} (done; leave folded wiki history alone)`)
+      continue
+    }
+    if (brief.tasks.some((entry) => entry.id === id)) {
+      skipped.push(`${id} (already on checklist)`)
+      continue
+    }
+
+    const legacyPath = store.file("briefs", `${id}.md`)
+    const text = await readFile(legacyPath, "utf8").catch(() => undefined)
+    if (text === undefined) {
+      skipped.push(`${id} (missing file)`)
+      continue
+    }
+    const headings = briefHeadings(text)
+    if (!brief.goal && headings.goal) brief = { ...brief, goal: headings.goal }
+    if (!brief.scope && headings.scope) brief = { ...brief, scope: headings.scope }
+    if (!brief.pointers) {
+      const pointers = /^Pointers:\s*(.*)$/im.exec(text)?.[1]?.trim()
+      if (pointers) brief = { ...brief, pointers }
+    }
+    const title = task.title || /^#\s+(.+)$/m.exec(text)?.[1]?.trim() || id
+    brief = {
+      ...brief,
+      tasks: [
+        ...brief.tasks,
+        {
+          id,
+          title,
+          open: true,
+          doneWhen: headings.doneWhen,
+          status: task.status,
+        },
+      ],
+    }
+    await upsertTask(store, id, { briefSession: sessionID, title })
+    linked.push(id)
+    if (input.cleanup) {
+      await rm(legacyPath, { force: true })
+      removedLegacy.push(`${store.stateDir}/briefs/${id}.md`)
+    }
+  }
+
+  await saveSessionBrief(store, brief)
+  return {
+    session: sessionID,
+    path: ensured.path,
+    linked,
+    skipped,
+    removedLegacy,
+    created: ensured.created,
+  }
+}
+
+export function formatMigrate(result: MigrateResult, stateDir = ".chief") {
+  const rel = `${stateDir}/sessions/${result.session}.md`
+  const lines = [
+    result.created
+      ? `Created session brief ${result.session} at ${rel} and migrated legacy briefs.`
+      : `Migrated legacy briefs onto session brief ${result.session} at ${rel}.`,
+    result.linked.length ? `Linked: ${result.linked.join(", ")}` : "Linked: (none)",
+    result.skipped.length ? `Skipped: ${result.skipped.join("; ")}` : undefined,
+    result.removedLegacy.length
+      ? `Removed legacy files: ${result.removedLegacy.join(", ")}`
+      : "Legacy brief files left on disk (pass cleanup to remove after linking).",
+    "New work: call brief_ensure + task_open. Do not write new briefs/<id>.md files.",
+  ]
+  return lines.filter(Boolean).join("\n")
+}
+
+export function briefMigrateTool(store: Store) {
+  return {
+    name: "brief_migrate",
+    description: `One-shot migrate: create or load the session brief for this chief session, link open tasks that still use ${store.stateDir}/briefs/<id>.md, and copy Goal/Scope/Done when onto checklist entries. Does not delete legacy files unless cleanup is true. Closed tasks left alone.`,
+    input: {
+      type: "object",
+      properties: {
+        session: {
+          type: "string",
+          description: "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+        },
+        title: {
+          type: "string",
+          description: "Title when creating the session brief.",
+        },
+        cleanup: {
+          type: "boolean",
+          description: "When true, delete each legacy briefs/<id>.md after linking it.",
+        },
+      },
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown, context?: BriefEnsureContext) => {
+      const input = (raw ?? {}) as { session?: unknown; title?: unknown; cleanup?: unknown }
+      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
+      const fromContext = context?.sessionID?.trim() ?? ""
+      const sessionID = fromInput || fromContext
+      if (!sessionID) {
+        throw new Error(
+          "No OpenCode session id is available. Call brief_migrate from the chief session, or pass session explicitly.",
+        )
+      }
+      const result = await migrateLegacyBriefs(store, sessionID, {
+        title: input.title !== undefined ? String(input.title) : undefined,
+        cleanup: input.cleanup === true,
+      })
+      return { content: formatMigrate(result, store.stateDir) }
     },
   }
 }
