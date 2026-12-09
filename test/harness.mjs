@@ -143,9 +143,13 @@ async function boot(directory, options, world) {
         if (world.moveFails) throw new Error("move refused")
         world.sessions[sessionID] = to
       },
-      get: async ({ sessionID }) => ({
-        location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
-      }),
+      get: async ({ sessionID }) => {
+        const cost = world.sessionCosts?.[sessionID]
+        return {
+          location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
+          ...(cost ? { cost: cost.cost, tokens: cost.tokens } : {}),
+        }
+      },
       synthetic: async ({ sessionID, text, resume }) => {
         messages.push({ sessionID, text, resume })
       },
@@ -177,6 +181,8 @@ async function host(fx, options, models) {
   const world = {
     models,
     sessions: {},
+    // Optional mock host session spend: { [sessionID]: { cost, tokens } }.
+    sessionCosts: options?.sessionCosts ?? {},
     moveFails: false,
     stickToHome: false,
     asks: [],
@@ -187,7 +193,7 @@ async function host(fx, options, models) {
     lastForm: undefined,
     listedAgents: options?.listedAgents,
   }
-  const { listedAgents: _listedAgents, ...pluginOptions } = options ?? {}
+  const { listedAgents: _listedAgents, sessionCosts: _sessionCosts, ...pluginOptions } = options ?? {}
   const stateDir = await resolveStateDir(fx.home, { stateDir: pluginOptions.stateDir ?? "" })
   const at = await boot(fx.home, pluginOptions, world)
   const call = (name) => async (input) => {

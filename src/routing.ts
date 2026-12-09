@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { briefGaps } from "./board.ts"
 import { DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
+import { budgetBlocks } from "./cost.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
 import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
@@ -243,7 +244,7 @@ export function makeRouter(
         )
       if (repair && recorded?.findings === "not-reproduced")
         throw reject(`Findings for ${task} were not reproduced. Do not escalate or repair from them. Call task_findings with none if the review path is clear.`)
-      // A failed post-worktree install blocks work until the chief fixes deps and re-runs task_worktree.
+// A failed post-worktree install blocks work until the chief fixes deps and re-runs task_worktree.
       if (work && cfg.installDeps && recorded?.install === "fail") {
         const cmd = recorded.installCommand ? ` (${recorded.installCommand})` : ""
         const detail = recorded.installDetail ? ` Last error: ${recorded.installDetail}` : ""
@@ -251,6 +252,15 @@ export function makeRouter(
           `Dependency install for ${task} failed${cmd}.${detail} Fix the install, then call task_worktree again so installDeps can retry before [impl/*] or [review].`,
         )
       }
+
+      // Soft per-task budget: expensive labels only, after label correction, unless budget-ok is present.
+      const overBudget = budgetBlocks({
+        label,
+        description: input.description,
+        spend: recorded?.spend,
+        budgetUsd: cfg.taskBudgetUsd,
+      })
+      if (overBudget) throw reject(overBudget)
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
         if (kind === "review" && followUp) throw reject("A review starts a fresh session. Send [review] without a sessionID.")

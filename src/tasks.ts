@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { spendOf, type TaskSpend } from "./cost.ts"
 import { isInstallStatus, type InstallStatus } from "./install.ts"
 import type { Rating, Size } from "./sizing.ts"
 import { exists, git, type Store } from "./state.ts"
@@ -40,6 +41,8 @@ export type TaskFile = {
   // Mechanical Done when: run via task_verify.
   verify?: "pass" | "fail"
   verifyDetail?: string
+  // Cumulative child-session spend from the host (tokens + USD). Updated on idle / after a run finishes.
+  spend?: TaskSpend
   // Dependency install after task_worktree when installDeps is on: pass, fail, or skipped (no command).
   install?: InstallStatus
   // The command that was run (or would have been), for the task record and refusal messages.
@@ -93,6 +96,7 @@ function parse(task: string, text: string): TaskFile {
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,
+    spend: readSpend(meta),
     install: meta.install && isInstallStatus(meta.install) ? meta.install : undefined,
     installCommand: meta.install_command || undefined,
     installDetail: meta.install_detail || undefined,
@@ -101,6 +105,18 @@ function parse(task: string, text: string): TaskFile {
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
   }
+}
+
+// Prefer the combined `spend` JSON; flat cost/tokens lines still load when present.
+function readSpend(meta: Record<string, string>): TaskSpend | undefined {
+  const fromJson = readJson<TaskSpend>(meta.spend)
+  if (fromJson) return spendOf(fromJson)
+  if (!meta.cost && !meta.tokens) return undefined
+  return spendOf({
+    cost: meta.cost ? Number(meta.cost) : 0,
+    tokens: readJson(meta.tokens),
+    sessions: {},
+  })
 }
 
 function readJson<T>(value: string | undefined): T | undefined {
@@ -134,6 +150,9 @@ function render(file: TaskFile) {
     ...(file.findings ? [`findings: ${file.findings}`] : []),
     ...(file.verify ? [`verify: ${file.verify}`] : []),
     ...(file.verifyDetail ? [`verify_detail: ${file.verifyDetail}`] : []),
+    ...(file.spend ? [`spend: ${JSON.stringify(file.spend)}`] : []),
+    ...(file.spend ? [`cost: ${file.spend.cost}`] : []),
+    ...(file.spend ? [`tokens: ${JSON.stringify(file.spend.tokens)}`] : []),
     ...(file.install ? [`install: ${file.install}`] : []),
     ...(file.installCommand ? [`install_command: ${file.installCommand}`] : []),
     ...(file.installDetail ? [`install_detail: ${file.installDetail}`] : []),
