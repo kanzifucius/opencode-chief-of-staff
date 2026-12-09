@@ -1,3 +1,4 @@
+import { appendSessionTask, loadSessionBrief } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
 
@@ -8,18 +9,44 @@ export type OpenInput = {
   workItem?: string
   // Explicit id when the caller already chose one. Must pass isTaskId and must be free.
   task?: string
+  // Chief OpenCode session id. When set, an open session brief is required and the task is appended.
+  session?: string
+  // Optional Done when / AC written onto the session checklist entry when binding.
+  doneWhen?: string
+  ac?: string
 }
 
 export type OpenResult = {
   task: string
   title: string
   created: boolean
+  briefSession?: string
 }
 
-// Opens a task with a stable readable id. The id is the filename key for briefs, worktrees and close.
+export type OpenContext = {
+  sessionID?: string
+}
+
+// Opens a task with a stable readable id. When a chief session id is known, require an open
+// session brief, append a checklist entry, and record brief_session on the task file.
+// Without a session id, keep the legacy path (task file only; per-task briefs still work).
 export async function openTask(store: Store, input: OpenInput): Promise<OpenResult> {
   const title = input.title.trim()
   if (!title) throw new Error("A title is required to open a task.")
+  const sessionID = input.session?.trim() || ""
+  if (sessionID) {
+    const brief = await loadSessionBrief(store, sessionID)
+    if (!brief) {
+      throw new Error(
+        `No session brief for ${sessionID}. Call brief_ensure first, then task_open.`,
+      )
+    }
+    if (brief.status === "closed") {
+      throw new Error(
+        `Session brief ${sessionID} is closed. Use a new chief session (or reopen the brief) before opening tasks.`,
+      )
+    }
+  }
   const taken = await takenTaskIds(store)
   let task = input.task?.trim() || ""
   if (task) {
@@ -32,11 +59,27 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
   } else {
     task = deriveTaskId({ title, workItem: input.workItem, taken })
   }
-  await upsertTask(store, task, { title, status: "queued" })
-  return { task, title, created: true }
+  await upsertTask(store, task, {
+    title,
+    status: "queued",
+    ...(sessionID ? { briefSession: sessionID } : {}),
+  })
+  if (sessionID) {
+    await appendSessionTask(store, sessionID, {
+      id: task,
+      title,
+      open: true,
+      doneWhen: input.doneWhen?.trim() || undefined,
+      ac: input.ac?.trim() || undefined,
+    })
+  }
+  return { task, title, created: true, briefSession: sessionID || undefined }
 }
 
 export function formatOpen(result: OpenResult, stateDir = ".chief") {
+  if (result.briefSession) {
+    return `Opened ${result.task} on session brief ${result.briefSession}. Title: ${result.title}. Checklist entry appended under ${stateDir}/sessions/${result.briefSession}.md. Use this id for the worktree and every later tool. Do not rename it.`
+  }
   return `Opened ${result.task}. Title: ${result.title}. Use this id for the brief (${stateDir}/briefs/${result.task}.md), worktree, and every later tool. Do not rename it.`
 }
 
@@ -44,7 +87,7 @@ export function openTool(store: Store) {
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title. When called from a chief session that has a session brief (or with session set), appends a checklist entry and sets brief_session. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {
@@ -60,17 +103,35 @@ export function openTool(store: Store) {
           type: "string",
           description: "Optional explicit task id. Must match /^[A-Za-z0-9][\\w.-]*$/ and must not already exist.",
         },
+        session: {
+          type: "string",
+          description:
+            "Optional chief OpenCode session id. Prefer omitting so the calling session is used. When set (or taken from context), an open session brief is required.",
+        },
+        doneWhen: {
+          type: "string",
+          description: "Optional Done when line stored on the session checklist entry when binding to a session brief.",
+        },
+        ac: {
+          type: "string",
+          description: "Optional acceptance criteria stored on the session checklist entry (session brief only).",
+        },
       },
       required: ["title"],
       additionalProperties: false,
     },
     options: { codemode: false },
-    execute: async (raw: unknown) => {
+    execute: async (raw: unknown, context?: OpenContext) => {
       const input = raw as OpenInput
+      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
+      const fromContext = context?.sessionID?.trim() ?? ""
       const result = await openTask(store, {
         title: String(input.title ?? ""),
         workItem: input.workItem !== undefined ? String(input.workItem) : undefined,
         task: input.task !== undefined ? String(input.task) : undefined,
+        session: fromInput || fromContext || undefined,
+        doneWhen: input.doneWhen !== undefined ? String(input.doneWhen) : undefined,
+        ac: input.ac !== undefined ? String(input.ac) : undefined,
       })
       return { content: formatOpen(result, store.stateDir) }
     },

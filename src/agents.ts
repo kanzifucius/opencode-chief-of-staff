@@ -54,8 +54,13 @@ function customRows(cfg: Config, custom: CustomAgents) {
 function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssues: AreaIssue[] = []) {
   const state = stateDirOf(cfg)
   const steps: string[] = []
+  if (cfg.briefs) {
+    steps.push(
+      `Session brief. Call \`brief_ensure\` once for this chief session (optional title). It creates or loads \`${state}/sessions/<sessionID>.md\` — one brief per OpenCode session, never a second. Fill Goal / Scope there.`,
+    )
+  }
   steps.push(
-    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`. Use that id for \`${state}/briefs/<id>.md\`, the worktree, and every later tool. Pass \`task\` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
+    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` From a chief session with a session brief, it appends a checklist entry and sets \`brief_session\` on \`${state}/tasks/<id>.md\`.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Legacy tasks without \`brief_session\` still use \`${state}/briefs/<id>.md\`.` : ""} Pass \`task\` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
   )
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Area files use YAML front matter (\`repos:\` list) plus free prose. Do not read every repo's docs.`)
@@ -81,10 +86,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   if (cfg.briefs) {
     steps.push(
-      `Session brief. Call \`brief_ensure\` once for this chief session (optional title). It creates or loads \`${state}/sessions/<sessionID>.md\` — one brief per OpenCode session, never a second. Fill Goal / Scope there. Per-task legacy briefs under \`${state}/briefs/<id>.md\` still work until migration.`,
-    )
-    steps.push(
-      `Brief (legacy per-task). Until tasks bind to the session brief, write \`${state}/briefs/<id>.md\` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`,
+      `Brief (legacy per-task). For tasks without \`brief_session\`, write \`${state}/briefs/<id>.md\` in the format below. Dual-read prefers the session checklist entry when \`brief_session\` is set. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`,
     )
   }
   steps.push(

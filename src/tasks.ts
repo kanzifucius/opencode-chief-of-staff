@@ -23,7 +23,10 @@ export type TaskFile = {
   // The ref and commit the worktree branched from. task_status compares against baseCommit.
   base?: string
   baseCommit?: string
+  // Bound child OpenCode session id (runtime), when a worker/reviewer is attached.
   session?: string
+  // Chief OpenCode session id whose sessions/<id>.md owns this task's checklist entry.
+  briefSession?: string
   // The label of the child session bound to this task, for example impl/low or review.
   label?: string
   // Set when a high task's review has finished in its worktree.
@@ -84,6 +87,7 @@ function parse(task: string, text: string): TaskFile {
     base: meta.base || undefined,
     baseCommit: meta.base_commit || undefined,
     session: meta.session || undefined,
+    briefSession: meta.brief_session || undefined,
     label: meta.label || undefined,
     review: meta.review === "finished" ? "finished" : undefined,
     size: readJson<Size>(meta.size),
@@ -138,6 +142,7 @@ function render(file: TaskFile) {
     ...(file.base ? [`base: ${file.base}`] : []),
     ...(file.baseCommit ? [`base_commit: ${file.baseCommit}`] : []),
     ...(file.session ? [`session: ${file.session}`] : []),
+    ...(file.briefSession ? [`brief_session: ${file.briefSession}`] : []),
     ...(file.label ? [`label: ${file.label}`] : []),
     ...(file.review ? [`review: ${file.review}`] : []),
     ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
