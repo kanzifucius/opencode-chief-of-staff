@@ -79,8 +79,14 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
           ? " With `installDeps` on, the plugin then installs dependencies in that worktree (per-repo `settings.install`, or a lockfile default) and records pass/fail on the task; a failed install refuses `[impl/*]` and `[review]` until you fix it and call `task_worktree` again."
           : ""),
     )
-  if (cfg.briefs)
-    steps.push(`Brief. Write \`${state}/briefs/<id>.md\` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`)
+  if (cfg.briefs) {
+    steps.push(
+      `Session brief. Call \`brief_ensure\` once for this chief session (optional title). It creates or loads \`${state}/sessions/<sessionID>.md\` — one brief per OpenCode session, never a second. Fill Goal / Scope there. Per-task legacy briefs under \`${state}/briefs/<id>.md\` still work until migration.`,
+    )
+    steps.push(
+      `Brief (legacy per-task). Until tasks bind to the session brief, write \`${state}/briefs/<id>.md\` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`,
+    )
+  }
   steps.push(
     `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
   )
@@ -145,14 +151,14 @@ Stop and report if: scope must grow, a check cannot pass, or anything destructiv
 - [ ] …
 \`\`\`
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief missing \`Goal:\`, \`Scope:\`, or a \`Done when:\` that names a runnable check (for example \`npm test\`) is refused. When \`## Phases\` lists more than one open item, each \`[impl/*]\` must name one phase (\`phase N\` or \`phase <name>\`); bare implement is refused. \`/chief-init\` writes the pattern to \`${state}/briefs/_template.md\`.`)
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief missing \`Goal:\`, \`Scope:\`, or a \`Done when:\` that names a runnable check (for example \`npm test\`) is refused. When \`## Phases\` lists more than one open item, each \`[impl/*]\` must name one phase (\`phase N\` or \`phase <name>\`); bare implement is refused. Prefer checklist tasks on the session brief over new phases. \`/chief-init\` writes \`${state}/sessions/_template.md\` (session brief) and \`${state}/briefs/_template.md\` (legacy per-task).`)
   const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
   const editPlaces = cfg.areas
     ? `\`${state}/\`, \`${cfg.wikiPath}/\` and \`${areaRoot}/\` (area files only)`
     : `\`${state}/\` for work in flight, \`${cfg.wikiPath}/\` for what should outlast the task`
   sections.push(`## State
 
-What must outlast this session goes in files: ${editPlaces}. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
+What must outlast this session goes in files: ${editPlaces}. Session briefs live under \`${state}/sessions/\`; task records under \`${state}/tasks/\`. Those are the only places you may edit.${cfg.push === "deny" ? " Pushing and merging are the user's: say which branches are ready, and never push." : cfg.push === "ask" ? " A push asks the user for approval before it runs." : ""}`)
   const migration = areasPromptSection(areaIssues)
   if (migration) sections.push(migration)
   return sections.join("\n\n")

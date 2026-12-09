@@ -235,6 +235,7 @@ async function host(fx, options, models) {
     ...fx, world, at, state, stateDir, putState,
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
+    briefEnsure: call("brief_ensure"),
     size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
     verify: call("task_verify"),
     map: call("repo_map"),
