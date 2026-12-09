@@ -91,6 +91,23 @@ test("taskSliceScreen links the session brief title and filterRowsBySession filt
     { task: "c", title: "C", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main" },
   ]
   assert.deepEqual(filterRowsBySession(rows, "ses_1").map((row) => row.task), ["a"])
+  const resumed = [
+    ...rows,
+    {
+      task: "d",
+      title: "D",
+      status: "queued",
+      worktree: "-",
+      branch: "-",
+      ahead: "0",
+      base: "main",
+      briefSession: "ope-sprint-14",
+    },
+  ]
+  assert.deepEqual(
+    filterRowsBySession(resumed, "ses_new", new Set(["ope-sprint-14", "ses_new"])).map((row) => row.task),
+    ["d"],
+  )
   assert.deepEqual(filterRowsBySession(rows, undefined).map((row) => row.task), ["a", "b", "c"])
 })
 

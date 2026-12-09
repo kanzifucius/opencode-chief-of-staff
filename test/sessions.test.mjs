@@ -8,6 +8,7 @@ import { resolveConfig } from "../src/config.ts"
 import { initHome } from "../src/init.ts"
 import {
   ensureSessionBrief,
+  isBriefSlug,
   isSessionId,
   loadSessionBrief,
   parseSessionBrief,
@@ -22,6 +23,13 @@ test("isSessionId rejects empty and path-unsafe ids", () => {
   assert.equal(isSessionId(""), false)
   assert.equal(isSessionId("../x"), false)
   assert.equal(isSessionId("a/b"), false)
+  assert.equal(isSessionId("_template"), false)
+})
+
+test("isBriefSlug accepts durable human ids", () => {
+  assert.equal(isBriefSlug("ope-sprint-14"), true)
+  assert.equal(isBriefSlug("Sprint"), false)
+  assert.equal(isBriefSlug("ses_abc"), false)
 })
 
 test("parseSessionBrief reads front matter, headings and ## Tasks checklist", () => {
@@ -49,6 +57,8 @@ Done when: all checklist tasks closed
 
   const brief = parseSessionBrief("ses_1", text)
   assert.equal(brief.session, "ses_1")
+  assert.deepEqual(brief.sessions, ["ses_1"])
+  assert.equal(brief.slug, undefined)
   assert.equal(brief.title, "Invoice sprint")
   assert.equal(brief.status, "open")
   assert.equal(brief.goal, "fix rounding.")
@@ -91,15 +101,55 @@ test("brief_ensure tool is idempotent and uses session from input or context", a
   const h = await fullHost()
   assert.ok(h.tools.brief_ensure)
   const created = await h.briefEnsure({ title: "Board work", session: "ses_chief" })
-  assert.match(created, /Created session brief for ses_chief/)
+  assert.match(created, /Created session brief ses_chief/)
   const again = await h.briefEnsure({ title: "Ignored", session: "ses_chief" })
-  assert.match(again, /Session brief already exists for ses_chief/)
+  assert.match(again, /Session brief ses_chief already available/)
   const viaContext = await h.tools.brief_ensure.execute({ title: "From context" }, { sessionID: "ses_ctx" })
-  assert.match(viaContext.content, /Created session brief for ses_ctx/)
+  assert.match(viaContext.content, /Created session brief ses_ctx/)
   await assert.rejects(
     () => h.tools.brief_ensure.execute({}),
     /No OpenCode session id/,
   )
+})
+
+test("brief_ensure with slug creates a durable brief; a second OpenCode session attaches", async () => {
+  const h = await fullHost()
+  const created = await h.briefEnsure({
+    title: "Invoice sprint",
+    slug: "ope-sprint-14",
+    session: "ses_a",
+  })
+  assert.match(created, /Created session brief ope-sprint-14/)
+  assert.match(created, /Slug: ope-sprint-14/)
+
+  const store = openStore(h.home, h.stateDir)
+  const text = await readFile(store.file("sessions", "ope-sprint-14.md"), "utf8")
+  assert.match(text, /^session: ope-sprint-14$/m)
+  assert.match(text, /^slug: ope-sprint-14$/m)
+  assert.match(text, /^sessions: ses_a$/m)
+
+  const attached = await h.briefEnsure({ slug: "ope-sprint-14", session: "ses_b" })
+  assert.match(attached, /Attached this chief session to brief ope-sprint-14/)
+  assert.match(attached, /ses_a, ses_b/)
+  const again = await readFile(store.file("sessions", "ope-sprint-14.md"), "utf8")
+  assert.match(again, /^sessions: ses_a, ses_b$/m)
+})
+
+test("brief_resume attaches to the latest open brief or a named slug", async () => {
+  const h = await fullHost()
+  assert.ok(h.tools.brief_resume)
+  await assert.rejects(
+    () => h.briefResume({ session: "ses_lonely" }),
+    /No open session brief to resume/,
+  )
+  await h.briefEnsure({ title: "First", slug: "sprint-a", session: "ses_old" })
+  await h.briefEnsure({ title: "Second", slug: "sprint-b", session: "ses_mid" })
+  const latest = await h.briefResume({ session: "ses_new" })
+  assert.match(latest, /Resumed session brief sprint-b/)
+  const bySlug = await h.briefResume({ slug: "sprint-a", session: "ses_other" })
+  assert.match(bySlug, /Resumed session brief sprint-a/)
+  await h.open({ title: "Across chats", task: "across-chats", session: "ses_other" })
+  assert.match(await h.taskFile("across-chats"), /^brief_session: sprint-a$/m)
 })
 
 test("initHome writes sessions/_template.md", async () => {

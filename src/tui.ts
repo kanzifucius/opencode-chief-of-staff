@@ -1,5 +1,6 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import {
+  briefKeysForSession,
   filterRowsBySession,
   installFromPrompt,
   needsDecision,
@@ -11,7 +12,7 @@ import {
 } from "./board.ts"
 import { PACKAGE, resolveConfig, type Config, type SidebarSection } from "./config.ts"
 import { formatInit } from "./init.ts"
-import { loadSessionBrief, resolveTaskBrief } from "./sessions.ts"
+import { findSessionBrief, resolveTaskBrief } from "./sessions.ts"
 import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./sidebar.ts"
 import { findHome, openStore, resolveStateDir, type Store } from "./state.ts"
 
@@ -159,10 +160,11 @@ const plugin: Plugin.Definition = {
       storeCache = loaded.store
       cfgCache = loaded.cfg
       const rows = await taskRows(loaded.store)
-      let brief = viewed ? await loadSessionBrief(loaded.store, viewed) : undefined
+      const briefKeys = viewed ? await briefKeysForSession(loaded.store, viewed) : undefined
+      let brief = viewed ? await findSessionBrief(loaded.store, viewed) : undefined
       if (!brief && viewed) {
         const child = rows.find((row) => row.session === viewed)
-        if (child?.briefSession) brief = await loadSessionBrief(loaded.store, child.briefSession)
+        if (child?.briefSession) brief = await findSessionBrief(loaded.store, child.briefSession)
       }
       const model = buildSidebarModel({
         rows,
@@ -172,8 +174,10 @@ const plugin: Plugin.Definition = {
         sections: cfgCache.sidebarSections,
       })
       const scoped =
-        cfgCache.sidebarSessionOnly && viewed && rows.some((row) => row.briefSession === viewed)
-          ? filterRowsBySession(rows, viewed)
+        cfgCache.sidebarSessionOnly &&
+        viewed &&
+        rows.some((row) => row.briefSession && briefKeys?.has(row.briefSession))
+          ? filterRowsBySession(rows, viewed, briefKeys)
           : rows
       writeLive({
         rows,
@@ -267,11 +271,13 @@ const plugin: Plugin.Definition = {
         storeCache = store
         const activeSession = activeSessionId(ctx)
         const allRows = await taskRows(store)
-        const rows = activeSession
-          ? allRows.filter((row) => !row.briefSession || row.briefSession === activeSession)
-          : allRows
+        const briefKeys = activeSession
+          ? await briefKeysForSession(store, activeSession)
+          : undefined
+        const rows = filterRowsBySession(allRows, activeSession, briefKeys)
+        // Prefer filtering to this chief session when the TUI knows it and any bound tasks exist.
         const sessionFilter =
-          activeSession && allRows.some((row) => row.briefSession === activeSession)
+          activeSession && rows.some((row) => row.briefSession && briefKeys?.has(row.briefSession))
             ? activeSession
             : undefined
         const strip = await remindIfNeeded(ctx, sessionFilter ? rows : allRows, seenDecisions)
@@ -286,6 +292,7 @@ const plugin: Plugin.Definition = {
         await presentBoard(ctx.ui.dialog as BoardDialog, store, install, {
           renderBoard,
           sessionFilter,
+          sessionBriefKeys: briefKeys,
           showSessionBrief: true,
         })
         scheduleRefresh(activeSession)
@@ -304,7 +311,9 @@ const plugin: Plugin.Definition = {
       }
       const row = snapshot.rows.find((item) => item.task === task)
       const resolved = await resolveTaskBrief(storeCache, task, row?.briefSession)
-      const sessionBrief = row?.briefSession ? await loadSessionBrief(storeCache, row.briefSession) : undefined
+      const sessionBrief = row?.briefSession
+        ? await findSessionBrief(storeCache, row.briefSession)
+        : undefined
       const heading = row?.title && row.title !== task ? `${task} — ${row.title}` : task
       await ctx.ui.dialog.alert({
         title: heading,

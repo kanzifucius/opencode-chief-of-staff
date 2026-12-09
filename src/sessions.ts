@@ -3,8 +3,10 @@ import { briefHeadings } from "./context.ts"
 import type { Store } from "./state.ts"
 import { listTasks, upsertTask } from "./tasks.ts"
 
-// One session brief per chief OpenCode session. Keyed by sessionID under sessions/<id>.md.
-// Task runtime fields stay on tasks/<id>.md; the checklist here is the human/chief view.
+// One durable session brief, stored under sessions/<key>.md.
+// The file key (`session`) is either a human slug (preferred for multi-chat work) or the first
+// OpenCode session id. Several OpenCode chief chats may attach via `sessions:`; task files still
+// point at the file key through brief_session. Task runtime fields stay on tasks/<id>.md.
 
 export type SessionBriefStatus = "open" | "closed"
 
@@ -19,7 +21,12 @@ export type SessionTaskEntry = {
 }
 
 export type SessionBrief = {
+  // Canonical file key under sessions/<session>.md (slug when set on create, else first OpenCode id).
   session: string
+  // Optional durable human id. When set on create, the file is named after the slug.
+  slug?: string
+  // OpenCode chief session ids attached to this brief (may span multiple chats).
+  sessions: string[]
   title: string
   status: SessionBriefStatus
   updated: string
@@ -37,14 +44,36 @@ const STATUSES: readonly SessionBriefStatus[] = ["open", "closed"]
 const isStatus = (value: string): value is SessionBriefStatus =>
   (STATUSES as readonly string[]).includes(value)
 
-// OpenCode session ids are branded strings (typically ses_…); keep path-safe and non-empty.
+// OpenCode session ids and human slugs share path-safety rules (typically ses_… or ope-sprint-14).
 export function isSessionId(id: string) {
   const trimmed = id.trim()
-  return trimmed.length > 0 && trimmed.length < 200 && !/[\/\\\0]/.test(trimmed) && !trimmed.includes("..")
+  return (
+    trimmed.length > 0 &&
+    trimmed.length < 200 &&
+    !trimmed.startsWith("_") &&
+    !/[\/\\\0]/.test(trimmed) &&
+    !trimmed.includes("..")
+  )
+}
+
+// Human slug for a durable brief: lowercase letters, digits, and hyphens (e.g. ope-sprint-14).
+export function isBriefSlug(id: string) {
+  return /^[a-z][a-z0-9-]{0,80}$/.test(id.trim())
+}
+
+function parseSessionsField(raw: string | undefined, fallback: string): string[] {
+  if (!raw?.trim()) return fallback ? [fallback] : []
+  const parts = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+  return parts.length ? [...new Set(parts)] : fallback ? [fallback] : []
 }
 
 export const SESSION_BRIEF_TEMPLATE = `---
-session: <opencode-session-id>
+session: <brief-key-or-slug>
+slug: <optional-durable-slug>
+sessions: <opencode-session-id>[, <another-session-id>]
 title: <short session outcome>
 status: open
 updated: <iso>
@@ -63,7 +92,7 @@ Done when: optional session-level checks for when the *chat* is finished (not a 
   AC: WHEN … the system SHALL …
 
 Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. Acceptance criteria live on the task entry here.
-One chief session maps to exactly one session brief; call \`brief_ensure\` once, then \`task_open\` to append tasks.
+Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
 `
 
 function parseFrontMatter(text: string): { meta: Record<string, string>; body: string } {
@@ -120,14 +149,18 @@ export function tasksOf(body: string): SessionTaskEntry[] {
 
 export function parseSessionBrief(session: string, text: string): SessionBrief {
   const { meta, body } = parseFrontMatter(text)
+  const key = meta.session || session
   const title =
     meta.title ||
     /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ||
-    session
+    key
   const status: SessionBriefStatus =
     meta.status && isStatus(meta.status) ? meta.status : "open"
+  const slug = meta.slug?.trim() || undefined
   return {
-    session: meta.session || session,
+    session: key,
+    slug,
+    sessions: parseSessionsField(meta.sessions, key),
     title,
     status,
     updated: meta.updated || new Date().toISOString(),
@@ -167,9 +200,13 @@ function renderBody(brief: SessionBrief) {
 }
 
 export function renderSessionBrief(brief: SessionBrief) {
+  const sessions =
+    brief.sessions.length > 0 ? brief.sessions : [brief.session]
   const lines = [
     "---",
     `session: ${brief.session}`,
+    ...(brief.slug ? [`slug: ${brief.slug}`] : []),
+    `sessions: ${sessions.join(", ")}`,
     `title: ${brief.title}`,
     `status: ${brief.status}`,
     `updated: ${brief.updated}`,
@@ -191,42 +228,186 @@ export async function loadSessionBrief(store: Store, sessionID: string) {
   return text === undefined ? undefined : parseSessionBrief(sessionID, text)
 }
 
+export async function listSessionBriefs(store: Store): Promise<SessionBrief[]> {
+  const names = await readdir(store.file("sessions")).catch(() => [] as string[])
+  const briefs: SessionBrief[] = []
+  for (const name of names) {
+    if (!name.endsWith(".md") || name.startsWith("_")) continue
+    const key = name.slice(0, -3)
+    const brief = await loadSessionBrief(store, key)
+    if (brief) briefs.push(brief)
+  }
+  return briefs
+}
+
+function briefMatchesRef(brief: SessionBrief, ref: string) {
+  return (
+    brief.session === ref ||
+    brief.slug === ref ||
+    brief.sessions.includes(ref)
+  )
+}
+
+// Resolve a file key, slug, or attached OpenCode session id to the brief.
+export async function findSessionBrief(store: Store, ref: string) {
+  const trimmed = ref.trim()
+  if (!isSessionId(trimmed)) return undefined
+  const byPath = await loadSessionBrief(store, trimmed)
+  if (byPath) return byPath
+  for (const brief of await listSessionBriefs(store)) {
+    if (briefMatchesRef(brief, trimmed)) return brief
+  }
+  return undefined
+}
+
+// Brief file keys (and slugs) visible to an OpenCode chief session — for board filters.
+export async function briefKeysForSession(store: Store, sessionID: string) {
+  const keys = new Set<string>([sessionID])
+  for (const brief of await listSessionBriefs(store)) {
+    if (!briefMatchesRef(brief, sessionID)) continue
+    keys.add(brief.session)
+    if (brief.slug) keys.add(brief.slug)
+  }
+  return keys
+}
+
 export async function saveSessionBrief(store: Store, brief: SessionBrief) {
   await mkdir(store.file("sessions"), { recursive: true })
-  const next = { ...brief, updated: new Date().toISOString() }
+  const sessions =
+    brief.sessions.length > 0 ? [...new Set(brief.sessions)] : [brief.session]
+  const next = { ...brief, sessions, updated: new Date().toISOString() }
   await writeFile(sessionBriefPath(store, brief.session), renderSessionBrief(next))
   return next
 }
 
 export type EnsureResult = {
   session: string
+  slug?: string
   title: string
   path: string
   created: boolean
+  attached: boolean
   status: SessionBriefStatus
+  sessions: string[]
 }
 
-// Create or load the one brief for this chief session. Refuses nothing on reload; never creates a second file.
+async function attachOpenCodeSession(
+  store: Store,
+  brief: SessionBrief,
+  sessionID: string,
+): Promise<{ brief: SessionBrief; attached: boolean }> {
+  if (brief.sessions.includes(sessionID) || brief.session === sessionID) {
+    return { brief, attached: false }
+  }
+  if (brief.status === "closed") {
+    throw new Error(
+      `Session brief ${brief.session} is closed. Create a new brief (or reopen) before attaching ${sessionID}.`,
+    )
+  }
+  const other = await findSessionBrief(store, sessionID)
+  if (other && other.session !== brief.session) {
+    throw new Error(
+      `OpenCode session ${sessionID} is already attached to session brief ${other.session}. One chief chat maps to one brief.`,
+    )
+  }
+  const next = await saveSessionBrief(store, {
+    ...brief,
+    sessions: [...brief.sessions, sessionID],
+  })
+  return { brief: next, attached: true }
+}
+
+function toEnsureResult(
+  brief: SessionBrief,
+  path: string,
+  created: boolean,
+  attached: boolean,
+): EnsureResult {
+  return {
+    session: brief.session,
+    slug: brief.slug,
+    title: brief.title,
+    path,
+    created,
+    attached,
+    status: brief.status,
+    sessions: brief.sessions,
+  }
+}
+
+// Create or load a brief for this chief OpenCode session. Optional slug makes the brief durable
+// across chats: a later chief session calls brief_ensure/brief_resume with the same slug to attach.
 export async function ensureSessionBrief(
   store: Store,
   sessionID: string,
-  input: { title?: string } = {},
+  input: { title?: string; slug?: string } = {},
 ): Promise<EnsureResult> {
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
-  const path = sessionBriefPath(store, sessionID)
-  const existing = await loadSessionBrief(store, sessionID)
-  if (existing) {
-    return {
-      session: existing.session,
-      title: existing.title,
-      path,
-      created: false,
-      status: existing.status,
+  const slug = (input.slug ?? "").trim()
+  if (slug) {
+    if (!isBriefSlug(slug)) {
+      throw new Error(
+        `"${slug}" is not a usable brief slug. Use lowercase letters, digits and hyphens (e.g. ope-sprint-14).`,
+      )
     }
   }
+
+  const mine = await findSessionBrief(store, sessionID)
+  if (slug) {
+    const bySlug = await findSessionBrief(store, slug)
+    if (bySlug) {
+      if (mine && mine.session !== bySlug.session) {
+        throw new Error(
+          `OpenCode session ${sessionID} is already on brief ${mine.session}; cannot also attach slug ${slug} (${bySlug.session}).`,
+        )
+      }
+      const { brief, attached } = await attachOpenCodeSession(store, bySlug, sessionID)
+      if (!brief.slug) {
+        const withSlug = await saveSessionBrief(store, { ...brief, slug })
+        return toEnsureResult(withSlug, sessionBriefPath(store, withSlug.session), false, attached)
+      }
+      return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
+    }
+    if (mine) {
+      if (mine.slug && mine.slug !== slug) {
+        throw new Error(
+          `Session brief ${mine.session} already has slug ${mine.slug}; cannot rename to ${slug}.`,
+        )
+      }
+      const stamped = mine.slug
+        ? mine
+        : await saveSessionBrief(store, { ...mine, slug })
+      const { brief, attached } = await attachOpenCodeSession(store, stamped, sessionID)
+      return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
+    }
+    const title = (input.title ?? "").trim() || slug
+    const brief: SessionBrief = {
+      session: slug,
+      slug,
+      sessions: [sessionID],
+      title,
+      status: "open",
+      updated: new Date().toISOString(),
+      goal: "",
+      pointers: "",
+      ruledOut: "",
+      scope: "",
+      tasks: [],
+      body: "",
+    }
+    const saved = await saveSessionBrief(store, brief)
+    return toEnsureResult(saved, sessionBriefPath(store, saved.session), true, true)
+  }
+
+  if (mine) {
+    const { brief, attached } = await attachOpenCodeSession(store, mine, sessionID)
+    return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
+  }
+
   const title = (input.title ?? "").trim() || "Session"
   const brief: SessionBrief = {
     session: sessionID,
+    sessions: [sessionID],
     title,
     status: "open",
     updated: new Date().toISOString(),
@@ -237,16 +418,66 @@ export async function ensureSessionBrief(
     tasks: [],
     body: "",
   }
-  await saveSessionBrief(store, brief)
-  return { session: sessionID, title, path, created: true, status: "open" }
+  const saved = await saveSessionBrief(store, brief)
+  return toEnsureResult(saved, sessionBriefPath(store, saved.session), true, true)
+}
+
+// Attach this OpenCode session to an existing open brief (by slug, or the latest open brief).
+export async function resumeSessionBrief(
+  store: Store,
+  sessionID: string,
+  input: { slug?: string } = {},
+): Promise<EnsureResult> {
+  if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
+  const slug = (input.slug ?? "").trim()
+  if (slug) {
+    const existing = await findSessionBrief(store, slug)
+    if (!existing) {
+      throw new Error(
+        `No session brief for slug ${slug}. Call brief_ensure with that slug to create one, or omit slug to resume the latest open brief.`,
+      )
+    }
+    return ensureSessionBrief(store, sessionID, { slug, title: existing.title })
+  }
+
+  const mine = await findSessionBrief(store, sessionID)
+  if (mine) {
+    return toEnsureResult(mine, sessionBriefPath(store, mine.session), false, false)
+  }
+
+  const open = (await listSessionBriefs(store))
+    .filter((brief) => brief.status === "open")
+    .sort((a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0))
+  if (!open.length) {
+    throw new Error(
+      "No open session brief to resume. Call brief_ensure (optionally with a slug) to create one.",
+    )
+  }
+  const { brief, attached } = await attachOpenCodeSession(store, open[0], sessionID)
+  return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
 }
 
 export function formatEnsure(result: EnsureResult, stateDir = ".chief") {
   const rel = `${stateDir}/sessions/${result.session}.md`
+  const slugBit = result.slug ? ` Slug: ${result.slug}.` : ""
+  const attachedBit = result.sessions.length
+    ? ` Attached OpenCode sessions: ${result.sessions.join(", ")}.`
+    : ""
   if (result.created) {
-    return `Created session brief for ${result.session} at ${rel}. Title: ${result.title}. Fill Goal / Scope, then call task_open to append checklist tasks. One brief per chief session.`
+    return `Created session brief ${result.session} at ${rel}.${slugBit}${attachedBit} Title: ${result.title}. Fill Goal / Scope, then call task_open to append checklist tasks. Pass the same slug to brief_ensure / brief_resume from a later chief chat to keep this checklist.`
   }
-  return `Session brief already exists for ${result.session} at ${rel} (status: ${result.status}). Title: ${result.title}. Reuse it; do not create a second brief for this session.`
+  if (result.attached) {
+    return `Attached this chief session to brief ${result.session} at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse the checklist; do not create a second brief.`
+  }
+  return `Session brief ${result.session} already available at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse it; do not create a second brief for this session.`
+}
+
+export function formatResume(result: EnsureResult, stateDir = ".chief") {
+  const base = formatEnsure(result, stateDir)
+  if (result.created) return base
+  return result.attached
+    ? `Resumed session brief ${result.session}. ${base}`
+    : `Already on session brief ${result.session}. ${base}`
 }
 
 export type BriefEnsureContext = {
@@ -256,13 +487,18 @@ export type BriefEnsureContext = {
 export function briefEnsureTool(store: Store) {
   return {
     name: "brief_ensure",
-    description: `Create or load the one session brief for the current chief OpenCode session under ${store.stateDir}/sessions/<sessionID>.md. Idempotent: a second call returns the existing brief and never creates another. Keyed by the OpenCode session id only.`,
+    description: `Create or load a session brief under ${store.stateDir}/sessions/<key>.md for the current chief OpenCode session. Idempotent for that chat. Optional slug names the file and lets later chief chats attach with the same slug (or brief_resume) so the checklist spans multiple transcripts.`,
     input: {
       type: "object",
       properties: {
         title: {
           type: "string",
           description: "Short session outcome title used when creating the brief. Ignored when the brief already exists.",
+        },
+        slug: {
+          type: "string",
+          description:
+            "Optional durable brief id (lowercase letters, digits, hyphens). When set on create, the file is sessions/<slug>.md. Pass the same slug from a new chief chat to attach instead of starting a fresh brief.",
         },
         session: {
           type: "string",
@@ -274,7 +510,7 @@ export function briefEnsureTool(store: Store) {
     },
     options: { codemode: false },
     execute: async (raw: unknown, context?: BriefEnsureContext) => {
-      const input = (raw ?? {}) as { title?: unknown; session?: unknown }
+      const input = (raw ?? {}) as { title?: unknown; slug?: unknown; session?: unknown }
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
       const sessionID = fromInput || fromContext
@@ -285,19 +521,59 @@ export function briefEnsureTool(store: Store) {
       }
       const result = await ensureSessionBrief(store, sessionID, {
         title: input.title !== undefined ? String(input.title) : undefined,
+        slug: input.slug !== undefined ? String(input.slug) : undefined,
       })
       return { content: formatEnsure(result, store.stateDir) }
     },
   }
 }
 
+export function briefResumeTool(store: Store) {
+  return {
+    name: "brief_resume",
+    description: `Attach the current chief OpenCode session to an existing open session brief so work continues across chats without growing one transcript forever. Pass slug to pick a brief; omit slug to attach to the latest open brief. Creates nothing — use brief_ensure to start a new brief.`,
+    input: {
+      type: "object",
+      properties: {
+        slug: {
+          type: "string",
+          description: "Durable brief slug to resume. Omit to resume the most recently updated open brief.",
+        },
+        session: {
+          type: "string",
+          description:
+            "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+        },
+      },
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown, context?: BriefEnsureContext) => {
+      const input = (raw ?? {}) as { slug?: unknown; session?: unknown }
+      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
+      const fromContext = context?.sessionID?.trim() ?? ""
+      const sessionID = fromInput || fromContext
+      if (!sessionID) {
+        throw new Error(
+          "No OpenCode session id is available. Call brief_resume from the chief session, or pass session explicitly.",
+        )
+      }
+      const result = await resumeSessionBrief(store, sessionID, {
+        slug: input.slug !== undefined ? String(input.slug) : undefined,
+      })
+      return { content: formatResume(result, store.stateDir) }
+    },
+  }
+}
+
 // Append a checklist entry. Refuses a closed session brief or a duplicate task id.
+// `sessionID` may be a file key, slug, or attached OpenCode session id.
 export async function appendSessionTask(
   store: Store,
   sessionID: string,
   entry: SessionTaskEntry,
 ): Promise<SessionBrief> {
-  const brief = await loadSessionBrief(store, sessionID)
+  const brief = await findSessionBrief(store, sessionID)
   if (!brief) {
     throw new Error(
       `No session brief for ${sessionID}. Call brief_ensure first, then task_open.`,
@@ -305,11 +581,11 @@ export async function appendSessionTask(
   }
   if (brief.status === "closed") {
     throw new Error(
-      `Session brief ${sessionID} is closed. Open a new chief session (or reopen the brief) before adding tasks.`,
+      `Session brief ${brief.session} is closed. Open a new chief session (or reopen the brief) before adding tasks.`,
     )
   }
   if (brief.tasks.some((task) => task.id === entry.id)) {
-    throw new Error(`Task ${entry.id} is already on the session brief for ${sessionID}.`)
+    throw new Error(`Task ${entry.id} is already on the session brief for ${brief.session}.`)
   }
   return saveSessionBrief(store, {
     ...brief,
@@ -323,10 +599,10 @@ export async function updateSessionTask(
   taskId: string,
   patch: Partial<SessionTaskEntry>,
 ): Promise<SessionBrief> {
-  const brief = await loadSessionBrief(store, sessionID)
+  const brief = await findSessionBrief(store, sessionID)
   if (!brief) throw new Error(`No session brief for ${sessionID}.`)
   const index = brief.tasks.findIndex((task) => task.id === taskId)
-  if (index < 0) throw new Error(`Task ${taskId} is not on the session brief for ${sessionID}.`)
+  if (index < 0) throw new Error(`Task ${taskId} is not on the session brief for ${brief.session}.`)
   const tasks = brief.tasks.map((task, i) => (i === index ? { ...task, ...patch, id: task.id } : task))
   return saveSessionBrief(store, { ...brief, tasks })
 }
@@ -362,13 +638,13 @@ export async function resolveTaskBrief(
   briefSession: string | undefined,
 ): Promise<ResolvedBrief | undefined> {
   if (briefSession) {
-    const sessionBrief = await loadSessionBrief(store, briefSession)
+    const sessionBrief = await findSessionBrief(store, briefSession)
     if (sessionBrief) {
       const entry = sessionBrief.tasks.find((task) => task.id === taskId)
       if (entry) {
         return {
           source: "session",
-          path: sessionBriefPath(store, briefSession),
+          path: sessionBriefPath(store, sessionBrief.session),
           text: taskSliceText(sessionBrief, entry),
           entry,
           sessionBrief,
@@ -390,21 +666,22 @@ export type CloseBriefResult = {
 }
 
 // Explicit session close only — never auto-fold when the last task closes.
+// `sessionID` may be a file key, slug, or attached OpenCode session id.
 export async function closeSessionBrief(
   store: Store,
   sessionID: string,
   input: { force?: boolean } = {},
 ): Promise<CloseBriefResult> {
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
-  const brief = await loadSessionBrief(store, sessionID)
+  const brief = await findSessionBrief(store, sessionID)
   if (!brief) throw new Error(`No session brief for ${sessionID}.`)
   const openTasks = brief.tasks.filter((task) => task.open).map((task) => task.id)
   if (openTasks.length && !input.force) {
     throw new Error(
-      `Session brief ${sessionID} still has open checklist tasks (${openTasks.join(", ")}). Close those with task_close first, or pass force to archive anyway.`,
+      `Session brief ${brief.session} still has open checklist tasks (${openTasks.join(", ")}). Close those with task_close first, or pass force to archive anyway.`,
     )
   }
-  const path = sessionBriefPath(store, sessionID)
+  const path = sessionBriefPath(store, brief.session)
   const closed = await saveSessionBrief(store, { ...brief, status: "closed" })
   await rm(path, { force: true })
   return {
@@ -478,7 +755,7 @@ export async function migrateLegacyBriefs(
 ): Promise<MigrateResult> {
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
   const ensured = await ensureSessionBrief(store, sessionID, { title: input.title })
-  let brief = (await loadSessionBrief(store, sessionID))!
+  let brief = (await findSessionBrief(store, sessionID))!
   const linked: string[] = []
   const skipped: string[] = []
   const removedLegacy: string[] = []

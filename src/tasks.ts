@@ -25,7 +25,7 @@ export type TaskFile = {
   baseCommit?: string
   // Bound child OpenCode session id (runtime), when a worker/reviewer is attached.
   session?: string
-  // Chief OpenCode session id whose sessions/<id>.md owns this task's checklist entry.
+  // Session brief file key (slug or first OpenCode id) whose sessions/<key>.md owns this checklist entry.
   briefSession?: string
   // The label of the child session bound to this task, for example impl/low or review.
   label?: string
