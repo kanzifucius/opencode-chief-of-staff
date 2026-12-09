@@ -163,6 +163,25 @@ test("the strong tier is capped per chief session", async () => {
   assert.equal((await h.delegate("reviewer", "[review] T-3", { parent: "another-chief" })).model, `${PROVIDER}/tier-strong#high`)
 })
 
+test("a configured review tier is preferred over strong and skips the strong cap", async () => {
+  const h = await host({ tiers: { review: [`${PROVIDER}/tier-wide`] } })
+  const sent = await h.delegate("reviewer", "[review] T-1")
+  assert.equal(sent.model, `${PROVIDER}/tier-wide`)
+  for (let i = 0; i < 3; i++) await h.delegate("reviewer", `[review] T-r${i}`)
+  assert.equal((await h.delegate("reviewer", "[review] T-still")).model, `${PROVIDER}/tier-wide`)
+  assert.match(await h.taskFile("T-1"), /^tier: review$/m)
+})
+
+test("a review tier with no live models falls back to strong", async () => {
+  const h = await host({ tiers: { review: [`${PROVIDER}/other-family`] }, narrate: true })
+  const sent = await h.delegate("reviewer", "[review] T-1")
+  assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)
+  const after = { tool: "subagent", id: "c1", status: "completed", result: { content: "ok", metadata: {} } }
+  await h.at.hooks["execute.after"](after)
+  assert.match(String(after.result.content), /independence unverified/)
+  assert.match(await h.taskFile("T-1"), /independence unverified/)
+})
+
 test("a missing model falls to the next entry in its tier", async () => {
   const noWide = await host({}, ["tier-cheap", "tier-mid", "tier-strong"])
   await noWide.size({ task: "T-2", paths: noWide.large })

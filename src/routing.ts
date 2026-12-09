@@ -283,6 +283,19 @@ export function makeRouter(
         raised = `cheap -> mid (high stakes)`
         tier = "mid"
       }
+      // Optional review tier: prefer a configured independent stack when any of those models are live.
+      let independence = ""
+      if (kind === "review" && (cfg.tiers.review?.length ?? 0) > 0) {
+        const listed = await models()
+        const live = cfg.tiers.review.some((ref) => {
+          const [id, variant] = ref.split("#")
+          const found = listed.find((model) => `${model.providerID}/${model.id}` === id)
+          if (!found) return false
+          return variant === undefined || found.variants.some((item) => item.id === variant)
+        })
+        if (live) tier = "review"
+        else independence = "Review tier has no live models; using strong (independence unverified)"
+      }
       let pickedModel: string | undefined
       if (tier) {
         if (tier === "strong") {
@@ -297,9 +310,13 @@ export function makeRouter(
       }
       if (track) pending.set(track.ref, track.job)
       input.prompt = (input.prompt ?? "") + notes.map((note) => `\n\n${note}`).join("")
-      const noteParts = [corrected && `Corrected ${corrected}.`, raised && `Raised ${raised}.`].filter(Boolean)
+      const noteParts = [
+        corrected && `Corrected ${corrected}.`,
+        raised && `Raised ${raised}.`,
+        independence && `${independence}.`,
+      ].filter(Boolean)
       const correctedNote = noteParts.length ? ` ${noteParts.join(" ")}` : ""
-      const routeNote = [corrected, raised].filter(Boolean).join("; ")
+      const routeNote = [corrected, raised, independence].filter(Boolean).join("; ")
       if (task) {
         await upsertTask(store, task, {
           ...(tier ? { tier } : {}),

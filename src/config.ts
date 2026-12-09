@@ -64,6 +64,9 @@ export const DEFAULTS = {
       "github-copilot/tier-mid#high",
       "github-copilot/gpt-5.3-codex#high",
     ],
+    // Optional preferred models for [review]. Empty keeps the strong tier.
+    // Point this at a different provider/family when you want an independent second look.
+    review: [] as string[],
   } as Record<string, string[]>,
   maxStrongPerSession: 3,
 
@@ -125,7 +128,7 @@ export type DelegateEntry = { agent: string; work: boolean; tier?: string }
 export type Config = typeof DEFAULTS
 
 const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer"])
-const TIER_NAMES = new Set(["cheap", "wide", "mid", "strong"])
+const TIER_NAMES = new Set(["cheap", "wide", "mid", "strong", "review"])
 
 export function resolveConfig(options: Record<string, unknown> | undefined): Config {
   const raw = (options ?? {}) as Partial<Config> & { denyPush?: boolean; askPush?: boolean }
