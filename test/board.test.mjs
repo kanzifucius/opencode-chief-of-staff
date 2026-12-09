@@ -59,7 +59,8 @@ test("a missing Goal, Scope or Done when line is named on the brief screen", () 
   assert.match(text, /Missing: Goal/)
   assert.match(text, /Missing: Done when/)
   assert.doesNotMatch(text, /Missing: Scope/)
-  assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: c\n"), /are present/)
+  assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: npm test\n"), /are present/)
+  assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: true\n"), /runnable check/)
   assert.match(briefScreen("T-1", undefined), /Missing: Goal[\s\S]*\(no brief\)/)
 })
 
@@ -244,7 +245,7 @@ test("presentBoard uses dialog.show when a board render is supplied", async () =
     "---",
     "",
   ].join("\n")
-  const { store } = await homeWith(task, "Goal: a\nScope: b\nDone when: c\n")
+  const { store } = await homeWith(task, "Goal: a\nScope: b\nDone when: npm test\n")
   const sizes = []
   const alerts = []
   let picks = 0

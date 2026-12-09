@@ -6,8 +6,29 @@ import { factsFor, listTasks, titleFromBrief, type Findings, type TaskStatus } f
 import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import type { Worktree } from "./worktrees.ts"
 
-// The lines a brief must show. A missing one is named at the top of the brief screen.
+// The lines a brief must show. A missing one is named at the top of the brief screen
+// and refuses [impl/*] / [review] in the router.
 export const BRIEF_HEADINGS = ["Goal", "Scope", "Done when"] as const
+
+// A Done when: line must name something runnable — not a bare claim like "true" or "done".
+const RUNNABLE =
+  /`[^`]+`|\b(?:npm|pnpm|yarn|bunx?|npx|make|cargo|pytest|vitest|jest|deno|mvn|gradle|dotnet|tox|rake|bazel|cmake|just|task|go)\b|(?:^|\s)(?:\.\/|bin\/|scripts\/)\S+/i
+
+export function doneWhenRunnable(line: string) {
+  return RUNNABLE.test(line.trim())
+}
+
+// Missing Goal / Scope / Done when headings, or a Done when that names no runnable check.
+export function briefGaps(text: string | undefined): string[] {
+  const gaps: string[] = []
+  for (const heading of BRIEF_HEADINGS) {
+    if (!text || !new RegExp(`^${heading}:`, "im").test(text)) gaps.push(heading)
+  }
+  if (gaps.includes("Done when") || !text) return gaps
+  const body = /^Done when:\s*(.*)$/im.exec(text)?.[1]?.trim() ?? ""
+  if (!body || !doneWhenRunnable(body)) gaps.push("Done when (needs a runnable check, e.g. `npm test`)")
+  return gaps
+}
 
 export type TaskRow = {
   task: string
@@ -250,7 +271,7 @@ export function needsDecision(rows: readonly Pick<TaskRow, "status">[]) {
 }
 
 export function briefScreen(task: string, text: string | undefined) {
-  const missing = BRIEF_HEADINGS.filter((heading) => !text || !new RegExp(`^${heading}:`, "im").test(text))
+  const missing = briefGaps(text)
   const head = missing.length
     ? missing.map((heading) => `Missing: ${heading}`).join("\n")
     : "Goal, Scope and Done when are present."

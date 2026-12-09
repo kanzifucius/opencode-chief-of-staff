@@ -5,6 +5,12 @@ import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
 import { taskRows } from "../src/board.ts"
+import {
+  applyWorktreeLock,
+  escalateHighStakes,
+  installHighStakesHook,
+  worktreeLockRules,
+} from "../src/lockdown.ts"
 import { openStore } from "../src/state.ts"
 import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
 
@@ -20,9 +26,10 @@ function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n
     if (repo.clone) lines.push(`    clone: ${repo.clone}`)
     if (repo.branch) lines.push(`    branch: ${repo.branch}`)
     if (repo.notes) lines.push(`    notes: ${repo.notes}`)
-    if (repo.branchTemplate) {
+    if (repo.branchTemplate || repo.install) {
       lines.push("    settings:")
-      lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+      if (repo.branchTemplate) lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+      if (repo.install) lines.push(`      install: ${repo.install}`)
     }
   }
   lines.push("---", "", `# ${title}`, "", prose)
@@ -78,23 +85,25 @@ test("delegate and discovery add per-id allows and chief table rows", async () =
 
 test("each part can be switched off", async () => {
   const h = await routingHost({ sizing: false, complexity: false })
-  assert.deepEqual(Object.keys(h.tools), ["task_open", "task_stakes", "task_findings", "task_close"])
+  assert.deepEqual(Object.keys(h.tools), ["task_open", "task_stakes", "task_findings", "task_verify", "repo_map", "task_close"])
   assert.equal((await h.delegate("worker", "[impl/normal] fix the rounding")).model, `${PROVIDER}/tier-mid`)
   assert.equal((await h.delegate("scout", "[gather] anything")).prompt, "P")
   const sized = await routingHost({ complexity: false })
-  assert.deepEqual(Object.keys(sized.tools), ["task_open", "task_size", "task_stakes", "task_findings", "task_close"])
+  assert.deepEqual(Object.keys(sized.tools), ["task_open", "task_size", "task_stakes", "task_findings", "task_verify", "repo_map", "task_close"])
   assert.match(await sized.size({ task: "T-1", paths: sized.small }), /No gathering\. Next: send the worker\./)
   assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, "[impl/high] T-1 x")
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
-  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
+  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "repo_map", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
   assert.deepEqual(Object.keys((await fullHost()).commands), ["chief-init", "chief-close"])
-  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_worktree", "task_worktree_remove", "task_close"])
+  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "repo_map", "task_worktree", "task_worktree_remove", "task_close"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), [])
   assert.match((await fullHost()).agents.chief.system, /repo_index|area file/)
   assert.match((await fullHost()).agents.chief.system, /task_close/)
   assert.match((await fullHost()).agents.chief.system, /task_open/)
+  assert.match((await fullHost()).agents.chief.system, /\[map\]/)
   assert.match((await fullHost()).agents.scout.system, /area file|repo_index/)
+  assert.match((await fullHost()).agents.scout.system, /\[map\]/)
   assert.doesNotMatch((await fullHost({ areas: false })).agents.chief.system, /repo_index|area file/)
 })
 
@@ -174,7 +183,9 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\. Write .*\.chief\/briefs\/T-1\.md first, using .*_template\.md/)
   await h.brief("T-1", "# T-1\nGoal: x\n")
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /has no "Done when:" line/)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Scope; Done when\)/)
+  await h.brief("T-1", "# T-1\nGoal: x\nScope: x\nDone when: true\n")
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /runnable check/)
   await h.brief("T-1")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No worktree recorded for T-1, which touches app, contract under .*repos\. Call task_worktree/)
   await assert.rejects(h.delegate("reviewer", "[review] T-1"), /No worktree recorded for T-1/)
@@ -238,6 +249,7 @@ test("the child is moved into its worktree before it starts", async () => {
   })
   assert.match(result.content, /Chief of staff: Routed \[impl\/low\] T-1 via worker on cheap/)
   assert.match(result.content, /Chief of staff: Bound T-1 to repos\/app\.wt\/T-1/)
+  assert.match(result.content, /Chief of staff: Locked edits to repos\/app\.wt\/T-1/)
   assert.doesNotMatch(result.content, /mismatch/)
   assert.match(result.content, /No report file\./)
   assert.match(result.content, /\n\ndone$/)
@@ -248,6 +260,97 @@ test("the child is moved into its worktree before it starts", async () => {
   // A follow-up to the same child is not moved again and carries no reference.
   const again = await h.delegate("worker", "[impl/low] T-1 more", { child })
   assert.equal(again.prompt, "P")
+})
+
+test("worktree lock rules deny the home and clone, then allow the worktree", () => {
+  const rules = worktreeLockRules({
+    home: "/home/proj",
+    worktree: "/home/proj/repos/app.wt/T-1",
+    clone: "/home/proj/repos/app",
+  })
+  assert.deepEqual(rules, [
+    { action: "edit", resource: "/home/proj/**", effect: "deny" },
+    { action: "edit", resource: "/home/proj", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app/**", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app.wt/T-1/**", effect: "allow" },
+    { action: "edit", resource: "/home/proj/repos/app.wt/T-1", effect: "allow" },
+  ])
+})
+
+test("a successful move locks session permissions to the worktree", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  assert.equal(h.world.updates.length, 1)
+  const update = h.world.updates[0]
+  assert.equal(update.sessionID, child)
+  assert.ok(update.permissions.some((rule) => rule.resource === `${h.home}/**` && rule.effect === "deny"))
+  assert.ok(update.permissions.some((rule) => rule.resource === `${h.app}/**` && rule.effect === "deny"))
+  assert.ok(update.permissions.some((rule) => rule.resource === `${worktree}/**` && rule.effect === "allow"))
+})
+
+test("a failed move does not lock permissions", async () => {
+  const h = await fullHost()
+  await ready(h)
+  h.world.moveFails = true
+  await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  assert.equal(h.world.updates.length, 0)
+})
+
+test("missing session.update fails soft", async () => {
+  assert.equal(await applyWorktreeLock({}, { sessionID: "s", home: "/h", worktree: "/w" }), "missing")
+})
+
+test("session.update errors fail soft", async () => {
+  assert.equal(
+    await applyWorktreeLock(
+      { session: { update: async () => { throw new Error("nope") } } },
+      { sessionID: "s", home: "/h", worktree: "/w" },
+    ),
+    "skipped",
+  )
+})
+
+test("high-stakes evaluate escalates shell and edit to ask", async () => {
+  const h = await fullHost()
+  await ready(h)
+  await h.stakes({ task: "T-1", stakes: "high" })
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  const evaluate = h.at.hooks["permission.evaluate"]
+  assert.ok(evaluate)
+  const edit = { sessionID: child, action: "edit", effect: "allow", resources: ["src/a.ts"] }
+  await evaluate(edit)
+  assert.equal(edit.effect, "ask")
+  assert.match(edit.message, /High-stakes task: approve this edit/)
+  const shell = { sessionID: child, action: "shell", effect: "allow", resources: ["npm test"] }
+  await evaluate(shell)
+  assert.equal(shell.effect, "ask")
+  assert.match(shell.message, /High-stakes task: approve this shell command/)
+  const read = { sessionID: child, action: "read", effect: "allow", resources: ["src/a.ts"] }
+  await evaluate(read)
+  assert.equal(read.effect, "allow")
+  const low = await fullHost()
+  await ready(low)
+  await low.stakes({ task: "T-1", stakes: "low" })
+  const lowChild = await low.start(await low.delegate("worker", "[impl/low] T-1 x"))
+  const allowed = { sessionID: lowChild, action: "edit", effect: "allow", resources: ["src/a.ts"] }
+  await low.at.hooks["permission.evaluate"](allowed)
+  assert.equal(allowed.effect, "allow")
+})
+
+test("missing permission.hook fails soft", async () => {
+  const event = { sessionID: "s", action: "edit", effect: "allow" }
+  escalateHighStakes(event, true)
+  assert.equal(event.effect, "ask")
+  assert.equal(await installHighStakesHook({}, async () => true), "missing")
+  assert.equal(
+    await installHighStakesHook(
+      { permission: { hook: async () => { throw new Error("nope") } } },
+      async () => true,
+    ),
+    "skipped",
+  )
 })
 
 test("the worktree's own plugin instance lets the child work and records where it ran", async () => {
@@ -911,6 +1014,8 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   assert.match(afterReview, /status: done/)
   await assert.rejects(high.close({ task: "T-2" }), /Findings for T-2 are still pending/)
   await high.findings({ task: "T-2", findings: "none" })
+  await high.brief("T-2", "# T-2\nGoal: x\nScope: x\nDone when: `node -e \"process.exit(0)\"`\n")
+  assert.match(await high.verify({ task: "T-2" }), /^Verify: pass/)
   await high.removeWorktree({ task: "T-2" })
   assert.match(await high.close({ task: "T-2", outcome: "Approved" }), /Closed T-2/)
 })
