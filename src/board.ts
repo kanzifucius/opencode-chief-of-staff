@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
 import { findHome, fromHome, openStore, resolveStateDir, type Store } from "./state.ts"
-import { factsFor, listTasks, titleFromBrief } from "./tasks.ts"
+import { factsFor, listTasks, titleFromBrief, type Findings, type TaskStatus } from "./tasks.ts"
 import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import type { Worktree } from "./worktrees.ts"
 
@@ -38,9 +38,42 @@ export type TaskRow = {
   branch: string
   ahead: string
   base: string
+  load?: "light" | "heavy"
+  complexity?: "low" | "normal" | "high"
+  stakes?: "low" | "high"
+  review?: "finished"
+  findings?: Findings
 }
 
+export type BoardColumnId = "queued" | "running" | "blocked" | "decide" | "review" | "done"
+
+export type BoardColumn = {
+  id: BoardColumnId
+  title: string
+  status: TaskStatus
+  rows: TaskRow[]
+}
+
+export type BoardCursor = {
+  windowStart: number
+  column: number
+  card: number
+}
+
+export type BoardRenderProps = {
+  rows: readonly TaskRow[]
+  width: number
+  onPick: (task: string) => void
+  onInstall: () => void
+  onDismiss: () => void
+}
+
+export type BoardRenderFactory = (props: BoardRenderProps) => () => unknown
+
 export type BoardDialog = {
+  show?(render: () => unknown, onClose?: () => void): void
+  set?(options: { size?: "medium" | "large" | "xlarge"; centered?: boolean }): void
+  clear?(): void
   select<Value>(options: {
     title: string
     options: readonly { title: string; value: Value; description?: string }[]
@@ -55,9 +88,25 @@ export type BoardDialog = {
   alert(options: { title: string; message: string }): Promise<void>
 }
 
+export const BOARD_COLUMNS: readonly { id: BoardColumnId; title: string; status: TaskStatus }[] = [
+  { id: "queued", title: "Queued", status: "queued" },
+  { id: "running", title: "Running", status: "running" },
+  { id: "blocked", title: "Blocked", status: "blocked" },
+  { id: "decide", title: "Decide", status: "needs-decision" },
+  { id: "review", title: "Review", status: "in-review" },
+  { id: "done", title: "Done", status: "done" },
+]
+
 function place(home: string, value: string | undefined) {
   if (!value) return "-"
   return path.isAbsolute(value) ? fromHome(home, value) : value
+}
+
+function shortLevel(level: "low" | "normal" | "high" | undefined) {
+  if (level === "low") return "low"
+  if (level === "normal") return "mid"
+  if (level === "high") return "hi"
+  return undefined
 }
 
 // Reads the task record and, when a worktree is recorded, how far HEAD is ahead of the stored base.
@@ -86,6 +135,11 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       branch: file?.branch ?? tree?.branch ?? "-",
       ahead,
       base,
+      load: file?.size?.load,
+      complexity: file?.complexity?.level,
+      stakes: file?.stakes,
+      review: file?.review,
+      findings: file?.findings,
     })
   }
   return rows
@@ -94,6 +148,102 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
 export function boardLabel(row: Pick<TaskRow, "task" | "title" | "status">) {
   const name = row.title && row.title !== row.task ? `${row.task} — ${row.title}` : row.task
   return `${name}  ${row.status}`
+}
+
+export function columnHeading(column: Pick<BoardColumn, "title" | "rows">) {
+  return column.rows.length ? `${column.title}(${column.rows.length})` : column.title
+}
+
+export function groupColumns(rows: readonly TaskRow[]): BoardColumn[] {
+  return BOARD_COLUMNS.map((column) => ({
+    ...column,
+    rows: rows.filter((row) => row.status === column.status),
+  }))
+}
+
+// Six columns need roughly 100+ cols. Prefer a sliding window over horizontal chrome.
+export function columnWindowCount(width: number) {
+  if (width >= 100) return BOARD_COLUMNS.length
+  if (width >= 88) return 3
+  return 2
+}
+
+export function dialogSizeFor(width: number): "medium" | "large" | "xlarge" {
+  if (width >= 116) return "xlarge"
+  if (width >= 88) return "large"
+  return "medium"
+}
+
+export function clampCursor(columns: readonly BoardColumn[], cursor: BoardCursor, width: number): BoardCursor {
+  const windowSize = columnWindowCount(width)
+  const maxStart = Math.max(0, columns.length - windowSize)
+  const windowStart = Math.min(Math.max(0, cursor.windowStart), maxStart)
+  const column = Math.min(Math.max(0, cursor.column), Math.max(0, columns.length - 1))
+  const cards = columns[column]?.rows.length ?? 0
+  const card = cards === 0 ? 0 : Math.min(Math.max(0, cursor.card), cards - 1)
+  return { windowStart, column, card }
+}
+
+export function visibleColumns(columns: readonly BoardColumn[], cursor: BoardCursor, width: number) {
+  const next = clampCursor(columns, cursor, width)
+  const count = columnWindowCount(width)
+  return {
+    cursor: next,
+    columns: columns.slice(next.windowStart, next.windowStart + count),
+  }
+}
+
+export function moveColumn(columns: readonly BoardColumn[], cursor: BoardCursor, width: number, delta: number): BoardCursor {
+  const nextColumn = Math.min(Math.max(0, cursor.column + delta), Math.max(0, columns.length - 1))
+  const windowSize = columnWindowCount(width)
+  let windowStart = cursor.windowStart
+  if (nextColumn < windowStart) windowStart = nextColumn
+  if (nextColumn >= windowStart + windowSize) windowStart = nextColumn - windowSize + 1
+  return clampCursor(columns, { windowStart, column: nextColumn, card: 0 }, width)
+}
+
+export function moveCard(columns: readonly BoardColumn[], cursor: BoardCursor, width: number, delta: number): BoardCursor {
+  const cards = columns[cursor.column]?.rows.length ?? 0
+  if (cards === 0) return clampCursor(columns, cursor, width)
+  const card = Math.min(Math.max(0, cursor.card + delta), cards - 1)
+  return clampCursor(columns, { ...cursor, card }, width)
+}
+
+export function selectedRow(columns: readonly BoardColumn[], cursor: BoardCursor) {
+  return columns[cursor.column]?.rows[cursor.card]
+}
+
+export function cardFlags(row: Pick<TaskRow, "review" | "findings">) {
+  const flags: string[] = []
+  if (row.review === "finished") flags.push("★R")
+  if (row.findings === "pending") flags.push("!")
+  return flags.join(" ")
+}
+
+export function cardTitle(row: Pick<TaskRow, "task" | "title">) {
+  if (row.title && row.title !== row.task) {
+    const clipped = row.title.length > 14 ? `${row.title.slice(0, 13)}…` : row.title
+    return `${row.task} ${clipped}`
+  }
+  return row.task
+}
+
+// Compact card body for a column cell (matches the design mock-up lines).
+export function cardLines(row: TaskRow) {
+  const load = row.load ?? "-"
+  const complexity = shortLevel(row.complexity) ?? "-"
+  const stakes = row.stakes ? `stakes ${row.stakes === "high" ? "hi" : "lo"}` : "stakes -"
+  const flags = cardFlags(row)
+  const ahead = `ahead ${row.ahead}${flags ? ` ${flags}` : ""}`
+  return [cardTitle(row), `${load} ${complexity}`, stakes, row.branch === "-" ? "-" : row.branch, ahead]
+}
+
+export function initialCursor(columns: readonly BoardColumn[], width: number): BoardCursor {
+  const prefer = (["needs-decision", "blocked", "running", "in-review", "queued", "done"] as const)
+    .map((status) => columns.findIndex((column) => column.status === status && column.rows.length > 0))
+    .find((index) => index >= 0)
+  const column = prefer ?? columns.findIndex((item) => item.rows.length > 0)
+  return clampCursor(columns, { windowStart: 0, column: column < 0 ? 0 : column, card: 0 }, width)
 }
 
 // Compact strip for the TUI footer / status toast: open count and decisions first.
@@ -129,32 +279,89 @@ export function briefScreen(task: string, text: string | undefined) {
   return `${head}\n\n${body}`
 }
 
-// First screen: the task list. Second: the brief for the chosen task. Escape closes the list.
-export async function presentBoard(dialog: BoardDialog, store: Store, install: () => Promise<void>) {
+async function pickWithSelect(dialog: BoardDialog, rows: TaskRow[], install: () => Promise<void>) {
+  return dialog.select({
+    title: "Tasks",
+    options: rows.map((row) => ({
+      title: boardLabel(row),
+      value: row.task,
+      description: `${row.worktree}  ${row.branch}  ahead=${row.ahead} of ${row.base}`,
+    })),
+    actions: [
+      {
+        bind: "i",
+        title: "Install",
+        selection: "none",
+        onTrigger: () => {
+          void install()
+        },
+      },
+    ],
+  })
+}
+
+async function pickWithKanban(
+  dialog: BoardDialog,
+  rows: TaskRow[],
+  install: () => Promise<void>,
+  width: number,
+  renderBoard: BoardRenderFactory,
+) {
+  return new Promise<string | undefined>((resolve) => {
+    let settled = false
+    const finish = (value: string | undefined) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    dialog.show!(
+      renderBoard({
+        rows,
+        width,
+        onPick: (task) => {
+          finish(task)
+          dialog.clear?.()
+        },
+        onInstall: () => {
+          void install()
+        },
+        onDismiss: () => {
+          finish(undefined)
+          dialog.clear?.()
+        },
+      }),
+      () => finish(undefined),
+    )
+    dialog.set?.({ size: dialogSizeFor(width), centered: true })
+  })
+}
+
+export type PresentBoardOptions = {
+  width?: number
+  renderBoard?: BoardRenderFactory
+  // Stub-host tests inject a pick without hosting OpenTUI/Solid.
+  pick?: (rows: TaskRow[]) => Promise<string | undefined>
+}
+
+// First screen: the kanban board (or a select fallback). Second: the brief for the chosen task.
+export async function presentBoard(
+  dialog: BoardDialog,
+  store: Store,
+  install: () => Promise<void>,
+  options: PresentBoardOptions = {},
+) {
+  const width = options.width ?? 116
   for (;;) {
     const rows = await taskRows(store)
     if (rows.length === 0) {
       await dialog.alert({ title: "Chief of staff", message: `No tasks in ${store.stateDir}/tasks.` })
       return
     }
-    const picked = await dialog.select({
-      title: "Tasks",
-      options: rows.map((row) => ({
-        title: boardLabel(row),
-        value: row.task,
-        description: `${row.worktree}  ${row.branch}  ahead=${row.ahead} of ${row.base}`,
-      })),
-      actions: [
-        {
-          bind: "i",
-          title: "Install",
-          selection: "none",
-          onTrigger: () => {
-            void install()
-          },
-        },
-      ],
-    })
+    const picked = options.pick
+      ? await options.pick(rows)
+      : dialog.show && options.renderBoard
+        ? await pickWithKanban(dialog, rows, install, width, options.renderBoard)
+        : await pickWithSelect(dialog, rows, install)
     if (!picked) return
     const text = await readFile(store.file("briefs", `${picked}.md`), "utf8").catch(() => undefined)
     const row = rows.find((item) => item.task === picked)
