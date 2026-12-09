@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
+import { loadSessionBrief, resolveTaskBrief, sessionBriefPath } from "./sessions.ts"
 import { findHome, fromHome, openStore, resolveStateDir, type Store } from "./state.ts"
 import { factsFor, listTasks, titleFromBrief, type Findings, type TaskStatus } from "./tasks.ts"
 import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
@@ -40,6 +41,8 @@ export type TaskRow = {
   base: string
   // Last routed agent id from the task record (built-in or user-defined).
   agent?: string
+  // Chief session brief id when the task is bound via brief_session.
+  briefSession?: string
   load?: "light" | "heavy"
   complexity?: "low" | "normal" | "high"
   stakes?: "low" | "high"
@@ -138,6 +141,7 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       ahead,
       base,
       agent: file?.agent,
+      briefSession: file?.briefSession,
       load: file?.size?.load,
       complexity: file?.complexity?.level,
       stakes: file?.stakes,
@@ -146,6 +150,12 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
     })
   }
   return rows
+}
+
+// Optional board filter: only tasks bound to this chief session brief.
+export function filterRowsBySession(rows: readonly TaskRow[], sessionID: string | undefined) {
+  if (!sessionID) return [...rows]
+  return rows.filter((row) => row.briefSession === sessionID)
 }
 
 export function boardLabel(row: Pick<TaskRow, "task" | "title" | "status">) {
@@ -293,6 +303,35 @@ export function briefScreen(task: string, text: string | undefined) {
   return `${head}\n\n${body}`
 }
 
+// Enter on a card: task slice (AC + Done when) plus a one-line link to the session brief title.
+export function taskSliceScreen(input: {
+  task: string
+  text: string | undefined
+  source?: "session" | "legacy"
+  sessionTitle?: string
+  sessionPath?: string
+  ac?: string
+}) {
+  const missing = briefGaps(input.text)
+  const head = missing.length
+    ? missing.map((heading) => `Missing: ${heading}`).join("\n")
+    : "Goal, Scope and Done when are present."
+  const link =
+    input.source === "session" && input.sessionTitle
+      ? `Session brief: ${input.sessionTitle}${input.sessionPath ? ` (${input.sessionPath})` : ""}`
+      : input.source === "legacy"
+        ? "Legacy per-task brief (no session binding)."
+        : undefined
+  const body = input.text?.trim() ? input.text.trimEnd() : "(no brief)"
+  const ac = input.ac ? `\nAC: ${input.ac}` : ""
+  return [head, link, "", body + ac].filter((line) => line !== undefined).join("\n")
+}
+
+export function sessionBriefScreen(title: string, text: string | undefined) {
+  const body = text?.trim() ? text.trimEnd() : "(no session brief)"
+  return `Session brief: ${title}\n\n${body}`
+}
+
 async function pickWithSelect(dialog: BoardDialog, rows: TaskRow[], install: () => Promise<void>) {
   return dialog.select({
     title: "Tasks",
@@ -353,11 +392,15 @@ async function pickWithKanban(
 export type PresentBoardOptions = {
   width?: number
   renderBoard?: BoardRenderFactory
+  // When set, only show tasks bound to this chief session brief.
+  sessionFilter?: string
   // Stub-host tests inject a pick without hosting OpenTUI/Solid.
   pick?: (rows: TaskRow[]) => Promise<string | undefined>
+  // After the task slice, optionally show the full session brief checklist (read-only).
+  showSessionBrief?: boolean
 }
 
-// First screen: the kanban board (or a select fallback). Second: the brief for the chosen task.
+// First screen: the kanban board (or a select fallback). Second: the task slice (and optional session brief).
 export async function presentBoard(
   dialog: BoardDialog,
   store: Store,
@@ -366,9 +409,13 @@ export async function presentBoard(
 ) {
   const width = options.width ?? 116
   for (;;) {
-    const rows = await taskRows(store)
+    const all = await taskRows(store)
+    const rows = filterRowsBySession(all, options.sessionFilter)
     if (rows.length === 0) {
-      await dialog.alert({ title: "Chief of staff", message: `No tasks in ${store.stateDir}/tasks.` })
+      const hint = options.sessionFilter
+        ? `No tasks for session ${options.sessionFilter} in ${store.stateDir}/tasks.`
+        : `No tasks in ${store.stateDir}/tasks.`
+      await dialog.alert({ title: "Chief of staff", message: hint })
       return
     }
     const picked = options.pick
@@ -377,10 +424,28 @@ export async function presentBoard(
         ? await pickWithKanban(dialog, rows, install, width, options.renderBoard)
         : await pickWithSelect(dialog, rows, install)
     if (!picked) return
-    const text = await readFile(store.file("briefs", `${picked}.md`), "utf8").catch(() => undefined)
     const row = rows.find((item) => item.task === picked)
+    const resolved = await resolveTaskBrief(store, picked, row?.briefSession)
+    const sessionBrief = row?.briefSession ? await loadSessionBrief(store, row.briefSession) : undefined
     const heading = row?.title && row.title !== picked ? `${picked} — ${row.title}` : picked
-    await dialog.alert({ title: heading, message: briefScreen(picked, text) })
+    await dialog.alert({
+      title: heading,
+      message: taskSliceScreen({
+        task: picked,
+        text: resolved?.text,
+        source: resolved?.source,
+        sessionTitle: sessionBrief?.title,
+        sessionPath: resolved?.source === "session" ? resolved.path : undefined,
+        ac: resolved?.entry?.ac,
+      }),
+    })
+    if (options.showSessionBrief !== false && sessionBrief) {
+      const raw = await readFile(sessionBriefPath(store, sessionBrief.session), "utf8").catch(() => undefined)
+      await dialog.alert({
+        title: sessionBrief.title,
+        message: sessionBriefScreen(sessionBrief.title, raw),
+      })
+    }
   }
 }
 

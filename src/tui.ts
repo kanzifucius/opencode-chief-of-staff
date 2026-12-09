@@ -128,7 +128,7 @@ const plugin: Plugin.Definition = {
         {
           id: "chief.board",
           title: "Chief of staff tasks",
-          description: "Kanban board, then the brief. Reads the working-state folder only.",
+          description: "Kanban board (optional this-session filter), then the task slice. Reads the working-state folder only.",
           bind: TASK_PANEL_KEY,
           palette: true,
           group: "Chief of staff",
@@ -148,11 +148,32 @@ const plugin: Plugin.Definition = {
               }
               const stateDir = await resolveStateDir(found.home, cfg)
               const store = openStore(found.home, stateDir)
-              const rows = await taskRows(store)
-              const strip = await remindIfNeeded(ctx, rows, seenDecisions)
-              if (rows.length) ctx.ui.toast.show({ title: "Chief of staff", message: strip, variant: needsDecision(rows) ? "warning" : "info", duration: 4000 })
+              const activeSession =
+                ctx.ui.tabs?.list?.()?.find((tab) => tab.active)?.sessionID ??
+                ctx.ui.panel?.current?.()?.sessionID
+              const allRows = await taskRows(store)
+              const rows = activeSession
+                ? allRows.filter((row) => !row.briefSession || row.briefSession === activeSession)
+                : allRows
+              // Prefer filtering to this chief session when the TUI knows it and any bound tasks exist.
+              const sessionFilter =
+                activeSession && allRows.some((row) => row.briefSession === activeSession)
+                  ? activeSession
+                  : undefined
+              const strip = await remindIfNeeded(ctx, sessionFilter ? rows : allRows, seenDecisions)
+              if ((sessionFilter ? rows : allRows).length)
+                ctx.ui.toast.show({
+                  title: "Chief of staff",
+                  message: sessionFilter ? `${strip} · session filter on` : strip,
+                  variant: needsDecision(sessionFilter ? rows : allRows) ? "warning" : "info",
+                  duration: 4000,
+                })
               const renderBoard = await boardRender()
-              await presentBoard(ctx.ui.dialog as BoardDialog, store, install, { renderBoard })
+              await presentBoard(ctx.ui.dialog as BoardDialog, store, install, {
+                renderBoard,
+                sessionFilter,
+                showSessionBrief: true,
+              })
             })()
           },
         },

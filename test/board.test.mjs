@@ -12,6 +12,7 @@ import {
   columnHeading,
   columnWindowCount,
   dialogSizeFor,
+  filterRowsBySession,
   groupColumns,
   initialCursor,
   installFromPrompt,
@@ -22,6 +23,7 @@ import {
   selectedRow,
   statusStrip,
   taskRows,
+  taskSliceScreen,
   visibleColumns,
 } from "../src/board.ts"
 import { openStore } from "../src/state.ts"
@@ -69,6 +71,27 @@ test("a missing Goal, Scope or Done when line is named on the brief screen", () 
   assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: npm test\n"), /are present/)
   assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: true\n"), /runnable check/)
   assert.match(briefScreen("T-1", undefined), /Missing: Goal[\s\S]*\(no brief\)/)
+})
+
+test("taskSliceScreen links the session brief title and filterRowsBySession filters", () => {
+  const slice = taskSliceScreen({
+    task: "t-1",
+    text: "Goal: g\nScope: s\nDone when: `npm test`\n",
+    source: "session",
+    sessionTitle: "Invoice sprint",
+    sessionPath: ".chief/sessions/ses_1.md",
+    ac: "WHEN x, SHALL y.",
+  })
+  assert.match(slice, /Session brief: Invoice sprint/)
+  assert.match(slice, /AC: WHEN x, SHALL y\./)
+  assert.match(slice, /are present/)
+  const rows = [
+    { task: "a", title: "A", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main", briefSession: "ses_1" },
+    { task: "b", title: "B", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main", briefSession: "ses_2" },
+    { task: "c", title: "C", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main" },
+  ]
+  assert.deepEqual(filterRowsBySession(rows, "ses_1").map((row) => row.task), ["a"])
+  assert.deepEqual(filterRowsBySession(rows, undefined).map((row) => row.task), ["a", "b", "c"])
 })
 
 test("the task list shows status, worktree, branch and ahead, and does not write", async () => {
