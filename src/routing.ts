@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { briefGaps } from "./board.ts"
 import { DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
+import { budgetBlocks } from "./cost.ts"
 import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
@@ -241,6 +242,14 @@ export function makeRouter(
         )
       if (repair && recorded?.findings === "not-reproduced")
         throw reject(`Findings for ${task} were not reproduced. Do not escalate or repair from them. Call task_findings with none if the review path is clear.`)
+      // Soft per-task budget: expensive labels only, after label correction, unless budget-ok is present.
+      const overBudget = budgetBlocks({
+        label,
+        description: input.description,
+        spend: recorded?.spend,
+        budgetUsd: cfg.taskBudgetUsd,
+      })
+      if (overBudget) throw reject(overBudget)
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
         if (kind === "review" && followUp) throw reject("A review starts a fresh session. Send [review] without a sessionID.")

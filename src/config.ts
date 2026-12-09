@@ -69,6 +69,9 @@ export const DEFAULTS = {
     review: [] as string[],
   } as Record<string, string[]>,
   maxStrongPerSession: 3,
+  // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
+  // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
+  taskBudgetUsd: 0,
 
   // Context load. Heavy (more tokens than this): the chief sends a scout, which replies instead of writing a file.
   lightMaxTokens: 30_000,

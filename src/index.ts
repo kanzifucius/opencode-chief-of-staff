@@ -5,6 +5,7 @@ import { agentSpecs } from "./agents.ts"
 import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
 import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, resolveConfig, stateDirOf } from "./config.ts"
+import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { openTool } from "./open.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
@@ -313,6 +314,14 @@ export default Plugin.define({
           const finishingReview = job.label === "review" && !mismatch
           const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
           const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()
+          // Host session cost (Session.Info.cost / tokens). Skip quietly when the host does not expose it.
+          const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
+          const sessionSpend = sessionSpendFrom(info)
+          const spend = sessionSpend
+            ? upsertSessionSpend(task?.spend, event.sessionID, sessionSpend)
+            : undefined
+          if (activity && job.call && activity.has(job.call) && spend)
+            activity.get(job.call)!.push(`Spend for ${job.task}: ${formatSpend(spend)}.`)
           await upsertTask(store, job.task, {
             status: statusAfterRun(task, claimed, job.label, finishingReview),
             session: event.sessionID,
@@ -320,6 +329,7 @@ export default Plugin.define({
             ...(finishingReview
               ? { review: "finished" as const, findings: "pending" as const }
               : {}),
+            ...(spend ? { spend } : {}),
           })
         }
       })

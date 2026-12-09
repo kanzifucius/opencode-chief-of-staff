@@ -20,7 +20,8 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Worktrees | `worktrees` | `task_worktree` gives a task its own worktree of a sub-repo. Each `[impl/*]` and `[review]` child is moved into it before its first model request, so the sub-repo's `AGENTS.md` and skills are loaded. |
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
 | Push | `push` | `"deny"` (default) refuses `git push`; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. |
-| Task files | `tasks` | Writes `<stateDir>/tasks/<id>.md` when a worktree, session or status changes. |
+| Task files | `tasks` | Writes `<stateDir>/tasks/<id>.md` when a worktree, session or status changes. On child idle, upserts cumulative host session cost/tokens onto the task when the host exposes them. |
+| Soft budget | `taskBudgetUsd` | Optional. When greater than 0, further `[impl/high]` / `[escalate]` are refused once the task's cumulative cost exceeds the limit, unless the description includes `budget-ok`. |
 | Status | `status` | `task_status` refreshes each task from git (and its report) and prints a board. Groups by area when area files exist. Closed tasks are absent once `task_close` has deleted their files. |
 | Verify | always on | `task_verify` runs the brief's `Done when:` commands in the task worktree and records `pass` / `fail` on the task. High or high-stakes tasks need a pass before `task_close` (unless `force`). |
 | Close | always on | `task_close` / `/chief-close` apply the gates, remove the worktree when safe, then delete the brief, report, task record and worktree state. By default they also fold Done when and a short outcome into one wiki line (`wikiPath/closed-tasks.md`); set `closeWikiLine: false` to skip that line. No archive. Refuses dirty or unmerged worktrees, unfinished high review, pending findings, and (for high / high-stakes) a missing verify pass. A reopen needs a new task id. |
@@ -223,7 +224,8 @@ A sub-agent started from the home repo runs in the home repo, so it does not see
 - When a task has a worktree, each new `[impl/*]` and `[review]` child is moved into it by the plugin, before the child's first model request. The child does not have to do anything.
 - A delegation is rejected if the task's size or complexity record lists files under the sub-repo root and the task has no worktree. A task with no records is treated the same way. A task whose files are all in the home repo stays there.
 - A child that is bound to a worktree and is somewhere else can call only `opencode_session_move`. Every other tool is refused until it is in its worktree.
-- When a child finishes, a mismatch is this run's directory differing from the worktree stored on the task. The activity line names the worktree the child was bound to (`Bound T-12 to repos/app.wt/T-12`) and warns only on that mismatch. A high task is not done until its review has finished; that is recorded on the task.
+- When a child finishes, a mismatch is this run's directory differing from the worktree stored on the task. The activity line names the worktree the child was bound to (`Bound T-12 to repos/app.wt/T-12`) and warns only on that mismatch. A high task is not done until its review has finished; that is recorded on the task. When the host exposes session cost, cumulative tokens and USD are upserted onto the task (`cost`, `tokens`, `spend`); there is no routing log.
+
 - `[gather]` children are not moved. They read across repos and reply to the chief. They do not write a findings file.
 - In the home repo, the built-in `opencode_worktree_create` tool is refused: from there it makes a worktree of the home repo, not of a sub-repo.
 
@@ -240,6 +242,7 @@ Defaults are in `src/config.ts`.
 | `areaRoot` | `"areas"` | Directory of area files relative to the home repo. Each file is YAML front matter plus prose. |
 | `tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
 | `maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |
+| `taskBudgetUsd` | `0` | Soft per-task USD budget. `0` means off. When a task's cumulative cost exceeds this, further `[impl/high]` and `[escalate]` are refused unless the description includes `budget-ok`. |
 | `lightMaxTokens` | `30000` | Above this a task is heavy. Tokens are bytes divided by four. |
 | `deepMinRepos` | `3` | Repositories from which gathering runs on the mid tier. |
 | `lowNeedsSize` | `true` | `false` lets a task rated low skip the size record. |
@@ -317,7 +320,7 @@ OpenCode loads global, then every `AGENTS.md` from the session workspace upward.
 
 Ran on OpenCode 2.4.5:
 
-- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier/agent and a finished review), custom `delegate` / `[agent/<name>]` pass-through and discovery, `task_open` (slug ids, collisions, titles), `task_status` (title column), `task_close` / `/chief-close` (gates, wiki fold, `closeWikiLine: false`, deletes, worktree safety), `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
+- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier/agent, a finished review, and cumulative cost/tokens), soft `taskBudgetUsd` with `budget-ok` override, custom `delegate` / `[agent/<name>]` pass-through and discovery, `task_open` (slug ids, collisions, titles), `task_status` (title column), `task_close` / `/chief-close` (gates, wiki fold, `closeWikiLine: false`, deletes, worktree safety), `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
 - Type-check against `@opencode/plugin` 2.4.5.
 - Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape).
 - On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.
