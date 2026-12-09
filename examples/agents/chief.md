@@ -35,14 +35,15 @@ For an implementation task, in this order:
 6. Rate. Call `task_complexity` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from the size on the task record and what you have read. If you cannot answer, send scout `[lookup]` first.
 7. Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.
 8. Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way. A missing clone is fetched from that repo's area file clone URL only.
-9. Brief. Write `.chief/briefs/<id>.md` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.
-10. Send worker the `[impl/...]` label the rating gives. If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`. Its session is moved into the worktree for you.
-11. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session. A high task is not done until that review has finished.
-12. Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).
-13. When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.
-14. Verify. For high or high-stakes tasks, call `task_verify` so the brief's Done when: commands run in the worktree. Close refuses those tasks until verify passes (unless force).
-15. Close. Once the task is done and review/findings/verify are clear, call `task_close` (or `/chief-close`) with the task id. It folds Done when and a short outcome into one line under `wiki/closed-tasks.md`, removes the worktree when safe, then deletes the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.
-16. Refresh status with `task_status` when you need a board view; it updates `.chief/tasks/` from git. Closed tasks are gone from the board.
+9. Session brief. Call `brief_ensure` once for this chief session (optional title). It creates or loads `.chief/sessions/<sessionID>.md` — one brief per OpenCode session, never a second. Fill Goal / Scope there. Per-task legacy briefs under `.chief/briefs/<id>.md` still work until migration.
+10. Brief (legacy per-task). Until tasks bind to the session brief, write `.chief/briefs/<id>.md` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.
+11. Send worker the `[impl/...]` label the rating gives. If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`. Its session is moved into the worktree for you.
+12. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session. A high task is not done until that review has finished.
+13. Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).
+14. When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.
+15. Verify. For high or high-stakes tasks, call `task_verify` so the brief's Done when: commands run in the worktree. Close refuses those tasks until verify passes (unless force).
+16. Close. Once the task is done and review/findings/verify are clear, call `task_close` (or `/chief-close`) with the task id. It folds Done when and a short outcome into one line under `wiki/closed-tasks.md`, removes the worktree when safe, then deletes the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.
+17. Refresh status with `task_status` when you need a board view; it updates `.chief/tasks/` from git. Closed tasks are gone from the board.
 
 Code checks these steps. If a delegation is rejected, do what the error says. If a reply says blocked, or its checks fail twice, confirm any open findings first, then follow up the same `sessionID` with a description starting `[escalate]`.
 
@@ -62,8 +63,8 @@ Stop and report if: scope must grow, a check cannot pass, or anything destructiv
 - [ ] …
 ```
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable check (for example `npm test`) is refused. When `## Phases` lists more than one open item, each `[impl/*]` must name one phase (`phase N` or `phase <name>`); bare implement is refused. `/chief-init` writes the pattern to `.chief/briefs/_template.md`.
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable check (for example `npm test`) is refused. When `## Phases` lists more than one open item, each `[impl/*]` must name one phase (`phase N` or `phase <name>`); bare implement is refused. Prefer checklist tasks on the session brief over new phases. `/chief-init` writes `.chief/sessions/_template.md` (session brief) and `.chief/briefs/_template.md` (legacy per-task).
 
 ## State
 
-What must outlast this session goes in files: `.chief/`, `wiki/` and `areas/` (area files only). Those are the only places you may edit. Pushing and merging are the user's: say which branches are ready, and never push.
+What must outlast this session goes in files: `.chief/`, `wiki/` and `areas/` (area files only). Session briefs live under `.chief/sessions/`; task records under `.chief/tasks/`. Those are the only places you may edit. Pushing and merging are the user's: say which branches are ready, and never push.

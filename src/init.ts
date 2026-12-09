@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { agentFile, agentSpecs } from "./agents.ts"
 import { stateDirOf, type Config } from "./config.ts"
+import { SESSION_BRIEF_TEMPLATE } from "./sessions.ts"
 import { exists, fromHome, type Store } from "./state.ts"
 
 // Asked once per /chief-init, before default_agent and AGENTS.md are written. Confirming keeps local.
@@ -69,13 +70,14 @@ Done when: the commands that must pass (for example \`npm test\`)
 An [impl] or [review] needs Goal:, Scope:, and a Done when: line that names at least one runnable check.
 When ## Phases has more than one open item, each [impl/*] must name one phase (phase N or phase <name>).
 The <id> is the stable key from task_open (readable slug, optionally work-item prefixed). Do not rename it once this file exists.
+Legacy per-task briefs under briefs/<id>.md remain valid until migration; prefer a session brief under sessions/<sessionID>.md (see sessions/_template.md).
 `
 
 function agentsPointers(wikiPath: string, stateDir: string) {
   return `## Chief of staff layout
 
 - The default agent is \`chief\` (chief of staff). It coordinates; it does not implement.
-- \`${stateDir}/\` — work in flight: briefs, reports and task files (gitignored)
+- \`${stateDir}/\` — work in flight: session briefs, tasks, legacy briefs, reports and worktrees (gitignored)
 - \`${wikiPath}/\` — long-lived notes (see \`${wikiPath}/index.md\`)
 - \`repos/\` — gitignored sub-repo clones and their task worktrees
 `
@@ -172,10 +174,19 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
     return content
   }
 
-  for (const dir of [stateDir, `${stateDir}/briefs`, `${stateDir}/reports`, `${stateDir}/tasks`, `${stateDir}/worktrees`, "repos"])
+  for (const dir of [
+    stateDir,
+    `${stateDir}/briefs`,
+    `${stateDir}/sessions`,
+    `${stateDir}/reports`,
+    `${stateDir}/tasks`,
+    `${stateDir}/worktrees`,
+    "repos",
+  ])
     await ensureDir(dir)
 
   await ensureFile(`${stateDir}/briefs/_template.md`, BRIEF_TEMPLATE)
+  await ensureFile(`${stateDir}/sessions/_template.md`, SESSION_BRIEF_TEMPLATE)
 
   if (await exists(path.join(home, wikiPath))) skipped.push(`${wikiPath}/`)
   else await ensureDir(wikiPath)
@@ -216,7 +227,7 @@ export function formatInit(result: InitResult) {
     result.created.length ? `Created: ${result.created.join(", ")}` : "Created: (nothing new)",
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
-    `Next: copy ${stateDir}/briefs/_template.md when you write a brief (it needs a Done when: line), fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.`,
+    `Next: call brief_ensure for this chief session (pattern in ${stateDir}/sessions/_template.md), or copy ${stateDir}/briefs/_template.md for a legacy per-task brief (it needs a Done when: line). Fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.`,
   ].filter(Boolean).join("\n")
 }
 
