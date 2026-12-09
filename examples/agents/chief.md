@@ -57,7 +57,7 @@ Done when: the exact commands that must pass.
 Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
 ```
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief with no line that starts with `Done when:` is refused. `/chief-init` writes the pattern to `.chief/briefs/_template.md`.
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable check (for example `npm test`) is refused. `/chief-init` writes the pattern to `.chief/briefs/_template.md`.
 
 ## State
 

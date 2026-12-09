@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { readFile } from "node:fs/promises"
+import { briefGaps } from "./board.ts"
 import { DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
@@ -250,9 +251,14 @@ export function makeRouter(
           const template = store.file("briefs", "_template.md")
           const text = await readFile(brief, "utf8").catch(() => undefined)
           if (text === undefined)
-            throw reject(`No brief for ${task}. Write ${brief} first, using ${template} as the pattern. It needs a line that starts with "Done when:" and names the commands that must pass.`)
-          if (!/^Done when:/im.test(text))
-            throw reject(`The brief ${brief} has no "Done when:" line. Add a line that starts with "Done when:" and names the commands that must pass. See ${template}.`)
+            throw reject(
+              `No brief for ${task}. Write ${brief} first, using ${template} as the pattern. It needs Goal:, Scope:, and a Done when: line that names the commands that must pass.`,
+            )
+          const gaps = briefGaps(text)
+          if (gaps.length)
+            throw reject(
+              `The brief ${brief} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line that names at least one runnable check (for example \`npm test\`). See ${template}.`,
+            )
           mine.push(`Brief: ${brief}. Read it first; it is the whole task.`)
         }
         if (cfg.worktrees) {

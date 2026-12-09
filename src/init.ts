@@ -62,7 +62,7 @@ Scope: what may change, and what must not. Note high stakes when a mistake is co
 
 Done when: the commands that must pass (for example \`npm test\`)
 
-The line above has to start with "Done when:". An [impl] or [review] delegation is refused without it.
+An [impl] or [review] needs Goal:, Scope:, and a Done when: line that names at least one runnable check.
 The <id> is the stable key from task_open (readable slug, optionally work-item prefixed). Do not rename it once this file exists.
 `
 

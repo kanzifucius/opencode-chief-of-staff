@@ -227,7 +227,7 @@ async function host(fx, options, models) {
       return sessionID
     },
     idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
-    brief: async (task, text = `# ${task}\nGoal: x\nDone when: npm test\n`) => putState(`briefs/${task}.md`, text),
+    brief: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => putState(`briefs/${task}.md`, text),
     taskFile: (task) => readFile(state("tasks", `${task}.md`), "utf8"),
   }
 }
