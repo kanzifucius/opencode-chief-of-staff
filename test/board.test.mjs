@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { askScope, briefScreen, installFromPrompt, presentBoard, taskRows } from "../src/board.ts"
+import { askScope, briefScreen, installFromPrompt, needsDecision, presentBoard, statusStrip, taskRows } from "../src/board.ts"
 import { openStore } from "../src/state.ts"
 import { resolveConfig } from "../src/config.ts"
 import plugin, { TASK_PANEL_KEY } from "../src/tui.ts"
@@ -20,6 +20,20 @@ async function homeWith(task, brief) {
   if (brief !== undefined) await writeFile(store.file("briefs", "T-1.md"), brief)
   return { home, store }
 }
+
+test("statusStrip summarises open tasks and decisions", () => {
+  assert.equal(statusStrip([]), "Chief: no open tasks")
+  assert.equal(
+    statusStrip([
+      { task: "a", title: "Auth", status: "needs-decision" },
+      { task: "b", title: "b", status: "running" },
+      { task: "c", title: "Docs", status: "done" },
+    ]),
+    "Chief: 2 open · decide 1 (Auth) · active 1",
+  )
+  assert.equal(needsDecision([{ status: "running" }]), false)
+  assert.equal(needsDecision([{ status: "needs-decision" }]), true)
+})
 
 test("a missing Goal, Scope or Done when line is named on the brief screen", () => {
   const text = briefScreen("T-1", "# T-1\nScope: billing\n")
@@ -144,12 +158,16 @@ test("ctrl+shift+b opens the task panel and init is not a second slash command",
       dialog: {},
       toast: { show() {} },
     },
+    attention: { notify: async () => ({ ok: true }) },
   })
   const board = commands.find((command) => command.id === "chief.board")
+  const status = commands.find((command) => command.id === "chief.status")
   const init = commands.find((command) => command.id === "chief.init")
   assert.equal(board.bind, TASK_PANEL_KEY)
   assert.equal(TASK_PANEL_KEY, "ctrl+shift+b")
   assert.equal(board.slash, undefined)
+  assert.equal(status.slash, undefined)
+  assert.match(status.description, /needs-decision/)
   assert.equal(init.slash, undefined)
   assert.match(init.description, /\/chief-init/)
 })
