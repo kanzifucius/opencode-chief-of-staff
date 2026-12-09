@@ -3,6 +3,7 @@ import path from "node:path"
 import type { Config } from "./config.ts"
 import { exists, git, isTaskId, type Store } from "./state.ts"
 import { loadTask, type TaskFile } from "./tasks.ts"
+import { verifyRequired } from "./verify.ts"
 import { unbind, type Worktree } from "./worktrees.ts"
 
 export type CloseInput = {
@@ -118,6 +119,10 @@ function gateClose(task: TaskFile | undefined, id: string, force: boolean) {
   if (task.findings === "pending")
     throw new Error(
       `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
+    )
+  if (!force && verifyRequired(task) && task.verify !== "pass")
+    throw new Error(
+      `${id} is high or high-stakes and Done when: has not passed. Call task_verify ${id} (it must pass), then call task_close. Close does not delete on an unverified Done when.`,
     )
 }
 

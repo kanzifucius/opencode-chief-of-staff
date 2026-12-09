@@ -19,7 +19,7 @@ const { resolveStateDir } = await import("../src/state.ts")
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
-const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false }
+const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false, continuation: false }
 const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
@@ -65,6 +65,8 @@ async function gitFixture() {
     git(dir, "init", "-q", "-b", "main")
     git(dir, "config", "user.email", "test@example.com")
     git(dir, "config", "user.name", "Test")
+    // Stub fixtures never sign; a host commit.gpgsign would hang every gitFixture on ssh-keygen.
+    git(dir, "config", "commit.gpgsign", "false")
     git(dir, "add", "-A")
     git(dir, "commit", "-q", "-m", "initial")
   }
@@ -149,9 +151,13 @@ async function boot(directory, options, world) {
         if (world.moveFails) throw new Error("move refused")
         world.sessions[sessionID] = to
       },
-      get: async ({ sessionID }) => ({
-        location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
-      }),
+      get: async ({ sessionID }) => {
+        const cost = world.sessionCosts?.[sessionID]
+        return {
+          location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
+          ...(cost ? { cost: cost.cost, tokens: cost.tokens } : {}),
+        }
+      },
       ...(world.omitSessionUpdate
         ? {}
         : {
@@ -160,8 +166,8 @@ async function boot(directory, options, world) {
               world.updates.push(input)
             },
           }),
-      synthetic: async ({ sessionID, text }) => {
-        messages.push({ sessionID, text })
+      synthetic: async ({ sessionID, text, resume }) => {
+        messages.push({ sessionID, text, resume })
       },
       form: {
         create: async (input) => {
@@ -191,6 +197,8 @@ async function host(fx, options, models) {
   const world = {
     models,
     sessions: {},
+    // Optional mock host session spend: { [sessionID]: { cost, tokens } }.
+    sessionCosts: options?.sessionCosts ?? {},
     moveFails: false,
     stickToHome: false,
     asks: [],
@@ -206,7 +214,7 @@ async function host(fx, options, models) {
     lastForm: undefined,
     listedAgents: options?.listedAgents,
   }
-  const { listedAgents: _listedAgents, ...pluginOptions } = options ?? {}
+  const { listedAgents: _listedAgents, sessionCosts: _sessionCosts, ...pluginOptions } = options ?? {}
   const stateDir = await resolveStateDir(fx.home, { stateDir: pluginOptions.stateDir ?? "" })
   const at = await boot(fx.home, pluginOptions, world)
   const call = (name) => async (input) => {
@@ -228,6 +236,8 @@ async function host(fx, options, models) {
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
     size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
+    verify: call("task_verify"),
+    map: call("repo_map"),
     worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"), close: call("task_close"),
     status: call("task_status"), index: call("repo_index"),
     boot: (directory) => boot(directory, options, world),
@@ -247,7 +257,7 @@ async function host(fx, options, models) {
       return sessionID
     },
     idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
-    brief: async (task, text = `# ${task}\nGoal: x\nDone when: npm test\n`) => putState(`briefs/${task}.md`, text),
+    brief: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => putState(`briefs/${task}.md`, text),
     taskFile: (task) => readFile(state("tasks", `${task}.md`), "utf8"),
   }
 }

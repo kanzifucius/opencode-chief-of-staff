@@ -26,9 +26,10 @@ function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n
     if (repo.clone) lines.push(`    clone: ${repo.clone}`)
     if (repo.branch) lines.push(`    branch: ${repo.branch}`)
     if (repo.notes) lines.push(`    notes: ${repo.notes}`)
-    if (repo.branchTemplate) {
+    if (repo.branchTemplate || repo.install) {
       lines.push("    settings:")
-      lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+      if (repo.branchTemplate) lines.push(`      branchTemplate: ${repo.branchTemplate}`)
+      if (repo.install) lines.push(`      install: ${repo.install}`)
     }
   }
   lines.push("---", "", `# ${title}`, "", prose)
@@ -84,23 +85,25 @@ test("delegate and discovery add per-id allows and chief table rows", async () =
 
 test("each part can be switched off", async () => {
   const h = await routingHost({ sizing: false, complexity: false })
-  assert.deepEqual(Object.keys(h.tools), ["task_open", "task_stakes", "task_findings", "task_close"])
+  assert.deepEqual(Object.keys(h.tools), ["task_open", "task_stakes", "task_findings", "task_verify", "repo_map", "task_close"])
   assert.equal((await h.delegate("worker", "[impl/normal] fix the rounding")).model, `${PROVIDER}/tier-mid`)
   assert.equal((await h.delegate("scout", "[gather] anything")).prompt, "P")
   const sized = await routingHost({ complexity: false })
-  assert.deepEqual(Object.keys(sized.tools), ["task_open", "task_size", "task_stakes", "task_findings", "task_close"])
+  assert.deepEqual(Object.keys(sized.tools), ["task_open", "task_size", "task_stakes", "task_findings", "task_verify", "repo_map", "task_close"])
   assert.match(await sized.size({ task: "T-1", paths: sized.small }), /No gathering\. Next: send the worker\./)
   assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, "[impl/high] T-1 x")
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
-  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
+  assert.deepEqual(Object.keys((await fullHost()).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "repo_map", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
   assert.deepEqual(Object.keys((await fullHost()).commands), ["chief-init", "chief-close"])
-  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_worktree", "task_worktree_remove", "task_close"])
+  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "repo_map", "task_worktree", "task_worktree_remove", "task_close"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), [])
   assert.match((await fullHost()).agents.chief.system, /repo_index|area file/)
   assert.match((await fullHost()).agents.chief.system, /task_close/)
   assert.match((await fullHost()).agents.chief.system, /task_open/)
+  assert.match((await fullHost()).agents.chief.system, /\[map\]/)
   assert.match((await fullHost()).agents.scout.system, /area file|repo_index/)
+  assert.match((await fullHost()).agents.scout.system, /\[map\]/)
   assert.doesNotMatch((await fullHost({ areas: false })).agents.chief.system, /repo_index|area file/)
 })
 
@@ -180,7 +183,9 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\. Write .*\.chief\/briefs\/T-1\.md first, using .*_template\.md/)
   await h.brief("T-1", "# T-1\nGoal: x\n")
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /has no "Done when:" line/)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Scope; Done when\)/)
+  await h.brief("T-1", "# T-1\nGoal: x\nScope: x\nDone when: true\n")
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /runnable check/)
   await h.brief("T-1")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No worktree recorded for T-1, which touches app, contract under .*repos\. Call task_worktree/)
   await assert.rejects(h.delegate("reviewer", "[review] T-1"), /No worktree recorded for T-1/)
@@ -1009,6 +1014,8 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   assert.match(afterReview, /status: done/)
   await assert.rejects(high.close({ task: "T-2" }), /Findings for T-2 are still pending/)
   await high.findings({ task: "T-2", findings: "none" })
+  await high.brief("T-2", "# T-2\nGoal: x\nScope: x\nDone when: `node -e \"process.exit(0)\"`\n")
+  assert.match(await high.verify({ task: "T-2" }), /^Verify: pass/)
   await high.removeWorktree({ task: "T-2" })
   assert.match(await high.close({ task: "T-2", outcome: "Approved" }), /Closed T-2/)
 })

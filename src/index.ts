@@ -1,11 +1,15 @@
 import { Plugin } from "@opencode/plugin"
-import { readFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
 import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
 import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, resolveConfig, stateDirOf } from "./config.ts"
+import { applyContextHandoff } from "./context.ts"
+import { decideContinuation, exhaustReport } from "./continuation.ts"
+import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
+import { mapTool } from "./maps.ts"
 import { openTool } from "./open.ts"
 import { makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
@@ -13,6 +17,7 @@ import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./
 import { statusTool } from "./status.ts"
 import { loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
 import { applyWorktreeLock, installHighStakesHook } from "./lockdown.ts"
+import { verifyTool } from "./verify.ts"
 import { worktreeRemoveTool, worktreeTool, type Worktree } from "./worktrees.ts"
 
 // `git push`, allowing for git's own options before the subcommand (git -C dir push), but not `git stash push`.
@@ -56,6 +61,8 @@ export default Plugin.define({
     const store = home ? openStore(home, stateDir) : undefined
     const pending = new Map<string, Job>()
     const jobs = new Map<string, Job | undefined>()
+    // Idle steers already injected for a bound session (continuation enforcer).
+    const continuationSteers = new Map<string, number>()
     const activity = cfg.narrate ? new Map<string, string[]>() : undefined
     let modelNotes: string[] = []
     let areaIssues: Awaited<ReturnType<typeof loadAreas>>["issues"] = []
@@ -209,6 +216,8 @@ export default Plugin.define({
         if (cfg.complexity) add(complexityTool(cfg, store))
         add(stakesTool(cfg, store))
         add(findingsTool(cfg, store))
+        add(verifyTool(cfg, store))
+        add(mapTool(cfg, store))
         if (cfg.worktrees) {
           add(worktreeTool(cfg, store))
           add(worktreeRemoveTool(cfg, store))
@@ -312,6 +321,7 @@ export default Plugin.define({
       })
 
     // When a child finishes, record where it actually ran and whether it left its report.
+    // When continuation is on, steer a still-open bound task (or mark needs-decision after the retry cap).
     if (store)
       await ctx.session.hook("experimental.idle", async (event) => {
         const job = await jobOf(event.sessionID)
@@ -331,25 +341,107 @@ export default Plugin.define({
             `${job.task} (${job.label}) finished.${warn}${job.report ? (report ? " Report written." : " No report file.") : ""}`,
           )
         }
+        let status = task?.status
         if (!homeWatching) {
           const finishingReview = job.label === "review" && !mismatch
           const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
           const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()
+          status = statusAfterRun(task, claimed, job.label, finishingReview)
+          // Host session cost (Session.Info.cost / tokens). Skip quietly when the host does not expose it.
+          const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
+          const sessionSpend = sessionSpendFrom(info)
+          const spend = sessionSpend
+            ? upsertSessionSpend(task?.spend, event.sessionID, sessionSpend)
+            : undefined
+          if (activity && job.call && activity.has(job.call) && spend)
+            activity.get(job.call)!.push(`Spend for ${job.task}: ${formatSpend(spend)}.`)
           await upsertTask(store, job.task, {
-            status: statusAfterRun(task, claimed, job.label, finishingReview),
+            status,
             session: event.sessionID,
             ...(stored ? { worktree: stored } : {}),
             ...(finishingReview
               ? { review: "finished" as const, findings: "pending" as const }
               : {}),
+            ...(spend ? { spend } : {}),
           })
         }
+
+        const decision = decideContinuation({
+          enabled: cfg.continuation,
+          homeWatching,
+          status,
+          label: job.label,
+          task: job.task,
+          steersSoFar: continuationSteers.get(event.sessionID) ?? 0,
+          maxRetries: cfg.continuationRetries,
+          background: event.background,
+          sessionID: event.sessionID,
+        })
+        switch (decision.action) {
+          case "skip":
+            if (decision.reason === "terminal-or-waiting") continuationSteers.delete(event.sessionID)
+            break
+          case "steer":
+            continuationSteers.set(event.sessionID, decision.attempt)
+            await ctx.session.synthetic({ sessionID: event.sessionID, text: decision.text })
+            break
+          case "exhaust": {
+            continuationSteers.delete(event.sessionID)
+            const reportPath = store.file("reports", `${job.task}.md`)
+            const existing = await readFile(reportPath, "utf8").catch(() => "")
+            if (!/\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.test(existing)) {
+              await mkdir(store.file("reports"), { recursive: true })
+              await writeFile(reportPath, exhaustReport(job.task, status!, cfg.continuationRetries))
+            }
+            await upsertTask(store, job.task, {
+              status: decision.status,
+              session: event.sessionID,
+              ...(stored ? { worktree: stored } : {}),
+            })
+            await ctx.session.synthetic({
+              sessionID: event.sessionID,
+              text: decision.text,
+              resume: false,
+            })
+            break
+          }
+          default: {
+            const never: never = decision
+            throw new Error(never)
+          }
+        }
+      })
+
+    // Outgoing model requests for bound children: inject the brief excerpt, strip write tools for
+    // review/scout, and trim oversized assistant text / tool results. Changes the request only.
+    if (store)
+      await ctx.session.hook("context", async (event) => {
+        const job = await jobOf(event.sessionID)
+        const briefPath = cfg.briefs && job?.task ? store.file("briefs", `${job.task}.md`) : undefined
+        const briefText = briefPath ? await readFile(briefPath, "utf8").catch(() => undefined) : undefined
+        applyContextHandoff(event, {
+          cfg,
+          bound: Boolean(job),
+          label: job?.label,
+          briefPath,
+          briefText,
+        })
       })
   },
 })
 
 // Re-exported for the stub-host tests that drive init without a slash command.
 export { formatInit, initAt, initHome }
+export {
+  briefHeadings,
+  handoffNote,
+  isReadOnlyLabel,
+  stripWriteTools,
+  trimLines,
+  trimMessages,
+  applyContextHandoff,
+  WRITE_TOOLS,
+} from "./context.ts"
 export {
   loadAreas,
   parseAreaFile,

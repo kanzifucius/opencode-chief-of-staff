@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { ensureClone, loadAreas } from "./areas.ts"
+import { ensureClone, loadAreas, type RepoPointer } from "./areas.ts"
 import { branchName, repoRoots, type Config } from "./config.ts"
+import { installInWorktree, installLine, type InstallResult } from "./install.ts"
 import { covers, exists, git, inside, isTaskId, real, type Store } from "./state.ts"
 import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
 
@@ -99,13 +100,15 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   const root = containers[0]
   let cloned = false
   let fromPointer = false
+  let pointer: RepoPointer | undefined
   let pointerBranchTemplate = ""
   let given = path.resolve(root, input.repo)
   if (cfg.areas) {
     const ensured = await ensureClone(cfg, store, input.repo)
     cloned = ensured.cloned
-    fromPointer = ensured.pointer !== undefined && ensured.pointer !== null
-    pointerBranchTemplate = ensured.pointer?.settings?.branchTemplate?.trim() ?? ""
+    pointer = ensured.pointer ?? undefined
+    fromPointer = pointer !== undefined
+    pointerBranchTemplate = pointer?.settings?.branchTemplate?.trim() ?? ""
     given = ensured.path
   } else {
     for (const candidate of containers) {
@@ -170,7 +173,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   }
   const same = before !== undefined && before.path === at && before.branch === head
   if (!same) await store.save("worktrees", input.task, worktree)
-  return { worktree, same, cloned }
+  return { worktree, same, cloned, pointer }
 }
 
 // Removes a worktree task_worktree created; one it adopted is only forgotten.
@@ -237,6 +240,9 @@ export function worktreeTool(cfg: Config, store: Store) {
       "Give a task its own worktree of a sub-repo (created with git worktree add), or adopt one that exists, and record it. Every [impl/*] and [review] for the task then runs with its session inside that worktree, so the sub-repo's AGENTS.md and skills are loaded. Call it once per task, before delegating."
       + (cfg.areas && cfg.cloneMissing
         ? " If the clone is missing, it is cloned from the repo's recorded area pointer URL only (never from an arbitrary URL)."
+        : "")
+      + (cfg.installDeps
+        ? " When installDeps is on, runs a dependency install in the worktree (per-repo settings.install, or a lockfile default) and records pass/fail on the task."
         : ""),
     input: {
       type: "object",
@@ -252,7 +258,18 @@ export function worktreeTool(cfg: Config, store: Store) {
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
-      const { worktree, same, cloned } = await bind(cfg, store, raw as Request)
+      const { worktree, same, cloned, pointer } = await bind(cfg, store, raw as Request)
+      let install: InstallResult | undefined
+      if (cfg.installDeps) {
+        const before = cfg.tasks ? await loadTask(store, worktree.task) : undefined
+        // Retry when previous install failed or was never recorded; skip a prior pass.
+        if (before?.install !== "pass") {
+          install = await installInWorktree({
+            cwd: worktree.path,
+            command: pointer?.settings?.install,
+          })
+        }
+      }
       if (cfg.tasks) {
         await upsertTask(store, worktree.task, {
           status: "queued",
@@ -262,6 +279,13 @@ export function worktreeTool(cfg: Config, store: Store) {
           base: worktree.base,
           baseCommit: worktree.baseCommit,
           title: await titleFromBrief(store, worktree.task),
+          ...(install
+            ? {
+                install: install.status,
+                installCommand: install.command,
+                installDetail: install.detail,
+              }
+            : {}),
         })
       }
       const outside = inside(store.home, worktree.path)
@@ -269,8 +293,11 @@ export function worktreeTool(cfg: Config, store: Store) {
         : "\nThis worktree is outside the home repo: agents and skills defined only in the home repo are not found from there."
       const clonedNote = cloned ? `\nCloned ${worktree.repo} from its area pointer into ${worktree.clone}.` : ""
       const started = !same && worktree.created && worktree.base ? `\nStarted from ${worktree.base}.` : ""
+      const installNote = install
+        ? `\n${installLine(install)}${install.status === "fail" ? " [impl/*] and [review] will be refused until install passes. Fix the command, then call task_worktree again." : ""}`
+        : ""
       return {
-        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).${started}\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${outside}`,
+        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).${started}\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${installNote}${outside}`,
       }
     },
   }
