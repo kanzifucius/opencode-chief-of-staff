@@ -1,6 +1,13 @@
 import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
+import {
+  loadSessionBrief,
+  resolveTaskBrief,
+  saveSessionBrief,
+  sessionBriefPath,
+  updateSessionTask,
+} from "./sessions.ts"
 import { exists, git, isTaskId, type Store } from "./state.ts"
 import { loadTask, type TaskFile } from "./tasks.ts"
 import { verifyRequired } from "./verify.ts"
@@ -143,6 +150,14 @@ async function deleteArtefacts(store: Store, task: string) {
   return deleted
 }
 
+// Check off the checklist entry; leave the session brief on disk until brief_close.
+async function checkOffSessionTask(store: Store, briefSession: string, task: string) {
+  await updateSessionTask(store, briefSession, task, {
+    open: false,
+    status: "done",
+  })
+}
+
 // Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
 export async function closeTask(
   cfg: Pick<Config, "wikiPath" | "closeWikiLine">,
@@ -158,11 +173,12 @@ export async function closeTask(
   let wikiFile: string | undefined
   let wikiLine: string | undefined
   if (cfg.closeWikiLine !== false) {
-    const brief = await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => "")
+    const resolved = await resolveTaskBrief(store, input.task, task?.briefSession)
+    const briefText = resolved?.text ?? (await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => ""))
     const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
-    const doneWhen = doneWhenOf(brief)
+    const doneWhen = doneWhenOf(briefText)
     const outcome = outcomeOf(report, input.outcome)
-    const title = titleOf(brief, task)
+    const title = titleOf(briefText, task)
     const line = foldLine(input.task, { title, outcome, doneWhen })
     const useful = Boolean(doneWhen || outcome || title)
     if (useful) {
@@ -175,6 +191,19 @@ export async function closeTask(
     }
   } else {
     notes.push("closeWikiLine is off; skipped the wiki line")
+  }
+
+  if (task?.briefSession) {
+    try {
+      await checkOffSessionTask(store, task.briefSession, input.task)
+      notes.push(
+        `checked off ${input.task} on session brief ${task.briefSession} (session brief kept until brief_close)`,
+      )
+    } catch (error) {
+      notes.push(
+        `could not update session checklist (${error instanceof Error ? error.message : String(error)})`,
+      )
+    }
   }
 
   const deleted = await deleteArtefacts(store, input.task)
@@ -201,6 +230,7 @@ export function formatClose(result: CloseResult) {
         note.startsWith("nothing useful") ||
         note.startsWith("closeWikiLine is off"),
     ),
+    result.notes.find((note) => note.startsWith("checked off") || note.startsWith("could not update session")),
   ]
   return parts.filter(Boolean).join("\n")
 }
@@ -212,7 +242,7 @@ function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine">) {
     cfg.closeWikiLine !== false
       ? `fold Done when and a short outcome into one wiki line (under ${cfg.wikiPath}/closed-tasks.md), `
       : "skip the wiki line (closeWikiLine is off), "
-  return `Close a finished task: ${wiki}remove the worktree when safe, then delete the brief, report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged. A reopen needs a new task id.`
+  return `Close a finished task: ${wiki}remove the worktree when safe, check off the session checklist entry when brief_session is set (session brief is kept until brief_close), then delete the legacy brief (if any), report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged. A reopen needs a new task id.`
 }
 
 export function closeTool(cfg: Config, store: Store) {

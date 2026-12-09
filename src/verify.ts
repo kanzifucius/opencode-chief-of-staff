@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
-import { readFile } from "node:fs/promises"
 import { promisify } from "node:util"
 import type { Config } from "./config.ts"
+import { resolveTaskBrief } from "./sessions.ts"
 import { exists, isTaskId, type Store } from "./state.ts"
 import { loadTask, upsertTask, type TaskFile } from "./tasks.ts"
 
@@ -65,15 +65,19 @@ export async function runVerify(
   task: string,
 ): Promise<VerifyRun> {
   if (!isTaskId(task)) throw new Error(`"${task}" is not a task id.`)
-  const briefPath = store.file("briefs", `${task}.md`)
-  const brief = await readFile(briefPath, "utf8").catch(() => undefined)
-  if (brief === undefined) throw new Error(`No brief for ${task}. Write ${briefPath} first.`)
-  const commands = commandsFromDoneWhen(brief)
+  const record = await loadTask(store, task)
+  const resolved = await resolveTaskBrief(store, task, record?.briefSession)
+  if (!resolved) {
+    const briefPath = store.file("briefs", `${task}.md`)
+    throw new Error(
+      `No brief for ${task}. Fill Done when on the session checklist entry (brief_session) or write ${briefPath}.`,
+    )
+  }
+  const commands = commandsFromDoneWhen(resolved.text)
   if (commands.length === 0)
     throw new Error(
-      `The brief for ${task} has no runnable Done when: checks. Add backtick commands or a command line (for example \`npm test\`).`,
+      `The ${resolved.source === "session" ? "session task entry" : "brief"} for ${task} has no runnable Done when: checks. Add backtick commands or a command line (for example \`npm test\`).`,
     )
-  const record = await loadTask(store, task)
   const cwd = record?.worktree
   if (!cwd || !(await exists(cwd)))
     throw new Error(
@@ -115,7 +119,7 @@ export function verifyTool(cfg: Config, store: Store) {
   return {
     name: "task_verify",
     description:
-      "Run the brief's Done when: commands in the task worktree and record pass or fail on the task. High or high-stakes tasks need a pass before task_close (unless force).",
+      "Run this task's Done when: commands (session checklist entry when brief_session is set, else the legacy brief) in the task worktree and record pass or fail on the task. High or high-stakes tasks need a pass before task_close (unless force).",
     input: {
       type: "object",
       properties: {
