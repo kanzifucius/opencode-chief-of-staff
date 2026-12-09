@@ -123,58 +123,71 @@ const plugin: Plugin.Definition = {
             })
           : undefined
 
+    const openBoard = () => {
+      const here = ctx.location?.directory
+      if (!here) {
+        ctx.ui.toast.show({
+          title: "Chief of staff",
+          message: "No directory is open.",
+          variant: "warning",
+        })
+        return
+      }
+      void (async () => {
+        const cfg = resolveConfig({ ...ctx.options })
+        const found = await findHome(here, cfg)
+        if (!found.home) {
+          ctx.ui.toast.show({
+            title: "Chief of staff",
+            message: "No home repo was found from this directory.",
+            variant: "warning",
+          })
+          return
+        }
+        const stateDir = await resolveStateDir(found.home, cfg)
+        const store = openStore(found.home, stateDir)
+        const activeSession =
+          ctx.ui.tabs?.list?.()?.find((tab) => tab.active)?.sessionID ??
+          ctx.ui.panel?.current?.()?.sessionID
+        const allRows = await taskRows(store)
+        const rows = activeSession
+          ? allRows.filter((row) => !row.briefSession || row.briefSession === activeSession)
+          : allRows
+        // Prefer filtering to this chief session when the TUI knows it and any bound tasks exist.
+        const sessionFilter =
+          activeSession && allRows.some((row) => row.briefSession === activeSession)
+            ? activeSession
+            : undefined
+        const strip = await remindIfNeeded(ctx, sessionFilter ? rows : allRows, seenDecisions)
+        if ((sessionFilter ? rows : allRows).length)
+          ctx.ui.toast.show({
+            title: "Chief of staff",
+            message: sessionFilter ? `${strip} · session filter on` : strip,
+            variant: needsDecision(sessionFilter ? rows : allRows) ? "warning" : "info",
+            duration: 4000,
+          })
+        const renderBoard = await boardRender()
+        await presentBoard(ctx.ui.dialog as BoardDialog, store, install, {
+          renderBoard,
+          sessionFilter,
+          showSessionBrief: true,
+        })
+      })()
+    }
+
     ctx.keymap.layer(() => ({
       commands: [
         {
           id: "chief.board",
           title: "Chief of staff tasks",
-          description: "Kanban board (optional this-session filter), then the task slice. Reads the working-state folder only.",
+          description:
+            "Kanban board (optional this-session filter), then the task slice. Also available as /chief-board. Reads the working-state folder only.",
           bind: TASK_PANEL_KEY,
           palette: true,
+          slash: { name: "chief-board", aliases: ["chief-tasks", "board"] },
           group: "Chief of staff",
           run: () => {
-            const here = ctx.location?.directory
-            if (!here) return
-            void (async () => {
-              const cfg = resolveConfig({ ...ctx.options })
-              const found = await findHome(here, cfg)
-              if (!found.home) {
-                ctx.ui.toast.show({
-                  title: "Chief of staff",
-                  message: "No home repo was found from this directory.",
-                  variant: "warning",
-                })
-                return
-              }
-              const stateDir = await resolveStateDir(found.home, cfg)
-              const store = openStore(found.home, stateDir)
-              const activeSession =
-                ctx.ui.tabs?.list?.()?.find((tab) => tab.active)?.sessionID ??
-                ctx.ui.panel?.current?.()?.sessionID
-              const allRows = await taskRows(store)
-              const rows = activeSession
-                ? allRows.filter((row) => !row.briefSession || row.briefSession === activeSession)
-                : allRows
-              // Prefer filtering to this chief session when the TUI knows it and any bound tasks exist.
-              const sessionFilter =
-                activeSession && allRows.some((row) => row.briefSession === activeSession)
-                  ? activeSession
-                  : undefined
-              const strip = await remindIfNeeded(ctx, sessionFilter ? rows : allRows, seenDecisions)
-              if ((sessionFilter ? rows : allRows).length)
-                ctx.ui.toast.show({
-                  title: "Chief of staff",
-                  message: sessionFilter ? `${strip} · session filter on` : strip,
-                  variant: needsDecision(sessionFilter ? rows : allRows) ? "warning" : "info",
-                  duration: 4000,
-                })
-              const renderBoard = await boardRender()
-              await presentBoard(ctx.ui.dialog as BoardDialog, store, install, {
-                renderBoard,
-                sessionFilter,
-                showSessionBrief: true,
-              })
-            })()
+            openBoard()
           },
         },
         {
