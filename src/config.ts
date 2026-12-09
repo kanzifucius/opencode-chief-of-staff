@@ -4,6 +4,9 @@ import path from "node:path"
 
 export const PACKAGE = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")) as { name: string; version: string; repository: { url: string } }
 
+export const SIDEBAR_SECTIONS = ["brief", "tasks", "agents", "trees", "spend", "attention"] as const
+export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number]
+
 // Defaults. Override any of them with plugin options in opencode.jsonc.
 export const DEFAULTS = {
   // Parts. Routing by label is always on; switch the others off to use less.
@@ -136,6 +139,15 @@ export const DEFAULTS = {
   // When true, `ctx.agent.list()` adds eligible user agents (mode subagent|all, not hidden, not built-in)
   // to the pass-through allowlist and to the chief prompt table. Permissions stay per-id; never `subagent *`.
   discoverAgents: true,
+
+  // TUI: append a chief strip to home.footer.status (open / decide / spend).
+  sidebarFooterStatus: true,
+  // TUI: register sidebar.content with the session dashboard.
+  sidebar: true,
+  // When true, the sidebar checklist prefers tasks bound to the active chief session brief.
+  sidebarSessionOnly: true,
+  // Optional allowlist of sidebar blocks. Empty means all: brief, tasks, agents, trees, spend, attention.
+  sidebarSections: [] as SidebarSection[],
 }
 
 // A map entry: agent id, optional worktree move, optional tier override.
@@ -166,6 +178,7 @@ export function resolveConfig(options: Record<string, unknown> | undefined): Con
     retriesRaw === undefined || retriesRaw === null || Number.isNaN(Number(retriesRaw))
       ? DEFAULTS.continuationRetries
       : Math.max(0, Math.floor(Number(retriesRaw)))
+  const sidebarSections = parseSidebarSections(given.sidebarSections)
   return {
     ...DEFAULTS,
     ...given,
@@ -173,7 +186,14 @@ export function resolveConfig(options: Record<string, unknown> | undefined): Con
     delegate,
     allowAgents,
     continuationRetries,
+    sidebarSections,
   }
+}
+
+function parseSidebarSections(raw: unknown): SidebarSection[] {
+  if (!Array.isArray(raw)) return DEFAULTS.sidebarSections
+  const allowed = new Set<string>(SIDEBAR_SECTIONS)
+  return [...new Set(raw.map((item) => String(item).trim()).filter((item): item is SidebarSection => allowed.has(item)))]
 }
 
 // Normalise plugin options into label -> entry. Unknown tiers are dropped so the agent model wins.
