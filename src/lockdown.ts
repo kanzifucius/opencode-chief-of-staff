@@ -1,0 +1,109 @@
+import type { Rule } from "./agents.ts"
+
+export type PermissionRule = Rule
+
+export type PermissionEvaluation = {
+  sessionID: string
+  action: string
+  effect: "allow" | "ask" | "deny"
+  message?: string
+  resources?: readonly string[]
+  metadata?: Record<string, unknown>
+}
+
+// Host surface used for lockdown. Missing methods are treated as unsupported APIs.
+export type LockHost = {
+  session?: {
+    update?: (input: { sessionID: string; permissions: PermissionRule[] }) => Promise<unknown>
+  }
+  permission?: {
+    hook?: (name: "evaluate", cb: (event: PermissionEvaluation) => void | Promise<void>) => Promise<unknown>
+  }
+}
+
+const norm = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "")
+
+// Session rules after a successful worktree move. Last match wins: deny the home checkout
+// (and the sub-repo clone when it is distinct), then allow the worktree so absolute paths
+// under both still edit inside the bound tree.
+export function worktreeLockRules(input: {
+  home: string
+  worktree: string
+  clone?: string
+}): PermissionRule[] {
+  const home = norm(input.home)
+  const worktree = norm(input.worktree)
+  const rules: PermissionRule[] = []
+  if (home && home !== worktree) {
+    rules.push({ action: "edit", resource: `${home}/**`, effect: "deny" })
+    rules.push({ action: "edit", resource: home, effect: "deny" })
+  }
+  const clone = input.clone ? norm(input.clone) : undefined
+  if (clone && clone !== worktree && clone !== home) {
+    rules.push({ action: "edit", resource: `${clone}/**`, effect: "deny" })
+    rules.push({ action: "edit", resource: clone, effect: "deny" })
+  }
+  rules.push({ action: "edit", resource: `${worktree}/**`, effect: "allow" })
+  rules.push({ action: "edit", resource: worktree, effect: "allow" })
+  return rules
+}
+
+// Replace the session's permission rules so edits outside the worktree are denied.
+// Fails soft when session.update is missing or rejects.
+export async function applyWorktreeLock(
+  host: LockHost,
+  input: { sessionID: string; home: string; worktree: string; clone?: string },
+): Promise<"locked" | "missing" | "skipped"> {
+  const update = host.session?.update
+  if (typeof update !== "function") return "missing"
+  try {
+    await update({
+      sessionID: input.sessionID,
+      permissions: worktreeLockRules(input),
+    })
+    return "locked"
+  } catch (error) {
+    console.warn(
+      `opencode-chief-of-staff: could not lock session permissions to the worktree (${error instanceof Error ? error.message : String(error)}).`,
+    )
+    return "skipped"
+  }
+}
+
+// Escalate high-stakes shell and edit from allow to ask. Configured deny stays final (hook not invoked).
+export function escalateHighStakes(event: PermissionEvaluation, high: boolean) {
+  if (!high) return
+  if (event.action !== "edit" && event.action !== "shell") return
+  if (event.effect !== "allow") return
+  event.effect = "ask"
+  event.message =
+    event.action === "shell"
+      ? "High-stakes task: approve this shell command before it runs."
+      : "High-stakes task: approve this edit before it runs."
+}
+
+// Register permission.hook("evaluate") when the host supports it. Fails soft otherwise.
+export async function installHighStakesHook(
+  host: LockHost,
+  isHigh: (sessionID: string) => boolean | Promise<boolean>,
+): Promise<"installed" | "missing" | "skipped"> {
+  const hook = host.permission?.hook
+  if (typeof hook !== "function") return "missing"
+  try {
+    await hook("evaluate", async (event) => {
+      try {
+        escalateHighStakes(event, await isHigh(event.sessionID))
+      } catch (error) {
+        console.warn(
+          `opencode-chief-of-staff: high-stakes permission check failed (${error instanceof Error ? error.message : String(error)}).`,
+        )
+      }
+    })
+    return "installed"
+  } catch (error) {
+    console.warn(
+      `opencode-chief-of-staff: could not install the high-stakes permission hook (${error instanceof Error ? error.message : String(error)}).`,
+    )
+    return "skipped"
+  }
+}

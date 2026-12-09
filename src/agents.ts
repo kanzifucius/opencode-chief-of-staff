@@ -61,6 +61,9 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Area files use YAML front matter (\`repos:\` list) plus free prose. Do not read every repo's docs.`)
   if (cfg.sizing) {
     steps.push("Size. If you can name every file the task needs, call `task_size` yourself with the task id and the file paths (files, not directories). If you cannot, send scout `[size] <id>` and then call `task_size` yourself from the paths in its reply. The scout does not record the size.")
+    steps.push(
+      `Map (optional). For an unfamiliar sub-repo before a wide gather, send scout \`[map] <repo>\`. It surveys layout and entry points and calls \`repo_map\` to write \`${cfg.wikiPath}/maps/<repo>.md\` (at most ${cfg.mapMaxLines} lines, no code dumps). Gather does not require a map; when one exists the gather prompt points the scout at it as navigation only, not evidence.`,
+    )
     steps.push("Gather, only if the size result requires it. Send scout the label it names. It replies with the paths it read, what it found, and what it ruled out. It does not write a file, and it does not choose the repo, the size, or the next step.")
   }
   if (cfg.complexity)
@@ -71,7 +74,10 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   if (cfg.worktrees)
     steps.push(
       "Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way."
-        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area file clone URL only." : ""),
+        + (cfg.areas && cfg.cloneMissing ? " A missing clone is fetched from that repo's area file clone URL only." : "")
+        + (cfg.installDeps
+          ? " With `installDeps` on, the plugin then installs dependencies in that worktree (per-repo `settings.install`, or a lockfile default) and records pass/fail on the task; a failed install refuses `[impl/*]` and `[review]` until you fix it and call `task_worktree` again."
+          : ""),
     )
   if (cfg.briefs)
     steps.push(`Brief. Write \`${state}/briefs/<id>.md\` in the format below. You choose the repo, the size and the next step. The worker and the reviewer see nothing of this conversation: the brief is the whole task.`)
@@ -111,7 +117,7 @@ Start each delegation's \`description\` with one label, then the task id: \`[imp
 
 | Label | Agent |
 | --- | --- |
-| \`[lookup]\`, \`[size]\`, \`[gather]\`, \`[gather/deep]\` | scout |
+| \`[lookup]\`, \`[size]\`, \`[map]\`, \`[gather]\`, \`[gather/deep]\` | scout |
 | \`[impl/low]\`, \`[impl/normal]\`, \`[impl/high]\` | worker |
 | \`[review]\` | reviewer |
 | \`[escalate]\` | follow-up to an existing worker or scout session |
@@ -177,16 +183,18 @@ function reviewerPrompt(cfg: Config) {
 }
 
 function scoutPrompt(cfg: Config) {
+  const wiki = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
   const orient = cfg.areas
     ? `Before you search, read the task's area file (use \`repo_index\` or open \`${cfg.areaRoot}/<area>.md\` — YAML front matter lists repos; prose is below), then read each relevant sub-repo's AGENTS.md as a file. Do not load every area.`
     : `Read a sub-repo's AGENTS.md as a file before you search in it.`
-  return `You find and read, and you reply to the chief. You never change code. You do not write a findings file. You do not choose the repo, the size, or the next step.
+  return `You find and read, and you reply to the chief. You never change product code. You do not write a findings file. You do not choose the repo, the size, or the next step. You may call \`repo_map\` only for a compact wiki map under \`${wiki}/maps/\`.
 
 Reply with the paths you read, what you found, and what you ruled out.
 
 - \`[lookup]\`: that reply, in at most 10 lines.
 - \`[size]\`: search (glob, grep) for the candidate files: every file the task might change or must be checked against, and the docs that define what it must do. Do not rule candidates out and do not read whole files. Do not call \`task_size\`. The chief records the size.
-- \`[gather]\` and \`[gather/deep]\`: read the paths the chief names. Same reply: paths read, what you found, and what you ruled out. Do not write a file.
+- \`[map]\`: survey one sub-repo's layout and entry points. Produce a compact map (no code dumps), then call \`repo_map\` with that markdown (at most ${cfg.mapMaxLines} lines). Do not choose the next step.
+- \`[gather]\` and \`[gather/deep]\`: if the prompt names a navigation map, read it first for orientation only (not evidence), then read the paths the chief names. Same reply: paths read, what you found, and what you ruled out. Do not write a file.
 
 ${orient}`
 }
@@ -215,7 +223,7 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
     },
     {
       id: "scout",
-      description: "Finds and reads, then replies to the chief. Does not write files or choose the repo, the size, or the next step.",
+      description: "Finds and reads, then replies to the chief. Does not change product code or choose the repo, the size, or the next step. May call repo_map for a compact wiki map.",
       mode: "subagent",
       permissions: [deny("edit", "*"), ...noPush(cfg)],
       prompt: scoutPrompt(cfg),

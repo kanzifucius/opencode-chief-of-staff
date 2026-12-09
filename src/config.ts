@@ -33,6 +33,9 @@ export const DEFAULTS = {
   // Shows what the plugin is doing on the tool the agent called: a live title while it runs,
   // and the routing, move and finish lines on the subagent result.
   narrate: true,
+  // After task_worktree succeeds, run a dependency install in the worktree before the first [impl/*].
+  // Off by default: installs need network and can be long. Prefer per-repo settings.install; else lockfile detection.
+  installDeps: false,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -74,6 +77,9 @@ export const DEFAULTS = {
     review: [] as string[],
   } as Record<string, string[]>,
   maxStrongPerSession: 3,
+  // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
+  // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
+  taskBudgetUsd: 0,
 
   // Context load. Heavy (more tokens than this): the chief sends a scout, which replies instead of writing a file.
   lightMaxTokens: 30_000,
@@ -109,7 +115,10 @@ export const DEFAULTS = {
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
   // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
   closeWikiLine: true,
-  // The reply cap written into each child's prompt.
+  // Hard line budget for wiki/maps/<repo>.md written by repo_map after scout "[map] <repo>".
+  mapMaxLines: 300,
+  // The reply cap written into each child's prompt, and the line budget the context hook
+  // uses when trimming prior assistant text on a bound child's outgoing request.
   replyLines: 10,
   // Per-command timeout for task_verify (Done when: checks in the worktree).
   verifyTimeoutMs: 120_000,
