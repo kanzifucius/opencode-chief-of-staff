@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { briefGaps } from "./board.ts"
 import { DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
+import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
 import { loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
@@ -213,6 +214,7 @@ export function makeRouter(
       const notes: string[] = []
       let track: { ref: string; job: Job } | undefined
       let raised = ""
+      let phaseRecord: string | undefined
 
       if (cfg.sizing && kind === "size")
         notes.push(`Task id: ${task}. Reply with the paths you read, what you found, and what you ruled out. Do not choose the repo, the size, or the next step.`)
@@ -260,6 +262,33 @@ export function makeRouter(
               `The brief ${brief} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line that names at least one runnable check (for example \`npm test\`). See ${template}.`,
             )
           mine.push(`Brief: ${brief}. Read it first; it is the whole task.`)
+          // Optional ## Phases: more than one open item means each [impl/*] must name one phase.
+          if (kind === "impl") {
+            const phases = phasesOf(text)
+            if (phases && openPhases(phases).length > 1) {
+              const open = openPhases(phases)
+              const listed = open.map((phase) => `${phase.index}. ${phase.name}`).join("; ")
+              const ref = phaseRefIn(input.description ?? "", phases)
+              if (!ref) {
+                throw reject(
+                  `The brief for ${task} has ${open.length} open phases. Name one in the description, for example "[${label}] ${task} phase ${open[0].index}" or "[${label}] ${task} phase ${open[0].name}". Open: ${listed}.`,
+                )
+              }
+              const picked = resolvePhase(phases, ref)
+              if (!picked) {
+                throw reject(
+                  `No phase matching "${ref}" in the brief for ${task}. Use a list index or an open phase name. Open: ${listed}.`,
+                )
+              }
+              if (!picked.open) {
+                throw reject(
+                  `Phase ${picked.index} (${picked.name}) is already done in the brief for ${task}. Pick an open phase. Open: ${listed}.`,
+                )
+              }
+              mine.push(phasePromptNote(picked))
+              phaseRecord = `${picked.index}. ${picked.name}`
+            }
+          }
         }
         if (cfg.worktrees) {
           const touched = [...(size?.paths ?? []), ...(rated?.paths ?? [])]
@@ -329,6 +358,7 @@ export function makeRouter(
           ...(pickedModel ? { model: pickedModel } : {}),
           agent: input.agent,
           corrected: routeNote || undefined,
+          ...(phaseRecord ? { phase: phaseRecord } : {}),
         })
       }
       const namedTask = task && (/^(size|gather|impl|review)/.test(String(label)) || String(label).startsWith("agent/") || Boolean(mapped))
