@@ -37,6 +37,20 @@ export function titleWithModel(description: string | undefined, model: string) {
   return base ? `${base}${mark}` : model
 }
 
+// When a user-defined agent runs (delegate map or [agent/<id>] pass-through), put the resolved
+// id and a short tag in the child session title so a remap whose label differs from the id is clear.
+export function titleWithAgent(
+  description: string | undefined,
+  agent: string,
+  kind: "mapped" | "pass-through",
+) {
+  const base = (description ?? "").trimEnd()
+  if (!agent) return base
+  const mark = ` · ${agent} (${kind})`
+  if (base.endsWith(mark) || base.includes(mark)) return base
+  return base ? `${base}${mark}` : `${agent} (${kind})`
+}
+
 function editDistance(a: string, b: string) {
   if (Math.abs(a.length - b.length) > 2) return 3
   let prev = Array.from({ length: b.length + 1 }, (_, index) => index)
@@ -104,6 +118,32 @@ export function modelWarnings(cfg: Config, listed: readonly Listed[]) {
   }
   return warnings
 }
+
+// Delegate targets and explicit allowlist ids that are absent from the live agent list.
+// Soft only: warn once at startup (and on the first narrated route). Does not refuse the route.
+export function agentWarnings(cfg: Config, listed: readonly { id: string }[]) {
+  const known = new Set(listed.map((agent) => agent.id).filter(Boolean))
+  const warnings: string[] = []
+  const seen = new Set<string>()
+  for (const entry of parseDelegate(cfg.delegate).values()) {
+    if (seen.has(entry.agent)) continue
+    seen.add(entry.agent)
+    if (!known.has(entry.agent))
+      warnings.push(
+        `Mapped agent "${entry.agent}" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.`,
+      )
+  }
+  for (const id of cfg.allowAgents) {
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    if (!known.has(id))
+      warnings.push(
+        `Allowlisted agent "${id}" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.`,
+      )
+  }
+  return warnings
+}
+
 type Call = { sessionID: string; id?: string; input: unknown }
 
 // What the plugin knows about a child session it started: enough to move it and to check it afterwards.
@@ -377,6 +417,9 @@ export function makeRouter(
         else independence = "Review tier has no live models; using strong (independence unverified)"
       }
       let pickedModel: string | undefined
+      // User-defined routes: tag narration and the child title with mapped / pass-through + resolved id.
+      const routeKind: "mapped" | "pass-through" | undefined = pass ? "pass-through" : mapped ? "mapped" : undefined
+      if (!followUp && routeKind) input.description = titleWithAgent(input.description, input.agent, routeKind)
       if (tier) {
         if (tier === "strong") {
           const used = strong.get(event.sessionID) ?? 0
@@ -418,7 +461,8 @@ export function makeRouter(
       const via = pickedModel && tier
         ? `on ${tier} (${pickedModel})`
         : "on its agent model"
-      remember(activity, event.id, `Routed [${label}]${namedTask} via ${input.agent} ${via}.${correctedNote}`)
+      const agentTag = routeKind ? ` (${routeKind})` : ""
+      remember(activity, event.id, `Routed [${label}]${namedTask} via ${input.agent}${agentTag} ${via}.${correctedNote}`)
     } else {
       if (!told && warnings.length) {
         told = true

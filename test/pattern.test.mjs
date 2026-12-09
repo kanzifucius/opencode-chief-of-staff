@@ -71,7 +71,10 @@ test("registers the four agents with their permission rules", async () => {
 test("delegate and discovery add per-id allows and chief table rows", async () => {
   const h = await fullHost({
     delegate: { "[pr]": { agent: "pr", work: true } },
-    listedAgents: [{ id: "docs", mode: "subagent", description: "Writes release notes" }],
+    listedAgents: [
+      { id: "pr", mode: "subagent", description: "Opens pull requests" },
+      { id: "docs", mode: "subagent", description: "Writes release notes" },
+    ],
   })
   const rules = h.agents.chief.permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
   assert.equal(rules.includes("subagent pr allow"), true)
@@ -508,13 +511,13 @@ test("task_status refreshes from git and orders decisions first", async () => {
   await h.putState("tasks/T-3.md", "---\nstatus: blocked\n---\n# Stuck\n")
   const out = await h.status({})
   assert.match(out, /Updated \.chief\/tasks\//)
-  assert.match(out, /^task\ttitle\tstatus\t/)
+  assert.match(out, /^task\ttitle\tstatus\tagent\t/)
   const lines = out.trim().split("\n").slice(1)
-  assert.match(lines[0], /^T-2\t-\tneeds-decision\tapp\ttask\/T-2\tclean\tahead=1/)
-  assert.match(lines[1], /^T-3\tStuck\tblocked\t-/)
-  assert.match(lines[2], /^T-1\t-\tqueued\tapp\ttask\/T-1\tclean\tahead=0/)
+  assert.match(lines[0], /^T-2\t-\tneeds-decision\t-\tapp\ttask\/T-2\tclean\tahead=1/)
+  assert.match(lines[1], /^T-3\tStuck\tblocked\t-\t-/)
+  assert.match(lines[2], /^T-1\t-\tqueued\t-\tapp\ttask\/T-1\tclean\tahead=0/)
   assert.match(await h.taskFile("T-2"), /status: needs-decision/)
-  assert.match(await h.status({ task: "T-1" }), /^task\ttitle[\s\S]*\nT-1\t-\tqueued\t/)
+  assert.match(await h.status({ task: "T-1" }), /^task\ttitle[\s\S]*\nT-1\t-\tqueued\t-\t/)
 })
 
 test("/chief-init creates the home skeleton without overwriting", async () => {
@@ -853,7 +856,7 @@ test("task_status uses the stored base, not a stale local main", async () => {
   git(h.app, "reset", "--hard", "HEAD~4")
   await h.worktree({ task: "T-1", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")
-  assert.match(await h.status({ task: "T-1" }), /T-1\t-\tqueued\tapp\ttask\/T-1\tclean\tahead=0\tbehind=0/)
+  assert.match(await h.status({ task: "T-1" }), /T-1\t-\tqueued\t-\tapp\ttask\/T-1\tclean\tahead=0\tbehind=0/)
   assert.match(await h.status({ task: "T-1", base: "main" }), /ahead=4/)
   await writeFile(path.join(worktree, "mine.txt"), "x\n")
   git(worktree, "add", "-A")
