@@ -5,6 +5,8 @@ import { exists, git, real, type Store } from "./state.ts"
 
 export type RepoSettings = {
   branchTemplate?: string
+  // Shell command run in the worktree when installDeps is on (overrides lockfile detection).
+  install?: string
   [key: string]: string | undefined
 }
 
@@ -66,6 +68,7 @@ repos:
     notes: optional notes for agents
     settings:
       branchTemplate: feat/{wi}-{task}
+      install: npm ci
 ---
 
 # Billing
@@ -439,6 +442,7 @@ export function formatPointer(pointer: RepoPointer) {
     pointer.branch ? `branch: ${pointer.branch}` : undefined,
     pointer.notes ? `notes: ${pointer.notes}` : undefined,
     pointer.settings?.branchTemplate ? `settings.branchTemplate: ${pointer.settings.branchTemplate}` : undefined,
+    pointer.settings?.install ? `settings.install: ${pointer.settings.install}` : undefined,
     `source: ${pointer.source}`,
   ].filter(Boolean).join("\n")
 }
