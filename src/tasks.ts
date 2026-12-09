@@ -39,6 +39,8 @@ export type TaskFile = {
   // Mechanical Done when: run via task_verify.
   verify?: "pass" | "fail"
   verifyDetail?: string
+  // Current implement phase from a brief ## Phases list (index and name), when scoped.
+  phase?: string
   title?: string
   updated: string
   body: string
@@ -84,6 +86,7 @@ function parse(task: string, text: string): TaskFile {
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,
+    phase: meta.phase || undefined,
     title,
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
@@ -121,6 +124,7 @@ function render(file: TaskFile) {
     ...(file.findings ? [`findings: ${file.findings}`] : []),
     ...(file.verify ? [`verify: ${file.verify}`] : []),
     ...(file.verifyDetail ? [`verify_detail: ${file.verifyDetail}`] : []),
+    ...(file.phase ? [`phase: ${file.phase}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,
     "---",
