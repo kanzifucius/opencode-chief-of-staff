@@ -5,13 +5,16 @@ import {
   installFromPrompt,
   needsDecision,
   presentBoard,
-  statusStrip,
+  taskSliceScreen,
   taskRows,
   type BoardDialog,
+  type TaskRow,
 } from "./board.ts"
-import { PACKAGE, resolveConfig } from "./config.ts"
+import { PACKAGE, resolveConfig, type Config, type SidebarSection } from "./config.ts"
 import { formatInit } from "./init.ts"
-import { findHome, openStore, resolveStateDir } from "./state.ts"
+import { findSessionBrief, resolveTaskBrief } from "./sessions.ts"
+import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./sidebar.ts"
+import { findHome, openStore, resolveStateDir, type Store } from "./state.ts"
 
 async function boardRender() {
   // Loaded only when the board opens so Node stub-host tests can import this file without JSX.
@@ -19,16 +22,32 @@ async function boardRender() {
   return createBoardRender
 }
 
-// Opens the task panel. Also in the command palette as "Chief of staff tasks".
+async function sidebarUi() {
+  return import("./sidebar-view.tsx")
+}
+
+// Opens the task panel. Also in the command palette / /chief-board as "Chief of staff tasks".
 export const TASK_PANEL_KEY = "ctrl+shift+b"
 
-async function loadRows(here: string, options: Record<string, unknown> | undefined) {
+const SIDEBAR_POLL_MS = 20_000
+const REFRESH_DEBOUNCE_MS = 400
+
+type LiveState = {
+  rows: TaskRow[]
+  model: SidebarModel
+  missingHome: boolean
+  sessionID: string
+  taskTotal: number
+  sections: SidebarSection[]
+  sessionOnly: boolean
+}
+
+async function loadStore(here: string, options: Record<string, unknown> | undefined) {
   const cfg = resolveConfig({ ...options })
   const found = await findHome(here, cfg)
   if (!found.home) return undefined
   const stateDir = await resolveStateDir(found.home, cfg)
-  const store = openStore(found.home, stateDir)
-  return { store, rows: await taskRows(store) }
+  return { store: openStore(found.home, stateDir), cfg }
 }
 
 async function remindIfNeeded(
@@ -36,7 +55,7 @@ async function remindIfNeeded(
   rows: Awaited<ReturnType<typeof taskRows>>,
   seen: Set<string>,
 ) {
-  const strip = statusStrip(rows)
+  const strip = footerStatusLine(rows)
   const deciding = rows.filter((row) => row.status === "needs-decision")
   for (const row of deciding) {
     if (seen.has(row.task)) continue
@@ -54,21 +73,64 @@ async function remindIfNeeded(
       sound: { name: "question" as const, when: "blurred" as const },
     })
   }
-  // Drop closed / resolved tasks from the seen set so a later reopen notifies again.
   for (const id of [...seen]) {
     if (!deciding.some((row) => row.task === id)) seen.delete(id)
   }
   return strip
 }
 
+function activeSessionId(ctx: Parameters<Plugin.Definition["setup"]>[0]) {
+  return (
+    ctx.ui.tabs?.list?.()?.find((tab) => tab.active)?.sessionID ??
+    ctx.ui.panel?.current?.()?.sessionID
+  )
+}
+
+function emptyLive(sessionID = "", cfg?: Config): LiveState {
+  return {
+    rows: [],
+    model: buildSidebarModel({ rows: [], missingHome: true, sessionID }),
+    missingHome: true,
+    sessionID,
+    taskTotal: 0,
+    sections: cfg?.sidebarSections ?? [],
+    sessionOnly: cfg?.sidebarSessionOnly ?? true,
+  }
+}
+
 // OpenCode loads this file from the package export "./tui". It reads the resolved state folder and draws it.
 // It does not route delegations or write briefs. /chief-init stays the server command in src/index.ts.
-// The board is a custom OpenTUI/Solid dialog (Queued → Done). The status strip stays a palette command,
-// a toast on board open, and attention when a task hits needs-decision.
 const plugin: Plugin.Definition = {
   id: PACKAGE.name,
   setup(ctx) {
     const seenDecisions = new Set<string>()
+    const cleanups: Array<() => void> = []
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined
+    let pollTimer: ReturnType<typeof setInterval> | undefined
+    let storeCache: Store | undefined
+    let cfgCache: Config = resolveConfig({ ...ctx.options })
+
+    const memory = ctx.storage?.memory?.("chief.sidebar", {
+      initial: emptyLive("", cfgCache),
+    })
+    let fallback = emptyLive("", cfgCache)
+    const readLive = (): LiveState => (memory ? memory[0] : fallback)
+    const writeLive = (next: LiveState) => {
+      if (memory) {
+        memory[1]((draft) => {
+          draft.rows = next.rows
+          draft.model = next.model
+          draft.missingHome = next.missingHome
+          draft.sessionID = next.sessionID
+          draft.taskTotal = next.taskTotal
+          draft.sections = next.sections
+          draft.sessionOnly = next.sessionOnly
+        })
+      } else {
+        fallback = next
+      }
+    }
+
     const install = async () => {
       const here = ctx.location?.directory
       if (!here) {
@@ -83,14 +145,67 @@ const plugin: Plugin.Definition = {
       ctx.ui.toast.show({ title: "Chief of staff", message: formatInit(result), variant: "info", duration: 8000 })
     }
 
+    const refresh = async (sessionID?: string) => {
+      const here = ctx.location?.directory
+      const viewed = sessionID ?? activeSessionId(ctx) ?? readLive().sessionID
+      if (!here) {
+        writeLive(emptyLive(viewed ?? "", cfgCache))
+        return readLive()
+      }
+      const loaded = await loadStore(here, ctx.options as Record<string, unknown>)
+      if (!loaded) {
+        writeLive(emptyLive(viewed ?? "", cfgCache))
+        return readLive()
+      }
+      storeCache = loaded.store
+      cfgCache = loaded.cfg
+      const rows = await taskRows(loaded.store)
+      const briefKeys = viewed ? await briefKeysForSession(loaded.store, viewed) : undefined
+      let brief = viewed ? await findSessionBrief(loaded.store, viewed) : undefined
+      if (!brief && viewed) {
+        const child = rows.find((row) => row.session === viewed)
+        if (child?.briefSession) brief = await findSessionBrief(loaded.store, child.briefSession)
+      }
+      const model = buildSidebarModel({
+        rows,
+        sessionID: viewed,
+        brief,
+        sessionOnly: cfgCache.sidebarSessionOnly,
+        sections: cfgCache.sidebarSections,
+      })
+      const scoped =
+        cfgCache.sidebarSessionOnly &&
+        viewed &&
+        rows.some((row) => row.briefSession && briefKeys?.has(row.briefSession))
+          ? filterRowsBySession(rows, viewed, briefKeys)
+          : rows
+      writeLive({
+        rows,
+        model,
+        missingHome: false,
+        sessionID: viewed ?? "",
+        taskTotal: brief?.tasks.length || scoped.filter((row) => row.status !== "done").length,
+        sections: cfgCache.sidebarSections,
+        sessionOnly: cfgCache.sidebarSessionOnly,
+      })
+      return readLive()
+    }
+
+    const scheduleRefresh = (sessionID?: string) => {
+      if (refreshTimer) clearTimeout(refreshTimer)
+      refreshTimer = setTimeout(() => {
+        void refresh(sessionID)
+      }, REFRESH_DEBOUNCE_MS)
+    }
+
     const showStatus = async () => {
       const here = ctx.location?.directory
       if (!here) {
         ctx.ui.toast.show({ title: "Chief of staff", message: "No directory is open.", variant: "warning" })
         return
       }
-      const loaded = await loadRows(here, ctx.options as Record<string, unknown>)
-      if (!loaded) {
+      const snapshot = await refresh(activeSessionId(ctx))
+      if (snapshot.missingHome) {
         ctx.ui.toast.show({
           title: "Chief of staff",
           message: "No home repo was found from this directory.",
@@ -98,22 +213,19 @@ const plugin: Plugin.Definition = {
         })
         return
       }
-      const strip = await remindIfNeeded(ctx, loaded.rows, seenDecisions)
+      const strip = await remindIfNeeded(ctx, snapshot.rows, seenDecisions)
       ctx.ui.toast.show({
         title: "Chief of staff",
         message: strip,
-        variant: needsDecision(loaded.rows) ? "warning" : "info",
+        variant: needsDecision(snapshot.rows) ? "warning" : "info",
         duration: 5000,
       })
     }
 
-    // On child finish, only raise attention for newly seen needs-decision rows (no spam toast).
     const watch = async () => {
-      const here = ctx.location?.directory
-      if (!here) return
-      const loaded = await loadRows(here, ctx.options as Record<string, unknown>)
-      if (!loaded) return
-      await remindIfNeeded(ctx, loaded.rows, seenDecisions)
+      const snapshot = await refresh(activeSessionId(ctx))
+      if (snapshot.missingHome) return
+      await remindIfNeeded(ctx, snapshot.rows, seenDecisions)
     }
     const data = ctx.data as
       | {
@@ -131,6 +243,7 @@ const plugin: Plugin.Definition = {
               if (details?.type === "session.idle" || details?.type === "session.execution.succeeded") void watch()
             })
           : undefined
+    if (typeof stop === "function") cleanups.push(stop)
 
     const openBoard = () => {
       const here = ctx.location?.directory
@@ -155,9 +268,8 @@ const plugin: Plugin.Definition = {
         }
         const stateDir = await resolveStateDir(found.home, cfg)
         const store = openStore(found.home, stateDir)
-        const activeSession =
-          ctx.ui.tabs?.list?.()?.find((tab) => tab.active)?.sessionID ??
-          ctx.ui.panel?.current?.()?.sessionID
+        storeCache = store
+        const activeSession = activeSessionId(ctx)
         const allRows = await taskRows(store)
         const briefKeys = activeSession
           ? await briefKeysForSession(store, activeSession)
@@ -183,7 +295,51 @@ const plugin: Plugin.Definition = {
           sessionBriefKeys: briefKeys,
           showSessionBrief: true,
         })
+        scheduleRefresh(activeSession)
       })()
+    }
+
+    const openSlice = async (task: string) => {
+      const snapshot = await refresh(activeSessionId(ctx))
+      if (!storeCache) {
+        ctx.ui.toast.show({
+          title: "Chief of staff",
+          message: "No home repo was found from this directory.",
+          variant: "warning",
+        })
+        return
+      }
+      const row = snapshot.rows.find((item) => item.task === task)
+      const resolved = await resolveTaskBrief(storeCache, task, row?.briefSession)
+      const sessionBrief = row?.briefSession
+        ? await findSessionBrief(storeCache, row.briefSession)
+        : undefined
+      const heading = row?.title && row.title !== task ? `${task} — ${row.title}` : task
+      await ctx.ui.dialog.alert({
+        title: heading,
+        message: taskSliceScreen({
+          task,
+          text: resolved?.text,
+          source: resolved?.source,
+          sessionTitle: sessionBrief?.title ?? snapshot.model.brief?.title,
+          sessionPath: resolved?.source === "session" ? resolved.path : undefined,
+          ac: resolved?.entry?.ac,
+        }),
+      })
+    }
+
+    const jumpChild = (sessionID: string) => {
+      if (ctx.ui.tabs?.enabled?.() && ctx.ui.tabs.focus(sessionID)) return
+      try {
+        ctx.ui.router?.navigate?.({ type: "session", sessionID })
+      } catch {
+        ctx.ui.toast.show({
+          title: "Chief of staff",
+          message: `Child session ${sessionID}`,
+          variant: "info",
+          duration: 4000,
+        })
+      }
     }
 
     ctx.keymap.layer(() => ({
@@ -224,8 +380,71 @@ const plugin: Plugin.Definition = {
       ],
     }))
 
+    if ((cfgCache.sidebar || cfgCache.sidebarFooterStatus) && typeof ctx.ui.slot === "function") {
+      void (async () => {
+        // OpenCode's host loads TSX; Node stub-host tests cannot, so skip slots there.
+        let ui: Awaited<ReturnType<typeof sidebarUi>>
+        try {
+          ui = await sidebarUi()
+        } catch {
+          return
+        }
+        await refresh(activeSessionId(ctx))
+
+        if (cfgCache.sidebarFooterStatus) {
+          cleanups.push(
+            ctx.ui.slot({
+              append: "home.footer.status",
+              render: () =>
+                ui.createFooterStatusRender({
+                  line: () => readLive().model.footer || readLive().model.strip,
+                })(),
+            }),
+          )
+        }
+
+        if (cfgCache.sidebar) {
+          cleanups.push(
+            ctx.ui.slot({
+              append: "sidebar.content",
+              render: ({ sessionID }) => {
+                scheduleRefresh(sessionID)
+                return ui.createSidebarRender({
+                  model: () => {
+                    const live = readLive()
+                    if (sessionID && live.sessionID === sessionID) return live.model
+                    return buildSidebarModel({
+                      rows: live.rows,
+                      sessionID,
+                      sessionOnly: live.sessionOnly,
+                      sections: live.sections,
+                      missingHome: live.missingHome,
+                    })
+                  },
+                  taskTotal: () => readLive().taskTotal,
+                  onOpenBoard: openBoard,
+                  onOpenSlice: (task) => {
+                    void openSlice(task)
+                  },
+                  onJumpChild: jumpChild,
+                  onRefresh: () => scheduleRefresh(sessionID),
+                })()
+              },
+            }),
+          )
+        }
+
+        pollTimer = setInterval(() => scheduleRefresh(activeSessionId(ctx)), SIDEBAR_POLL_MS)
+        cleanups.push(() => {
+          if (pollTimer) clearInterval(pollTimer)
+        })
+      })()
+    }
+
     return () => {
-      if (typeof stop === "function") stop()
+      if (refreshTimer) clearTimeout(refreshTimer)
+      if (pollTimer) clearInterval(pollTimer)
+      for (const stopFn of cleanups) stopFn()
     }
   },
 }
