@@ -16,7 +16,7 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Stakes | always on | `task_stakes` records `low` or `high` on the task. High means a mistake is costly (production, auth, payments, secrets, schema, irreversible). A high-stakes `[impl/low]` is raised off the cheap tier to mid. |
 | Findings | always on | After a review finishes, findings on the task are `pending`. `[escalate]` and a follow-up `[impl/*]` are refused until `task_findings` records `confirmed` (with file:line citations), `not-reproduced`, or `none`. |
 | Open | always on | `task_open` allocates a stable readable task id from a title (optional `workItem` prefix, collision-safe). The id is the filename key for briefs, worktrees and close. Opaque ids such as `T-12` stay valid. |
-| Briefs | `briefs` | An `[impl/*]` or `[review]` needs `<stateDir>/briefs/<id>.md` (default `.chief/briefs/`) with a line that starts with `Done when:`. The child is told where the brief is, where to write its report, and how long its reply may be. `/chief-init` writes `<stateDir>/briefs/_template.md`. |
+| Briefs | `briefs` | An `[impl/*]` or `[review]` needs `<stateDir>/briefs/<id>.md` (default `.chief/briefs/`) with `Goal:`, `Scope:`, and a `Done when:` line that names at least one runnable check. The child is told where the brief is, where to write its report, and how long its reply may be. `/chief-init` writes `<stateDir>/briefs/_template.md`. |
 | Worktrees | `worktrees` | `task_worktree` gives a task its own worktree of a sub-repo. Each `[impl/*]` and `[review]` child is moved into it before its first model request, so the sub-repo's `AGENTS.md` and skills are loaded. |
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
 | Push | `push` | `"deny"` (default) refuses `git push`; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. |
@@ -153,7 +153,7 @@ The chief does these in order. Code checks each one.
 4. **Rate.** `task_complexity` with the files expected to change and two facts: is the cause known, is a design choice open. The rating is stored on the task record.
 5. **Stakes.** `task_stakes` with `low` or `high`. High when a mistake is costly (production path, auth, payments, secrets, schema, irreversible). Separate from size and complexity; high stakes raises cheap implement work to mid.
 6. **Worktree.** `task_worktree` with the task id and the sub-repo. It fetches `origin` and branches from `origin/<default branch>` unless you pass `base`.
-7. **Brief.** The chief writes `<stateDir>/briefs/<id>.md` (Goal, Scope, Done when). It must contain a line that starts with `Done when:` and names the commands that must pass. Copy `<stateDir>/briefs/_template.md`. Without that line the worker is refused. The brief is the only task the worker and the reviewer see.
+7. **Brief.** The chief writes `<stateDir>/briefs/<id>.md` (Goal, Scope, Done when). It must contain `Goal:`, `Scope:`, and a `Done when:` line that names at least one runnable check (for example `npm test`). Copy `<stateDir>/briefs/_template.md`. A thin or claim-only brief is refused. The brief is the only task the worker and the reviewer see.
 8. **Implement.** `[impl/<level>] <id>` to the worker. The worker's session is moved into the worktree. The routed tier, model and any correction are written onto the task record.
 9. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only. A high task is not done until that review has finished. The task record says `review: finished`, and findings become `pending`.
 10. **Confirm findings.** Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read cited paths (or run a cheap check), then `task_findings` with `confirmed` and citations, `not-reproduced`, or `none`.
@@ -209,7 +209,7 @@ Working state lives under `<stateDir>/` in the home repo (default `.chief/`; git
 | --- | --- |
 | `<stateDir>/tasks/<id>.md` | the task record: title, status, worktree, base, size, complexity, stakes, the last routed `tier` / `model` / `corrected`, findings confirmation, and `review: finished` once a high task's review has finished |
 | `<stateDir>/worktrees/<id>.json` | `task_worktree`, for git: clone, path, branch, base |
-| `<stateDir>/briefs/<id>.md` | the chief. Must contain a line that starts with `Done when:`. The only task the worker and the reviewer see |
+| `<stateDir>/briefs/<id>.md` | the chief. Must contain `Goal:`, `Scope:`, and a runnable `Done when:`. The only task the worker and the reviewer see |
 | `<stateDir>/briefs/_template.md` | `/chief-init`: the pattern for a brief, including that line |
 | `<stateDir>/reports/<id>.md` | the worker (deleted by `task_close`) |
 | `<wikiPath>/closed-tasks.md` | `task_close` / `/chief-close` when `closeWikiLine` is on (default): one durable line per closed task (outcome and Done when) |
