@@ -106,6 +106,8 @@ export const DEFAULTS = {
   closeWikiLine: true,
   // The reply cap written into each child's prompt.
   replyLines: 10,
+  // Per-command timeout for task_verify (Done when: checks in the worktree).
+  verifyTimeoutMs: 120_000,
   // Fallback branch task_status compares with when a task record has no stored base.
   statusBase: "main",
   // Directory of area files relative to the home repo. Each file is YAML front matter (repos list) plus prose.

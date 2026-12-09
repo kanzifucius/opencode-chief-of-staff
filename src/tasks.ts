@@ -36,6 +36,9 @@ export type TaskFile = {
   corrected?: string
   // Finding check after review: pending until confirmed, not-reproduced, or none (approve / no repair).
   findings?: Findings
+  // Mechanical Done when: run via task_verify.
+  verify?: "pass" | "fail"
+  verifyDetail?: string
   title?: string
   updated: string
   body: string
@@ -79,6 +82,8 @@ function parse(task: string, text: string): TaskFile {
     agent: meta.agent || undefined,
     corrected: meta.corrected || undefined,
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
+    verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
+    verifyDetail: meta.verify_detail || undefined,
     title,
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
@@ -114,6 +119,8 @@ function render(file: TaskFile) {
     ...(file.agent ? [`agent: ${file.agent}`] : []),
     ...(file.corrected ? [`corrected: ${file.corrected}`] : []),
     ...(file.findings ? [`findings: ${file.findings}`] : []),
+    ...(file.verify ? [`verify: ${file.verify}`] : []),
+    ...(file.verifyDetail ? [`verify_detail: ${file.verifyDetail}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,
     "---",
