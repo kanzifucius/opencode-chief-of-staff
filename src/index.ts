@@ -11,7 +11,7 @@ import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { mapTool } from "./maps.ts"
 import { openTool } from "./open.ts"
-import { briefEnsureTool, resolveTaskBrief } from "./sessions.ts"
+import { briefCloseTool, briefEnsureTool, resolveTaskBrief } from "./sessions.ts"
 import { agentWarnings, makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
@@ -229,7 +229,10 @@ export default Plugin.define({
       await ctx.tool.transform((editor) => {
         const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
         add(openTool(store))
-        if (cfg.briefs) add(briefEnsureTool(store))
+        if (cfg.briefs) {
+          add(briefEnsureTool(store))
+          add(briefCloseTool(store))
+        }
         if (cfg.sizing) add(sizeTool(cfg, store))
         if (cfg.complexity) add(complexityTool(cfg, store))
         add(stakesTool(cfg, store))

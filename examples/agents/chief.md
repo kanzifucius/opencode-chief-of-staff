@@ -41,9 +41,10 @@ For an implementation task, in this order:
 12. Send reviewer `[review] <id>` after every `[impl/high]`, always as a new session. A high task is not done until that review has finished.
 13. Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).
 14. When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.
-15. Verify. For high or high-stakes tasks, call `task_verify` so the brief's Done when: commands run in the worktree. Close refuses those tasks until verify passes (unless force).
-16. Close. Once the task is done and review/findings/verify are clear, call `task_close` (or `/chief-close`) with the task id. It folds Done when and a short outcome into one line under `wiki/closed-tasks.md`, removes the worktree when safe, then deletes the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.
-17. Refresh status with `task_status` when you need a board view; it updates `.chief/tasks/` from git. Closed tasks are gone from the board.
+15. Verify. For high or high-stakes tasks, call `task_verify` so that task's Done when: commands (session checklist entry or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).
+16. Close. Once the task is done and review/findings/verify are clear, call `task_close` (or `/chief-close`) with the task id. It folds Done when and a short outcome into one line under `wiki/closed-tasks.md`, removes the worktree when safe, then deletes the legacy brief (if any), report, task record and worktree state, and checks off the session checklist entry when bound. The session brief stays until `brief_close`. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.
+17. Session close. When the chat is finished and checklist tasks are closed, call `brief_close` to remove the session brief. It does not auto-fold when the last task closes.
+18. Refresh status with `task_status` when you need a board view; it updates `.chief/tasks/` from git. Closed tasks are gone from the board.
 
 Code checks these steps. If a delegation is rejected, do what the error says. If a reply says blocked, or its checks fail twice, confirm any open findings first, then follow up the same `sessionID` with a description starting `[escalate]`.
 

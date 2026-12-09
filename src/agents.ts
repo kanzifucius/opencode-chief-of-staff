@@ -102,11 +102,15 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       ? `It folds Done when and a short outcome into one line under \`${cfg.wikiPath}/closed-tasks.md\`, removes the worktree when safe, then deletes`
       : "With `closeWikiLine` off it skips the wiki line, removes the worktree when safe, then deletes"
   steps.push(
-    "Verify. For high or high-stakes tasks, call `task_verify` so the brief's Done when: commands run in the worktree. Close refuses those tasks until verify passes (unless force).",
+    "Verify. For high or high-stakes tasks, call `task_verify` so that task's Done when: commands (session checklist entry or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).",
   )
   steps.push(
-    `Close. Once the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the brief, report, task record and worktree state. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
+    `Close. Once the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the legacy brief (if any), report, task record and worktree state, and checks off the session checklist entry when bound. The session brief stays until \`brief_close\`. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
   )
+  if (cfg.briefs)
+    steps.push(
+      "Session close. When the chat is finished and checklist tasks are closed, call `brief_close` to remove the session brief. It does not auto-fold when the last task closes.",
+    )
   if (cfg.status) steps.push(`Refresh status with \`task_status\` when you need a board view; it updates \`${state}/tasks/\` from git. Closed tasks are gone from the board.`)
 
   const extras = customRows(cfg, custom)

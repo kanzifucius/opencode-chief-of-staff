@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import type { Store } from "./state.ts"
 
 // One session brief per chief OpenCode session. Keyed by sessionID under sessions/<id>.md.
@@ -378,4 +378,82 @@ export async function resolveTaskBrief(
   const text = await readFile(legacyPath, "utf8").catch(() => undefined)
   if (text === undefined) return undefined
   return { source: "legacy", path: legacyPath, text }
+}
+
+export type CloseBriefResult = {
+  session: string
+  path: string
+  deleted: boolean
+  openTasks: string[]
+}
+
+// Explicit session close only — never auto-fold when the last task closes.
+export async function closeSessionBrief(
+  store: Store,
+  sessionID: string,
+  input: { force?: boolean } = {},
+): Promise<CloseBriefResult> {
+  if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
+  const brief = await loadSessionBrief(store, sessionID)
+  if (!brief) throw new Error(`No session brief for ${sessionID}.`)
+  const openTasks = brief.tasks.filter((task) => task.open).map((task) => task.id)
+  if (openTasks.length && !input.force) {
+    throw new Error(
+      `Session brief ${sessionID} still has open checklist tasks (${openTasks.join(", ")}). Close those with task_close first, or pass force to archive anyway.`,
+    )
+  }
+  const path = sessionBriefPath(store, sessionID)
+  const closed = await saveSessionBrief(store, { ...brief, status: "closed" })
+  await rm(path, { force: true })
+  return {
+    session: closed.session,
+    path,
+    deleted: true,
+    openTasks,
+  }
+}
+
+export function formatBriefClose(result: CloseBriefResult, stateDir = ".chief") {
+  const rel = `${stateDir}/sessions/${result.session}.md`
+  const forced =
+    result.openTasks.length > 0
+      ? ` Forced with open tasks still listed: ${result.openTasks.join(", ")}.`
+      : ""
+  return `Closed session brief ${result.session} and removed ${rel}.${forced} Session close is explicit; task_close alone never deletes the session brief.`
+}
+
+export function briefCloseTool(store: Store) {
+  return {
+    name: "brief_close",
+    description: `Explicitly close the session brief for a chief OpenCode session: mark it closed and remove ${store.stateDir}/sessions/<sessionID>.md. Refuses while checklist tasks are still open unless force is set. task_close never auto-closes the session brief.`,
+    input: {
+      type: "object",
+      properties: {
+        session: {
+          type: "string",
+          description:
+            "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+        },
+        force: {
+          type: "boolean",
+          description: "Archive even when checklist tasks are still open.",
+        },
+      },
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown, context?: BriefEnsureContext) => {
+      const input = (raw ?? {}) as { session?: unknown; force?: unknown }
+      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
+      const fromContext = context?.sessionID?.trim() ?? ""
+      const sessionID = fromInput || fromContext
+      if (!sessionID) {
+        throw new Error(
+          "No OpenCode session id is available. Call brief_close from the chief session, or pass session explicitly.",
+        )
+      }
+      const result = await closeSessionBrief(store, sessionID, { force: input.force === true })
+      return { content: formatBriefClose(result, store.stateDir) }
+    },
+  }
 }
