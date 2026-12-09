@@ -113,7 +113,7 @@ function Board(props: BoardRenderProps) {
           }}
         </For>
       </box>
-      <text fg={ctx.theme.text.muted}>←→ columns  ↑↓ cards  Enter brief  i install  Esc</text>
+      <text fg={ctx.theme.text.muted}>←→ columns  ↑↓ cards  Enter slice  i install  Esc</text>
     </box>
   )
 }
