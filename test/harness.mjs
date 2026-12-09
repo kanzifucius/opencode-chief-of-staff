@@ -19,7 +19,7 @@ const { resolveStateDir } = await import("../src/state.ts")
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
-const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false }
+const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false, continuation: false }
 const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
@@ -144,8 +144,8 @@ async function boot(directory, options, world) {
       get: async ({ sessionID }) => ({
         location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
       }),
-      synthetic: async ({ sessionID, text }) => {
-        messages.push({ sessionID, text })
+      synthetic: async ({ sessionID, text, resume }) => {
+        messages.push({ sessionID, text, resume })
       },
       form: {
         create: async (input) => {
