@@ -16,7 +16,7 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Stakes | always on | `task_stakes` records `low` or `high` on the task. High means a mistake is costly (production, auth, payments, secrets, schema, irreversible). A high-stakes `[impl/low]` is raised off the cheap tier to mid. |
 | Findings | always on | After a review finishes, findings on the task are `pending`. `[escalate]` and a follow-up `[impl/*]` are refused until `task_findings` records `confirmed` (with file:line citations), `not-reproduced`, or `none`. |
 | Open | always on | `task_open` allocates a stable readable task id from a title (optional `workItem` prefix, collision-safe). The id is the filename key for briefs, worktrees and close. Opaque ids such as `T-12` stay valid. |
-| Briefs | `briefs` | An `[impl/*]` or `[review]` needs `<stateDir>/briefs/<id>.md` (default `.chief/briefs/`) with `Goal:`, `Scope:`, and a `Done when:` line that names at least one runnable check. The child is told where the brief is, where to write its report, and how long its reply may be. `/chief-init` writes `<stateDir>/briefs/_template.md`. |
+| Briefs | `briefs` | An `[impl/*]` or `[review]` needs `<stateDir>/briefs/<id>.md` (default `.chief/briefs/`) with `Goal:`, `Scope:`, and a `Done when:` line that names at least one runnable check. An optional `## Phases` list with more than one open item requires `[impl/…] <id> phase N` (or `phase <name>`); bare implement is refused and the chosen phase is recorded on the task. The child is told where the brief is, where to write its report, and how long its reply may be. `/chief-init` writes `<stateDir>/briefs/_template.md`. |
 | Worktrees | `worktrees` | `task_worktree` gives a task its own worktree of a sub-repo. Each `[impl/*]` and `[review]` child is moved into it before its first model request, so the sub-repo's `AGENTS.md` and skills are loaded. |
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
 | Push | `push` | `"deny"` (default) refuses `git push`; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. |
@@ -29,6 +29,7 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Areas | `areas` | Progressive disclosure: `AGENTS.md` lists areas; each `areas/<name>.md` is YAML front matter (`repos:`) plus free prose. `repo_index` reads them. An old loose pointer-line file is flagged (startup warning, `repo_index` / `task_status`, chief prompt) until the chief rewrites it; there is no automatic converter. |
 | Clone if missing | `cloneMissing` | When on (default), `task_worktree` clones a missing repo from its recorded area-file clone URL only — never from an arbitrary caller URL. |
 | Narration | `narrate` | Shows what the plugin is doing on the tool the agent called. Each plugin tool gets a live title. A subagent result starts with the route, the worktree move and, when it is known, where the child finished. |
+| Continuation | `continuation` | On chief or worker idle, if the bound task is still `running` (or a `[review]` still `in-review`), inject a short `session.synthetic` steer to finish the next gated step or mark `needs-decision` / `blocked` with a reason. Caps retries (`continuationRetries`, default `2`), then marks `needs-decision`. |
 
 Every part except routing can be switched off. See [Using routing alone](#using-routing-alone).
 
@@ -155,8 +156,8 @@ The chief does these in order. Code checks each one.
 4. **Rate.** `task_complexity` with the files expected to change and two facts: is the cause known, is a design choice open. The rating is stored on the task record.
 5. **Stakes.** `task_stakes` with `low` or `high`. High when a mistake is costly (production path, auth, payments, secrets, schema, irreversible). Separate from size and complexity; high stakes raises cheap implement work to mid.
 6. **Worktree.** `task_worktree` with the task id and the sub-repo. It fetches `origin` and branches from `origin/<default branch>` unless you pass `base`.
-7. **Brief.** The chief writes `<stateDir>/briefs/<id>.md` (Goal, Scope, Done when). It must contain `Goal:`, `Scope:`, and a `Done when:` line that names at least one runnable check (for example `npm test`). Copy `<stateDir>/briefs/_template.md`. A thin or claim-only brief is refused. The brief is the only task the worker and the reviewer see.
-8. **Implement.** `[impl/<level>] <id>` to the worker. The worker's session is moved into the worktree. The routed tier, model and any correction are written onto the task record.
+7. **Brief.** The chief writes `<stateDir>/briefs/<id>.md` (Goal, Scope, Done when). It must contain `Goal:`, `Scope:`, and a `Done when:` line that names at least one runnable check (for example `npm test`). Copy `<stateDir>/briefs/_template.md`. A thin or claim-only brief is refused. An optional `## Phases` section scopes heavy implement work. The brief is the only task the worker and the reviewer see.
+8. **Implement.** `[impl/<level>] <id>` to the worker. When the brief has more than one open phase, name one: `[impl/<level>] <id> phase N` or `phase <name>`. The worker's session is moved into the worktree. The routed tier, model, any correction, and the current phase are written onto the task record.
 9. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only. A high task is not done until that review has finished. The task record says `review: finished`, and findings become `pending`.
 10. **Confirm findings.** Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read cited paths (or run a cheap check), then `task_findings` with `confirmed` and citations, `not-reproduced`, or `none`.
 11. **Status.** `task_status` when you want a board; it updates `<stateDir>/tasks/` from git and each report, and shows each task's title beside its id.
@@ -210,10 +211,10 @@ Working state lives under `<stateDir>/` in the home repo (default `.chief/`; git
 
 | Path | Written by |
 | --- | --- |
-| `<stateDir>/tasks/<id>.md` | the task record: title, status, worktree, base, size, complexity, stakes, the last routed `tier` / `model` / `corrected`, findings confirmation, and `review: finished` once a high task's review has finished |
+| `<stateDir>/tasks/<id>.md` | the task record: title, status, worktree, base, size, complexity, stakes, the last routed `tier` / `model` / `corrected`, findings confirmation, optional `verify` / `verify_detail`, optional current `phase`, cumulative `cost` / `tokens` / `spend` when the host reports them, and `review: finished` once a high task's review has finished |
 | `<stateDir>/worktrees/<id>.json` | `task_worktree`, for git: clone, path, branch, base |
-| `<stateDir>/briefs/<id>.md` | the chief. Must contain `Goal:`, `Scope:`, and a runnable `Done when:`. The only task the worker and the reviewer see |
-| `<stateDir>/briefs/_template.md` | `/chief-init`: the pattern for a brief, including that line |
+| `<stateDir>/briefs/<id>.md` | the chief. Must contain `Goal:`, `Scope:`, and a runnable `Done when:`. Optional `## Phases` for one-phase-per-session implement. The only task the worker and the reviewer see |
+| `<stateDir>/briefs/_template.md` | `/chief-init`: the pattern for a brief, including Done when and optional Phases |
 | `<stateDir>/reports/<id>.md` | the worker (deleted by `task_close`) |
 | `<wikiPath>/closed-tasks.md` | `task_close` / `/chief-close` when `closeWikiLine` is on (default): one durable line per closed task (outcome and Done when) |
 
@@ -237,7 +238,8 @@ Defaults are in `src/config.ts`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `tasks`, `status`, `init`, `areas`, `cloneMissing`, `narrate` | `true` | Switch a part off with `false`. |
+| `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `tasks`, `status`, `init`, `areas`, `cloneMissing`, `narrate`, `continuation` | `true` | Switch a part off with `false`. |
+| `continuationRetries` | `2` | Idle steers before the continuation enforcer marks `needs-decision`. `0` marks on the first idle with no terminal status. |
 | `push` | `"deny"` | `"deny"` refuses `git push`; `"ask"` uses `permission.assert`; `"allow"` lets it through. Legacy `denyPush` / `askPush` still work. |
 | `areaRoot` | `"areas"` | Directory of area files relative to the home repo. Each file is YAML front matter plus prose. |
 | `tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
@@ -256,7 +258,7 @@ Defaults are in `src/config.ts`.
 | `stateDir` | `""` (auto → `.chief`) | Working-state folder for tasks, briefs, reports and worktrees. Empty means auto: keep using `state/` when that folder already exists (legacy installs, no migration); otherwise `.chief`. Set explicitly to force a path. `/chief-init` and the TUI install prompt create it and idempotently add `<stateDir>/` to `.gitignore`. |
 | `closeWikiLine` | `true` | When `true`, `task_close` / `/chief-close` fold Done when and a short outcome into `wikiPath/closed-tasks.md`. Set `false` to skip that line and only apply the gates, remove the worktree and delete per-task state. |
 | `home` | detected | The home repo. Detected as the directory above a sub-repo root that holds the OpenCode configuration. |
-| `replyLines` | `10` | The reply cap written into each child's prompt. |
+| `replyLines` | `10` | The reply cap written into each child's prompt, and the line budget the `context` hook uses when trimming prior assistant text on a bound child's request. |
 | `statusBase` | `"main"` | Fallback branch `task_status` compares with when the task record has no stored base. |
 | `delegate` | `{}` | Map of class label → user agent id (or `{ agent, work?, tier? }`). Example: `"[pr]": { "agent": "pr", "work": true }`. Remaps which agent runs; optional `tier` picks a plugin tier, otherwise the agent model wins. |
 | `allowAgents` | `[]` | Explicit allowlist for `[agent/<name>]` pass-through. Permissions stay per-id. |
@@ -268,7 +270,7 @@ Defaults are in `src/config.ts`.
 {
   "plugins": [{
     "package": "/path/to/{{name}}",
-    "options": { "sizing": false, "complexity": false, "briefs": false, "worktrees": false, "agents": false, "tasks": false, "status": false, "init": false, "areas": false, "cloneMissing": false, "narrate": false, "push": "allow" }
+    "options": { "sizing": false, "complexity": false, "briefs": false, "worktrees": false, "agents": false, "tasks": false, "status": false, "init": false, "areas": false, "cloneMissing": false, "narrate": false, "continuation": false, "push": "allow" }
   }]
 }
 ```
@@ -310,7 +312,7 @@ OpenCode loads global, then every `AGENTS.md` from the session workspace upward.
 ## Limits
 
 - The plugin trusts the facts it is given. A chief that lists the wrong files gets the wrong size.
-- The reply cap is an instruction. Nothing trims a long reply.
+- The reply cap is written into each child's prompt. For a session bound to a task, the `context` hook also trims prior assistant text over `replyLines` and oversized tool results on the outgoing request (not in saved history).
 - The push guard matches the command text. It stops an agent pushing by habit; it is not a security boundary. Use branch protection for that.
 - `task_worktree` may clone from a recorded pointer (`cloneMissing`), but it does not install dependencies. A new worktree fetches `origin` and starts from `origin/<default branch>` unless you pass `base`. If the fetch fails, the worktree is not created and the error includes what git said (a sign-in failure stays visible). It does not quietly branch from the local checkout.
 - Clone URLs come only from pointer files. The tool never takes a URL from the caller.
@@ -320,7 +322,7 @@ OpenCode loads global, then every `AGENTS.md` from the session workspace upward.
 
 Ran on OpenCode 2.4.5:
 
-- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier/agent, a finished review, and cumulative cost/tokens), soft `taskBudgetUsd` with `budget-ok` override, custom `delegate` / `[agent/<name>]` pass-through and discovery, `task_open` (slug ids, collisions, titles), `task_status` (title column), `task_close` / `/chief-close` (gates, wiki fold, `closeWikiLine: false`, deletes, worktree safety), `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, and each part switched off.
+- Stub-host tests for every part that ships (`npm test`): routing, sizing, the complexity rubric, stakes, findings confirmation, briefs, worktrees, the session move, the tool gate for a bound child, the `context` hook hand-off (brief excerpt injection, write-tool stripping for review/scout, reply/tool trimming), push deny/ask/allow, task files (including size, complexity, stakes, routed model/tier/agent, a finished review, and cumulative cost/tokens), soft `taskBudgetUsd` with `budget-ok` override, custom `delegate` / `[agent/<name>]` pass-through and discovery, `task_open` (slug ids, collisions, titles), `task_status` (title column), `task_close` / `/chief-close` (gates, wiki fold, `closeWikiLine: false`, deletes, worktree safety), `/chief-init`, the TUI task panel and its local-or-global prompt, `repo_index`, clone-if-missing from a pointer, area grouping on the status board, agent registration, narration on the tool row and the subagent result, the continuation enforcer (idle steers and retry cap), and each part switched off.
 - Type-check against `@opencode/plugin` 2.4.5.
 - Local directory install (`plugins: ["/path/to/opencode-chief-of-staff"]`) and `opencode plugin add` from a git URL (verified with a local git remote; the public GitHub URL is the same shape).
 - On free hosted stand-in models (not Copilot): four end-to-end chief flows (two small, two large) with size → rate → worktree → brief → implement; both large tasks gathered; every child moved into its nested worktree; brief gate and push refusal seen under OpenCode; three-repo heavy → `[gather/deep]` with label correction; "Already recorded"; out-of-record complexity rejected.

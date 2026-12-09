@@ -19,7 +19,7 @@ const { resolveStateDir } = await import("../src/state.ts")
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
-const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false }
+const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false, continuation: false }
 const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
@@ -65,6 +65,8 @@ async function gitFixture() {
     git(dir, "init", "-q", "-b", "main")
     git(dir, "config", "user.email", "test@example.com")
     git(dir, "config", "user.name", "Test")
+    // Stub fixtures never sign; a host commit.gpgsign would hang every gitFixture on ssh-keygen.
+    git(dir, "config", "commit.gpgsign", "false")
     git(dir, "add", "-A")
     git(dir, "commit", "-q", "-m", "initial")
   }
@@ -148,8 +150,8 @@ async function boot(directory, options, world) {
           ...(cost ? { cost: cost.cost, tokens: cost.tokens } : {}),
         }
       },
-      synthetic: async ({ sessionID, text }) => {
-        messages.push({ sessionID, text })
+      synthetic: async ({ sessionID, text, resume }) => {
+        messages.push({ sessionID, text, resume })
       },
       form: {
         create: async (input) => {

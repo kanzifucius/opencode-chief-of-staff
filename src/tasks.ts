@@ -42,6 +42,8 @@ export type TaskFile = {
   verifyDetail?: string
   // Cumulative child-session spend from the host (tokens + USD). Updated on idle / after a run finishes.
   spend?: TaskSpend
+  // Current implement phase from a brief ## Phases list (index and name), when scoped.
+  phase?: string
   title?: string
   updated: string
   body: string
@@ -88,6 +90,7 @@ function parse(task: string, text: string): TaskFile {
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,
     spend: readSpend(meta),
+    phase: meta.phase || undefined,
     title,
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
@@ -140,6 +143,7 @@ function render(file: TaskFile) {
     ...(file.spend ? [`spend: ${JSON.stringify(file.spend)}`] : []),
     ...(file.spend ? [`cost: ${file.spend.cost}`] : []),
     ...(file.spend ? [`tokens: ${JSON.stringify(file.spend.tokens)}`] : []),
+    ...(file.phase ? [`phase: ${file.phase}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,
     "---",
