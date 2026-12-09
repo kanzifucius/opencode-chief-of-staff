@@ -91,7 +91,7 @@ test("each part can be switched off", async () => {
   const sized = await routingHost({ complexity: false })
   assert.deepEqual(Object.keys(sized.tools), ["task_open", "task_size", "task_stakes", "task_findings", "task_verify", "repo_map", "task_close"])
   assert.match(await sized.size({ task: "T-1", paths: sized.small }), /No gathering\. Next: send the worker\./)
-  assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, "[impl/high] T-1 x")
+  assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, `[impl/high] T-1 x · ${PROVIDER}/tier-strong#high`)
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
   assert.deepEqual(Object.keys((await fullHost()).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "repo_map", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
@@ -1014,6 +1014,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   assert.match(afterReview, /status: done/)
   await assert.rejects(high.close({ task: "T-2" }), /Findings for T-2 are still pending/)
   await high.findings({ task: "T-2", findings: "none" })
+  await assert.rejects(high.close({ task: "T-2" }), /Done when: has not passed/)
   await high.brief("T-2", "# T-2\nGoal: x\nScope: x\nDone when: `node -e \"process.exit(0)\"`\n")
   assert.match(await high.verify({ task: "T-2" }), /^Verify: pass/)
   await high.removeWorktree({ task: "T-2" })
