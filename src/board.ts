@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
-import { findHome, fromHome, openStore, type Store } from "./state.ts"
+import { findHome, fromHome, openStore, resolveStateDir, type Store } from "./state.ts"
 import { factsFor, listTasks, titleFromBrief } from "./tasks.ts"
 import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import type { Worktree } from "./worktrees.ts"
@@ -89,7 +89,7 @@ export async function presentBoard(dialog: BoardDialog, store: Store, install: (
   for (;;) {
     const rows = await taskRows(store)
     if (rows.length === 0) {
-      await dialog.alert({ title: "Chief of staff", message: "No tasks in state/tasks." })
+      await dialog.alert({ title: "Chief of staff", message: `No tasks in ${store.stateDir}/tasks.` })
       return
     }
     const picked = await dialog.select({
@@ -140,6 +140,8 @@ export async function tuiSetDefault(): Promise<void> {
 
 export async function installFromPrompt(here: string, cfg: Config, dialog: BoardDialog, setDefault: () => Promise<void> = tuiSetDefault) {
   const found = await findHome(here, cfg)
-  const store = found.home ? openStore(found.home) : undefined
-  return initAt(here, store, cfg, setDefault, () => askScope(dialog), "tui")
+  const stateDir = found.home ? await resolveStateDir(found.home, cfg) : undefined
+  const store = found.home && stateDir ? openStore(found.home, stateDir) : undefined
+  const resolved = stateDir ? { ...cfg, stateDir } : cfg
+  return initAt(here, store, resolved, setDefault, () => askScope(dialog), "tui")
 }

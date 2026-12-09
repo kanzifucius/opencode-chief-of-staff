@@ -11,7 +11,7 @@ export const DEFAULTS = {
   sizing: true,
   // task_complexity, and the correction of [impl/*] labels to the recorded level.
   complexity: true,
-  // An [impl/*] or [review] needs state/briefs/<id>.md; the child is told where to write its report.
+  // An [impl/*] or [review] needs <stateDir>/briefs/<id>.md; the child is told where to write its report.
   briefs: true,
   // task_worktree, and the move of each [impl/*] and [review] child into its task's worktree.
   worktrees: true,
@@ -20,11 +20,11 @@ export const DEFAULTS = {
   // How `git push` is handled: "deny" refuses it, "ask" prompts the user, "allow" lets it through.
   // The older `denyPush: false` option still maps to "allow".
   push: "deny" as "deny" | "ask" | "allow",
-  // Writes state/tasks/<id>.md whenever a task's worktree, session or status changes.
+  // Writes <stateDir>/tasks/<id>.md whenever a task's worktree, session or status changes.
   tasks: true,
   // task_status: refresh each task's status from git (and from its report).
   status: true,
-  // /chief-init: create state/, wiki/ and repos/ gitignore entries, then ask whether default_agent, AGENTS.md and the agent files are local or global.
+  // /chief-init: create the state folder, wiki/ and repos/ gitignore entries, then ask whether default_agent, AGENTS.md and the agent files are local or global.
   init: true,
   // Area files and repo pointers (progressive disclosure). Powers repo_index and clone-if-missing.
   areas: true,
@@ -92,6 +92,10 @@ export const DEFAULTS = {
   branchTemplate: "",
   // The home repo. Leave empty to detect it: the directory above a sub-repo root that holds the OpenCode config.
   home: "",
+  // Working state (tasks, briefs, reports, worktrees), relative to the home repo.
+  // Empty means auto: keep using "state" when that folder already exists (legacy installs), otherwise ".chief".
+  // Set explicitly to force a path. /chief-init creates it and adds it to .gitignore.
+  stateDir: "",
   // Long-lived notes. /chief-init uses this path and does not create wiki/ when it already exists.
   wikiPath: "wiki",
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
@@ -193,6 +197,12 @@ export function repoRoots(cfg: Config): string[] {
   const value = cfg.subRepoRoot
   const list = Array.isArray(value) ? value : [value]
   return [...new Set(list.map((root) => root.trim()).filter(Boolean))]
+}
+
+// New-install / prompt label when disk has not been consulted. Empty config means `.chief`.
+export function stateDirOf(cfg: Pick<Config, "stateDir">): string {
+  const given = (cfg.stateDir ?? "").trim().replace(/\\/g, "/").replace(/\/$/, "")
+  return given || ".chief"
 }
 
 // The branch task_worktree creates, unless the caller passes one.

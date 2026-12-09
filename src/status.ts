@@ -14,10 +14,11 @@ const URGENCY: Record<string, number> = {
 }
 
 export function statusTool(cfg: Config, store: Store) {
+  const tasksPath = `${store.stateDir}/tasks`
   return {
     name: "task_status",
     description:
-      "Refresh each task's status from git (and from its report, when it has one). Writes state/tasks/<id>.md and prints one line per task (id, title, status, …), decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file. Closed tasks are absent: task_close deletes their files."
+      `Refresh each task's status from git (and from its report, when it has one). Writes ${tasksPath}/<id>.md and prints one line per task (id, title, status, …), decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file. Closed tasks are absent: task_close deletes their files.`
       + (cfg.areas ? " When area files exist, groups the board by area." : ""),
     input: {
       type: "object",
@@ -86,13 +87,13 @@ export function statusTool(cfg: Config, store: Store) {
           lines.push(row.line)
         }
         return {
-          content: `task\ttitle\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated state/tasks/. Grouped by area; report decisions and blocked tasks first.${suffix}`,
+          content: `task\ttitle\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated ${tasksPath}/. Grouped by area; report decisions and blocked tasks first.${suffix}`,
         }
       }
 
       rows.sort((a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
       return {
-        content: `task\ttitle\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated state/tasks/. Report decisions and blocked tasks first.${suffix}`,
+        content: `task\ttitle\tstatus\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated ${tasksPath}/. Report decisions and blocked tasks first.${suffix}`,
       }
     },
   }

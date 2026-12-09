@@ -16,14 +16,14 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Stakes | always on | `task_stakes` records `low` or `high` on the task. High means a mistake is costly (production, auth, payments, secrets, schema, irreversible). A high-stakes `[impl/low]` is raised off the cheap tier to mid. |
 | Findings | always on | After a review finishes, findings on the task are `pending`. `[escalate]` and a follow-up `[impl/*]` are refused until `task_findings` records `confirmed` (with file:line citations), `not-reproduced`, or `none`. |
 | Open | always on | `task_open` allocates a stable readable task id from a title (optional `workItem` prefix, collision-safe). The id is the filename key for briefs, worktrees and close. Opaque ids such as `T-12` stay valid. |
-| Briefs | `briefs` | An `[impl/*]` or `[review]` needs `state/briefs/<id>.md` with a line that starts with `Done when:`. The child is told where the brief is, where to write its report, and how long its reply may be. `/chief-init` writes `state/briefs/_template.md`. |
+| Briefs | `briefs` | An `[impl/*]` or `[review]` needs `<stateDir>/briefs/<id>.md` (default `.chief/briefs/`) with a line that starts with `Done when:`. The child is told where the brief is, where to write its report, and how long its reply may be. `/chief-init` writes `<stateDir>/briefs/_template.md`. |
 | Worktrees | `worktrees` | `task_worktree` gives a task its own worktree of a sub-repo. Each `[impl/*]` and `[review]` child is moved into it before its first model request, so the sub-repo's `AGENTS.md` and skills are loaded. |
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
 | Push | `push` | `"deny"` (default) refuses `git push`; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. |
-| Task files | `tasks` | Writes `state/tasks/<id>.md` when a worktree, session or status changes. |
+| Task files | `tasks` | Writes `<stateDir>/tasks/<id>.md` when a worktree, session or status changes. |
 | Status | `status` | `task_status` refreshes each task from git (and its report) and prints a board. Groups by area when area files exist. Closed tasks are absent once `task_close` has deleted their files. |
 | Close | always on | `task_close` / `/chief-close` apply the gates, remove the worktree when safe, then delete the brief, report, task record and worktree state. By default they also fold Done when and a short outcome into one wiki line (`wikiPath/closed-tasks.md`); set `closeWikiLine: false` to skip that line. No archive. Refuses dirty or unmerged worktrees, unfinished high review, and pending findings. A reopen needs a new task id. |
-| Init | `init` | `/chief-init` creates `state/` (including `state/briefs/_template.md`), the wiki directory (`wikiPath`, default `wiki/`) and `.gitignore` entries. It asks whether `default_agent`, `AGENTS.md` and the agent files go in this repo or in the OpenCode user config. Confirming keeps this repo and writes `.opencode/agents/`. It adds an `areas/` sample only when no area files exist yet, and it does not create a second wiki when `wikiPath` already exists. A later run creates only what is missing: existing agent files, an existing `default_agent`, and an existing Chief of staff section are left as they are. Also registers `/chief-close`. |
+| Init | `init` | `/chief-init` creates the working-state folder (`stateDir`, default `.chief/`, including `briefs/_template.md`), the wiki directory (`wikiPath`, default `wiki/`) and `.gitignore` entries for that state folder and `repos/`. It asks whether `default_agent`, `AGENTS.md` and the agent files go in this repo or in the OpenCode user config. Confirming keeps this repo and writes `.opencode/agents/`. It adds an `areas/` sample only when no area files exist yet, and it does not create a second wiki when `wikiPath` already exists. A later run creates only what is missing: existing agent files, an existing `default_agent`, and an existing Chief of staff section are left as they are. Also registers `/chief-close`. |
 | Areas | `areas` | Progressive disclosure: `AGENTS.md` lists areas; each `areas/<name>.md` is YAML front matter (`repos:`) plus free prose. `repo_index` reads them. An old loose pointer-line file is flagged (startup warning, `repo_index` / `task_status`, chief prompt) until the chief rewrites it; there is no automatic converter. |
 | Clone if missing | `cloneMissing` | When on (default), `task_worktree` clones a missing repo from its recorded area-file clone URL only — never from an arbitrary caller URL. |
 | Narration | `narrate` | Shows what the plugin is doing on the tool the agent called. Each plugin tool gets a live title. A subagent result starts with the route, the worktree move and, when it is known, where the child finished. |
@@ -76,19 +76,20 @@ Not published. When it is, the entry is the package name: `"plugins": ["{{name}}
 
 ## Set up the home repo
 
-The plugin assumes this layout. `repos/` is in the home repo's `.gitignore`.
+The plugin assumes this layout. `.chief/` (or legacy `state/`) and `repos/` are in the home repo's `.gitignore`.
 
 ```
 home/                      the home repo; start OpenCode here, with the chief agent
   opencode.jsonc
-  state/                   written by the plugin and the agents; commit it
-  wiki/                    long-lived notes; the chief may edit it
+  .chief/                  working state (tasks, briefs, reports, worktrees); gitignored
+  wiki/                    long-lived notes; the chief may edit it; committed
+  areas/                   area files (YAML front matter + prose); committed
   repos/
     payments-api/          a clone of a sub-repo
     payments-api.wt/billing-fix-invoice/  a task's worktree, made by task_worktree
 ```
 
-1. Run `/chief-init` once in the home repo, and again in a sub-repo if you open that repo on its own. It adds `state/` (including `state/briefs/_template.md`), the wiki at `wikiPath` (default `wiki/`) and `repos/` gitignore entries. It then asks where to put `default_agent`, `AGENTS.md` and the agent files. Confirm, or leave the answer as local, and this repo gets `opencode.jsonc`, `AGENTS.md`, and `.opencode/agents/chief.md`, `scout.md`, `worker.md` and `reviewer.md`. Choose the OpenCode user config and the same files are written under `~/.config/opencode/` (or `$XDG_CONFIG_HOME/opencode`), with the agent files in `agents/` rather than `.opencode/agents/`. It adds an `areas/` sample only when that folder has no area files yet. Set `wikiPath` (for example `docs/wiki`) when the wiki already lives somewhere else. Run it again on a directory that is already set up and it creates only what is missing. Existing agent files, an existing `default_agent`, and the Chief of staff section in `AGENTS.md` are left as they are.
+1. Run `/chief-init` once in the home repo, and again in a sub-repo if you open that repo on its own. It adds `.chief/` (including `.chief/briefs/_template.md`) for new installs, the wiki at `wikiPath` (default `wiki/`), and gitignore entries for the state folder and `repos/`. Existing installs that already have a `state/` folder keep using it when `stateDir` is unset; there is no migration or rename. It then asks where to put `default_agent`, `AGENTS.md` and the agent files. Confirm, or leave the answer as local, and this repo gets `opencode.jsonc`, `AGENTS.md`, and `.opencode/agents/chief.md`, `scout.md`, `worker.md` and `reviewer.md`. Choose the OpenCode user config and the same files are written under `~/.config/opencode/` (or `$XDG_CONFIG_HOME/opencode`), with the agent files in `agents/` rather than `.opencode/agents/`. It adds an `areas/` sample only when that folder has no area files yet. Set `wikiPath` (for example `docs/wiki`) when the wiki already lives somewhere else. Run it again on a directory that is already set up and it creates only what is missing. Existing agent files, an existing `default_agent`, and the Chief of staff section in `AGENTS.md` are left as they are.
 2. Fill in each area file under `areas/` with YAML front matter listing repos (`name`, `path`, `clone`, optional `branch`, `notes`, and `settings` such as `branchTemplate`), and free prose below for people. An old loose pointer-line file is left for the chief to rewrite (see [Areas](#areas-progressive-disclosure)); the plugin does not convert it.
 3. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead. At startup the plugin checks these names against the models OpenCode can see, and warns when a name is a typo or is not in that list.
 
@@ -146,17 +147,17 @@ If an area file still uses the old loose pointer lines (or has no valid front ma
 
 The chief does these in order. Code checks each one.
 
-1. **Name.** `task_open` with a short title (optional `workItem` ticket or area key). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — such as `billing-fix-invoice` or `ope-10-readable-names`. That id is the key for `state/tasks/<id>.md`, `state/briefs/<id>.md`, `state/worktrees/<id>.json`, the worktree folder and branch template `{task}`, and the closed-tasks wiki line. Opaque ids such as `T-12` stay valid; do not rename an id once files exist.
+1. **Name.** `task_open` with a short title (optional `workItem` ticket or area key). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — such as `billing-fix-invoice` or `ope-10-readable-names`. That id is the key for `<stateDir>/tasks/<id>.md`, `<stateDir>/briefs/<id>.md`, `<stateDir>/worktrees/<id>.json`, the worktree folder and branch template `{task}`, and the closed-tasks wiki line. Opaque ids such as `T-12` stay valid; do not rename an id once files exist.
 2. **Size.** `task_size` with the task id and the candidate files. The result says whether the task is light or heavy.
 3. **Gather**, if heavy. A scout replies to the chief with the paths it read, what it found, and what it ruled out. It does not write a file, and it does not choose the repo, the size, or the next step.
 4. **Rate.** `task_complexity` with the files expected to change and two facts: is the cause known, is a design choice open. The rating is stored on the task record.
 5. **Stakes.** `task_stakes` with `low` or `high`. High when a mistake is costly (production path, auth, payments, secrets, schema, irreversible). Separate from size and complexity; high stakes raises cheap implement work to mid.
 6. **Worktree.** `task_worktree` with the task id and the sub-repo. It fetches `origin` and branches from `origin/<default branch>` unless you pass `base`.
-7. **Brief.** The chief writes `state/briefs/<id>.md` (Goal, Scope, Done when). It must contain a line that starts with `Done when:` and names the commands that must pass. Copy `state/briefs/_template.md`. Without that line the worker is refused. The brief is the only task the worker and the reviewer see.
+7. **Brief.** The chief writes `<stateDir>/briefs/<id>.md` (Goal, Scope, Done when). It must contain a line that starts with `Done when:` and names the commands that must pass. Copy `<stateDir>/briefs/_template.md`. Without that line the worker is refused. The brief is the only task the worker and the reviewer see.
 8. **Implement.** `[impl/<level>] <id>` to the worker. The worker's session is moved into the worktree. The routed tier, model and any correction are written onto the task record.
 9. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only. A high task is not done until that review has finished. The task record says `review: finished`, and findings become `pending`.
 10. **Confirm findings.** Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read cited paths (or run a cheap check), then `task_findings` with `confirmed` and citations, `not-reproduced`, or `none`.
-11. **Status.** `task_status` when you want a board; it updates `state/tasks/` from git and each report, and shows each task's title beside its id.
+11. **Status.** `task_status` when you want a board; it updates `<stateDir>/tasks/` from git and each report, and shows each task's title beside its id.
 12. **Clean up.** Once the branch is merged or dropped and the task is done (review finished, findings not pending), call `task_close` or `/chief-close`. It removes the worktree when safe, then deletes the brief, report, task record and worktree state. By default it also folds Done when and a short outcome into `wikiPath/closed-tasks.md`; set `closeWikiLine: false` to skip that line. No archive. A reopen needs a new task id. `task_worktree_remove` alone still removes only the worktree.
 
 The first word after the label is the task id.
@@ -178,39 +179,39 @@ The first word after the label is the task id.
 
 | Tool | What it does |
 | --- | --- |
-| `task_open` | Opens a task and allocates a stable readable id from `title` (optional `workItem` prefix; optional explicit `task`). Writes `state/tasks/<id>.md` with the title. Collision-safe. Existing opaque ids remain valid. |
+| `task_open` | Opens a task and allocates a stable readable id from `title` (optional `workItem` prefix; optional explicit `task`). Writes `<stateDir>/tasks/<id>.md` with the title. Collision-safe. Existing opaque ids remain valid. |
 | `task_size` | Records files, repositories, bytes and approximate tokens on the task record. More than `lightMaxTokens` is heavy. `deepMinRepos` or more repositories sends the gathering to the mid tier. |
 | `task_complexity` | Records the rating on the task record. High: the cause is unknown, a design choice is open, or the change spans `highMinDirs` directories. Low: none of those and at most `lowMaxFiles` files. Otherwise normal. A high task stays open until its review has finished. |
 | `task_stakes` | Records `low` or `high` on the task. High stakes refuse cheap-tier implement work and raise it to mid. Use when a mistake would touch production, auth, payments, secrets, schema, or be hard to reverse. |
 | `task_findings` | Records confirmation of review or scout findings: `confirmed` (with file:line citations), `not-reproduced`, or `none`. Required after a review before `[escalate]` or a repair `[impl/*]`. |
-| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `state/tasks/<id>.md`. Fetches `origin` and branches from its default branch, and stores that commit on the task. With `areas` + `cloneMissing`, clones a missing repo from its area-file clone URL first. Per-repo `settings.branchTemplate` in the area file overrides the plugin `branchTemplate` when set. |
+| `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `<stateDir>/tasks/<id>.md`. Fetches `origin` and branches from its default branch, and stores that commit on the task. With `areas` + `cloneMissing`, clones a missing repo from its area-file clone URL first. Per-repo `settings.branchTemplate` in the area file overrides the plugin `branchTemplate` when set. |
 | `task_worktree_remove` | Removes a worktree it created. Refuses if there are uncommitted changes. Deletes the branch only if it is merged. |
 | `task_close` | Closes a finished task: removes the worktree when safe, then deletes the brief, report, task record and worktree state. By default also folds Done when and a short outcome into `wikiPath/closed-tasks.md` (`closeWikiLine`, default `true`). No archive. Refuses if not done (unless `force`), if a high review is unfinished, if findings are pending, or if the worktree is dirty or unmerged. Custom-agent (`delegate` / `[agent/…]`) tasks use the same path; stakes and findings live on the task record and go with it. A reopen needs a new task id. |
-| `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Ahead and behind are against the commit the task started from, not the local default branch. Writes `state/tasks/` and prints id, title and status (decisions first). Groups by area when area files exist. Closed tasks no longer appear. |
+| `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Ahead and behind are against the commit the task started from, not the local default branch. Writes `<stateDir>/tasks/` and prints id, title and status (decisions first). Groups by area when area files exist. Closed tasks no longer appear. |
 | `repo_index` | Lists areas, lists an area's repos, or resolves one repo by name (path, clone URL, notes). Does not clone. Includes a reformat instruction when an area file is still in the old loose format. |
 
 ### Commands
 
 | Command | What it does |
 | --- | --- |
-| `/chief-init` | Server command. Creates the home-repo skeleton, including `state/briefs/_template.md`. Asks whether `default_agent`, `AGENTS.md` and the agent files go in this repo or in the OpenCode user config. Confirming keeps this repo and writes `.opencode/agents/chief.md`, `scout.md`, `worker.md` and `reviewer.md`. Choosing global writes `agents/*.md` under the user config. A later run creates only what is missing: it does not overwrite existing agent files, an existing `default_agent`, or the Chief of staff section in `AGENTS.md`. Skips the sample area file and the wiki directory when those already exist (`wikiPath`). The same question is a TUI prompt (command palette: Install chief of staff, or `i` on the task list). |
+| `/chief-init` | Server command. Creates the home-repo skeleton, including `<stateDir>/briefs/_template.md`, and idempotently adds the state folder (and `repos/`) to `.gitignore` without removing user lines. Asks whether `default_agent`, `AGENTS.md` and the agent files go in this repo or in the OpenCode user config. Confirming keeps this repo and writes `.opencode/agents/chief.md`, `scout.md`, `worker.md` and `reviewer.md`. Choosing global writes `agents/*.md` under the user config. A later run creates only what is missing: it does not overwrite existing agent files, an existing `default_agent`, or the Chief of staff section in `AGENTS.md`. Skips the sample area file and the wiki directory when those already exist (`wikiPath`). The same question is a TUI prompt (command palette: Install chief of staff, or `i` on the task list). |
 | `/chief-close` | Server command, registered with `/chief-init`. Asks for the task id (and optional outcome / force), then runs the same close as `task_close`. |
 
 ### Task panel
 
-OpenCode loads the TUI half of this package from the `./tui` export. `ctrl+shift+b` opens it (command id `chief.board`, also in the command palette as Chief of staff tasks). The first screen lists each task's id, title, status, worktree, branch and how far it is ahead of the base stored on the task. Choosing a task opens the brief and names a missing `Goal:`, `Scope:` or `Done when:` line. The panel only reads `state/`. It does not route, and it does not write briefs or the task record. After `task_close`, closed tasks no longer appear on the list. `/chief-init` and `/chief-close` stay slash commands on the server plugin. The TUI prompt asks the same local-or-global question and writes the same files; it cannot switch the live default agent, so a new session picks up `chief`.
+OpenCode loads the TUI half of this package from the `./tui` export. `ctrl+shift+b` opens it (command id `chief.board`, also in the command palette as Chief of staff tasks). The first screen lists each task's id, title, status, worktree, branch and how far it is ahead of the base stored on the task. Choosing a task opens the brief and names a missing `Goal:`, `Scope:` or `Done when:` line. The panel only reads the resolved working-state folder. It does not route, and it does not write briefs or the task record. After `task_close`, closed tasks no longer appear on the list. `/chief-init` and `/chief-close` stay slash commands on the server plugin. The TUI prompt asks the same local-or-global question and writes the same files (including the `.gitignore` state-folder line); it cannot switch the live default agent, so a new session picks up `chief`.
 
 ### Files
 
-Everything is under `state/` in the home repo.
+Working state lives under `<stateDir>/` in the home repo (default `.chief/`; gitignored). The wiki and area notes stay outside it and are committed shared knowledge.
 
 | Path | Written by |
 | --- | --- |
-| `state/tasks/<id>.md` | the task record: title, status, worktree, base, size, complexity, stakes, the last routed `tier` / `model` / `corrected`, findings confirmation, and `review: finished` once a high task's review has finished |
-| `state/worktrees/<id>.json` | `task_worktree`, for git: clone, path, branch, base |
-| `state/briefs/<id>.md` | the chief. Must contain a line that starts with `Done when:`. The only task the worker and the reviewer see |
-| `state/briefs/_template.md` | `/chief-init`: the pattern for a brief, including that line |
-| `state/reports/<id>.md` | the worker (deleted by `task_close`) |
+| `<stateDir>/tasks/<id>.md` | the task record: title, status, worktree, base, size, complexity, stakes, the last routed `tier` / `model` / `corrected`, findings confirmation, and `review: finished` once a high task's review has finished |
+| `<stateDir>/worktrees/<id>.json` | `task_worktree`, for git: clone, path, branch, base |
+| `<stateDir>/briefs/<id>.md` | the chief. Must contain a line that starts with `Done when:`. The only task the worker and the reviewer see |
+| `<stateDir>/briefs/_template.md` | `/chief-init`: the pattern for a brief, including that line |
+| `<stateDir>/reports/<id>.md` | the worker (deleted by `task_close`) |
 | `<wikiPath>/closed-tasks.md` | `task_close` / `/chief-close` when `closeWikiLine` is on (default): one durable line per closed task (outcome and Done when) |
 
 ## The session move
@@ -246,7 +247,8 @@ Defaults are in `src/config.ts`.
 | `worktreePath` | `"{repo}.wt/{task}"` | Where a new worktree goes, relative to the root that holds the clone. |
 | `branch` | `"task/{task}"` | Branch made for a new worktree when `branchTemplate` is empty. |
 | `branchTemplate` | `""` | Branch pattern, for example `"feat/{wi}-{task}"` or `"feat/{task}"` for slug ids. `{task}` is the task id, `{wi}` its trailing number (or the whole id when it has none), `{repo}` the clone name. Empty keeps `branch`. A per-repo `settings.branchTemplate` in an area file overrides this. |
-| `wikiPath` | `"wiki"` | Wiki directory `/chief-init` uses, and where `task_close` writes `closed-tasks.md` when `closeWikiLine` is on. Set `docs/wiki` when the wiki already lives there. |
+| `wikiPath` | `"wiki"` | Wiki directory `/chief-init` uses, and where `task_close` writes `closed-tasks.md` when `closeWikiLine` is on. Set `docs/wiki` when the wiki already lives there. Committed shared knowledge; not under `stateDir`. |
+| `stateDir` | `""` (auto → `.chief`) | Working-state folder for tasks, briefs, reports and worktrees. Empty means auto: keep using `state/` when that folder already exists (legacy installs, no migration); otherwise `.chief`. Set explicitly to force a path. `/chief-init` and the TUI install prompt create it and idempotently add `<stateDir>/` to `.gitignore`. |
 | `closeWikiLine` | `true` | When `true`, `task_close` / `/chief-close` fold Done when and a short outcome into `wikiPath/closed-tasks.md`. Set `false` to skip that line and only apply the gates, remove the worktree and delete per-task state. |
 | `home` | detected | The home repo. Detected as the directory above a sub-repo root that holds the OpenCode configuration. |
 | `replyLines` | `10` | The reply cap written into each child's prompt. |

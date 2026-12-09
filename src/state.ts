@@ -99,11 +99,21 @@ export async function findHome(location: string, cfg: Config) {
 
 export type Store = ReturnType<typeof openStore>
 
-// The plugin's files, all under <home>/state.
-export function openStore(home: string) {
-  const file = (...parts: string[]) => path.join(home, "state", ...parts)
+// Pick the working-state folder. An explicit stateDir wins; otherwise keep legacy `state/` when present.
+export async function resolveStateDir(home: string, cfg: Pick<Config, "stateDir">): Promise<string> {
+  const given = (cfg.stateDir ?? "").trim().replace(/\\/g, "/").replace(/\/$/, "")
+  if (given) return given
+  if (await exists(path.join(home, "state"))) return "state"
+  return ".chief"
+}
+
+// The plugin's working files, all under <home>/<stateDir>.
+export function openStore(home: string, stateDir = ".chief") {
+  const root = stateDir.trim().replace(/\\/g, "/").replace(/\/$/, "") || ".chief"
+  const file = (...parts: string[]) => path.join(home, root, ...parts)
   return {
     home,
+    stateDir: root,
     file,
     load<T>(kind: string, task: string) {
       return readFile(file(kind, `${task}.json`), "utf8").then((text) => JSON.parse(text) as T, () => undefined)
@@ -123,7 +133,7 @@ export function openStore(home: string) {
   }
 }
 
-// Ids already used as filenames under state/ (tasks, briefs, reports, worktrees). Skips _template and similar.
+// Ids already used as filenames under the store's stateDir (tasks, briefs, reports, worktrees). Skips _template and similar.
 export async function takenTaskIds(store: Store) {
   const taken = new Set<string>()
   for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {

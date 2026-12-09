@@ -22,6 +22,7 @@
         // "subRepoRoot": "repos", // or ["repos", "../kanzi"]
         // "branchTemplate": "feat/{wi}-{task}",
         // "wikiPath": "docs/wiki",
+        // "stateDir": ".chief", // empty/auto: keep legacy state/ when present, else .chief
         // "closeWikiLine": false
         // Area files use YAML front matter (repos:) under areaRoot; pointerFormat is gone.
       }

@@ -27,7 +27,7 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
     if (taken.has(task)) {
       const existing = await loadTask(store, task)
       if (existing) throw new Error(`${task} already exists. Reuse that id, or pick another.`)
-      throw new Error(`${task} is already used under state/. Pick another id.`)
+      throw new Error(`${task} is already used under ${store.stateDir}/. Pick another id.`)
     }
   } else {
     task = deriveTaskId({ title, workItem: input.workItem, taken })
@@ -36,15 +36,15 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
   return { task, title, created: true }
 }
 
-export function formatOpen(result: OpenResult) {
-  return `Opened ${result.task}. Title: ${result.title}. Use this id for the brief (state/briefs/${result.task}.md), worktree, and every later tool. Do not rename it.`
+export function formatOpen(result: OpenResult, stateDir = ".chief") {
+  return `Opened ${result.task}. Title: ${result.title}. Use this id for the brief (${stateDir}/briefs/${result.task}.md), worktree, and every later tool. Do not rename it.`
 }
 
 export function openTool(store: Store) {
   return {
     name: "task_open",
     description:
-      "Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes state/tasks/<id>.md with the title. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.",
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {
@@ -72,7 +72,7 @@ export function openTool(store: Store) {
         workItem: input.workItem !== undefined ? String(input.workItem) : undefined,
         task: input.task !== undefined ? String(input.task) : undefined,
       })
-      return { content: formatOpen(result) }
+      return { content: formatOpen(result, store.stateDir) }
     },
   }
 }
