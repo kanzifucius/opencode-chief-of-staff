@@ -12,7 +12,8 @@ import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
 import { loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
-import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
+import { applyWorktreeLock, installHighStakesHook } from "./lockdown.ts"
+import { worktreeRemoveTool, worktreeTool, type Worktree } from "./worktrees.ts"
 
 // `git push`, allowing for git's own options before the subcommand (git -C dir push), but not `git stash push`.
 const PUSH = /(?:^|[\s;&|(])git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+push(?:\s|$)/
@@ -134,6 +135,17 @@ export default Plugin.define({
       return jobs.get(sessionID)
     }
 
+    // After a successful move, session.update denies edits outside the worktree. High-stakes
+    // shell/edit is escalated to ask via permission.hook("evaluate"). Both fail soft when missing.
+    if (cfg.worktrees && store) {
+      await installHighStakesHook(ctx, async (sessionID) => {
+        const job = await jobOf(sessionID)
+        if (!job) return false
+        const task = await loadTask(store, job.task)
+        return task?.stakes === "high"
+      })
+    }
+
     // /chief-init and /chief-close are registered in the home repo and in a sub-repo.
     // Init writes AGENTS.md and default_agent here, and builds the home skeleton when that home is known.
     // Close folds the outcome into the wiki and deletes per-task state under the home store.
@@ -221,6 +233,16 @@ export default Plugin.define({
           if (info) dir = await real(info.location.directory)
         }
         jobs.set(event.sessionID, error ? { ...job, moveError: error } : job)
+        let locked: "locked" | "missing" | "skipped" | undefined
+        if (!error && job.worktree) {
+          const record = await store.load<Worktree>("worktrees", job.task).catch(() => undefined)
+          locked = await applyWorktreeLock(ctx, {
+            sessionID: event.sessionID,
+            home: store.home,
+            worktree: job.worktree,
+            clone: record?.clone,
+          })
+        }
         if (activity && job.call) {
           const lines = activity.get(job.call) ?? []
           lines.push(
@@ -230,6 +252,8 @@ export default Plugin.define({
                 ? `Bound ${job.task} to ${fromHome(store.home, job.worktree)}.`
                 : `Started ${job.task} (${job.label}) in ${fromHome(store.home, dir)}.`,
           )
+          if (locked === "locked" && job.worktree)
+            lines.push(`Locked edits to ${fromHome(store.home, job.worktree)}.`)
           activity.set(job.call, lines)
         }
         await upsertTask(store, job.task, {

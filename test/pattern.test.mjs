@@ -5,6 +5,12 @@ import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
 import { taskRows } from "../src/board.ts"
+import {
+  applyWorktreeLock,
+  escalateHighStakes,
+  installHighStakesHook,
+  worktreeLockRules,
+} from "../src/lockdown.ts"
 import { openStore } from "../src/state.ts"
 import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
 
@@ -238,6 +244,7 @@ test("the child is moved into its worktree before it starts", async () => {
   })
   assert.match(result.content, /Chief of staff: Routed \[impl\/low\] T-1 via worker on cheap/)
   assert.match(result.content, /Chief of staff: Bound T-1 to repos\/app\.wt\/T-1/)
+  assert.match(result.content, /Chief of staff: Locked edits to repos\/app\.wt\/T-1/)
   assert.doesNotMatch(result.content, /mismatch/)
   assert.match(result.content, /No report file\./)
   assert.match(result.content, /\n\ndone$/)
@@ -248,6 +255,97 @@ test("the child is moved into its worktree before it starts", async () => {
   // A follow-up to the same child is not moved again and carries no reference.
   const again = await h.delegate("worker", "[impl/low] T-1 more", { child })
   assert.equal(again.prompt, "P")
+})
+
+test("worktree lock rules deny the home and clone, then allow the worktree", () => {
+  const rules = worktreeLockRules({
+    home: "/home/proj",
+    worktree: "/home/proj/repos/app.wt/T-1",
+    clone: "/home/proj/repos/app",
+  })
+  assert.deepEqual(rules, [
+    { action: "edit", resource: "/home/proj/**", effect: "deny" },
+    { action: "edit", resource: "/home/proj", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app/**", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app.wt/T-1/**", effect: "allow" },
+    { action: "edit", resource: "/home/proj/repos/app.wt/T-1", effect: "allow" },
+  ])
+})
+
+test("a successful move locks session permissions to the worktree", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  assert.equal(h.world.updates.length, 1)
+  const update = h.world.updates[0]
+  assert.equal(update.sessionID, child)
+  assert.ok(update.permissions.some((rule) => rule.resource === `${h.home}/**` && rule.effect === "deny"))
+  assert.ok(update.permissions.some((rule) => rule.resource === `${h.app}/**` && rule.effect === "deny"))
+  assert.ok(update.permissions.some((rule) => rule.resource === `${worktree}/**` && rule.effect === "allow"))
+})
+
+test("a failed move does not lock permissions", async () => {
+  const h = await fullHost()
+  await ready(h)
+  h.world.moveFails = true
+  await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  assert.equal(h.world.updates.length, 0)
+})
+
+test("missing session.update fails soft", async () => {
+  assert.equal(await applyWorktreeLock({}, { sessionID: "s", home: "/h", worktree: "/w" }), "missing")
+})
+
+test("session.update errors fail soft", async () => {
+  assert.equal(
+    await applyWorktreeLock(
+      { session: { update: async () => { throw new Error("nope") } } },
+      { sessionID: "s", home: "/h", worktree: "/w" },
+    ),
+    "skipped",
+  )
+})
+
+test("high-stakes evaluate escalates shell and edit to ask", async () => {
+  const h = await fullHost()
+  await ready(h)
+  await h.stakes({ task: "T-1", stakes: "high" })
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  const evaluate = h.at.hooks["permission.evaluate"]
+  assert.ok(evaluate)
+  const edit = { sessionID: child, action: "edit", effect: "allow", resources: ["src/a.ts"] }
+  await evaluate(edit)
+  assert.equal(edit.effect, "ask")
+  assert.match(edit.message, /High-stakes task: approve this edit/)
+  const shell = { sessionID: child, action: "shell", effect: "allow", resources: ["npm test"] }
+  await evaluate(shell)
+  assert.equal(shell.effect, "ask")
+  assert.match(shell.message, /High-stakes task: approve this shell command/)
+  const read = { sessionID: child, action: "read", effect: "allow", resources: ["src/a.ts"] }
+  await evaluate(read)
+  assert.equal(read.effect, "allow")
+  const low = await fullHost()
+  await ready(low)
+  await low.stakes({ task: "T-1", stakes: "low" })
+  const lowChild = await low.start(await low.delegate("worker", "[impl/low] T-1 x"))
+  const allowed = { sessionID: lowChild, action: "edit", effect: "allow", resources: ["src/a.ts"] }
+  await low.at.hooks["permission.evaluate"](allowed)
+  assert.equal(allowed.effect, "allow")
+})
+
+test("missing permission.hook fails soft", async () => {
+  const event = { sessionID: "s", action: "edit", effect: "allow" }
+  escalateHighStakes(event, true)
+  assert.equal(event.effect, "ask")
+  assert.equal(await installHighStakesHook({}, async () => true), "missing")
+  assert.equal(
+    await installHighStakesHook(
+      { permission: { hook: async () => { throw new Error("nope") } } },
+      async () => true,
+    ),
+    "skipped",
+  )
 })
 
 test("the worktree's own plugin instance lets the child work and records where it ran", async () => {

@@ -134,6 +134,14 @@ async function boot(directory, options, world) {
         world.asks.push(input)
         if (world.askDenied) throw new Error("Permission denied by user")
       },
+      ...(world.omitPermissionHook
+        ? {}
+        : {
+            hook: async (name, cb) => {
+              if (world.permissionHookFails) throw new Error("permission hook refused")
+              hooks[`permission.${name}`] = cb
+            },
+          }),
     },
     session: {
       hook: async (name, cb) => (hooks[name] = cb),
@@ -144,6 +152,14 @@ async function boot(directory, options, world) {
       get: async ({ sessionID }) => ({
         location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
       }),
+      ...(world.omitSessionUpdate
+        ? {}
+        : {
+            update: async (input) => {
+              if (world.updateFails) throw new Error("session update refused")
+              world.updates.push(input)
+            },
+          }),
       synthetic: async ({ sessionID, text }) => {
         messages.push({ sessionID, text })
       },
@@ -179,6 +195,11 @@ async function host(fx, options, models) {
     stickToHome: false,
     asks: [],
     askDenied: false,
+    updates: [],
+    updateFails: false,
+    omitSessionUpdate: false,
+    omitPermissionHook: false,
+    permissionHookFails: false,
     defaultAgent: undefined,
     formAnswer: undefined,
     formCancel: false,
