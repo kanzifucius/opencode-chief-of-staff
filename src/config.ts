@@ -169,17 +169,232 @@ export type Config = typeof DEFAULTS
 const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-creator"])
 const TIER_NAMES = new Set(["cheap", "wide", "mid", "strong", "review"])
 
-export function resolveConfig(options: Record<string, unknown> | undefined): Config {
-  const raw = (options ?? {}) as Partial<Config> & { denyPush?: boolean; askPush?: boolean }
-  const given = { ...raw }
-  // Legacy flags: denyPush / askPush still work. An explicit `push` wins.
-  if (given.push === undefined) {
-    if (raw.askPush === true) given.push = "ask"
-    else if (raw.denyPush === false) given.push = "allow"
-    else if (raw.denyPush === true) given.push = "deny"
+// Public nested groups → flat internal field names. Internal Config stays flat.
+const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
+  features: {
+    sizing: "sizing",
+    complexity: "complexity",
+    briefs: "briefs",
+    worktrees: "worktrees",
+    tasks: "tasks",
+    status: "status",
+    init: "init",
+    areas: "areas",
+    cloneMissing: "cloneMissing",
+    narrate: "narrate",
+    continuation: "continuation",
+    continuationRetries: "continuationRetries",
+    installDeps: "installDeps",
+    registerAgents: "agents",
+  },
+  models: {
+    tiers: "tiers",
+    maxStrongPerSession: "maxStrongPerSession",
+  },
+  agents: {
+    map: "delegate",
+    allow: "allowAgents",
+    discover: "discoverAgents",
+    prCreator: "prCreator",
+  },
+  git: {
+    push: "push",
+    statusBase: "statusBase",
+  },
+  pr: {
+    push: "prPush",
+    draft: "prDraft",
+    closes: "prCloses",
+  },
+  budget: {
+    taskUsd: "taskBudgetUsd",
+  },
+  paths: {
+    home: "home",
+    stateDir: "stateDir",
+    wiki: "wikiPath",
+    areas: "areaRoot",
+    repos: "subRepoRoot",
+    worktree: "worktreePath",
+    branch: "branch",
+    branchTemplate: "branchTemplate",
+  },
+  sizing: {
+    lightMaxTokens: "lightMaxTokens",
+    deepMinRepos: "deepMinRepos",
+    lowNeedsSize: "lowNeedsSize",
+  },
+  complexity: {
+    highMinDirs: "highMinDirs",
+    lowMaxFiles: "lowMaxFiles",
+  },
+  verify: {
+    timeoutMs: "verifyTimeoutMs",
+  },
+  close: {
+    wikiLine: "closeWikiLine",
+  },
+  context: {
+    replyLines: "replyLines",
+    mapMaxLines: "mapMaxLines",
+  },
+  sidebar: {
+    enabled: "sidebar",
+    footerStatus: "sidebarFooterStatus",
+    sessionOnly: "sidebarSessionOnly",
+    sections: "sidebarSections",
+  },
+}
+
+// Flat keys that have a preferred grouped path (for deprecation warnings).
+const FLAT_TO_GROUPED: Record<string, string> = {
+  sizing: "features.sizing",
+  complexity: "features.complexity",
+  briefs: "features.briefs",
+  worktrees: "features.worktrees",
+  tasks: "features.tasks",
+  status: "features.status",
+  init: "features.init",
+  areas: "features.areas",
+  cloneMissing: "features.cloneMissing",
+  narrate: "features.narrate",
+  continuation: "features.continuation",
+  continuationRetries: "features.continuationRetries",
+  installDeps: "features.installDeps",
+  agents: "features.registerAgents",
+  tiers: "models.tiers",
+  maxStrongPerSession: "models.maxStrongPerSession",
+  delegate: "agents.map",
+  allowAgents: "agents.allow",
+  discoverAgents: "agents.discover",
+  prCreator: "agents.prCreator",
+  push: "git.push",
+  statusBase: "git.statusBase",
+  prPush: "pr.push",
+  prDraft: "pr.draft",
+  prCloses: "pr.closes",
+  taskBudgetUsd: "budget.taskUsd",
+  home: "paths.home",
+  stateDir: "paths.stateDir",
+  wikiPath: "paths.wiki",
+  areaRoot: "paths.areas",
+  subRepoRoot: "paths.repos",
+  worktreePath: "paths.worktree",
+  branch: "paths.branch",
+  branchTemplate: "paths.branchTemplate",
+  lightMaxTokens: "sizing.lightMaxTokens",
+  deepMinRepos: "sizing.deepMinRepos",
+  lowNeedsSize: "sizing.lowNeedsSize",
+  highMinDirs: "complexity.highMinDirs",
+  lowMaxFiles: "complexity.lowMaxFiles",
+  verifyTimeoutMs: "verify.timeoutMs",
+  closeWikiLine: "close.wikiLine",
+  replyLines: "context.replyLines",
+  mapMaxLines: "context.mapMaxLines",
+  sidebar: "sidebar.enabled",
+  sidebarFooterStatus: "sidebar.footerStatus",
+  sidebarSessionOnly: "sidebar.sessionOnly",
+  sidebarSections: "sidebar.sections",
+}
+
+const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
+
+// One warning per deprecated / ignored key per process (startup).
+const emittedDeprecations = new Set<string>()
+
+export function resetConfigDeprecationWarnings() {
+  emittedDeprecations.clear()
+}
+
+export type ResolveConfigOptions = {
+  // Defaults to console.warn. Tests may capture warnings here.
+  warn?: (message: string) => void
+}
+
+function emitDeprecation(key: string, message: string, warn: (message: string) => void) {
+  if (emittedDeprecations.has(key)) return
+  emittedDeprecations.add(key)
+  warn(`opencode-chief-of-staff: ${message}`)
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+}
+
+// Flatten grouped public options and legacy flat aliases into the internal field bag.
+// Grouped keys win over flat aliases when both set the same field.
+export function flattenOptions(
+  options: Record<string, unknown> | undefined,
+  warn: (message: string) => void = console.warn,
+): Record<string, unknown> {
+  const raw = options ?? {}
+  const fromFlat = new Set<string>()
+  const fromGroup = new Set<string>()
+  const out: Record<string, unknown> = {}
+
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "denyPush" || key === "askPush") continue
+    // Group names that also exist as flat fields (`sizing`, `agents`, `sidebar`, …):
+    // an object is the nested group; a non-object is the legacy flat value.
+    if (GROUP_NAMES.has(key) && isPlainObject(value)) continue
+    // Unknown top-level keys (other than groups) are ignored quietly — same as before.
+    if (!(key in DEFAULTS) && !(key in FLAT_TO_GROUPED)) continue
+    out[key] = value
+    fromFlat.add(key)
   }
-  delete (given as { denyPush?: boolean }).denyPush
-  delete (given as { askPush?: boolean }).askPush
+
+  // Legacy push flags: only when flat/group push was not set.
+  if (!("push" in out)) {
+    if (raw.askPush === true) out.push = "ask"
+    else if (raw.denyPush === false) out.push = "allow"
+    else if (raw.denyPush === true) out.push = "deny"
+    if ("push" in out) fromFlat.add("push")
+  }
+  if ("denyPush" in raw || "askPush" in raw) {
+    emitDeprecation(
+      "denyPush/askPush",
+      'options "denyPush" / "askPush" are deprecated; use "git.push" (or flat "push").',
+      warn,
+    )
+  }
+
+  for (const [group, fields] of Object.entries(GROUP_FIELDS)) {
+    const block = raw[group]
+    if (!isPlainObject(block)) continue
+    for (const [nested, flatKey] of Object.entries(fields)) {
+      if (!(nested in block)) continue
+      if (fromFlat.has(flatKey) && !fromGroup.has(flatKey)) {
+        emitDeprecation(
+          `ignore:${flatKey}`,
+          `option "${flatKey}" was ignored because "${group}.${nested}" is set. Prefer "${group}.${nested}".`,
+          warn,
+        )
+      }
+      out[flatKey] = block[nested]
+      fromGroup.add(flatKey)
+      fromFlat.delete(flatKey)
+    }
+  }
+
+  for (const key of fromFlat) {
+    const preferred = FLAT_TO_GROUPED[key]
+    if (!preferred) continue
+    emitDeprecation(
+      key,
+      `option "${key}" is deprecated; use "${preferred}" (see README migration).`,
+      warn,
+    )
+  }
+
+  return out
+}
+
+export function resolveConfig(
+  options: Record<string, unknown> | undefined,
+  resolveOptions: ResolveConfigOptions = {},
+): Config {
+  const warn = resolveOptions.warn ?? console.warn
+  const given = flattenOptions(options, warn) as Partial<Config>
   const allowAgents = Array.isArray(given.allowAgents)
     ? [...new Set(given.allowAgents.map((id) => String(id).trim()).filter(Boolean))]
     : DEFAULTS.allowAgents
@@ -190,11 +405,14 @@ export function resolveConfig(options: Record<string, unknown> | undefined): Con
       : Math.max(0, Math.floor(Number(retriesRaw)))
   const sidebarSections = parseSidebarSections(given.sidebarSections)
   const prCreator = given.prCreator === undefined ? DEFAULTS.prCreator : Boolean(given.prCreator)
-  const delegate = mergePrDelegate(given.delegate ?? DEFAULTS.delegate, prCreator)
+  const delegate = mergePrDelegate(
+    (given.delegate as Config["delegate"] | undefined) ?? DEFAULTS.delegate,
+    prCreator,
+  )
   return {
     ...DEFAULTS,
     ...given,
-    tiers: { ...DEFAULTS.tiers, ...given.tiers },
+    tiers: { ...DEFAULTS.tiers, ...(given.tiers ?? {}) },
     prCreator,
     delegate,
     allowAgents,
