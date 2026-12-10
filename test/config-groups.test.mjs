@@ -146,3 +146,24 @@ test("flattenOptions is exported for unit checks", () => {
   const flat = flattenOptions({ paths: { stateDir: "var/chief" }, stateDir: "ignored" }, () => {})
   assert.equal(flat.stateDir, "var/chief")
 })
+
+test("nullish grouped paths and feature flags fall back to defaults", () => {
+  resetConfigDeprecationWarnings()
+  const cfg = resolveConfig({
+    paths: { areas: null, wiki: null, home: null, stateDir: null },
+    features: { init: null, registerAgents: null },
+  })
+  assert.equal(cfg.areaRoot, "areas")
+  assert.equal(cfg.wikiPath, "wiki")
+  assert.equal(cfg.home, "")
+  assert.equal(cfg.stateDir, "")
+  assert.equal(cfg.init, true)
+  assert.equal(cfg.agents, true)
+})
+
+test("explicit false feature flags still win after coercion", () => {
+  resetConfigDeprecationWarnings()
+  const cfg = resolveConfig({ features: { init: false, registerAgents: false } })
+  assert.equal(cfg.init, false)
+  assert.equal(cfg.agents, false)
+})
