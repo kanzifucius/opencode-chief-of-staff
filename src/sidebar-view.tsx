@@ -167,6 +167,7 @@ function SidebarBody(props: SidebarViewProps) {
               {(tree) => (
                 <text fg={ctx.theme.text.muted}>
                   {tree.worktree}  {tree.branch}  +{tree.ahead}
+                  {tree.pr ? `  ${tree.pr}` : ""}
                 </text>
               )}
             </For>
@@ -183,7 +184,8 @@ function SidebarBody(props: SidebarViewProps) {
           when={
             model().attention.decide.length ||
             model().attention.findings.length ||
-            model().attention.verifyFail.length
+            model().attention.verifyFail.length ||
+            model().attention.needsPr.length
           }
         >
           <Section title="Attention">
@@ -198,6 +200,11 @@ function SidebarBody(props: SidebarViewProps) {
             <Show when={model().attention.verifyFail.length}>
               <text fg={ctx.theme.text.muted}>
                 Verify fail ({model().attention.verifyFail.join(", ")})
+              </text>
+            </Show>
+            <Show when={model().attention.needsPr.length}>
+              <text fg={ctx.theme.text.muted}>
+                Needs PR ({model().attention.needsPr.join(", ")})
               </text>
             </Show>
           </Section>

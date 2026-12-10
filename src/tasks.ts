@@ -54,6 +54,13 @@ export type TaskFile = {
   installDetail?: string
   // Current implement phase from a brief ## Phases list (index and name), when scoped.
   phase?: string
+  // Open pull request recorded by task_pr (metadata only; status stays done when work is finished).
+  prUrl?: string
+  prNumber?: number
+  prDraft?: boolean
+  prAt?: string
+  // True when the branch was pushed but gh create failed or was skipped.
+  branchPushed?: boolean
   title?: string
   updated: string
   body: string
@@ -105,6 +112,11 @@ function parse(task: string, text: string): TaskFile {
     installCommand: meta.install_command || undefined,
     installDetail: meta.install_detail || undefined,
     phase: meta.phase || undefined,
+    prUrl: meta.pr_url || undefined,
+    prNumber: meta.pr_number && /^\d+$/.test(meta.pr_number) ? Number(meta.pr_number) : undefined,
+    prDraft: meta.pr_draft === "true" ? true : meta.pr_draft === "false" ? false : undefined,
+    prAt: meta.pr_at || undefined,
+    branchPushed: meta.branch_pushed === "true" ? true : undefined,
     title,
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
@@ -162,6 +174,11 @@ function render(file: TaskFile) {
     ...(file.installCommand ? [`install_command: ${file.installCommand}`] : []),
     ...(file.installDetail ? [`install_detail: ${file.installDetail}`] : []),
     ...(file.phase ? [`phase: ${file.phase}`] : []),
+    ...(file.prUrl ? [`pr_url: ${file.prUrl}`] : []),
+    ...(file.prNumber !== undefined ? [`pr_number: ${file.prNumber}`] : []),
+    ...(file.prDraft !== undefined ? [`pr_draft: ${file.prDraft}`] : []),
+    ...(file.prAt ? [`pr_at: ${file.prAt}`] : []),
+    ...(file.branchPushed ? [`branch_pushed: true`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,
     "---",
