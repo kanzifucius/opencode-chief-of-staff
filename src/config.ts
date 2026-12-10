@@ -91,7 +91,8 @@ export const DEFAULTS = {
     // Point this at a different provider/family when you want an independent second look.
     review: [] as string[],
   } as Record<string, string[]>,
-  maxStrongPerSession: 3,
+  // Strong-tier delegations allowed per chief session. 0 means unlimited.
+  maxStrongPerSession: 0,
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
   // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
