@@ -45,17 +45,18 @@ async function ready(h, task = "T-1") {
   return path.join(h.home, "repos/app.wt", task)
 }
 
-test("registers the four agents with their permission rules", async () => {
+test("registers the built-in agents with their permission rules", async () => {
   const h = await fullHost({ discoverAgents: false })
-  assert.deepEqual(Object.keys(h.agents), ["chief", "scout", "worker", "reviewer"])
+  assert.deepEqual(Object.keys(h.agents), ["chief", "scout", "worker", "reviewer", "pr-creator"])
   const rules = (id) => h.agents[id].permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
   assert.deepEqual(rules("chief"), [
     "* * allow",
     "edit * deny", "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow",
-    "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow",
+    "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow", "subagent pr-creator allow",
     "shell git push * deny",
   ])
   assert.deepEqual(rules("reviewer"), ["* * allow", "edit * deny", "shell git push * deny"])
+  assert.deepEqual(rules("pr-creator"), ["* * allow", "edit * deny", "edit .chief/** allow", "shell git push * deny"])
   assert.equal(h.agents.scout.permissions.some((rule) => String(rule.resource).includes("context")), false)
   assert.match(h.agents.scout.system, /do not choose the repo, the size, or the next step/i)
   assert.match(h.agents.scout.system, /paths you read, what you found, and what you ruled out/)
@@ -364,7 +365,7 @@ test("the worktree's own plugin instance lets the child work and records where i
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
   const there = await h.boot(worktree)
   assert.deepEqual(Object.keys(there.tools), [])
-  assert.deepEqual(Object.keys(there.agents), ["chief", "scout", "worker", "reviewer"])
+  assert.deepEqual(Object.keys(there.agents), ["chief", "scout", "worker", "reviewer", "pr-creator"])
   await h.use(there, child, "edit", { path: "src/invoice.ts" })
   await h.use(there, child, "subagent", { agent: "worker", description: "no label" })
   await h.idle(there, child)

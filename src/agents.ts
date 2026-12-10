@@ -26,6 +26,7 @@ const numbered = (steps: string[]) => steps.map((step, index) => `${index + 1}. 
 // Mapped agent ids plus pass-through allowlist. Never returns a wildcard.
 export function allowedSubagents(cfg: Config, custom: CustomAgents = { allow: [] }) {
   const ids = new Set<string>(["scout", "worker", "reviewer"])
+  if (cfg.prCreator) ids.add("pr-creator")
   for (const entry of parseDelegate(cfg.delegate).values()) ids.add(entry.agent)
   for (const id of custom.allow) if (id) ids.add(id)
   for (const id of cfg.allowAgents) if (id) ids.add(id)
@@ -104,8 +105,13 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   steps.push(
     "Verify. For high or high-stakes tasks, call `task_verify` so that task's Done when: commands (session checklist entry or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).",
   )
+  if (cfg.prCreator) {
+    steps.push(
+      "Pull request. When the work is done and review/findings/verify are clear, send `[pr] <id>` to pr-creator (or call `task_pr` yourself). It opens a **draft** PR: global `push` stays denied for agent shells; only `task_pr` may push (`prPush`, default ask). Pass `dryRun` on `task_pr` to preview the body without touching the remote.",
+    )
+  }
   steps.push(
-    `Close. Once the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the legacy brief (if any), report, task record and worktree state, and checks off the session checklist entry when bound. The session brief stays until \`brief_close\`. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
+    `Close. Once the branch is merged or dropped and the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the legacy brief (if any), report, task record and worktree state, and checks off the session checklist entry when bound. The session brief stays until \`brief_close\`. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
   )
   if (cfg.briefs)
     steps.push(
@@ -194,6 +200,19 @@ function reviewerPrompt(cfg: Config) {
   return lines.join(" ")
 }
 
+function prCreatorPrompt(cfg: Config) {
+  const lines = [
+    "You open a draft pull request for one finished task. You do not implement product changes.",
+    "Read the brief slice and the worktree diff against the task base. Compose a Matt Pocock–style PR body with exactly these sections, no preamble:",
+    "## Summary (smallest visual: file tree, call tree, shaped diff, or short pseudocode), ## Evidence (Before / After — not only “tests are green”), ## Merge Danger (Door: one-way or two-way; Blast Radius: one word).",
+    "Then call `task_pr` with the task id, your title, and that body. Prefer draft (default). Do not pass force unless the chief said so.",
+    "Never run `git push` or `gh pr create` yourself — only `task_pr` may push, and global push stays denied.",
+  ]
+  if (cfg.worktrees) lines.push("Your session starts inside the task's worktree, which your prompt names.")
+  lines.push(`Reply in at most ${cfg.replyLines} lines: PR URL or dry-run note, title, and whether it is draft.`)
+  return lines.join(" ")
+}
+
 function scoutPrompt(cfg: Config) {
   const wiki = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
   const orient = cfg.areas
@@ -211,13 +230,13 @@ Reply with the paths you read, what you found, and what you ruled out.
 ${orient}`
 }
 
-// The four agents of the pattern. The plugin registers them; an agent file with the same name overrides it.
+// The built-in agents of the pattern. The plugin registers them; an agent file with the same name overrides it.
 // `custom` adds per-id `allow subagent` rules and chief table rows for mapped / allowlisted user agents.
 export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssues: AreaIssue[] = []): AgentSpec[] {
   const subagents = allowedSubagents(cfg, custom)
   const state = stateDirOf(cfg)
   const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
-  return [
+  const specs: AgentSpec[] = [
     {
       id: "chief",
       description: "Chief of staff. Triages, delegates, tracks status, reports. Never edits product code.",
@@ -255,6 +274,20 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
       prompt: reviewerPrompt(cfg),
     },
   ]
+  if (cfg.prCreator) {
+    specs.push({
+      id: "pr-creator",
+      description: "Writes a Matt-style draft PR body and calls task_pr. Does not implement product code or push via shell.",
+      mode: "subagent",
+      permissions: [
+        deny("edit", "*"),
+        allow("edit", `${state}/**`),
+        ...noPush(cfg),
+      ],
+      prompt: prCreatorPrompt(cfg),
+    })
+  }
+  return specs
 }
 
 // The same agent as a file, for anyone who would rather install files than let the plugin register them.

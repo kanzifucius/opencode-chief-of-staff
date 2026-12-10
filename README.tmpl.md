@@ -22,6 +22,7 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
 | Push | `push` | `"deny"` (default) refuses `git push` from agent shells; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. Independent of `prPush`. |
 | PR create | always on | `task_pr` opens a draft pull request for a finished task: gates on review/findings/verify when required, pushes the task branch only (never force, never `main`/`master`), then `gh pr create`. Controlled by `prPush` / `prDraft` / `prCloses`. |
+| PR creator agent | `prCreator` | Registers `pr-creator` and defaults `[pr]` → that agent (mid tier, worktree). Writes a Matt-style body and calls `task_pr`. Set `prCreator: false` to omit the agent and the default map entry. |
 | Task files | `tasks` | Writes `<stateDir>/tasks/<id>.md` when a worktree, session or status changes. On child idle, upserts cumulative host session cost/tokens onto the task when the host exposes them. |
 | Soft budget | `taskBudgetUsd` | Optional. When greater than 0, further `[impl/high]` / `[escalate]` are refused once the task's cumulative cost exceeds the limit, unless the description includes `budget-ok`. |
 | Sidebar | `sidebar` | TUI session sidebar (`sidebar.content`): session brief title/goal, checklist, agents, trees, spend and attention. |
@@ -270,6 +271,7 @@ Defaults are in `src/config.ts`.
 | `prPush` | `"ask"` | How `task_pr` may push: `"ask"` prompts once, `"allow"` pushes without a prompt, `"deny"` refuses. Keep global `push` at `"deny"` so workers still cannot push. |
 | `prDraft` | `true` | When true, `task_pr` creates a draft PR unless the caller passes `ready`. |
 | `prCloses` | `false` | When true, the default PR body may include a `Closes` line. Off by default. |
+| `prCreator` | `true` | When true, register the `pr-creator` agent and default `delegate.pr` to `{ agent: "pr-creator", work: true, tier: "mid" }` unless you already mapped `pr`. |
 | `areaRoot` | `"areas"` | Directory of area files relative to the home repo. Each file is YAML front matter plus prose. |
 | `tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
 | `maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |

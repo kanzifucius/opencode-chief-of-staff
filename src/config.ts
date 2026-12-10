@@ -31,6 +31,9 @@ export const DEFAULTS = {
   prDraft: true,
   // When true, the default PR body may include a Closes line. Off by default.
   prCloses: false,
+  // When true, register the built-in pr-creator agent and default `[pr]` → pr-creator (mid, worktree).
+  // User `delegate.pr` entries still win when set.
+  prCreator: true,
   // Writes <stateDir>/tasks/<id>.md whenever a task's worktree, session or status changes.
   tasks: true,
   // task_status: refresh each task's status from git (and from its report).
@@ -163,7 +166,7 @@ export type DelegateOption = { agent: string; work?: boolean; tier?: string }
 export type DelegateEntry = { agent: string; work: boolean; tier?: string }
 export type Config = typeof DEFAULTS
 
-const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer"])
+const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-creator"])
 const TIER_NAMES = new Set(["cheap", "wide", "mid", "strong", "review"])
 
 export function resolveConfig(options: Record<string, unknown> | undefined): Config {
@@ -177,7 +180,6 @@ export function resolveConfig(options: Record<string, unknown> | undefined): Con
   }
   delete (given as { denyPush?: boolean }).denyPush
   delete (given as { askPush?: boolean }).askPush
-  const delegate = given.delegate ?? DEFAULTS.delegate
   const allowAgents = Array.isArray(given.allowAgents)
     ? [...new Set(given.allowAgents.map((id) => String(id).trim()).filter(Boolean))]
     : DEFAULTS.allowAgents
@@ -187,14 +189,28 @@ export function resolveConfig(options: Record<string, unknown> | undefined): Con
       ? DEFAULTS.continuationRetries
       : Math.max(0, Math.floor(Number(retriesRaw)))
   const sidebarSections = parseSidebarSections(given.sidebarSections)
+  const prCreator = given.prCreator === undefined ? DEFAULTS.prCreator : Boolean(given.prCreator)
+  const delegate = mergePrDelegate(given.delegate ?? DEFAULTS.delegate, prCreator)
   return {
     ...DEFAULTS,
     ...given,
     tiers: { ...DEFAULTS.tiers, ...given.tiers },
+    prCreator,
     delegate,
     allowAgents,
     continuationRetries,
     sidebarSections,
+  }
+}
+
+// Default `[pr]` → pr-creator when the built-in agent is on; an explicit user map entry wins.
+function mergePrDelegate(delegate: Config["delegate"], prCreator: boolean): Config["delegate"] {
+  if (!prCreator) return { ...delegate }
+  const keys = Object.keys(delegate).map((key) => key.trim().replace(/^\[|\]$/g, ""))
+  if (keys.includes("pr")) return { ...delegate }
+  return {
+    ...delegate,
+    pr: { agent: "pr-creator", work: true, tier: "mid" },
   }
 }
 
