@@ -14,7 +14,7 @@ export const SCOPE_FORM = {
     type: "string" as const,
     title: "Where should default_agent and AGENTS.md be written?",
     description:
-      "Local writes them in this repo, including .opencode/agents/chief.md, scout.md, worker.md and reviewer.md. Global writes them in your OpenCode user config, including agents/ there. Confirm, or leave this as local, to write only in this repo.",
+      "Local writes them in this repo, including .opencode/agents/chief.md, scout.md, worker.md, reviewer.md and pr-creator.md. Global writes them in your OpenCode user config, including agents/ there. Confirm, or leave this as local, to write only in this repo.",
     default: "local",
     options: [
       {

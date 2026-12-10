@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { briefGaps } from "./board.ts"
-import { DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
+import { builtinAgentIds, DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { budgetBlocks } from "./cost.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "./maps.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
@@ -125,9 +125,11 @@ export function agentWarnings(cfg: Config, listed: readonly { id: string }[]) {
   const known = new Set(listed.map((agent) => agent.id).filter(Boolean))
   const warnings: string[] = []
   const seen = new Set<string>()
+  const builtins = builtinAgentIds()
   for (const entry of parseDelegate(cfg.delegate).values()) {
     if (seen.has(entry.agent)) continue
     seen.add(entry.agent)
+    if (builtins.has(entry.agent)) continue
     if (!known.has(entry.agent))
       warnings.push(
         `Mapped agent "${entry.agent}" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.`,
