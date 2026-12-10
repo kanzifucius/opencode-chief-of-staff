@@ -20,8 +20,8 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Legacy briefs | `briefs` | Unbound tasks may still dual-read `<stateDir>/briefs/<id>.md` until migrated or closed. New work must not create those files. An optional `## Phases` list on a leftover legacy brief with more than one open item still requires `[impl/…] <id> phase N` (or `phase <name>`). Prefer checklist tasks on the session brief. |
 | Worktrees | `worktrees` | `task_worktree` gives a task its own worktree of a sub-repo. Each `[impl/*]` and `[review]` child is moved into it before its first model request, so the sub-repo's `AGENTS.md` and skills are loaded. |
 | Agents | `agents` | Registers `chief`, `scout`, `worker` and `reviewer` with their permission rules. |
-| Push | `push` | `"deny"` (default) refuses `git push` from agent shells; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` still map. Independent of `prPush`. |
-| PR create | always on | `task_pr` opens a draft pull request for a finished task: gates on review/findings/verify when required, pushes the task branch only (never force, never `main`/`master`), then `gh pr create`. Controlled by `prPush` / `prDraft` / `prCloses`. |
+| Push | `git.push` | `"deny"` (default) refuses `git push` from agent shells; `"ask"` prompts you; `"allow"` lets it through. Legacy `denyPush` / `askPush` / flat `push` still map. Independent of `pr.push`. |
+| PR create | always on | `task_pr` opens a draft pull request for a finished task: gates on review/findings/verify when required, pushes the task branch only (never force, never `main`/`master`), then `gh pr create`. Controlled by `pr.push` / `pr.draft` / `pr.closes`. |
 | PR creator agent | `prCreator` | Registers `pr-creator` and defaults `[pr]` → that agent (mid tier, worktree). Writes a Matt-style body and calls `task_pr`. Set `prCreator: false` to omit the agent and the default map entry. |
 | Task files | `tasks` | Writes `<stateDir>/tasks/<id>.md` when a worktree, session or status changes. On child idle, upserts cumulative host session cost/tokens onto the task when the host exposes them. |
 | Soft budget | `taskBudgetUsd` | Optional. When greater than 0, further `[impl/high]` / `[escalate]` are refused once the task's cumulative cost exceeds the limit, unless the description includes `budget-ok`. |
@@ -170,7 +170,7 @@ The chief does these in order. Code checks each one.
 11. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only. A high task is not done until that review has finished. The task record says `review: finished`, and findings become `pending`.
 12. **Confirm findings.** Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read cited paths (or run a cheap check), then `task_findings` with `confirmed` and citations, `not-reproduced`, or `none`.
 13. **Status.** `task_status` when you want a board; it updates `<stateDir>/tasks/` from git and each report, and shows each task's title and last routed `agent` beside its id. The kanban cards and status strip show the agent when the task record has one.
-14. **Pull request.** When the work is done (and review / findings / verify are clear when those gates apply), call `task_pr` to push the task branch and open a **draft** pull request. Global `push` stays denied for agent shells; only `task_pr` may push, via `prPush` (default `ask`). Pass `dryRun` to preview the Matt-style body without touching the remote.
+14. **Pull request.** When the work is done (and review / findings / verify are clear when those gates apply), call `task_pr` to push the task branch and open a **draft** pull request. Global `git.push` stays denied for agent shells; only `task_pr` may push, via `pr.push` (default `ask`). Pass `dryRun` to preview the Matt-style body without touching the remote.
 15. **Clean up.** Once the branch is merged or dropped and the task is done (review finished, findings not pending), call `task_close` or `/chief-close`. It removes the worktree when safe, then deletes the brief, report, task record and worktree state. By default it also folds Done when and a short outcome into `wikiPath/closed-tasks.md`; set `closeWikiLine: false` to skip that line. No archive. A reopen needs a new task id. `task_worktree_remove` alone still removes only the worktree.
 
 The first word after the label is the task id, except `[map]`, where it is the repo name.
@@ -204,8 +204,8 @@ The first word after the label is the task id, except `[map]`, where it is the r
 | `repo_map` | Writes a compact sub-repo map to `wikiPath/maps/<repo>.md` (layout and entry points, no code dumps). Refuses when over `mapMaxLines` (default 300). Used after scout `[map] <repo>`; gather does not require a map. |
 | `task_worktree` | Creates the worktree with `git worktree add`, or adopts an existing one, and records it. One task per worktree. Also writes `<stateDir>/tasks/<id>.md`. Fetches `origin` and branches from its default branch, and stores that commit on the task. With `areas` + `cloneMissing`, clones a missing repo from its area-file clone URL first. Per-repo `settings.branchTemplate` in the area file overrides the plugin `branchTemplate` when set. With `installDeps` on, runs a dependency install in the worktree (`settings.install`, or a lockfile default) and records pass/fail on the task. |
 | `task_worktree_remove` | Removes a worktree it created. Refuses if there are uncommitted changes. Deletes the branch only if it is merged. |
-| `task_verify` | Runs this task's `Done when:` commands (session checklist entry when `brief_session` is set, else the legacy brief) in the task worktree (timeout `verifyTimeoutMs`) and records `pass` / `fail` on the task. |
-| `task_pr` | Opens a draft pull request for a finished task. Refuses dirty trees, default-branch push, force-push, pending findings, unfinished high review, and (for high / high-stakes) a missing verify pass unless `force`. Pushes via `prPush` (`ask` by default; independent of global `push`), then `gh pr create --draft` unless `ready` or `prDraft: false`. Records `pr_url` / `pr_number` / `pr_draft` on the task. `dryRun` writes the Matt-style body scaffold and lists commands without touching the remote. If `gh` is missing after a successful push, writes the body and commands under `<stateDir>/reports/<id>-pr.md`. |
+| `task_verify` | Runs this task's `Done when:` commands (session checklist entry when `brief_session` is set, else the legacy brief) in the task worktree (timeout `verify.timeoutMs`) and records `pass` / `fail` on the task. |
+| `task_pr` | Opens a draft pull request for a finished task. Refuses dirty trees, default-branch push, force-push, pending findings, unfinished high review, and (for high / high-stakes) a missing verify pass unless `force`. Pushes via `pr.push` (`ask` by default; independent of global `git.push`), then `gh pr create --draft` unless `ready` or `pr.draft: false`. Records `pr_url` / `pr_number` / `pr_draft` on the task. `dryRun` writes the Matt-style body scaffold and lists commands without touching the remote. If `gh` is missing after a successful push, writes the body and commands under `<stateDir>/reports/<id>-pr.md`. |
 | `task_close` | Closes a finished task: removes the worktree when safe, checks off the session checklist entry when bound (session brief kept until `brief_close`), then deletes the legacy brief (if any), report, task record and worktree state. By default also folds Done when and a short outcome into `wikiPath/closed-tasks.md` (`closeWikiLine`, default `true`). No archive. Refuses if not done (unless `force`), if a high review is unfinished, if findings are pending, if high / high-stakes verify has not passed, or if the worktree is dirty or unmerged. A reopen needs a new task id. |
 | `task_status` | Refreshes each task from git (dirty/ahead/behind) and from its report's `status:` line. Ahead and behind are against the commit the task started from, not the local default branch. Writes `<stateDir>/tasks/` and prints id, title, status and agent (decisions first). Groups by area when area files exist. Closed tasks no longer appear. |
 | `repo_index` | Lists areas, lists an area's repos, or resolves one repo by name (path, clone URL, notes). Does not clone. Includes a reformat instruction when an area file is still in the old loose format. |
@@ -260,45 +260,98 @@ A sub-agent started from the home repo runs in the home repo, so it does not see
 
 ## Options
 
-Defaults are in `src/config.ts`.
+Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat keys still work for one release and emit one deprecation warning each at startup; when both flat and grouped set the same field, the grouped value wins. The internal `Config` object stays flat.
+
+### `features`
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `sizing`, `complexity`, `briefs`, `worktrees`, `agents`, `tasks`, `status`, `init`, `areas`, `cloneMissing`, `narrate`, `continuation` | `true` | Switch a part off with `false`. |
-| `continuationRetries` | `2` | Idle steers before the continuation enforcer marks `needs-decision`. `0` marks on the first idle with no terminal status. |
-| `installDeps` | `false` | When `true`, after `task_worktree` succeeds, run a dependency install in the worktree before the first `[impl/*]`. Prefers per-repo `settings.install`; otherwise detects `bun.lock` / `pnpm-lock.yaml` / `yarn.lock` / `package-lock.json` / `Cargo.toml` / `go.mod` / `pyproject.toml` / `requirements.txt`. Records pass/fail on the task; a failed install refuses `[impl/*]` and `[review]` until `task_worktree` is called again. Off by default (network and long installs). |
-| `push` | `"deny"` | `"deny"` refuses `git push` from agent shells; `"ask"` uses `permission.assert`; `"allow"` lets it through. Legacy `denyPush` / `askPush` still work. Does not control `task_pr`. |
-| `prPush` | `"ask"` | How `task_pr` may push: `"ask"` prompts once, `"allow"` pushes without a prompt, `"deny"` refuses. Keep global `push` at `"deny"` so workers still cannot push. |
-| `prDraft` | `true` | When true, `task_pr` creates a draft PR unless the caller passes `ready`. |
-| `prCloses` | `false` | When true, the default PR body may include a `Closes` line. Off by default. |
-| `prCreator` | `true` | When true, register the `pr-creator` agent and default `delegate.pr` to `{ agent: "pr-creator", work: true, tier: "mid" }` unless you already mapped `pr`. |
-| `areaRoot` | `"areas"` | Directory of area files relative to the home repo. Each file is YAML front matter plus prose. |
-| `tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
-| `maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |
-| `taskBudgetUsd` | `0` | Soft per-task USD budget. `0` means off. When a task's cumulative cost exceeds this, further `[impl/high]` and `[escalate]` are refused unless the description includes `budget-ok`. |
-| `lightMaxTokens` | `30000` | Above this a task is heavy. Tokens are bytes divided by four. |
-| `deepMinRepos` | `3` | Repositories from which gathering runs on the mid tier. |
-| `lowNeedsSize` | `true` | `false` lets a task rated low skip the size record. |
-| `highMinDirs` | `3` | Directories from which a change is rated high. |
-| `lowMaxFiles` | `2` | Files up to which a change is rated low. |
-| `subRepoRoot` | `"repos"` | Where the clones and worktrees live, relative to the home repo, or absolute. A list of folders is allowed. An area-file `path` is allowed as well. |
-| `worktreePath` | `"{repo}.wt/{task}"` | Where a new worktree goes, relative to the root that holds the clone. |
-| `branch` | `"task/{task}"` | Branch made for a new worktree when `branchTemplate` is empty. |
-| `branchTemplate` | `""` | Branch pattern, for example `"feat/{wi}-{task}"` or `"feat/{task}"` for slug ids. `{task}` is the task id, `{wi}` its trailing number (or the whole id when it has none), `{repo}` the clone name. Empty keeps `branch`. A per-repo `settings.branchTemplate` in an area file overrides this. |
-| `wikiPath` | `"wiki"` | Wiki directory `/chief-init` uses, where `task_close` writes `closed-tasks.md` when `closeWikiLine` is on, and where `repo_map` writes `maps/<repo>.md`. Set `docs/wiki` when the wiki already lives there. Committed shared knowledge; not under `stateDir`. |
-| `stateDir` | `""` (auto → `.chief`) | Working-state folder for tasks, briefs, reports and worktrees. Empty means auto: keep using `state/` when that folder already exists (legacy installs, no migration); otherwise `.chief`. Set explicitly to force a path. `/chief-init` and the TUI install prompt create it and idempotently add `<stateDir>/` to `.gitignore`. |
-| `closeWikiLine` | `true` | When `true`, `task_close` / `/chief-close` fold Done when and a short outcome into `wikiPath/closed-tasks.md`. Set `false` to skip that line and only apply the gates, remove the worktree and delete per-task state. |
-| `mapMaxLines` | `300` | Hard line budget for `wikiPath/maps/<repo>.md` written by `repo_map`. Over that, the write is refused. |
-| `home` | detected | The home repo. Detected as the directory above a sub-repo root that holds the OpenCode configuration. |
-| `replyLines` | `10` | The reply cap written into each child's prompt, and the line budget the `context` hook uses when trimming prior assistant text on a bound child's request. |
-| `statusBase` | `"main"` | Fallback branch `task_status` compares with when the task record has no stored base. |
-| `delegate` | `{}` | Map of class label → user agent id (or `{ agent, work?, tier? }`). Example: `"[pr]": { "agent": "pr", "work": true }`. Remaps which agent runs; optional `tier` picks a plugin tier, otherwise the agent model wins. |
-| `allowAgents` | `[]` | Explicit allowlist for `[agent/<name>]` pass-through. Permissions stay per-id. |
-| `discoverAgents` | `true` | When true, `ctx.agent.list()` adds eligible user agents (`mode` `subagent` or `all`, not hidden, not the four built-ins) to that allowlist and to the chief prompt table. |
-| `sidebar` | `true` | Register the chief session dashboard on `sidebar.content` (brief, checklist, agents, trees, spend, attention). |
-| `sidebarFooterStatus` | `true` | Append the chief status strip (and spend when known) to `home.footer.status`. |
-| `sidebarSessionOnly` | `true` | Prefer tasks bound to the active chief session brief in the sidebar. |
-| `sidebarSections` | `[]` | Optional allowlist of sidebar blocks: `brief`, `tasks`, `agents`, `trees`, `spend`, `attention`. Empty means all. |
+| `features.sizing`, `features.complexity`, `features.briefs`, `features.worktrees`, `features.tasks`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
+| `features.registerAgents` | `true` | Register the built-in chief / scout / worker / reviewer / pr-creator agents. (Was flat `agents`.) |
+| `features.continuationRetries` | `2` | Idle steers before the continuation enforcer marks `needs-decision`. `0` marks on the first idle with no terminal status. |
+| `features.installDeps` | `false` | When `true`, after `task_worktree` succeeds, run a dependency install in the worktree before the first `[impl/*]`. Prefers per-repo `settings.install`; otherwise detects `bun.lock` / `pnpm-lock.yaml` / `yarn.lock` / `package-lock.json` / `Cargo.toml` / `go.mod` / `pyproject.toml` / `requirements.txt`. Records pass/fail on the task; a failed install refuses `[impl/*]` and `[review]` until `task_worktree` is called again. Off by default (network and long installs). |
+
+### `models`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
+| `models.maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |
+
+### `agents`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `agents.map` | `{}` | Map of class label → user agent id (or `{ agent, work?, tier?, model? }`). Example: `"pr": { "agent": "pr", "work": true, "model": "openai/gpt-5.3-codex" }`. Remaps which agent runs. Model precedence: explicit `model` (fail-closed if not in the live list) → `tier` → the OpenCode agent model. (Was flat `delegate`.) |
+| `agents.allow` | `[]` | Explicit allowlist for `[agent/<name>]` pass-through. Permissions stay per-id. (Was `allowAgents`.) |
+| `agents.discover` | `true` | When true, `ctx.agent.list()` adds eligible user agents (`mode` `subagent` or `all`, not hidden, not the built-ins) to that allowlist and to the chief prompt table. (Was `discoverAgents`.) |
+| `agents.prCreator` | `true` | When true, register the `pr-creator` agent and default `agents.map.pr` to `{ agent: "pr-creator", work: true, tier: "mid" }` unless you already mapped `pr`. |
+
+### `git` and `pr`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `git.push` | `"deny"` | `"deny"` refuses `git push` from agent shells; `"ask"` uses `permission.assert`; `"allow"` lets it through. Legacy `denyPush` / `askPush` still work. Does not control `task_pr`. |
+| `git.statusBase` | `"main"` | Fallback branch `task_status` compares with when the task record has no stored base. |
+| `pr.push` | `"ask"` | How `task_pr` may push: `"ask"` prompts once, `"allow"` pushes without a prompt, `"deny"` refuses. Keep `git.push` at `"deny"` so workers still cannot push. (Was `prPush`.) |
+| `pr.draft` | `true` | When true, `task_pr` creates a draft PR unless the caller passes `ready`. (Was `prDraft`.) |
+| `pr.closes` | `false` | When true, the default PR body may include a `Closes` line. Off by default. (Was `prCloses`.) |
+
+### `budget`, `paths`, thresholds, verify, close, context
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `budget.taskUsd` | `0` | Soft per-task USD budget. `0` means off. When a task's cumulative cost exceeds this, further `[impl/high]` and `[escalate]` are refused unless the description includes `budget-ok`. (Was `taskBudgetUsd`.) |
+| `paths.home` | detected | The home repo. Detected as the directory above a sub-repo root that holds the OpenCode configuration. |
+| `paths.stateDir` | `""` (auto → `.chief`) | Working-state folder for tasks, briefs, reports and worktrees. Empty means auto: keep using `state/` when that folder already exists (legacy installs, no migration); otherwise `.chief`. Set explicitly to force a path. `/chief-init` and the TUI install prompt create it and idempotently add `<stateDir>/` to `.gitignore`. |
+| `paths.wiki` | `"wiki"` | Wiki directory `/chief-init` uses, where `task_close` writes `closed-tasks.md` when `close.wikiLine` is on, and where `repo_map` writes `maps/<repo>.md`. Set `docs/wiki` when the wiki already lives there. Committed shared knowledge; not under `stateDir`. (Was `wikiPath`.) |
+| `paths.areas` | `"areas"` | Directory of area files relative to the home repo. Each file is YAML front matter plus prose. (Was `areaRoot`.) |
+| `paths.repos` | `"repos"` | Where the clones and worktrees live, relative to the home repo, or absolute. A list of folders is allowed. An area-file `path` is allowed as well. (Was `subRepoRoot`.) |
+| `paths.worktree` | `"{repo}.wt/{task}"` | Where a new worktree goes, relative to the root that holds the clone. (Was `worktreePath`.) |
+| `paths.branch` | `"task/{task}"` | Branch made for a new worktree when `paths.branchTemplate` is empty. |
+| `paths.branchTemplate` | `""` | Branch pattern, for example `"feat/{wi}-{task}"` or `"feat/{task}"` for slug ids. `{task}` is the task id, `{wi}` its trailing number (or the whole id when it has none), `{repo}` the clone name. Empty keeps `paths.branch`. A per-repo `settings.branchTemplate` in an area file overrides this. |
+| `sizing.lightMaxTokens` | `30000` | Above this a task is heavy. Tokens are bytes divided by four. |
+| `sizing.deepMinRepos` | `3` | Repositories from which gathering runs on the mid tier. |
+| `sizing.lowNeedsSize` | `true` | `false` lets a task rated low skip the size record. |
+| `complexity.highMinDirs` | `3` | Directories from which a change is rated high. |
+| `complexity.lowMaxFiles` | `2` | Files up to which a change is rated low. |
+| `verify.timeoutMs` | `120000` | Per-command timeout for `task_verify` (Done when: checks in the worktree). (Was `verifyTimeoutMs`.) |
+| `close.wikiLine` | `true` | When `true`, `task_close` / `/chief-close` fold Done when and a short outcome into `paths.wiki/closed-tasks.md`. Set `false` to skip that line and only apply the gates, remove the worktree and delete per-task state. (Was `closeWikiLine`.) |
+| `context.replyLines` | `10` | The reply cap written into each child's prompt, and the line budget the `context` hook uses when trimming prior assistant text on a bound child's request. |
+| `context.mapMaxLines` | `300` | Hard line budget for `paths.wiki/maps/<repo>.md` written by `repo_map`. Over that, the write is refused. (Was `mapMaxLines`.) |
+
+### `sidebar`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `sidebar.enabled` | `true` | Register the chief session dashboard on `sidebar.content` (brief, checklist, agents, trees, spend, attention). (Was flat `sidebar`.) |
+| `sidebar.footerStatus` | `true` | Append the chief status strip (and spend when known) to `home.footer.status`. (Was `sidebarFooterStatus`.) |
+| `sidebar.sessionOnly` | `true` | Prefer tasks bound to the active chief session brief in the sidebar. (Was `sidebarSessionOnly`.) |
+| `sidebar.sections` | `[]` | Optional allowlist of sidebar blocks: `brief`, `tasks`, `agents`, `trees`, `spend`, `attention`. Empty means all. (Was `sidebarSections`.) |
+
+### Migration (flat → grouped)
+
+Flat aliases remain accepted. At startup the plugin warns once per deprecated key, for example: `option "delegate" is deprecated; use "agents.map" (see README migration).`
+
+| Flat (legacy) | Grouped |
+| --- | --- |
+| `agents` (bool) | `features.registerAgents` |
+| `sizing` / `complexity` / `briefs` / … (part switches) | `features.<same>` |
+| `delegate` | `agents.map` |
+| `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
+| `tiers` / `maxStrongPerSession` | `models.tiers` / `models.maxStrongPerSession` |
+| `push` / `statusBase` | `git.push` / `git.statusBase` |
+| `prPush` / `prDraft` / `prCloses` | `pr.push` / `pr.draft` / `pr.closes` |
+| `taskBudgetUsd` | `budget.taskUsd` |
+| `subRepoRoot` / `worktreePath` / `wikiPath` / `areaRoot` / … | `paths.repos` / `paths.worktree` / `paths.wiki` / `paths.areas` / … |
+| `lightMaxTokens` / `deepMinRepos` / `lowNeedsSize` | `sizing.*` |
+| `highMinDirs` / `lowMaxFiles` | `complexity.*` |
+| `verifyTimeoutMs` | `verify.timeoutMs` |
+| `closeWikiLine` | `close.wikiLine` |
+| `replyLines` / `mapMaxLines` | `context.replyLines` / `context.mapMaxLines` |
+| `sidebar` / `sidebarFooterStatus` / … | `sidebar.enabled` / `sidebar.footerStatus` / … |
+
+Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `agents`, `sidebar`): a **non-object** value is the flat flag; an **object** is the nested group.
 
 ### Using routing alone
 
@@ -306,7 +359,23 @@ Defaults are in `src/config.ts`.
 {
   "plugins": [{
     "package": "/path/to/{{name}}",
-    "options": { "sizing": false, "complexity": false, "briefs": false, "worktrees": false, "agents": false, "tasks": false, "status": false, "init": false, "areas": false, "cloneMissing": false, "narrate": false, "continuation": false, "push": "allow" }
+    "options": {
+      "features": {
+        "sizing": false,
+        "complexity": false,
+        "briefs": false,
+        "worktrees": false,
+        "registerAgents": false,
+        "tasks": false,
+        "status": false,
+        "init": false,
+        "areas": false,
+        "cloneMissing": false,
+        "narrate": false,
+        "continuation": false
+      },
+      "git": { "push": "allow" }
+    }
   }]
 }
 ```
@@ -315,14 +384,14 @@ Labels then pick the model and nothing else is checked. Add parts back one at a 
 
 ### Your own agents
 
-An agent file with the same name as a registered agent is applied on top of it: the file's description, mode and prompt replace the plugin's; its permission rules are appended after the plugin's (they do not remove them). To use files only, set `agents: false` and copy `examples/agents/*.md` into `.opencode/agents/`. Those files are generated from the same source as the registered agents.
+An agent file with the same name as a registered agent is applied on top of it: the file's description, mode and prompt replace the plugin's; its permission rules are appended after the plugin's (they do not remove them). To use files only, set `features.registerAgents: false` (or flat `agents: false`) and copy `examples/agents/*.md` into `.opencode/agents/`. Those files are generated from the same source as the registered agents.
 
 The plugin never invents or overwrites a user agent file such as `pr.md`. `/chief-init` still writes only `chief`, `scout`, `worker` and `reviewer`, and skips any file that already exists. To let the chief call agents you already keep under `.opencode/agents/` (or in `opencode.jsonc`), use one of:
 
-1. **`delegate` map** — stable bindings, for example `"[pr]": { "agent": "pr", "work": true }`. The chief starts a description with `[pr] <task-id> …`. The router sets `agent` to `pr`, keeps the user agent's model unless you set `tier`, and applies brief / worktree / findings gates when `work` is true (or when the key is an `impl` / `review` label). Remap a built-in label the same way (`"impl/high": "senior-worker"`). Narration and the child session title say `via senior-worker (mapped)` (and `· senior-worker (mapped)` in the title) so a label that differs from the agent id stays clear.
-2. **`[agent/<name>]` pass-through** — one-off use of an allowlisted id. Same brief and worktree gates as implement by default; the child agent's own model wins. The name must appear in `allowAgents` and/or in discovery (`discoverAgents`, default on). Narration and the child title tag it `(pass-through)`.
+1. **`agents.map`** — stable bindings, for example `"pr": { "agent": "pr", "work": true }`. The chief starts a description with `[pr] <task-id> …`. The router sets `agent` to `pr`. Optional `model` pins a live model id (refused if missing); else optional `tier` picks a plugin tier; otherwise the agent model wins. Brief / worktree / findings gates apply when `work` is true (or when the key is an `impl` / `review` label). Remap a built-in label the same way (`"impl/high": "senior-worker"`). Narration and the child session title say `via senior-worker (mapped)` (and `· senior-worker (mapped)` in the title) so a label that differs from the agent id stays clear.
+2. **`[agent/<name>]` pass-through** — one-off use of an allowlisted id. Same brief and worktree gates as implement by default; the child agent's own model wins. The name must appear in `agents.allow` and/or in discovery (`agents.discover`, default on). Narration and the child title tag it `(pass-through)`.
 
-At startup the plugin soft-checks every `delegate` target and every `allowAgents` id against `ctx.agent.list()` (the same place tier model warnings surface). A missing id logs a warning once and may appear on the first narrated route; it does not refuse the delegation. The task record's `agent:` field is what `task_status`, the kanban board and the TUI status strip show.
+At startup the plugin soft-checks every `agents.map` target and every `agents.allow` id against `ctx.agent.list()` (the same place tier model warnings surface). A missing id logs a warning once and may appear on the first narrated route; it does not refuse the delegation. A missing pinned `model` does refuse the route. The task record's `agent:` field is what `task_status`, the kanban board and the TUI status strip show.
 
 Chief permissions stay tight: `deny subagent *`, then `allow subagent <id>` only for scout / worker / reviewer, mapped agents, and allowlisted / discovered ids. There is no broad allow.
 
@@ -331,11 +400,13 @@ Chief permissions stay tight: `deny subagent *`, then `allow subagent <id>` only
   "plugins": [{
     "package": "/path/to/{{name}}",
     "options": {
-      "delegate": {
-        "[pr]": { "agent": "pr", "work": true }
-      },
-      "allowAgents": ["docs"],
-      "discoverAgents": true
+      "agents": {
+        "map": {
+          "pr": { "agent": "pr", "work": true, "model": "openai/gpt-5.3-codex" }
+        },
+        "allow": ["docs"],
+        "discover": true
+      }
     }
   }]
 }
