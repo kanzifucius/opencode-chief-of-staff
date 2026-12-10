@@ -220,9 +220,9 @@ The first word after the label is the task id, except `[map]`, where it is the r
 
 ### Task panel
 
-OpenCode loads the TUI half of this package from the `./tui` export. Open it with `/chief-board` (aliases `/chief-tasks`, `/board`), `ctrl+shift+b`, or the command palette (Chief of staff tasks; command id `chief.board`). The first screen is a multi-column kanban board (Queued, Running, Blocked, Decide, Review, Done) built with a custom OpenTUI/Solid dialog: cards show title, load, complexity, stakes, branch, ahead, and flags for a finished review (`★R`), pending findings (`!`), an open pull request (`PR#n`), or a pushed branch without a PR (`pushed`). When the TUI knows the active chief session and tasks are bound via `brief_session`, the board filters to that session. Narrow terminals show a sliding window of columns. Enter opens the **task slice** (Goal / Scope / Done when / AC) with a one-line link to the session brief title, then optionally the full session checklist (read-only); `i` runs the install prompt. The palette also has Chief of staff status (`chief.status`): a short strip of open / decide / blocked / active counts. Opening the board or status toasts that strip, and a new `needs-decision` task raises attention when the terminal is blurred.
+OpenCode loads the TUI half of this package from the `./tui` export. Open it with `/chief-board` (aliases `/chief-tasks`, `/board`), `ctrl+shift+b` (configurable via `keys.board`), or the command palette (Chief of staff tasks; command id `chief.board`). The first screen is a multi-column kanban board (Queued, Running, Blocked, Decide, Review, Done) built with a custom OpenTUI/Solid dialog: cards show title, load, complexity, stakes, branch, ahead, and flags for a finished review (`★R`), pending findings (`!`), an open pull request (`PR#n`), or a pushed branch without a PR (`pushed`). When the TUI knows the active chief session and tasks are bound via `brief_session`, the board filters to that session. Narrow terminals show a sliding window of columns. Enter opens the **task slice** (Goal / Scope / Done when / AC) with a one-line link to the session brief title, then optionally the full session checklist (read-only); `i` runs the install prompt. Those board shortcuts are dialog-scoped at high priority so they do not fight the prompt. The palette also has Chief of staff status (`chief.status`): a short strip of open / decide / blocked / active counts. Opening the board or status toasts that strip, and a new `needs-decision` task raises attention when the terminal is blurred.
 
-With `sidebar` (default on), the plugin also appends a **session sidebar** to `sidebar.content`: session brief title and Goal, checklist with status glyphs, active agents (model plus `mapped` / `pass-through` when relevant), worktrees, open-task spend, and attention (decide / findings / verify fail / needs PR). Keys: `b` board, Enter task slice, `g` jump to child session when known. With `sidebarFooterStatus` (default on), the same strip (plus spend when known) appends to `home.footer.status`. Set `sidebarSessionOnly` (default on) to prefer tasks bound to the active chief session brief; `sidebarSections` can limit which blocks appear.
+With `sidebar` (default on), the plugin also appends a **session sidebar** to `sidebar.content`: session brief title and Goal, checklist with status glyphs, active agents (model plus `mapped` / `pass-through` when relevant), worktrees, open-task spend, and attention (decide / findings / verify fail / needs PR). Sidebar shortcuts (`b` board, Enter task slice, `g` jump to child session, `↑`/`↓` or `k`/`j`, `r` refresh) are **target-scoped** to the sidebar content: they only run while that pane is focused, so they do not steal Enter or letters from the prompt or OpenCode dialogs. Override any of them under `keys.*` (or flat `keyBoard` / `keySidebarOpen` / …). Set a bind to `none` (or `""`) to disable it. Named command ids (`chief.board`, `chief.sidebar.open`, `chief.board.open`, …) can also be rebound in OpenCode’s `cli.json` keybinds. With `sidebarFooterStatus` (default on), the same strip (plus spend when known) appends to `home.footer.status`. Set `sidebarSessionOnly` (default on) to prefer tasks bound to the active chief session brief; `sidebarSections` can limit which blocks appear.
 
 The panel and sidebar only read the resolved working-state folder. They do not route, and they do not write briefs or the task record. After `task_close`, closed tasks no longer appear on the list. `/chief-init` and `/chief-close` stay slash commands on the server plugin; `/chief-board` is a TUI slash command. The TUI prompt asks the same local-or-global question and writes the same files (including the `.gitignore` state-folder line); it cannot switch the live default agent, so a new session picks up `chief`.
 
@@ -329,6 +329,24 @@ Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat
 | `sidebar.sessionOnly` | `true` | Prefer tasks bound to the active chief session brief in the sidebar. (Was `sidebarSessionOnly`.) |
 | `sidebar.sections` | `[]` | Optional allowlist of sidebar blocks: `brief`, `tasks`, `agents`, `trees`, `spend`, `attention`. Empty means all. (Was `sidebarSections`.) |
 
+### `keys`
+
+TUI shortcuts. Values are OpenTUI bind strings (comma-separated alternatives). Use `"none"` or `""` to disable. Sidebar binds are target-scoped to the sidebar content; board binds apply only in the kanban dialog (priority 1000).
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `keys.board` | `"ctrl+shift+b"` | Global: open the kanban board (also `/chief-board`). Command id `chief.board`. |
+| `keys.sidebarUp` / `keys.sidebarDown` | `"up,k"` / `"down,j"` | Sidebar: move the checklist cursor. |
+| `keys.sidebarOpen` | `"enter,return"` | Sidebar: open the task slice for the highlighted row. |
+| `keys.sidebarBoard` | `"b"` | Sidebar: open the kanban board. |
+| `keys.sidebarJump` | `"g"` | Sidebar: jump to the child session when known (else open the slice). |
+| `keys.sidebarRefresh` | `"r"` | Sidebar: refresh the projection. |
+| `keys.boardLeft` / `keys.boardRight` | `"left,h"` / `"right,l"` | Board: move between columns. |
+| `keys.boardUp` / `keys.boardDown` | `"up,k"` / `"down,j"` | Board: move between cards. |
+| `keys.boardOpen` | `"enter,return"` | Board: open the task slice. |
+| `keys.boardInstall` | `"i"` | Board / select fallback: run the install prompt. |
+| `keys.boardDismiss` | `"escape"` | Board: dismiss the dialog. |
+
 ### Migration (flat → grouped)
 
 Flat aliases remain accepted. At startup the plugin warns once per deprecated key, for example: `option "delegate" is deprecated; use "agents.map" (see README migration).`
@@ -350,6 +368,7 @@ Flat aliases remain accepted. At startup the plugin warns once per deprecated ke
 | `closeWikiLine` | `close.wikiLine` |
 | `replyLines` / `mapMaxLines` | `context.replyLines` / `context.mapMaxLines` |
 | `sidebar` / `sidebarFooterStatus` / … | `sidebar.enabled` / `sidebar.footerStatus` / … |
+| `keyBoard` / `keySidebarOpen` / `keyBoardInstall` / … | `keys.board` / `keys.sidebarOpen` / `keys.boardInstall` / … |
 
 Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `agents`, `sidebar`): a **non-object** value is the flat flag; an **object** is the nested group.
 

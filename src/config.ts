@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
+import { KEY_FLAT_DEFAULTS, KEY_FLAT_FIELDS } from "./keys.ts"
 
 export const PACKAGE = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")) as { name: string; version: string; repository: { url: string } }
 
@@ -159,6 +160,10 @@ export const DEFAULTS = {
   sidebarSessionOnly: true,
   // Optional allowlist of sidebar blocks. Empty means all: brief, tasks, agents, trees, spend, attention.
   sidebarSections: [] as SidebarSection[],
+
+  // TUI keybinds (keys.*). Empty or "none" disables that binding. Sidebar binds only apply while the
+  // sidebar content is focused; board binds apply in the kanban dialog at dialog priority.
+  ...KEY_FLAT_DEFAULTS,
 }
 
 // A map entry: agent id, optional worktree move, optional tier, optional pinned model.
@@ -245,6 +250,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     sessionOnly: "sidebarSessionOnly",
     sections: "sidebarSections",
   },
+  keys: { ...KEY_FLAT_FIELDS },
 }
 
 // Flat keys that have a preferred grouped path (for deprecation warnings).
@@ -296,6 +302,20 @@ const FLAT_TO_GROUPED: Record<string, string> = {
   sidebarFooterStatus: "sidebar.footerStatus",
   sidebarSessionOnly: "sidebar.sessionOnly",
   sidebarSections: "sidebar.sections",
+  keyBoard: "keys.board",
+  keySidebarUp: "keys.sidebarUp",
+  keySidebarDown: "keys.sidebarDown",
+  keySidebarOpen: "keys.sidebarOpen",
+  keySidebarBoard: "keys.sidebarBoard",
+  keySidebarJump: "keys.sidebarJump",
+  keySidebarRefresh: "keys.sidebarRefresh",
+  keyBoardLeft: "keys.boardLeft",
+  keyBoardRight: "keys.boardRight",
+  keyBoardUp: "keys.boardUp",
+  keyBoardDown: "keys.boardDown",
+  keyBoardOpen: "keys.boardOpen",
+  keyBoardInstall: "keys.boardInstall",
+  keyBoardDismiss: "keys.boardDismiss",
 }
 
 const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
@@ -465,6 +485,20 @@ export function resolveConfig(
     branchTemplate: stringPath(given.branchTemplate, DEFAULTS.branchTemplate),
     statusBase: stringPath(given.statusBase, DEFAULTS.statusBase),
     subRepoRoot: subRepoRootOf(given.subRepoRoot),
+    keyBoard: stringPath(given.keyBoard, DEFAULTS.keyBoard),
+    keySidebarUp: stringPath(given.keySidebarUp, DEFAULTS.keySidebarUp),
+    keySidebarDown: stringPath(given.keySidebarDown, DEFAULTS.keySidebarDown),
+    keySidebarOpen: stringPath(given.keySidebarOpen, DEFAULTS.keySidebarOpen),
+    keySidebarBoard: stringPath(given.keySidebarBoard, DEFAULTS.keySidebarBoard),
+    keySidebarJump: stringPath(given.keySidebarJump, DEFAULTS.keySidebarJump),
+    keySidebarRefresh: stringPath(given.keySidebarRefresh, DEFAULTS.keySidebarRefresh),
+    keyBoardLeft: stringPath(given.keyBoardLeft, DEFAULTS.keyBoardLeft),
+    keyBoardRight: stringPath(given.keyBoardRight, DEFAULTS.keyBoardRight),
+    keyBoardUp: stringPath(given.keyBoardUp, DEFAULTS.keyBoardUp),
+    keyBoardDown: stringPath(given.keyBoardDown, DEFAULTS.keyBoardDown),
+    keyBoardOpen: stringPath(given.keyBoardOpen, DEFAULTS.keyBoardOpen),
+    keyBoardInstall: stringPath(given.keyBoardInstall, DEFAULTS.keyBoardInstall),
+    keyBoardDismiss: stringPath(given.keyBoardDismiss, DEFAULTS.keyBoardDismiss),
     prCreator,
     delegate,
     allowAgents,

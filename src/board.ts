@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
+import { KEY_FLAT_DEFAULTS, bindOf } from "./keys.ts"
 import {
   briefKeysForSession,
   findSessionBrief,
@@ -91,6 +92,15 @@ export type BoardRenderProps = {
   onPick: (task: string) => void
   onInstall: () => void
   onDismiss: () => void
+  keys?: {
+    keyBoardLeft?: string
+    keyBoardRight?: string
+    keyBoardUp?: string
+    keyBoardDown?: string
+    keyBoardOpen?: string
+    keyBoardInstall?: string
+    keyBoardDismiss?: string
+  }
 }
 
 export type BoardRenderFactory = (props: BoardRenderProps) => () => unknown
@@ -384,7 +394,13 @@ export function sessionBriefScreen(title: string, text: string | undefined) {
   return `Session brief: ${title}\n\n${body}`
 }
 
-async function pickWithSelect(dialog: BoardDialog, rows: TaskRow[], install: () => Promise<void>) {
+async function pickWithSelect(
+  dialog: BoardDialog,
+  rows: TaskRow[],
+  install: () => Promise<void>,
+  installBind: string,
+) {
+  const bind = bindOf(installBind)
   return dialog.select({
     title: "Tasks",
     options: rows.map((row) => ({
@@ -392,16 +408,20 @@ async function pickWithSelect(dialog: BoardDialog, rows: TaskRow[], install: () 
       value: row.task,
       description: `${row.worktree}  ${row.branch}  ahead=${row.ahead} of ${row.base}`,
     })),
-    actions: [
-      {
-        bind: "i",
-        title: "Install",
-        selection: "none",
-        onTrigger: () => {
-          void install()
-        },
-      },
-    ],
+    ...(bind === false
+      ? {}
+      : {
+          actions: [
+            {
+              bind,
+              title: "Install",
+              selection: "none" as const,
+              onTrigger: () => {
+                void install()
+              },
+            },
+          ],
+        }),
   })
 }
 
@@ -411,6 +431,7 @@ async function pickWithKanban(
   install: () => Promise<void>,
   width: number,
   renderBoard: BoardRenderFactory,
+  keys: BoardRenderProps["keys"],
 ) {
   return new Promise<string | undefined>((resolve) => {
     let settled = false
@@ -423,6 +444,7 @@ async function pickWithKanban(
       renderBoard({
         rows,
         width,
+        keys,
         onPick: (task) => {
           finish(task)
           dialog.clear?.()
@@ -452,6 +474,8 @@ export type PresentBoardOptions = {
   pick?: (rows: TaskRow[]) => Promise<string | undefined>
   // After the task slice, optionally show the full session brief checklist (read-only).
   showSessionBrief?: boolean
+  // Optional board keybinds from plugin options (keys.*).
+  keys?: BoardRenderProps["keys"] & { keyBoardInstall?: string }
 }
 
 // First screen: the kanban board (or a select fallback). Second: the task slice (and optional session brief).
@@ -475,11 +499,12 @@ export async function presentBoard(
       await dialog.alert({ title: "Chief of staff", message: hint })
       return
     }
+    const installBind = options.keys?.keyBoardInstall ?? KEY_FLAT_DEFAULTS.keyBoardInstall
     const picked = options.pick
       ? await options.pick(rows)
       : dialog.show && options.renderBoard
-        ? await pickWithKanban(dialog, rows, install, width, options.renderBoard)
-        : await pickWithSelect(dialog, rows, install)
+        ? await pickWithKanban(dialog, rows, install, width, options.renderBoard, options.keys)
+        : await pickWithSelect(dialog, rows, install, installBind)
     if (!picked) return
     const row = rows.find((item) => item.task === picked)
     const resolved = await resolveTaskBrief(store, picked, row?.briefSession)
