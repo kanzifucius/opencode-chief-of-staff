@@ -3,6 +3,18 @@ import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
 import { usePlugin } from "@opencode/plugin/tui"
 import type { SidebarModel, SidebarTaskLine } from "./sidebar.ts"
 import { sidebarOverflow } from "./sidebar.ts"
+import { KEY_FLAT_DEFAULTS, type KeyFlatField } from "./keys.ts"
+import { sidebarKeyLayer } from "./keymaps.ts"
+
+export type SidebarKeys = Pick<
+  Record<KeyFlatField, string>,
+  | "keySidebarUp"
+  | "keySidebarDown"
+  | "keySidebarOpen"
+  | "keySidebarBoard"
+  | "keySidebarJump"
+  | "keySidebarRefresh"
+>
 
 export type SidebarViewProps = {
   model: () => SidebarModel
@@ -11,6 +23,7 @@ export type SidebarViewProps = {
   onOpenSlice: (task: string) => void
   onJumpChild: (sessionID: string) => void
   onRefresh?: () => void
+  keys?: Partial<SidebarKeys>
 }
 
 function Section(props: { title: string; children: any }) {
@@ -32,6 +45,14 @@ function lineForTask(task: SidebarTaskLine) {
 function SidebarBody(props: SidebarViewProps) {
   const ctx = usePlugin()
   const model = () => props.model()
+  const keys = (): SidebarKeys => ({
+    keySidebarUp: props.keys?.keySidebarUp ?? KEY_FLAT_DEFAULTS.keySidebarUp,
+    keySidebarDown: props.keys?.keySidebarDown ?? KEY_FLAT_DEFAULTS.keySidebarDown,
+    keySidebarOpen: props.keys?.keySidebarOpen ?? KEY_FLAT_DEFAULTS.keySidebarOpen,
+    keySidebarBoard: props.keys?.keySidebarBoard ?? KEY_FLAT_DEFAULTS.keySidebarBoard,
+    keySidebarJump: props.keys?.keySidebarJump ?? KEY_FLAT_DEFAULTS.keySidebarJump,
+    keySidebarRefresh: props.keys?.keySidebarRefresh ?? KEY_FLAT_DEFAULTS.keySidebarRefresh,
+  })
   const focusables = () => {
     const m = model()
     const rows: { kind: "task" | "agent"; task: string; session?: string }[] = []
@@ -43,56 +64,53 @@ function SidebarBody(props: SidebarViewProps) {
     return rows
   }
   const [cursor, setCursor] = createSignal(0)
+  // Layer is limited to this renderable so Enter / letters do not steal the prompt or dialogs.
+  let root: { focusable?: boolean } | undefined
 
   createEffect(() => {
     const n = focusables().length
     setCursor((current) => (n === 0 ? 0 : Math.min(current, n - 1)))
   })
 
-  ctx.keymap.layer(() => ({
-    commands: [
+  ctx.keymap.layer(() =>
+    sidebarKeyLayer(
+      keys(),
       {
-        bind: "up,k",
-        run: () => setCursor((current) => Math.max(0, current - 1)),
-      },
-      {
-        bind: "down,j",
-        run: () =>
+        up: () => setCursor((current) => Math.max(0, current - 1)),
+        down: () =>
           setCursor((current) => {
             const n = focusables().length
             return n === 0 ? 0 : Math.min(n - 1, current + 1)
           }),
-      },
-      {
-        bind: "b",
-        run: () => props.onOpenBoard(),
-      },
-      {
-        bind: "enter,return",
-        run: () => {
+        board: () => props.onOpenBoard(),
+        open: () => {
           const row = focusables()[cursor()]
           if (row) props.onOpenSlice(row.task)
         },
-      },
-      {
-        bind: "g",
-        run: () => {
+        jump: () => {
           const row = focusables()[cursor()]
           if (row?.session) props.onJumpChild(row.session)
           else if (row) props.onOpenSlice(row.task)
         },
+        refresh: () => props.onRefresh?.(),
       },
-      {
-        bind: "r",
-        run: () => props.onRefresh?.(),
-      },
-    ],
-  }))
+      () => root,
+    ),
+  )
 
   const activeTask = () => focusables()[cursor()]?.task
 
   return (
-    <box flexDirection="column" width="100%" gap={1} paddingTop={1}>
+    <box
+      flexDirection="column"
+      width="100%"
+      gap={1}
+      paddingTop={1}
+      focusable
+      ref={(node: any) => {
+        root = node
+      }}
+    >
       <Show when={model().kind === "missing-home"}>
         <text fg={ctx.theme.text.muted}>Chief: not initialised</text>
         <text fg={ctx.theme.text.muted}>Run install from the palette</text>

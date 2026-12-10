@@ -12,6 +12,7 @@ import {
 } from "./board.ts"
 import { PACKAGE, resolveConfig, type Config, type SidebarSection } from "./config.ts"
 import { formatInit } from "./init.ts"
+import { KEY_COMMANDS, KEY_DEFAULTS, bindOf } from "./keys.ts"
 import { findSessionBrief, resolveTaskBrief } from "./sessions.ts"
 import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./sidebar.ts"
 import { findHome, openStore, resolveStateDir, type Store } from "./state.ts"
@@ -26,8 +27,8 @@ async function sidebarUi() {
   return import("./sidebar-view.tsx")
 }
 
-// Opens the task panel. Also in the command palette / /chief-board as "Chief of staff tasks".
-export const TASK_PANEL_KEY = "ctrl+shift+b"
+// Default global board shortcut (override with keys.board / keyBoard).
+export const TASK_PANEL_KEY = KEY_DEFAULTS.board
 
 const SIDEBAR_POLL_MS = 20_000
 const REFRESH_DEBOUNCE_MS = 400
@@ -172,6 +173,11 @@ const plugin: Plugin.Definition = {
         brief,
         sessionOnly: cfgCache.sidebarSessionOnly,
         sections: cfgCache.sidebarSections,
+        keys: {
+          keySidebarBoard: cfgCache.keySidebarBoard,
+          keySidebarOpen: cfgCache.keySidebarOpen,
+          keySidebarJump: cfgCache.keySidebarJump,
+        },
       })
       const scoped =
         cfgCache.sidebarSessionOnly &&
@@ -289,11 +295,21 @@ const plugin: Plugin.Definition = {
             duration: 4000,
           })
         const renderBoard = await boardRender()
+        const boardCfg = resolveConfig({ ...ctx.options })
         await presentBoard(ctx.ui.dialog as BoardDialog, store, install, {
           renderBoard,
           sessionFilter,
           sessionBriefKeys: briefKeys,
           showSessionBrief: true,
+          keys: {
+            keyBoardLeft: boardCfg.keyBoardLeft,
+            keyBoardRight: boardCfg.keyBoardRight,
+            keyBoardUp: boardCfg.keyBoardUp,
+            keyBoardDown: boardCfg.keyBoardDown,
+            keyBoardOpen: boardCfg.keyBoardOpen,
+            keyBoardInstall: boardCfg.keyBoardInstall,
+            keyBoardDismiss: boardCfg.keyBoardDismiss,
+          },
         })
         scheduleRefresh(activeSession)
       })()
@@ -342,43 +358,47 @@ const plugin: Plugin.Definition = {
       }
     }
 
-    ctx.keymap.layer(() => ({
-      commands: [
-        {
-          id: "chief.board",
-          title: "Chief of staff tasks",
-          description:
-            "Kanban board (optional this-session filter), then the task slice. Also available as /chief-board. Reads the working-state folder only.",
-          bind: TASK_PANEL_KEY,
-          palette: true,
-          slash: { name: "chief-board", aliases: ["chief-tasks", "board"] },
-          group: "Chief of staff",
-          run: () => {
-            openBoard()
+    ctx.keymap.layer(() => {
+      const boardBind = bindOf(cfgCache.keyBoard)
+      return {
+        mode: "global",
+        commands: [
+          {
+            id: KEY_COMMANDS.board,
+            title: "Chief of staff tasks",
+            description:
+              "Kanban board (optional this-session filter), then the task slice. Also available as /chief-board. Reads the working-state folder only.",
+            ...(boardBind === false ? { bind: false as const } : { bind: boardBind }),
+            palette: true,
+            slash: { name: "chief-board", aliases: ["chief-tasks", "board"] },
+            group: "Chief of staff",
+            run: () => {
+              openBoard()
+            },
           },
-        },
-        {
-          id: "chief.status",
-          title: "Chief of staff status",
-          description: "Show open task counts and needs-decision. Reads the working-state folder only.",
-          palette: true,
-          group: "Chief of staff",
-          run: () => {
-            void showStatus()
+          {
+            id: "chief.status",
+            title: "Chief of staff status",
+            description: "Show open task counts and needs-decision. Reads the working-state folder only.",
+            palette: true,
+            group: "Chief of staff",
+            run: () => {
+              void showStatus()
+            },
           },
-        },
-        {
-          id: "chief.init",
-          title: "Install chief of staff",
-          description: "Ask whether default_agent, AGENTS.md and the agent files are local or global. /chief-init does the same.",
-          palette: true,
-          group: "Chief of staff",
-          run: () => {
-            void install()
+          {
+            id: "chief.init",
+            title: "Install chief of staff",
+            description: "Ask whether default_agent, AGENTS.md and the agent files are local or global. /chief-init does the same.",
+            palette: true,
+            group: "Chief of staff",
+            run: () => {
+              void install()
+            },
           },
-        },
-      ],
-    }))
+        ],
+      }
+    })
 
     if ((cfgCache.sidebar || cfgCache.sidebarFooterStatus) && typeof ctx.ui.slot === "function") {
       void (async () => {
@@ -419,9 +439,22 @@ const plugin: Plugin.Definition = {
                       sessionOnly: live.sessionOnly,
                       sections: live.sections,
                       missingHome: live.missingHome,
+                      keys: {
+                        keySidebarBoard: cfgCache.keySidebarBoard,
+                        keySidebarOpen: cfgCache.keySidebarOpen,
+                        keySidebarJump: cfgCache.keySidebarJump,
+                      },
                     })
                   },
                   taskTotal: () => readLive().taskTotal,
+                  keys: {
+                    keySidebarUp: cfgCache.keySidebarUp,
+                    keySidebarDown: cfgCache.keySidebarDown,
+                    keySidebarOpen: cfgCache.keySidebarOpen,
+                    keySidebarBoard: cfgCache.keySidebarBoard,
+                    keySidebarJump: cfgCache.keySidebarJump,
+                    keySidebarRefresh: cfgCache.keySidebarRefresh,
+                  },
                   onOpenBoard: openBoard,
                   onOpenSlice: (task) => {
                     void openSlice(task)

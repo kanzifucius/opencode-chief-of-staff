@@ -15,50 +15,51 @@ import {
   type BoardRenderProps,
   type TaskRow,
 } from "./board.ts"
+import { KEY_FLAT_DEFAULTS, boardHints, type KeyFlatField } from "./keys.ts"
+import { boardKeyLayer } from "./keymaps.ts"
+
+export type BoardKeys = Pick<
+  Record<KeyFlatField, string>,
+  | "keyBoardLeft"
+  | "keyBoardRight"
+  | "keyBoardUp"
+  | "keyBoardDown"
+  | "keyBoardOpen"
+  | "keyBoardInstall"
+  | "keyBoardDismiss"
+>
 
 function Board(props: BoardRenderProps) {
   const ctx = usePlugin()
   const columns = () => groupColumns(props.rows)
   const [cursor, setCursor] = createSignal(initialCursor(columns(), props.width))
+  const keys = (): BoardKeys => ({
+    keyBoardLeft: props.keys?.keyBoardLeft ?? KEY_FLAT_DEFAULTS.keyBoardLeft,
+    keyBoardRight: props.keys?.keyBoardRight ?? KEY_FLAT_DEFAULTS.keyBoardRight,
+    keyBoardUp: props.keys?.keyBoardUp ?? KEY_FLAT_DEFAULTS.keyBoardUp,
+    keyBoardDown: props.keys?.keyBoardDown ?? KEY_FLAT_DEFAULTS.keyBoardDown,
+    keyBoardOpen: props.keys?.keyBoardOpen ?? KEY_FLAT_DEFAULTS.keyBoardOpen,
+    keyBoardInstall: props.keys?.keyBoardInstall ?? KEY_FLAT_DEFAULTS.keyBoardInstall,
+    keyBoardDismiss: props.keys?.keyBoardDismiss ?? KEY_FLAT_DEFAULTS.keyBoardDismiss,
+  })
 
   const view = () => visibleColumns(columns(), cursor(), props.width)
   const selected = () => selectedRow(columns(), view().cursor)
 
-  ctx.keymap.layer(() => ({
-    commands: [
-      {
-        bind: "left,h",
-        run: () => setCursor((current) => moveColumn(columns(), current, props.width, -1)),
+  ctx.keymap.layer(() =>
+    boardKeyLayer(keys(), {
+      left: () => setCursor((current) => moveColumn(columns(), current, props.width, -1)),
+      right: () => setCursor((current) => moveColumn(columns(), current, props.width, 1)),
+      up: () => setCursor((current) => moveCard(columns(), current, props.width, -1)),
+      down: () => setCursor((current) => moveCard(columns(), current, props.width, 1)),
+      open: () => {
+        const row = selected()
+        if (row) props.onPick(row.task)
       },
-      {
-        bind: "right,l",
-        run: () => setCursor((current) => moveColumn(columns(), current, props.width, 1)),
-      },
-      {
-        bind: "up,k",
-        run: () => setCursor((current) => moveCard(columns(), current, props.width, -1)),
-      },
-      {
-        bind: "down,j",
-        run: () => setCursor((current) => moveCard(columns(), current, props.width, 1)),
-      },
-      {
-        bind: "enter,return",
-        run: () => {
-          const row = selected()
-          if (row) props.onPick(row.task)
-        },
-      },
-      {
-        bind: "i",
-        run: () => props.onInstall(),
-      },
-      {
-        bind: "escape",
-        run: () => props.onDismiss(),
-      },
-    ],
-  }))
+      install: () => props.onInstall(),
+      dismiss: () => props.onDismiss(),
+    }),
+  )
 
   // Keep the cursor valid if the host refreshes rows while the dialog stays open.
   setCursor((current) => clampCursor(columns(), current, props.width))
@@ -113,7 +114,7 @@ function Board(props: BoardRenderProps) {
           }}
         </For>
       </box>
-      <text fg={ctx.theme.text.muted}>←→ columns  ↑↓ cards  Enter slice  i install  Esc</text>
+      <text fg={ctx.theme.text.muted}>{boardHints(keys())}</text>
     </box>
   )
 }

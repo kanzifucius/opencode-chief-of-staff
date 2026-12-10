@@ -1,8 +1,9 @@
 import type { TaskRow } from "./board.ts"
 import { filterRowsBySession, needsPr, statusStrip } from "./board.ts"
-import { EMPTY_TOKENS, type TaskSpend } from "./cost.ts"
 import type { SidebarSection } from "./config.ts"
 import { SIDEBAR_SECTIONS } from "./config.ts"
+import { EMPTY_TOKENS, type TaskSpend } from "./cost.ts"
+import { KEY_FLAT_DEFAULTS, sidebarHints } from "./keys.ts"
 import type { SessionBrief } from "./sessions.ts"
 
 // Built-in route labels from routing.ts (kept local to avoid a cycle through board → sessions).
@@ -136,6 +137,12 @@ export type BuildSidebarInput = {
   sessionOnly?: boolean
   sections?: readonly SidebarSection[]
   maxLines?: number
+  // Optional keybind labels for the footer hints line.
+  keys?: {
+    keySidebarBoard?: string
+    keySidebarOpen?: string
+    keySidebarJump?: string
+  }
 }
 
 function sectionOn(sections: readonly SidebarSection[] | undefined, id: SidebarSection) {
@@ -163,7 +170,11 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
   const sections = input.sections ?? SIDEBAR_SECTIONS
   const sessionID = input.sessionID
   const all = input.rows
-  const hints = "b board  ↵ slice  g child"
+  const hints = sidebarHints({
+    keySidebarBoard: input.keys?.keySidebarBoard ?? KEY_FLAT_DEFAULTS.keySidebarBoard,
+    keySidebarOpen: input.keys?.keySidebarOpen ?? KEY_FLAT_DEFAULTS.keySidebarOpen,
+    keySidebarJump: input.keys?.keySidebarJump ?? KEY_FLAT_DEFAULTS.keySidebarJump,
+  })
 
   if (input.missingHome) {
     return {
