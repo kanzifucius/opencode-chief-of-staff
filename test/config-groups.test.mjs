@@ -1,0 +1,148 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import {
+  flattenOptions,
+  parseDelegate,
+  resetConfigDeprecationWarnings,
+  resolveConfig,
+} from "../src/config.ts"
+
+test("grouped options flatten into the internal Config fields", () => {
+  resetConfigDeprecationWarnings()
+  const warnings = []
+  const cfg = resolveConfig(
+    {
+      features: { registerAgents: false, installDeps: true, continuationRetries: 4 },
+      models: { maxStrongPerSession: 1 },
+      agents: {
+        prCreator: false,
+        allow: ["docs"],
+        discover: false,
+        map: { docs: { agent: "docs", work: false, tier: "cheap" } },
+      },
+      git: { push: "ask", statusBase: "develop" },
+      pr: { push: "allow", draft: false, closes: true },
+      budget: { taskUsd: 1.5 },
+      paths: { repos: ["repos", "../other"], wiki: "docs/wiki", areas: "domains" },
+      sizing: { lightMaxTokens: 1000 },
+      complexity: { highMinDirs: 9 },
+      verify: { timeoutMs: 5_000 },
+      close: { wikiLine: false },
+      context: { replyLines: 3, mapMaxLines: 50 },
+      sidebar: { enabled: false, sessionOnly: false, sections: ["brief", "tasks"] },
+    },
+    { warn: (message) => warnings.push(message) },
+  )
+  assert.equal(warnings.length, 0)
+  assert.equal(cfg.agents, false)
+  assert.equal(cfg.installDeps, true)
+  assert.equal(cfg.continuationRetries, 4)
+  assert.equal(cfg.maxStrongPerSession, 1)
+  assert.equal(cfg.prCreator, false)
+  assert.deepEqual(cfg.allowAgents, ["docs"])
+  assert.equal(cfg.discoverAgents, false)
+  assert.deepEqual(parseDelegate(cfg.delegate).get("docs"), { agent: "docs", work: false, tier: "cheap" })
+  assert.equal(cfg.push, "ask")
+  assert.equal(cfg.statusBase, "develop")
+  assert.equal(cfg.prPush, "allow")
+  assert.equal(cfg.prDraft, false)
+  assert.equal(cfg.prCloses, true)
+  assert.equal(cfg.taskBudgetUsd, 1.5)
+  assert.deepEqual(cfg.subRepoRoot, ["repos", "../other"])
+  assert.equal(cfg.wikiPath, "docs/wiki")
+  assert.equal(cfg.areaRoot, "domains")
+  assert.equal(cfg.lightMaxTokens, 1000)
+  assert.equal(cfg.highMinDirs, 9)
+  assert.equal(cfg.verifyTimeoutMs, 5_000)
+  assert.equal(cfg.closeWikiLine, false)
+  assert.equal(cfg.replyLines, 3)
+  assert.equal(cfg.mapMaxLines, 50)
+  assert.equal(cfg.sidebar, false)
+  assert.equal(cfg.sidebarSessionOnly, false)
+  assert.deepEqual(cfg.sidebarSections, ["brief", "tasks"])
+})
+
+test("flat aliases still work and warn once per key", () => {
+  resetConfigDeprecationWarnings()
+  const warnings = []
+  const warn = (message) => warnings.push(message)
+  const first = resolveConfig({ push: "allow", taskBudgetUsd: 2, delegate: { "[x]": "bot" } }, { warn })
+  assert.equal(first.push, "allow")
+  assert.equal(first.taskBudgetUsd, 2)
+  assert.ok(parseDelegate(first.delegate).has("x"))
+  assert.equal(warnings.length, 3)
+  assert.match(warnings[0], /"push".*git\.push/)
+  assert.match(warnings.join("\n"), /taskBudgetUsd.*budget\.taskUsd/)
+  assert.match(warnings.join("\n"), /delegate.*agents\.map/)
+
+  const before = warnings.length
+  resolveConfig({ push: "ask", taskBudgetUsd: 3 }, { warn })
+  assert.equal(warnings.length, before)
+})
+
+test("grouped options win over flat aliases and warn that the flat key was ignored", () => {
+  resetConfigDeprecationWarnings()
+  const warnings = []
+  const cfg = resolveConfig(
+    {
+      push: "allow",
+      git: { push: "deny" },
+      prPush: "deny",
+      pr: { push: "ask" },
+    },
+    { warn: (message) => warnings.push(message) },
+  )
+  assert.equal(cfg.push, "deny")
+  assert.equal(cfg.prPush, "ask")
+  assert.match(warnings.join("\n"), /"push" was ignored/)
+  assert.match(warnings.join("\n"), /"prPush" was ignored/)
+})
+
+test("features.registerAgents maps to internal agents", () => {
+  resetConfigDeprecationWarnings()
+  const cfg = resolveConfig({ features: { registerAgents: false } })
+  assert.equal(cfg.agents, false)
+})
+
+test("ambiguous top-level names: non-objects stay flat, objects are groups", () => {
+  resetConfigDeprecationWarnings()
+  const warnings = []
+  const warn = (message) => warnings.push(message)
+  assert.equal(resolveConfig({ agents: false }, { warn }).agents, false)
+  assert.equal(resolveConfig({ sizing: false, complexity: false }, { warn }).sizing, false)
+  assert.equal(resolveConfig({ sizing: false }, { warn }).complexity, true)
+  assert.equal(resolveConfig({ sidebar: false }, { warn }).sidebar, false)
+  assert.equal(resolveConfig({ sizing: { lightMaxTokens: 12 } }, { warn }).lightMaxTokens, 12)
+  assert.equal(resolveConfig({ sizing: { lightMaxTokens: 12 } }, { warn }).sizing, true)
+  assert.equal(
+    resolveConfig({ agents: { allow: ["docs"] }, discoverAgents: false }, { warn }).allowAgents[0],
+    "docs",
+  )
+})
+
+test("agents.prCreator seeds the default [pr] map unless map.pr is set", () => {
+  resetConfigDeprecationWarnings()
+  const on = resolveConfig({ agents: { prCreator: true } })
+  assert.deepEqual(parseDelegate(on.delegate).get("pr"), {
+    agent: "pr-creator",
+    work: true,
+    tier: "mid",
+  })
+  const off = resolveConfig({
+    agents: {
+      prCreator: true,
+      map: { pr: { agent: "my-pr", work: true, tier: "strong" } },
+    },
+  })
+  assert.deepEqual(parseDelegate(off.delegate).get("pr"), {
+    agent: "my-pr",
+    work: true,
+    tier: "strong",
+  })
+})
+
+test("flattenOptions is exported for unit checks", () => {
+  resetConfigDeprecationWarnings()
+  const flat = flattenOptions({ paths: { stateDir: "var/chief" }, stateDir: "ignored" }, () => {})
+  assert.equal(flat.stateDir, "var/chief")
+})
