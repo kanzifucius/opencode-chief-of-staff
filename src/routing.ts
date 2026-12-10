@@ -231,11 +231,15 @@ export function makeRouter(
       let work = kind === "impl" || kind === "review"
       let repair = kind === "impl" || label === "escalate"
       let tier: string | undefined = builtin ? ROUTES[label!] : undefined
+      // Explicit map pin beats tier and the OpenCode agent model (validated fail-closed below).
+      let pinnedModel: string | undefined
       const applyMapped = (entry: DelegateEntry | undefined, asBuiltin: boolean) => {
         mapped = entry
         if (entry) {
           input.agent = entry.agent
           work = entry.work
+          pinnedModel = entry.model
+          // Keep the mapped / built-in tier for stakes and task records; the pin still wins for the model.
           tier = entry.tier ?? (asBuiltin ? ROUTES[label!] : undefined)
           if (!asBuiltin) {
             kind = "custom"
@@ -244,6 +248,7 @@ export function makeRouter(
           return
         }
         input.agent = originalAgent
+        pinnedModel = undefined
         if (asBuiltin) tier = ROUTES[label!]
       }
       if (pass) {
@@ -437,7 +442,23 @@ export function makeRouter(
       // User-defined routes: tag narration and the child title with mapped / pass-through + resolved id.
       const routeKind: "mapped" | "pass-through" | undefined = pass ? "pass-through" : mapped ? "mapped" : undefined
       if (!followUp && routeKind) input.description = titleWithAgent(input.description, input.agent, routeKind)
-      if (tier) {
+      // Precedence: explicit map model > tier list > OpenCode agent model.
+      if (pinnedModel) {
+        const listed = await models()
+        const [id, variant] = pinnedModel.split("#")
+        const found = listed.find((model) => `${model.providerID}/${model.id}` === id)
+        if (!found)
+          throw reject(`Mapped model "${pinnedModel}" is not in the model list.`)
+        if (variant !== undefined && !found.variants.some((item) => item.id === variant)) {
+          const have = found.variants.map((item) => item.id)
+          throw reject(
+            `Mapped model "${id}" has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}.`,
+          )
+        }
+        pickedModel = pinnedModel
+        input.model = pinnedModel
+        if (!followUp) input.description = titleWithModel(input.description, pinnedModel)
+      } else if (tier) {
         if (tier === "strong") {
           const used = strong.get(event.sessionID) ?? 0
           if (used >= cfg.maxStrongPerSession)
@@ -475,9 +496,11 @@ export function makeRouter(
         told = true
         remember(activity, event.id, warnings.join(" "))
       }
-      const via = pickedModel && tier
-        ? `on ${tier} (${pickedModel})`
-        : "on its agent model"
+      const via = pinnedModel && pickedModel
+        ? `on pinned model (${pickedModel})`
+        : pickedModel && tier
+          ? `on ${tier} (${pickedModel})`
+          : "on its agent model"
       const agentTag = routeKind ? ` (${routeKind})` : ""
       remember(activity, event.id, `Routed [${label}]${namedTask} via ${input.agent}${agentTag} ${via}.${correctedNote}`)
     } else {

@@ -40,8 +40,9 @@ function customRows(cfg: Config, custom: CustomAgents) {
     if (seen.has(label)) continue
     seen.add(label)
     const note = entry.work ? " (worktree)" : ""
-    const tier = entry.tier ? `, tier ${entry.tier}` : ", agent model"
-    rows.push(`| \`[${label}]\` | ${entry.agent}${note}${tier} |`)
+    const model =
+      entry.model ? `, model ${entry.model}` : entry.tier ? `, tier ${entry.tier}` : ", agent model"
+    rows.push(`| \`[${label}]\` | ${entry.agent}${note}${model} |`)
   }
   const pass = [...new Set([...cfg.allowAgents, ...custom.allow])].sort()
   for (const id of pass) {

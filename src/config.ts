@@ -142,8 +142,8 @@ export const DEFAULTS = {
   areaRoot: "areas",
 
   // Stable bindings from a class label to a user agent id. Keys may include brackets (`[pr]` or `pr`).
-  // A string value is the agent id. An object may set `work` (move into the task worktree like impl/review)
-  // and an optional `tier` (when omitted, the user agent's own model wins).
+  // A string value is the agent id. An object may set `work` (move into the task worktree like impl/review),
+  // an optional `tier`, and an optional pinned `model` (when set, it beats tier and the agent model).
   delegate: {} as Record<string, string | DelegateOption>,
   // Explicit allowlist for the `[agent/<name>]` pass-through label. Empty means none unless discovery fills it.
   allowAgents: [] as string[],
@@ -161,9 +161,10 @@ export const DEFAULTS = {
   sidebarSections: [] as SidebarSection[],
 }
 
-// A map entry: agent id, optional worktree move, optional tier override.
-export type DelegateOption = { agent: string; work?: boolean; tier?: string }
-export type DelegateEntry = { agent: string; work: boolean; tier?: string }
+// A map entry: agent id, optional worktree move, optional tier, optional pinned model.
+// Precedence at route time: explicit model > tier > agent model.
+export type DelegateOption = { agent: string; work?: boolean; tier?: string; model?: string }
+export type DelegateEntry = { agent: string; work: boolean; tier?: string; model?: string }
 export type Config = typeof DEFAULTS
 
 const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-creator"])
@@ -439,6 +440,7 @@ function parseSidebarSections(raw: unknown): SidebarSection[] {
 }
 
 // Normalise plugin options into label -> entry. Unknown tiers are dropped so the agent model wins.
+// A non-empty `model` is kept as a pin; the router validates it against the live list (fail-closed).
 export function parseDelegate(delegate: Config["delegate"]): Map<string, DelegateEntry> {
   const out = new Map<string, DelegateEntry>()
   for (const [rawKey, raw] of Object.entries(delegate ?? {})) {
@@ -449,6 +451,7 @@ export function parseDelegate(delegate: Config["delegate"]): Map<string, Delegat
     let agent = ""
     let work = builtinWork
     let tier: string | undefined
+    let model: string | undefined
     if (typeof raw === "string") {
       agent = raw.trim()
     } else if (raw && typeof raw === "object") {
@@ -456,9 +459,11 @@ export function parseDelegate(delegate: Config["delegate"]): Map<string, Delegat
       // Custom labels need an explicit work: true for the worktree move; remapped impl/review keep it unless false.
       work = raw.work === undefined ? builtinWork : raw.work === true
       tier = raw.tier && TIER_NAMES.has(raw.tier) ? raw.tier : undefined
+      const pinned = typeof raw.model === "string" ? raw.model.trim() : ""
+      model = pinned || undefined
     } else continue
     if (!agent || !/^[a-z][\w-]*$/.test(agent)) continue
-    out.set(key, { agent, work, tier })
+    out.set(key, model ? { agent, work, tier, model } : { agent, work, tier })
   }
   return out
 }
