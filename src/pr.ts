@@ -1,0 +1,534 @@
+import { execFile } from "node:child_process"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { promisify } from "node:util"
+import type { Config } from "./config.ts"
+import { resolveTaskBrief } from "./sessions.ts"
+import { exists, git as defaultGit, isTaskId, type Store } from "./state.ts"
+import { factsFor, loadTask, upsertTask, type TaskFile } from "./tasks.ts"
+import { verifyRequired } from "./verify.ts"
+import type { Worktree } from "./worktrees.ts"
+
+const runFile = promisify(execFile)
+
+export const DEFAULT_BRANCHES = new Set(["main", "master"])
+
+export type PrRun = {
+  code: number
+  stdout: string
+  stderr: string
+}
+
+export type PrRunner = (command: string, args: readonly string[], cwd: string) => Promise<PrRun>
+
+export type PrAsk = (detail: { command: string; title: string; body: string; branch: string; base: string }) => Promise<void>
+
+export type PrOptions = {
+  git?: typeof defaultGit
+  run?: PrRunner
+  ask?: PrAsk
+  which?: (command: string) => Promise<string | undefined>
+  now?: () => string
+}
+
+export type PrInput = {
+  task: string
+  title?: string
+  body?: string
+  // When true, only check gates and print the commands / draft body — no push or gh.
+  dryRun?: boolean
+  // Open as ready-for-review even when prDraft is true in config.
+  ready?: boolean
+  // Skip verify/review/findings gates (still refuses dirty trees, default-branch push, force).
+  force?: boolean
+}
+
+export type PrResult = {
+  task: string
+  mode: "dry-run" | "created" | "existing" | "body-only"
+  title: string
+  body: string
+  branch: string
+  base: string
+  draft: boolean
+  prUrl?: string
+  prNumber?: number
+  commands: string[]
+  notes: string[]
+}
+
+function defaultRun(command: string, args: readonly string[], cwd: string): Promise<PrRun> {
+  return runFile(command, [...args], { cwd, encoding: "utf8", maxBuffer: 2_000_000 })
+    .then((result) => ({ code: 0, stdout: String(result.stdout ?? ""), stderr: String(result.stderr ?? "") }))
+    .catch((error: { code?: number; stdout?: string; stderr?: string; message?: string }) => ({
+      code: typeof error.code === "number" ? error.code : 1,
+      stdout: String(error.stdout ?? ""),
+      stderr: String(error.stderr ?? error.message ?? ""),
+    }))
+}
+
+async function defaultWhich(command: string) {
+  const result = await defaultRun(process.platform === "win32" ? "where" : "which", [command], process.cwd())
+  if (result.code !== 0) return undefined
+  const line = result.stdout.trim().split(/\r?\n/).find(Boolean)
+  return line || undefined
+}
+
+function titleOf(task: TaskFile, briefText: string, given?: string) {
+  const trimmed = given?.trim()
+  if (trimmed) return trimmed
+  if (task.title) {
+    const stripped = task.title.replace(new RegExp(`^${task.task}\\s+`), "").trim()
+    if (stripped) return stripped
+  }
+  const heading = /^#\s+(.+)$/m.exec(briefText)?.[1]?.trim()
+  if (heading) return heading.replace(new RegExp(`^${task.task}\\s+`), "").trim() || heading
+  return task.task
+}
+
+function goalOf(briefText: string) {
+  return /^Goal:\s*(.+)$/im.exec(briefText)?.[1]?.trim()
+}
+
+function scopeOf(briefText: string) {
+  return /^Scope:\s*(.+)$/im.exec(briefText)?.[1]?.trim()
+}
+
+function acLines(briefText: string) {
+  const ac = /^AC:\s*(.+)$/im.exec(briefText)?.[1]?.trim()
+  if (!ac) return [] as string[]
+  return ac.split(/\s*;\s*|\s*\|\s*/).map((part) => part.trim()).filter(Boolean)
+}
+
+function fileTree(paths: string[]) {
+  if (!paths.length) return "src/\n└── (see diff against base)"
+  const unique = [...new Set(paths.map((item) => item.replace(/\\/g, "/")))].sort()
+  const lines = ["touched:"]
+  for (const file of unique.slice(0, 24)) lines.push(`- ${file}`)
+  if (unique.length > 24) lines.push(`- …(+${unique.length - 24} more)`)
+  return lines.join("\n")
+}
+
+function doorFor(task: TaskFile) {
+  if (task.stakes === "high") return "one-way"
+  if (task.complexity?.level === "high") return "one-way"
+  return "two-way"
+}
+
+function blastFor(task: TaskFile, scope?: string) {
+  if (task.stakes === "high") return "high-stakes"
+  if (scope && /schema|auth|payment|secret|migrat/i.test(scope)) return "contracts"
+  if (task.complexity?.level === "high") return "wide"
+  return "local"
+}
+
+export function scaffoldPrBody(input: {
+  task: TaskFile
+  briefText: string
+  report?: string
+  paths?: string[]
+  closes?: boolean
+}) {
+  const goal = goalOf(input.briefText)
+  const scope = scopeOf(input.briefText)
+  const ac = acLines(input.briefText)
+  const verify = input.task.verify
+  const verifyDetail = input.task.verifyDetail
+  const reportLine = (input.report ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !/^#/.test(line) && !/^status\s*:/i.test(line))
+  const paths = input.paths ?? [
+    ...(input.task.size?.paths ?? []),
+    ...(input.task.complexity?.paths ?? []),
+  ]
+  const after =
+    verify === "pass"
+      ? `task_verify pass${verifyDetail ? ` (${verifyDetail.slice(0, 120)})` : ""}`
+      : reportLine
+        ? reportLine
+        : "checks recorded in the worker report"
+  const before = ac.length ? `AC unmet: ${ac[0]}` : "behaviour before this branch"
+  const door = doorFor(input.task)
+  const blast = blastFor(input.task, scope)
+  const closes = input.closes && input.task.task.match(/^\d+$/) ? `\n\nCloses #${input.task.task}.` : ""
+  const summaryBits = [
+    goal ? `Goal: ${goal}` : undefined,
+    `Task \`${input.task.task}\` on \`${input.task.branch ?? "branch"}\`.`,
+    "",
+    "```text",
+    fileTree(paths),
+    "```",
+  ].filter((line) => line !== undefined)
+  return [
+    "## Summary",
+    "",
+    ...summaryBits,
+    "",
+    "## Evidence",
+    "",
+    `- **Before:** ${before}`,
+    `  **After:** ${after}`,
+    "",
+    "## Merge Danger",
+    "",
+    `**Door:** ${door}`,
+    "",
+    `**Blast Radius:** ${blast}`,
+    scope ? `\nScope note: ${scope}` : "",
+    closes,
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim() + "\n"
+}
+
+export function assertSafePushArgs(args: readonly string[]) {
+  for (const arg of args) {
+    if (arg === "--force" || arg === "-f" || arg === "--force-with-lease" || arg.startsWith("+")) {
+      throw new Error("task_pr never force-pushes. Refusing unsafe git push arguments.")
+    }
+  }
+}
+
+export function refuseDefaultBranch(branch: string, extra: readonly string[] = []) {
+  const name = branch.replace(/^refs\/heads\//, "").trim()
+  const blocked = new Set([...DEFAULT_BRANCHES, ...extra.map((item) => item.trim()).filter(Boolean)])
+  if (blocked.has(name)) {
+    throw new Error(
+      `Refusing to push default branch "${name}". task_pr only pushes the task feature branch.`,
+    )
+  }
+}
+
+async function gatePr(task: TaskFile, force: boolean) {
+  if (task.findings === "pending" && !force) {
+    throw new Error(
+      `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a draft anyway.`,
+    )
+  }
+  if (task.complexity?.level === "high" && task.review !== "finished" && !force) {
+    throw new Error(
+      `${task.task} is rated high and its review has not finished. Send [review] ${task.task}, then call task_pr.`,
+    )
+  }
+  if (!force && verifyRequired(task) && task.verify !== "pass") {
+    throw new Error(
+      `${task.task} is high or high-stakes and Done when: has not passed. Call task_verify ${task.task} first, or pass force.`,
+    )
+  }
+  if (task.status !== "done" && task.status !== "in-review" && !force) {
+    throw new Error(
+      `${task.task} is ${task.status}, not done. Finish implement (and review when required), then call task_pr, or pass force.`,
+    )
+  }
+}
+
+export async function runTaskPr(
+  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase">,
+  store: Store,
+  input: PrInput,
+  options: PrOptions = {},
+): Promise<PrResult> {
+  if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
+  const git = options.git ?? defaultGit
+  const run = options.run ?? defaultRun
+  const which = options.which ?? defaultWhich
+  const now = options.now ?? (() => new Date().toISOString())
+  const force = Boolean(input.force)
+  const dryRun = Boolean(input.dryRun)
+
+  const task = await loadTask(store, input.task)
+  if (!task) throw new Error(`No task record for ${input.task}. Call task_open first.`)
+  await gatePr(task, force)
+
+  const tree = await store.load<Worktree>("worktrees", input.task)
+  if (!tree) throw new Error(`No worktree for ${input.task}. Call task_worktree first.`)
+  if (!(await exists(tree.path))) throw new Error(`Worktree missing on disk: ${tree.path}`)
+
+  const branch = await git(tree.path, "symbolic-ref", "--short", "-q", "HEAD").catch(() => tree.branch)
+  if (branch !== tree.branch && !force) {
+    throw new Error(
+      `Worktree is on ${branch}, but the task recorded ${tree.branch}. Check out the task branch, or pass force.`,
+    )
+  }
+  refuseDefaultBranch(branch)
+  const dirty = await git(tree.path, "status", "--porcelain").catch(() => "x")
+  if (dirty) {
+    throw new Error(
+      `${tree.path} has uncommitted changes. Commit or discard them before task_pr.`,
+    )
+  }
+
+  const facts = await factsFor(store, tree, undefined, cfg.statusBase)
+  if (facts.ahead < 1 && !task.prUrl) {
+    throw new Error(
+      `${input.task} has no commits ahead of ${facts.base}. Commit the work before opening a PR.`,
+    )
+  }
+
+  const resolved = await resolveTaskBrief(store, input.task, task.briefSession)
+  const briefText = resolved?.text ?? (await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => ""))
+  const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+  const title = titleOf(task, briefText, input.title)
+  const body =
+    input.body?.trim() ||
+    scaffoldPrBody({
+      task: { ...task, branch },
+      briefText,
+      report,
+      closes: cfg.prCloses === true,
+    })
+  const draft = input.ready === true ? false : cfg.prDraft !== false
+  const baseRef = (tree.base ?? task.base ?? cfg.statusBase ?? "main").replace(/^origin\//, "")
+  const commands = [
+    `git -C ${tree.path} push -u origin HEAD`,
+    `gh pr create --draft=${draft ? "true" : "false"} --base ${baseRef} --head ${branch} --title ${JSON.stringify(title)} --body-file <draft>`,
+  ]
+  const notes: string[] = []
+
+  if (task.prUrl && !dryRun) {
+    notes.push(`Existing PR recorded: ${task.prUrl}`)
+    return {
+      task: input.task,
+      mode: "existing",
+      title,
+      body,
+      branch,
+      base: baseRef,
+      draft: task.prDraft ?? draft,
+      prUrl: task.prUrl,
+      prNumber: task.prNumber,
+      commands,
+      notes,
+    }
+  }
+
+  if (dryRun) {
+    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    await mkdir(path.dirname(draftPath), { recursive: true })
+    await writeFile(draftPath, `# ${title}\n\n${body}`)
+    notes.push(`Wrote draft body to ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
+    notes.push("dryRun: no push and no gh pr create")
+    return {
+      task: input.task,
+      mode: "dry-run",
+      title,
+      body,
+      branch,
+      base: baseRef,
+      draft,
+      commands,
+      notes,
+    }
+  }
+
+  if (cfg.prPush === "deny") {
+    throw new Error(
+      'prPush is "deny". Set prPush to "ask" or "allow" to let task_pr push (global push stays denied for agents).',
+    )
+  }
+  if (cfg.prPush === "ask") {
+    if (!options.ask) {
+      throw new Error(
+        'prPush is "ask" but no approval hook is available. Approve in the host UI, or set prPush to "allow".',
+      )
+    }
+    await options.ask({ command: commands[0], title, body, branch, base: baseRef })
+  }
+
+  const pushArgs = ["push", "-u", "origin", "HEAD"]
+  assertSafePushArgs(pushArgs)
+  const pushed = await run("git", ["-C", tree.path, ...pushArgs], tree.path)
+  if (pushed.code !== 0) {
+    throw new Error(`git push failed: ${pushed.stderr || pushed.stdout || `exit ${pushed.code}`}`)
+  }
+  notes.push("Pushed branch to origin")
+  await upsertTask(store, input.task, { branchPushed: true })
+
+  const gh = await which("gh")
+  if (!gh) {
+    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    await mkdir(path.dirname(draftPath), { recursive: true })
+    await writeFile(
+      draftPath,
+      `# ${title}\n\n${body}\n\n---\n\n\`\`\`sh\n${commands.join("\n")}\n\`\`\`\n`,
+    )
+    notes.push("gh not found on PATH; wrote body and commands for the user")
+    return {
+      task: input.task,
+      mode: "body-only",
+      title,
+      body,
+      branch,
+      base: baseRef,
+      draft,
+      commands,
+      notes,
+    }
+  }
+
+  // Prefer attaching to an existing PR for this head.
+  const existing = await run(gh, ["pr", "view", branch, "--json", "url,number,isDraft"], tree.path)
+  if (existing.code === 0 && existing.stdout.trim()) {
+    try {
+      const parsed = JSON.parse(existing.stdout) as { url?: string; number?: number; isDraft?: boolean }
+      if (parsed.url) {
+        await upsertTask(store, input.task, {
+          prUrl: parsed.url,
+          prNumber: typeof parsed.number === "number" ? parsed.number : undefined,
+          prDraft: Boolean(parsed.isDraft),
+          prAt: now(),
+          branchPushed: true,
+        })
+        notes.push(`Attached existing PR ${parsed.url}`)
+        return {
+          task: input.task,
+          mode: "existing",
+          title,
+          body,
+          branch,
+          base: baseRef,
+          draft: Boolean(parsed.isDraft),
+          prUrl: parsed.url,
+          prNumber: typeof parsed.number === "number" ? parsed.number : undefined,
+          commands,
+          notes,
+        }
+      }
+    } catch {
+      // Fall through to create when the view payload is not JSON.
+    }
+  }
+
+  const createArgs = [
+    "pr",
+    "create",
+    ...(draft ? ["--draft"] : []),
+    "--base",
+    baseRef,
+    "--head",
+    branch,
+    "--title",
+    title,
+    "--body",
+    body,
+  ]
+  const created = await run(gh, createArgs, tree.path)
+  if (created.code !== 0) {
+    notes.push(`gh pr create failed: ${created.stderr || created.stdout || `exit ${created.code}`}`)
+    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    await mkdir(path.dirname(draftPath), { recursive: true })
+    await writeFile(draftPath, `# ${title}\n\n${body}\n`)
+    notes.push(`Branch is pushed; draft body at ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
+    return {
+      task: input.task,
+      mode: "body-only",
+      title,
+      body,
+      branch,
+      base: baseRef,
+      draft,
+      commands,
+      notes,
+    }
+  }
+  const prUrl = created.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1) || ""
+  let prNumber: number | undefined
+  const fromUrl = /\/pull\/(\d+)\s*$/.exec(prUrl)
+  if (fromUrl) prNumber = Number(fromUrl[1])
+  await upsertTask(store, input.task, {
+    prUrl: prUrl || undefined,
+    prNumber,
+    prDraft: draft,
+    prAt: now(),
+    branchPushed: true,
+  })
+  notes.push(prUrl ? `Opened ${draft ? "draft " : ""}PR ${prUrl}` : "gh pr create finished without a URL")
+  return {
+    task: input.task,
+    mode: "created",
+    title,
+    body,
+    branch,
+    base: baseRef,
+    draft,
+    prUrl: prUrl || undefined,
+    prNumber,
+    commands,
+    notes,
+  }
+}
+
+export function formatPr(result: PrResult) {
+  const lines = [
+    `PR (${result.mode}): ${result.task}`,
+    `Title: ${result.title}`,
+    `Branch: ${result.branch} → ${result.base} (${result.draft ? "draft" : "ready"})`,
+    result.prUrl ? `URL: ${result.prUrl}` : undefined,
+    result.prNumber !== undefined ? `Number: ${result.prNumber}` : undefined,
+    "",
+    "Commands:",
+    ...result.commands.map((command) => `- ${command}`),
+    "",
+    "Body:",
+    result.body.trimEnd(),
+    "",
+    ...result.notes.map((note) => `Note: ${note}`),
+  ]
+  return lines.filter((line) => line !== undefined).join("\n")
+}
+
+export function prTool(
+  cfg: Config,
+  store: Store,
+  options: PrOptions = {},
+) {
+  return {
+    name: "task_pr",
+    description:
+      "Open a draft pull request for a finished task: gate on review/findings/verify when required, push the task branch (never force, never main/master), then gh pr create. Global agent push stays denied; only this tool may push, controlled by prPush (ask/allow/deny). Pass dryRun to print the body and commands without touching the remote.",
+    input: {
+      type: "object",
+      properties: {
+        task: { type: "string", description: "Task id, for example billing-fix-invoice" },
+        title: { type: "string", description: "Optional PR title. Defaults to the task title or Goal." },
+        body: {
+          type: "string",
+          description: "Optional Matt-style PR body. Defaults to a Summary / Evidence / Merge Danger scaffold from the brief and verify result.",
+        },
+        dryRun: {
+          type: "boolean",
+          description: "When true, only write the draft body and list commands; do not push or call gh.",
+        },
+        ready: {
+          type: "boolean",
+          description: "When true, create a ready-for-review PR even if prDraft is true.",
+        },
+        force: {
+          type: "boolean",
+          description: "Skip review/findings/verify/status gates. Still refuses dirty trees, force-push, and default-branch push.",
+        },
+      },
+      required: ["task"],
+      additionalProperties: false,
+    },
+    async execute(raw: { task?: unknown; title?: unknown; body?: unknown; dryRun?: unknown; ready?: unknown; force?: unknown }) {
+      const result = await runTaskPr(
+        cfg,
+        store,
+        {
+          task: String(raw.task ?? "").trim(),
+          title: raw.title === undefined ? undefined : String(raw.title),
+          body: raw.body === undefined ? undefined : String(raw.body),
+          dryRun: Boolean(raw.dryRun),
+          ready: Boolean(raw.ready),
+          force: Boolean(raw.force),
+        },
+        options,
+      )
+      return { content: formatPr(result) }
+    },
+  }
+}

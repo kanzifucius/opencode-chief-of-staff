@@ -21,8 +21,16 @@ export const DEFAULTS = {
   // Registers the chief, scout, worker and reviewer agents.
   agents: true,
   // How `git push` is handled: "deny" refuses it, "ask" prompts the user, "allow" lets it through.
-  // The older `denyPush: false` option still maps to "allow".
+  // The older `denyPush: false` option still maps to "allow". Agent shells stay on this setting;
+  // task_pr uses `prPush` instead so workers cannot push while the PR tool can.
   push: "deny" as "deny" | "ask" | "allow",
+  // How task_pr may push: "ask" (default) prompts once, "allow" pushes without a prompt, "deny" refuses.
+  // Independent of `push` so global agent push can stay denied.
+  prPush: "ask" as "deny" | "ask" | "allow",
+  // When true (default), task_pr creates a draft pull request unless the caller passes ready.
+  prDraft: true,
+  // When true, the default PR body may include a Closes line. Off by default.
+  prCloses: false,
   // Writes <stateDir>/tasks/<id>.md whenever a task's worktree, session or status changes.
   tasks: true,
   // task_status: refresh each task's status from git (and from its report).

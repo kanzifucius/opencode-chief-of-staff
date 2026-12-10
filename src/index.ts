@@ -24,6 +24,7 @@ import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./
 import { statusTool } from "./status.ts"
 import { loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
 import { applyWorktreeLock, installHighStakesHook } from "./lockdown.ts"
+import { prTool } from "./pr.ts"
 import { verifyTool } from "./verify.ts"
 import { worktreeRemoveTool, worktreeTool, type Worktree } from "./worktrees.ts"
 
@@ -246,6 +247,22 @@ export default Plugin.define({
         add(stakesTool(cfg, store))
         add(findingsTool(cfg, store))
         add(verifyTool(cfg, store))
+        add(
+          prTool(cfg, store, {
+            ask: async ({ command, title, branch, base }) => {
+              await ctx.permission.assert({
+                sessionID: "chief",
+                agent: "chief",
+                action: "shell",
+                resources: [command],
+                save: ["task_pr push"],
+                metadata: {
+                  reason: `task_pr will push ${branch} to origin and open a draft PR against ${base}: ${title}`,
+                },
+              })
+            },
+          }),
+        )
         add(mapTool(cfg, store))
         if (cfg.worktrees) {
           add(worktreeTool(cfg, store))
