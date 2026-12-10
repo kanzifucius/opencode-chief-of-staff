@@ -1,0 +1,186 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semver bump to apply on the default branch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+      dry_run:
+        description: Print the next version and notes without committing, tagging, pushing or publishing
+        type: boolean
+        default: false
+      publish:
+        description: Also publish to npm when NPM_TOKEN is configured (off by default)
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*.*.*"
+
+# contents: write — create the bump commit, annotated tag and GitHub Release.
+# id-token: write — only needed for npm provenance when publish is enabled.
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    # workflow_dispatch already creates the GitHub Release after it pushes the tag;
+    # skip the follow-up tag push from github-actions[bot] so the job does not run twice.
+    if: github.event_name == 'workflow_dispatch' || github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          # Optional PAT / fine-grained token when branch protection blocks github.token pushes.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.18"
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Capture previous tag
+        id: prev
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            PREV="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          else
+            PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          fi
+          echo "tag=$PREV" >> "$GITHUB_OUTPUT"
+          echo "Previous tag: ${PREV:-none}"
+
+      - name: Resolve release version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BUMP: ${{ inputs.bump }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            VERSION="$(node --input-type=module -e 'import { versionFromTag } from "./scripts/release.mjs"; process.stdout.write(versionFromTag(process.env.REF_NAME))')"
+            PKG_VERSION="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; process.stdout.write(JSON.parse(readFileSync("package.json","utf8")).version)')"
+            if [ "$PKG_VERSION" != "$VERSION" ]; then
+              echo "Tag v$VERSION does not match package.json version $PKG_VERSION" >&2
+              exit 1
+            fi
+            echo "mode=tag" >> "$GITHUB_OUTPUT"
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$DRY_RUN" = "true" ]; then
+            RESULT="$(node scripts/release.mjs bump "$BUMP" --dry-run)"
+          else
+            RESULT="$(node scripts/release.mjs bump "$BUMP")"
+          fi
+          VERSION="$(node --input-type=module -e 'const r=JSON.parse(process.argv[1]); process.stdout.write(r.version)' "$RESULT")"
+          echo "mode=dispatch" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+          echo "Bump result: $RESULT"
+
+      - name: Build release notes
+        id: notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREV: ${{ steps.prev.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PREV" ]; then
+            node scripts/release.mjs notes --since "$PREV" --version "$VERSION" > /tmp/release-notes.md
+          else
+            node scripts/release.mjs notes --version "$VERSION" > /tmp/release-notes.md
+          fi
+          echo "Wrote notes (previous tag: ${PREV:-none}):"
+          cat /tmp/release-notes.md
+
+      - name: Dry run summary
+        if: steps.version.outputs.dry_run == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: echo "Dry run only — would release v$VERSION"
+
+      - name: Commit bump, tag and push
+        if: steps.version.outputs.mode == 'dispatch' && steps.version.outputs.dry_run != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+            echo "Tag v$VERSION already exists locally" >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "Tag v$VERSION already exists on origin" >&2
+            exit 1
+          fi
+          git add package.json package-lock.json README.md
+          git commit -m "chore: release v$VERSION"
+          git tag -a "v$VERSION" -m "v$VERSION"
+          # Never force-push the branch or the tag.
+          git push origin "HEAD:$BRANCH"
+          git push origin "v$VERSION"
+
+      - name: Create GitHub Release
+        if: steps.version.outputs.dry_run != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "GitHub Release v$VERSION already exists"
+            exit 0
+          fi
+          gh release create "v$VERSION" \
+            --title "v$VERSION" \
+            --notes-file /tmp/release-notes.md \
+            --verify-tag
+
+      - name: Publish to npm
+        if: >-
+          steps.version.outputs.dry_run != 'true'
+          && github.event_name == 'workflow_dispatch'
+          && inputs.publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "publish was enabled but the NPM_TOKEN secret is not set" >&2
+            exit 1
+          fi
+          npm publish --access public --provenance
