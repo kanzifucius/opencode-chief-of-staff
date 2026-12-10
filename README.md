@@ -4,7 +4,7 @@ An [OpenCode](https://opencode.ai) V2 plugin for the chief of staff pattern: one
 
 The pattern usually lives in prompts, and prompts get skipped. This plugin moves the rules that matter into code. A delegation that skips a step is rejected with a message saying what to do next.
 
-> Status: version 0.1.0, first release. Read [What was tested](#what-was-tested) before relying on it. It has not been run on GitHub Copilot models.
+> Status: version 0.1.1, first release. Read [What was tested](#what-was-tested) before relying on it. It has not been run on GitHub Copilot models.
 
 ## What it does
 
