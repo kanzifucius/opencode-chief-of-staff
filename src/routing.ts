@@ -459,7 +459,7 @@ export function makeRouter(
         input.model = pinnedModel
         if (!followUp) input.description = titleWithModel(input.description, pinnedModel)
       } else if (tier) {
-        if (tier === "strong") {
+        if (tier === "strong" && cfg.maxStrongPerSession > 0) {
           const used = strong.get(event.sessionID) ?? 0
           if (used >= cfg.maxStrongPerSession)
             throw reject(`Strong-tier limit of ${cfg.maxStrongPerSession} reached for this session. Ask the user before using it again.`)

@@ -176,8 +176,15 @@ test("a new child's description carries the routed model for the session title",
   assert.equal(sent.description, "[agent/pr] T-8 draft the PR · pr (pass-through)")
 })
 
-test("the strong tier is capped per chief session", async () => {
+test("the strong tier is unlimited by default", async () => {
   const h = await host()
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await h.delegate("reviewer", `[review] T-${i}`)).model, `${PROVIDER}/tier-strong#high`)
+  }
+})
+
+test("the strong tier can be capped per chief session", async () => {
+  const h = await host({ maxStrongPerSession: 3 })
   for (let i = 0; i < 3; i++) await h.delegate("reviewer", `[review] T-${i}`)
   await assert.rejects(h.delegate("reviewer", "[review] T-3"), /Strong-tier limit of 3 reached/)
   assert.equal((await h.delegate("reviewer", "[review] T-3", { parent: "another-chief" })).model, `${PROVIDER}/tier-strong#high`)

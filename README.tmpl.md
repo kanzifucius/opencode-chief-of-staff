@@ -276,7 +276,7 @@ Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
-| `models.maxStrongPerSession` | `3` | Strong-tier delegations allowed per chief session. |
+| `models.maxStrongPerSession` | `0` | Strong-tier delegations allowed per chief session. `0` means unlimited. |
 
 ### `agents`
 
