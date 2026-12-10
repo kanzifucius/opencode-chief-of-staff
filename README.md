@@ -452,7 +452,7 @@ Not run:
 
 ## Planned, not built
 
-- Publishing to npm.
+- First npm publish (the release workflow can publish when `publish` is enabled and `NPM_TOKEN` is set).
 
 ## Development
 
@@ -464,6 +464,32 @@ npm run render     # regenerates README.md and examples/agents from the source
 ```
 
 The package name and repository are set in `package.json` only.
+
+## Releasing
+
+Releases are cut with the **Release** GitHub Actions workflow (Actions → Release → Run workflow). Prefer that over pushing tags by hand.
+
+1. Choose **patch**, **minor** or **major**, optionally enable **dry_run** (prints the next version and notes only), and leave **publish** off unless you intend to publish to npm.
+2. The workflow runs `npm ci` and `npm test` (not `typecheck`), bumps `package.json` / `package-lock.json`, re-renders `README.md`, commits `chore: release vX.Y.Z`, creates an annotated `vX.Y.Z` tag, pushes without force, and opens a GitHub Release whose notes are categorised from merged pull-request titles.
+3. Pushing an existing annotated `v*.*.*` tag also builds a GitHub Release (package version must already match the tag). It does not bump again and does not publish to npm.
+
+Semver for this plugin:
+
+| Bump | Use when |
+| --- | --- |
+| **patch** | Bug fixes, docs, tests, internal clean-ups with no behaviour change for existing options. |
+| **minor** | Backward-compatible features: new tools, options, agents or defaults that keep old configs working. |
+| **major** | Breaking changes: removed or renamed options, changed routing / gate behaviour that callers must adapt to. |
+
+Secrets and repository settings:
+
+| Name | Required | Purpose |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | Provided by Actions | Commit, tag, push and create the GitHub Release (`contents: write`). |
+| `RELEASE_TOKEN` | Optional | PAT or fine-grained token with contents write when branch protection blocks `GITHUB_TOKEN` pushes to `main`. |
+| `NPM_TOKEN` | Only for npm | Automation token for the optional publish step (off unless **publish** is true). |
+
+If `main` is protected, allow the release bot to push: either add a ruleset bypass for GitHub Actions / the `RELEASE_TOKEN` actor, or require status checks that the bump commit can satisfy. Do not use force-push; the workflow never force-pushes.
 
 ## Licence
 
