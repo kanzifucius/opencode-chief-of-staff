@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { access, readFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
+import { parseDelegate, resetConfigDeprecationWarnings, resolveConfig } from "../src/config.ts"
 import { PROVIDER, routingHost as host } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
@@ -448,6 +449,57 @@ test("startup warns when a mapped or allowlisted agent is missing from the agent
   } finally {
     console.warn = original
   }
+})
+
+test("mapped model pin beats tier and refuses a missing model", async () => {
+  const pin = `${PROVIDER}/tier-cheap`
+  const pinned = await host({
+    delegate: { "[pr]": { agent: "pr", work: false, tier: "strong", model: pin } },
+    listedAgents: ["pr"],
+    narrate: true,
+  })
+  const sent = await pinned.delegate("worker", "[pr] T-9 open the pull request")
+  assert.equal(sent.agent, "pr")
+  assert.equal(sent.model, pin)
+  assert.equal(sent.description, `[pr] T-9 open the pull request · pr (mapped) · ${pin}`)
+  const narrated = { content: "Opened.", metadata: {} }
+  await pinned.at.hooks["execute.after"]({
+    tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: sent, result: narrated,
+  })
+  assert.match(narrated.metadata.title, /via pr \(mapped\) on pinned model/)
+
+  const missing = await host({
+    delegate: { "[pr]": { agent: "pr", work: false, tier: "mid", model: `${PROVIDER}/does-not-exist` } },
+    listedAgents: ["pr"],
+  })
+  await assert.rejects(
+    missing.delegate("worker", "[pr] T-1 x"),
+    /Mapped model "github-copilot\/does-not-exist" is not in the model list/,
+  )
+
+  const badVariant = await host({
+    delegate: { "[pr]": { agent: "pr", work: false, model: `${PROVIDER}/tier-mid#high` } },
+    listedAgents: ["pr"],
+  })
+  await assert.rejects(
+    badVariant.delegate("worker", "[pr] T-1 x"),
+    /Mapped model "github-copilot\/tier-mid" has no variant "high"/,
+  )
+})
+
+test("agents.map model is parsed from the grouped options shape", () => {
+  resetConfigDeprecationWarnings()
+  const cfg = resolveConfig({
+    agents: {
+      map: { docs: { agent: "docs", work: false, tier: "cheap", model: `${PROVIDER}/tier-wide` } },
+    },
+  })
+  assert.deepEqual(parseDelegate(cfg.delegate).get("docs"), {
+    agent: "docs",
+    work: false,
+    tier: "cheap",
+    model: `${PROVIDER}/tier-wide`,
+  })
 })
 
 test("narration and title tag mapped and pass-through agents", async () => {
