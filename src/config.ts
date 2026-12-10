@@ -390,6 +390,25 @@ export function flattenOptions(
   return out
 }
 
+// Feature switches and path strings from JSONC/grouped options: null / wrong type → default.
+// Without this, `paths.areas: null` (or similar) reaches agentSpecs `.replace` and aborts setup
+// before `/chief-init` is registered.
+function boolFlag(value: unknown, fallback: boolean): boolean {
+  if (value === undefined || value === null) return fallback
+  return Boolean(value)
+}
+
+function stringPath(value: unknown, fallback: string): string {
+  if (typeof value === "string") return value
+  return fallback
+}
+
+function subRepoRootOf(value: unknown): Config["subRepoRoot"] {
+  if (typeof value === "string") return value
+  if (Array.isArray(value)) return value.map((item) => String(item))
+  return DEFAULTS.subRepoRoot
+}
+
 export function resolveConfig(
   options: Record<string, unknown> | undefined,
   resolveOptions: ResolveConfigOptions = {},
@@ -405,7 +424,7 @@ export function resolveConfig(
       ? DEFAULTS.continuationRetries
       : Math.max(0, Math.floor(Number(retriesRaw)))
   const sidebarSections = parseSidebarSections(given.sidebarSections)
-  const prCreator = given.prCreator === undefined ? DEFAULTS.prCreator : Boolean(given.prCreator)
+  const prCreator = boolFlag(given.prCreator, DEFAULTS.prCreator)
   const delegate = mergePrDelegate(
     (given.delegate as Config["delegate"] | undefined) ?? DEFAULTS.delegate,
     prCreator,
@@ -414,6 +433,38 @@ export function resolveConfig(
     ...DEFAULTS,
     ...given,
     tiers: { ...DEFAULTS.tiers, ...(given.tiers ?? {}) },
+    // Part switches: keep defaults when grouped/flat options pass null or a non-boolean.
+    sizing: boolFlag(given.sizing, DEFAULTS.sizing),
+    complexity: boolFlag(given.complexity, DEFAULTS.complexity),
+    briefs: boolFlag(given.briefs, DEFAULTS.briefs),
+    worktrees: boolFlag(given.worktrees, DEFAULTS.worktrees),
+    agents: boolFlag(given.agents, DEFAULTS.agents),
+    tasks: boolFlag(given.tasks, DEFAULTS.tasks),
+    status: boolFlag(given.status, DEFAULTS.status),
+    init: boolFlag(given.init, DEFAULTS.init),
+    areas: boolFlag(given.areas, DEFAULTS.areas),
+    cloneMissing: boolFlag(given.cloneMissing, DEFAULTS.cloneMissing),
+    narrate: boolFlag(given.narrate, DEFAULTS.narrate),
+    installDeps: boolFlag(given.installDeps, DEFAULTS.installDeps),
+    continuation: boolFlag(given.continuation, DEFAULTS.continuation),
+    prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
+    prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),
+    closeWikiLine: boolFlag(given.closeWikiLine, DEFAULTS.closeWikiLine),
+    lowNeedsSize: boolFlag(given.lowNeedsSize, DEFAULTS.lowNeedsSize),
+    discoverAgents: boolFlag(given.discoverAgents, DEFAULTS.discoverAgents),
+    sidebar: boolFlag(given.sidebar, DEFAULTS.sidebar),
+    sidebarFooterStatus: boolFlag(given.sidebarFooterStatus, DEFAULTS.sidebarFooterStatus),
+    sidebarSessionOnly: boolFlag(given.sidebarSessionOnly, DEFAULTS.sidebarSessionOnly),
+    // Path strings: null/number from `paths.*` must not reach `.replace` in agentSpecs.
+    home: stringPath(given.home, DEFAULTS.home),
+    stateDir: stringPath(given.stateDir, DEFAULTS.stateDir),
+    wikiPath: stringPath(given.wikiPath, DEFAULTS.wikiPath),
+    areaRoot: stringPath(given.areaRoot, DEFAULTS.areaRoot),
+    worktreePath: stringPath(given.worktreePath, DEFAULTS.worktreePath),
+    branch: stringPath(given.branch, DEFAULTS.branch),
+    branchTemplate: stringPath(given.branchTemplate, DEFAULTS.branchTemplate),
+    statusBase: stringPath(given.statusBase, DEFAULTS.statusBase),
+    subRepoRoot: subRepoRootOf(given.subRepoRoot),
     prCreator,
     delegate,
     allowAgents,

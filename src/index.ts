@@ -136,48 +136,8 @@ export default Plugin.define({
       ),
     }
 
-    if (cfg.agents)
-      await ctx.agent.transform((editor) => {
-        for (const spec of agentSpecs(cfg, custom, areaIssues))
-          editor.update(spec.id, (agent) => {
-            agent.description = spec.description
-            agent.mode = spec.mode
-            agent.system = spec.prompt
-            agent.permissions = [...agent.permissions, ...spec.permissions]
-          })
-      })
-
-    // The job of a child session this plugin started, from memory or from the task record.
-    const jobOf = async (sessionID: string) => {
-      if (!store) return undefined
-      if (!jobs.has(sessionID)) {
-        const found = await taskForSession(store, sessionID)
-        const job: Job | undefined = found
-          ? {
-              parent: "",
-              task: found.task,
-              label: found.label ?? "",
-              worktree: found.worktree,
-              report: found.label?.startsWith("impl") ? store.file("reports", `${found.task}.md`) : undefined,
-            }
-          : undefined
-        jobs.set(sessionID, job)
-      }
-      return jobs.get(sessionID)
-    }
-
-    // After a successful move, session.update denies edits outside the worktree. High-stakes
-    // shell/edit is escalated to ask via permission.hook("evaluate"). Both fail soft when missing.
-    if (cfg.worktrees && store) {
-      await installHighStakesHook(ctx, async (sessionID) => {
-        const job = await jobOf(sessionID)
-        if (!job) return false
-        const task = await loadTask(store, job.task)
-        return task?.stakes === "high"
-      })
-    }
-
-    // /chief-init and /chief-close are registered in the home repo and in a sub-repo.
+    // /chief-init and /chief-close register before agent transforms so a throw while updating
+    // agents (nullish paths, missing permissions, …) cannot leave the slash commands unregistered.
     // Init writes AGENTS.md and default_agent here, and builds the home skeleton when that home is known.
     // Close folds the outcome into the wiki and deletes per-task state under the home store.
     if (cfg.init)
@@ -231,6 +191,54 @@ export default Plugin.define({
           }
         }))
       })
+
+    if (cfg.agents) {
+      try {
+        await ctx.agent.transform((editor) => {
+          for (const spec of agentSpecs(cfg, custom, areaIssues))
+            editor.update(spec.id, (agent) => {
+              agent.description = spec.description
+              agent.mode = spec.mode
+              agent.system = spec.prompt
+              agent.permissions = [...(agent.permissions ?? []), ...spec.permissions]
+            })
+        })
+      } catch (error) {
+        console.warn(
+          `opencode-chief-of-staff: could not register built-in agents (${error instanceof Error ? error.message : String(error)}).`,
+        )
+      }
+    }
+
+    // The job of a child session this plugin started, from memory or from the task record.
+    const jobOf = async (sessionID: string) => {
+      if (!store) return undefined
+      if (!jobs.has(sessionID)) {
+        const found = await taskForSession(store, sessionID)
+        const job: Job | undefined = found
+          ? {
+              parent: "",
+              task: found.task,
+              label: found.label ?? "",
+              worktree: found.worktree,
+              report: found.label?.startsWith("impl") ? store.file("reports", `${found.task}.md`) : undefined,
+            }
+          : undefined
+        jobs.set(sessionID, job)
+      }
+      return jobs.get(sessionID)
+    }
+
+    // After a successful move, session.update denies edits outside the worktree. High-stakes
+    // shell/edit is escalated to ask via permission.hook("evaluate"). Both fail soft when missing.
+    if (cfg.worktrees && store) {
+      await installHighStakesHook(ctx, async (sessionID) => {
+        const job = await jobOf(sessionID)
+        if (!job) return false
+        const task = await loadTask(store, job.task)
+        return task?.stakes === "high"
+      })
+    }
 
     if (store && atHome) {
       await ctx.tool.transform((editor) => {

@@ -353,6 +353,8 @@ Flat aliases remain accepted. At startup the plugin warns once per deprecated ke
 
 Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `agents`, `sidebar`): a **non-object** value is the flat flag; an **object** is the nested group.
 
+Nullish or non-string `paths.*` values (and nullish feature switches such as `features.init`) fall back to the defaults above, so a bad option cannot abort plugin setup before `/chief-init` registers.
+
 ### Using routing alone
 
 ```jsonc
