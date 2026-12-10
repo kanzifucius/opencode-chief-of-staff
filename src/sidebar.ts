@@ -1,5 +1,5 @@
 import type { TaskRow } from "./board.ts"
-import { filterRowsBySession, statusStrip } from "./board.ts"
+import { filterRowsBySession, needsPr, statusStrip } from "./board.ts"
 import { EMPTY_TOKENS, type TaskSpend } from "./cost.ts"
 import type { SidebarSection } from "./config.ts"
 import { SIDEBAR_SECTIONS } from "./config.ts"
@@ -108,6 +108,7 @@ export type SidebarTreeLine = {
   worktree: string
   branch: string
   ahead: string
+  pr?: string
 }
 
 export type SidebarModel = {
@@ -120,7 +121,7 @@ export type SidebarModel = {
   agents: SidebarAgentLine[]
   trees: SidebarTreeLine[]
   spendLine?: string
-  attention: { decide: string[]; findings: string[]; verifyFail: string[] }
+  attention: { decide: string[]; findings: string[]; verifyFail: string[]; needsPr: string[] }
   child?: { task: string; status: string; model?: string; briefTitle?: string }
   hints: string
 }
@@ -173,7 +174,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
       tasks: [],
       agents: [],
       trees: [],
-      attention: { decide: [], findings: [], verifyFail: [] },
+      attention: { decide: [], findings: [], verifyFail: [], needsPr: [] },
       hints,
     }
   }
@@ -190,7 +191,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
       tasks: [],
       agents: [],
       trees: [],
-      attention: { decide: [], findings: [], verifyFail: [] },
+      attention: { decide: [], findings: [], verifyFail: [], needsPr: [] },
       child: {
         task: childRow.task,
         status: childRow.status,
@@ -218,7 +219,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
       tasks: [],
       agents: [],
       trees: [],
-      attention: { decide: [], findings: [], verifyFail: [] },
+      attention: { decide: [], findings: [], verifyFail: [], needsPr: [] },
       hints,
     }
   }
@@ -278,6 +279,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
         worktree: shortWorktree(row.worktree),
         branch: row.branch,
         ahead: row.ahead,
+        pr: row.prNumber !== undefined ? `PR#${row.prNumber}` : row.prUrl ? "PR" : undefined,
       })
     }
   }
@@ -292,6 +294,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
   const decide = scoped.filter((row) => row.status === "needs-decision").map((row) => row.task)
   const findings = scoped.filter((row) => row.findings === "pending").map((row) => row.task)
   const verifyFail = scoped.filter((row) => row.verify === "fail").map((row) => row.task)
+  const needsPrList = scoped.filter((row) => needsPr(row)).map((row) => row.task)
 
   const brief =
     sectionOn(sections, "brief") && input.brief
@@ -315,8 +318,9 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
           decide: decide.slice(0, max),
           findings: findings.slice(0, max),
           verifyFail: verifyFail.slice(0, max),
+          needsPr: needsPrList.slice(0, max),
         }
-      : { decide: [], findings: [], verifyFail: [] },
+      : { decide: [], findings: [], verifyFail: [], needsPr: [] },
     hints,
   }
 }

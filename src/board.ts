@@ -64,6 +64,10 @@ export type TaskRow = {
   stakes?: "low" | "high"
   review?: "finished"
   findings?: Findings
+  prUrl?: string
+  prNumber?: number
+  prDraft?: boolean
+  branchPushed?: boolean
 }
 
 export type BoardColumnId = "queued" | "running" | "blocked" | "decide" | "review" | "done"
@@ -170,6 +174,10 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       stakes: file?.stakes,
       review: file?.review,
       findings: file?.findings,
+      prUrl: file?.prUrl,
+      prNumber: file?.prNumber,
+      prDraft: file?.prDraft,
+      branchPushed: file?.branchPushed,
     })
   }
   return rows
@@ -257,11 +265,24 @@ export function selectedRow(columns: readonly BoardColumn[], cursor: BoardCursor
   return columns[cursor.column]?.rows[cursor.card]
 }
 
-export function cardFlags(row: Pick<TaskRow, "review" | "findings">) {
+export function cardFlags(row: Pick<TaskRow, "review" | "findings" | "prNumber" | "prUrl" | "branchPushed">) {
   const flags: string[] = []
   if (row.review === "finished") flags.push("★R")
   if (row.findings === "pending") flags.push("!")
+  if (row.prNumber !== undefined) flags.push(`PR#${row.prNumber}`)
+  else if (row.prUrl) flags.push("PR")
+  else if (row.branchPushed) flags.push("pushed")
   return flags.join(" ")
+}
+
+// Done work with commits ahead of base and no recorded PR is ready for task_pr.
+export function needsPr(row: Pick<TaskRow, "status" | "ahead" | "prUrl" | "findings" | "verify">) {
+  if (row.status !== "done") return false
+  if (row.prUrl) return false
+  if (row.findings === "pending") return false
+  if (row.verify === "fail") return false
+  const ahead = Number(row.ahead)
+  return Number.isFinite(ahead) && ahead > 0
 }
 
 export function cardTitle(row: Pick<TaskRow, "task" | "title">) {

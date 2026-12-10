@@ -283,12 +283,24 @@ test("kanban columns group by status and window on narrow widths", () => {
   cursor = moveCard(columns, cursor, 60, 1)
   assert.equal(selectedRow(columns, cursor)?.task, "T-1")
   assert.equal(cardFlags({ review: "finished", findings: "pending" }), "★R !")
+  assert.equal(cardFlags({ prNumber: 12 }), "PR#12")
+  assert.equal(cardFlags({ branchPushed: true }), "pushed")
   assert.match(cardLines(rows[0]).join("\n"), /heavy hi/)
   assert.match(cardLines(rows[0]).join("\n"), /^T-1 Auth\nworker\n/)
   assert.match(cardLines(rows[0]).join("\n"), /★R/)
   assert.match(cardLines(rows[3]).join("\n"), /!$/)
   assert.match(cardLines(rows[3]).join("\n"), /^T-4 Pay\npr\n/)
   assert.doesNotMatch(cardLines(rows[2]).join("\n"), /\npr\n|\nworker\n/)
+})
+
+test("needsPr flags done tasks with commits and no PR url", async () => {
+  const { needsPr } = await import("../src/board.ts")
+  assert.equal(needsPr({ status: "done", ahead: "2", prUrl: undefined }), true)
+  assert.equal(needsPr({ status: "done", ahead: "2", prUrl: "https://example/pr/1" }), false)
+  assert.equal(needsPr({ status: "running", ahead: "2" }), false)
+  assert.equal(needsPr({ status: "done", ahead: "0" }), false)
+  assert.equal(needsPr({ status: "done", ahead: "1", findings: "pending" }), false)
+  assert.equal(needsPr({ status: "done", ahead: "1", verify: "fail" }), false)
 })
 
 test("presentBoard uses dialog.show when a board render is supplied", async () => {

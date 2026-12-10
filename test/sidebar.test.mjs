@@ -117,6 +117,36 @@ test("buildSidebarModel shows session brief title, goal and checklist", () => {
   assert.match(model.spendLine ?? "", /\$0\.42/)
   assert.deepEqual(model.attention.decide, ["billing-fix"])
   assert.deepEqual(model.attention.findings, ["billing-fix"])
+  assert.deepEqual(model.attention.needsPr, [])
+})
+
+test("buildSidebarModel lists needsPr and PR labels on trees", () => {
+  const model = buildSidebarModel({
+    rows: [
+      {
+        task: "ship-it",
+        title: "Ship",
+        status: "done",
+        worktree: "repos/app.wt/ship-it",
+        branch: "task/ship-it",
+        ahead: "3",
+        base: "main",
+      },
+      {
+        task: "open-pr",
+        title: "Open",
+        status: "running",
+        worktree: "repos/app.wt/open-pr",
+        branch: "task/open-pr",
+        ahead: "1",
+        base: "main",
+        prNumber: 44,
+        prUrl: "https://github.com/org/repo/pull/44",
+      },
+    ],
+  })
+  assert.deepEqual(model.attention.needsPr, ["ship-it"])
+  assert.equal(model.trees.find((tree) => tree.task === "open-pr")?.pr, "PR#44")
 })
 
 test("buildSidebarModel marks mapped and pass-through agents", () => {
