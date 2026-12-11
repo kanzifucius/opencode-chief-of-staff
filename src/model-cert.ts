@@ -88,11 +88,21 @@ export function resolveUnderlying(ref: string | undefined, listed: Map<string, L
 /**
  * Comparison core for false-positive-safe matching: provider + underlying id, lower-cased.
  * Variant is compared only when both sides declare one.
+ * Looks up by picker id first, then by underlying modelID so alias ↔ real-id pairs match.
  */
 export function certCore(ref: string | undefined, listed?: Map<string, ListedModel>): string | undefined {
   const parts = parseModelRef(ref)
   if (!parts) return undefined
-  const info = listed?.get(`${parts.providerID}/${parts.id}`)
+  let info = listed?.get(`${parts.providerID}/${parts.id}`)
+  if (!info && listed) {
+    for (const model of listed.values()) {
+      const underlying = model.modelID && String(model.modelID).trim()
+      if (model.providerID === parts.providerID && underlying && underlying === parts.id) {
+        info = model
+        break
+      }
+    }
+  }
   const modelID = info?.modelID && String(info.modelID).trim() ? String(info.modelID).trim() : parts.id
   return `${parts.providerID}/${modelID}`.toLowerCase()
 }
@@ -102,6 +112,9 @@ export function compareModels(
   actual: string | undefined,
   listed?: Map<string, ListedModel>,
 ): ModelMatch {
+  // Without a live list, alias → underlying normalisation is impossible; stay unknown so
+  // models.strictActual refuse does not false-positive on picker id vs modelID.
+  if (!listed || listed.size === 0) return "unknown"
   const left = certCore(requested, listed)
   const right = certCore(actual, listed)
   if (!left || !right) return "unknown"
@@ -172,7 +185,7 @@ export function certifyModel(input: {
   }
 }
 
-export function parseStrictActual(raw: unknown, fallback: StrictActual = "off"): StrictActual {
+export function parseStrictActual(raw: unknown, fallback: StrictActual = "refuse"): StrictActual {
   if (raw === undefined || raw === null) return fallback
   if (raw === false || raw === "off" || raw === "false" || raw === "") return "off"
   if (raw === true || raw === "flag") return "flag"
@@ -182,4 +195,20 @@ export function parseStrictActual(raw: unknown, fallback: StrictActual = "off"):
 
 export function isStrictActual(value: string): value is StrictActual {
   return value === "off" || value === "flag" || value === "refuse"
+}
+
+/** Startup check when a tier has no live models: warn only (`off`) or abort setup (`refuse`). */
+export type StrictTiers = "off" | "refuse"
+
+export function parseStrictTiers(raw: unknown, fallback: StrictTiers = "refuse"): StrictTiers {
+  if (raw === undefined || raw === null) return fallback
+  if (raw === false || raw === "off" || raw === "false" || raw === "") return "off"
+  if (raw === true || raw === "refuse") return "refuse"
+  // "flag" is accepted as refuse so models.strict* stays consistent for callers who copy the other flag.
+  if (raw === "flag") return "refuse"
+  return fallback
+}
+
+export function isStrictTiers(value: string): value is StrictTiers {
+  return value === "off" || value === "refuse"
 }

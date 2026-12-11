@@ -25,7 +25,7 @@ import {
   briefResumeTool,
   resolveTaskBrief,
 } from "./sessions.ts"
-import { agentWarnings, makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
+import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
@@ -86,8 +86,36 @@ export default Plugin.define({
     let areaIssues: Awaited<ReturnType<typeof loadAreas>>["issues"] = []
     if (atHome) {
       try {
-        modelNotes = modelWarnings(cfg, (await ctx.model.list()).data)
+        const listed = (await ctx.model.list()).data
+        const checked = modelWarnings(cfg, listed)
+        modelNotes = checked.warnings
+        // Refuse only when the live list is non-empty, at least one configured tier provider is
+        // present (so we are not looking at an unrelated partial load), and a *required* tier
+        // (cheap/wide/mid/strong — not optional review) has no live model.
+        // An empty list, or a list with none of the tier providers, stays a warning.
+        const providersReady = tierProvidersPresent(cfg, listed)
+        if (!providersReady && listed.length > 0) {
+          modelNotes = [
+            ...modelNotes,
+            `Tier providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${[...new Set(listed.map((model: { providerID?: string }) => model.providerID).filter(Boolean))].sort().join(", ") || "none"}).`,
+          ]
+        }
+        if (
+          cfg.strictTiers === "refuse" &&
+          listed.length > 0 &&
+          providersReady &&
+          checked.emptyRequiredTiers.length > 0
+        ) {
+          const detail = checked.emptyRequiredTiers
+            .map((tier) => `"${tier}" (${(cfg.tiers[tier] ?? []).join(", ") || "no entries"})`)
+            .join("; ")
+          throw new Error(
+            `models.strictTiers is refuse and these tiers have no live models: ${detail}. Fix models.tiers / provider aliases, or set models.strictTiers to off.`,
+          )
+        }
       } catch (error) {
+        if (cfg.strictTiers === "refuse" && error instanceof Error && error.message.includes("models.strictTiers is refuse"))
+          throw error
         modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so tier names were not checked.`]
       }
       for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)

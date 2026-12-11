@@ -8,11 +8,17 @@ import { fullHost, PROVIDER } from "./harness.mjs"
 
 test("grouped models.liveCapture and models.strictActual resolve", () => {
   const cfg = resolveConfig({
-    models: { liveCapture: true, strictActual: "refuse" },
+    models: { liveCapture: true, strictActual: "flag", strictTiers: "off" },
   })
   assert.equal(cfg.liveCapture, true)
+  assert.equal(cfg.strictActual, "flag")
+  assert.equal(cfg.strictTiers, "off")
+})
+
+test("models.strictActual and models.strictTiers default to refuse", () => {
+  const cfg = resolveConfig({})
   assert.equal(cfg.strictActual, "refuse")
-  assert.equal(resolveConfig({}).strictActual, "off")
+  assert.equal(cfg.strictTiers, "refuse")
 })
 
 test("idle records actual model, resolved alias and match on the task", async () => {
@@ -96,6 +102,7 @@ test("strictActual flag marks needs-decision on mismatch", async () => {
 })
 
 test("strictActual refuse blocks the next routed work on a mismatched task", async () => {
+  // Default is refuse; pass it explicitly so the intent of this case stays obvious.
   const h = await fullHost({
     sizing: false,
     complexity: false,
@@ -109,6 +116,18 @@ test("strictActual refuse blocks the next routed work on a mismatched task", asy
   const there = await h.boot(path.join(h.home, "repos/app.wt/T-5"))
   await h.idle(there, child)
   await assert.rejects(h.delegate("worker", "[impl/low] T-5 again"), /Model mismatch for T-5/)
+})
+
+test("default strictActual refuse blocks without an explicit option", async () => {
+  const h = await fullHost({ sizing: false, complexity: false, continuation: false })
+  assert.equal(resolveConfig({}).strictActual, "refuse")
+  await h.brief("T-7")
+  await h.worktree({ task: "T-7", repo: "app" })
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-7 default-refuse"))
+  h.world.sessionModels[child] = { providerID: PROVIDER, id: "claude-sonnet-5.5" }
+  const there = await h.boot(path.join(h.home, "repos/app.wt/T-7"))
+  await h.idle(there, child)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-7 again"), /Model mismatch for T-7/)
 })
 
 test("board and sidebar surface model mismatch", () => {
