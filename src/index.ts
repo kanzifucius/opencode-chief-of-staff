@@ -151,8 +151,9 @@ export default Plugin.define({
     // Close folds the outcome into the wiki and deletes per-task state under the home store.
     if (cfg.init)
       await ctx.command.transform((editor) => {
-        editor.add(initCommand(here, store, async (sessionID, text) => {
-          await ctx.session.synthetic({ sessionID, text })
+        editor.add(initCommand(here, store, async (sessionID, text, delivery) => {
+          // delivery must match the slash/command invocation or the synthetic reply stays invisible.
+          await ctx.session.synthetic({ sessionID, text, delivery })
         }, async () => {
           await ctx.agent.transform((agent) => {
             agent.default("chief")
@@ -163,6 +164,7 @@ export default Plugin.define({
             title: SCOPE_FORM.title,
             fields: [SCOPE_FORM.field],
           })
+          const deadline = Date.now() + 60_000
           for (;;) {
             const detail = await ctx.session.form.get({ sessionID, formID: created.id })
             switch (detail.state.status) {
@@ -177,11 +179,13 @@ export default Plugin.define({
                 throw new Error(never)
               }
             }
+            if (Date.now() >= deadline)
+              throw new Error("Install form timed out after 60s with no answer")
             await setTimeout(200)
           }
         }, cfg))
-        editor.add(closeCommand(store, cfg, async (sessionID, text) => {
-          await ctx.session.synthetic({ sessionID, text })
+        editor.add(closeCommand(store, cfg, async (sessionID, text, delivery) => {
+          await ctx.session.synthetic({ sessionID, text, delivery })
         }, async (sessionID): Promise<CloseChoice> => {
           const created = await ctx.session.form.create({
             sessionID,
@@ -189,6 +193,7 @@ export default Plugin.define({
             // The SDK types forms as a non-empty field tuple; the close form is three string fields.
             fields: CLOSE_FORM.fields as [typeof CLOSE_FORM.fields[0], ...typeof CLOSE_FORM.fields],
           })
+          const deadline = Date.now() + 60_000
           for (;;) {
             const detail = await ctx.session.form.get({ sessionID, formID: created.id })
             const status = detail.state.status
@@ -196,6 +201,8 @@ export default Plugin.define({
               return closeOf(detail.state.answer as { task?: unknown; outcome?: unknown; force?: unknown })
             if (status === "cancelled") return "cancel"
             if (status !== "pending") throw new Error(`Unexpected form status: ${String(status)}`)
+            if (Date.now() >= deadline)
+              throw new Error("Close form timed out after 60s with no answer")
             await setTimeout(200)
           }
         }))
