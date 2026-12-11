@@ -20,6 +20,7 @@ test("task_verify runs Done when from the session checklist entry", async () => 
     task: "check-pass",
     session: "ses_verify",
     doneWhen: '`node -e "process.exit(0)"`',
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const raw = await readFile(h.state("sessions/ses_verify.md"), "utf8")
   await h.putState(
@@ -42,6 +43,7 @@ test("task_close checks off the session entry and keeps the session brief", asyn
     task: "closable-1",
     session: "ses_close",
     doneWhen: "`npm test`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "closable-1", {
@@ -63,7 +65,7 @@ test("task_close checks off the session entry and keeps the session brief", asyn
 test("brief_close refuses open checklist tasks unless force, then archives in place", async () => {
   const h = await fullHost()
   await h.briefEnsure({ title: "Archive", session: "ses_archive" })
-  await h.open({ title: "Still open", task: "still-open", session: "ses_archive", doneWhen: "`npm test`" })
+  await h.open({ title: "Still open", task: "still-open", session: "ses_archive", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   await assert.rejects(
     h.briefClose({ session: "ses_archive" }),
     /still has open checklist tasks \(still-open\)/,
@@ -88,7 +90,7 @@ test("brief_close refuses open checklist tasks unless force, then archives in pl
 test("brief_close force archives while checklist tasks remain open", async () => {
   const h = await fullHost()
   await h.briefEnsure({ title: "Force archive", slug: "force-sprint", session: "ses_force" })
-  await h.open({ title: "Left open", task: "left-open", session: "ses_force", doneWhen: "`true`" })
+  await h.open({ title: "Left open", task: "left-open", session: "ses_force", doneWhen: "`true`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   assert.match(
     await h.briefClose({ session: "ses_force", force: true }),
     /Forced with open tasks still listed: left-open/,
@@ -109,6 +111,7 @@ test("task_close still checks off a checklist entry when brief_session is stale"
     task: "ghost-pointer",
     session: "ses_real",
     doneWhen: "`true`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
   // Bound brief_session points nowhere; the real brief still lists the task as open.

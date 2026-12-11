@@ -1,3 +1,4 @@
+import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
 import { findSessionBrief, syncSessionChecklist } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
@@ -11,9 +12,9 @@ export type OpenInput = {
   task?: string
   // Chief OpenCode session id. When set, an open session brief is required and the task is appended.
   session?: string
-  // Optional Done when / AC stored on the task record (checklist is generated from the task).
-  doneWhen?: string
-  ac?: string
+  // Required Done when / AC stored on the task record (checklist is generated from the task).
+  doneWhen: string
+  ac: string
 }
 
 export type OpenResult = {
@@ -61,8 +62,23 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
   } else {
     task = deriveTaskId({ title, workItem: input.workItem, taken })
   }
-  const doneWhen = input.doneWhen?.trim() || undefined
-  const ac = input.ac?.trim() || undefined
+  const doneWhen = input.doneWhen?.trim() || ""
+  const ac = input.ac?.trim() || ""
+  if (!doneWhen) {
+    throw new Error(
+      `task_open requires doneWhen in the accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}`,
+    )
+  }
+  if (!doneWhenRunnable(doneWhen)) {
+    throw new Error(
+      `doneWhen is not runnable. Use the accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}`,
+    )
+  }
+  if (!ac) {
+    throw new Error(
+      "task_open requires ac (acceptance criteria), for example: WHEN … the system SHALL …",
+    )
+  }
   await upsertTask(
     store,
     task,
@@ -70,8 +86,8 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
       title,
       status: "queued",
       ...(briefKey ? { briefSession: briefKey } : {}),
-      ...(doneWhen ? { doneWhen } : {}),
-      ...(ac ? { ac } : {}),
+      doneWhen,
+      ac,
     },
     { skipChecklistSync: true },
   )
@@ -92,7 +108,7 @@ export function openTool(store: Store) {
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title (and optional doneWhen / ac). When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {
@@ -115,19 +131,20 @@ export function openTool(store: Store) {
         },
         doneWhen: {
           type: "string",
-          description: "Optional Done when line stored on the task record and rendered into the session checklist when binding to a session brief.",
+          description: `Required Done when line stored on the task record and rendered into the session checklist. Accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}`,
         },
         ac: {
           type: "string",
-          description: "Optional acceptance criteria stored on the task record and rendered into the session checklist (session brief only).",
+          description:
+            "Required acceptance criteria stored on the task record and rendered into the session checklist (for example: WHEN … the system SHALL …).",
         },
       },
-      required: ["title"],
+      required: ["title", "doneWhen", "ac"],
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown, context?: OpenContext) => {
-      const input = raw as OpenInput
+      const input = raw as Partial<OpenInput>
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
       const result = await openTask(store, {
@@ -135,8 +152,8 @@ export function openTool(store: Store) {
         workItem: input.workItem !== undefined ? String(input.workItem) : undefined,
         task: input.task !== undefined ? String(input.task) : undefined,
         session: fromInput || fromContext || undefined,
-        doneWhen: input.doneWhen !== undefined ? String(input.doneWhen) : undefined,
-        ac: input.ac !== undefined ? String(input.ac) : undefined,
+        doneWhen: input.doneWhen !== undefined ? String(input.doneWhen) : "",
+        ac: input.ac !== undefined ? String(input.ac) : "",
       })
       return { content: formatOpen(result, store.stateDir) }
     },

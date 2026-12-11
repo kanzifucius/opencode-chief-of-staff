@@ -23,19 +23,34 @@ export const BRIEF_HEADINGS = ["Goal", "Scope", "Done when"] as const
 const RUNNABLE =
   /`[^`]+`|\b(?:npm|pnpm|yarn|bunx?|npx|make|cargo|pytest|vitest|jest|deno|mvn|gradle|dotnet|tox|rake|bazel|cmake|just|task|go)\b|(?:^|\s)(?:\.\/|bin\/|scripts\/)\S+/i
 
+/** Exact accepted form shown in gate / board errors when Done when is missing or not runnable. */
+export const DONE_WHEN_ACCEPTED_FORMAT =
+  "Done when: `npm test` (backtick a command), or Done when: npm test (name a runner such as npm/pnpm/yarn/bun/npx/make/cargo/pytest/vitest/jest/go), or a path under ./ bin/ or scripts/"
+
 export function doneWhenRunnable(line: string) {
   return RUNNABLE.test(line.trim())
 }
 
-// Missing Goal / Scope / Done when headings, or a Done when that names no runnable check.
+// Missing or blank Goal / Scope / Done when, or a Done when that names no runnable check.
 export function briefGaps(text: string | undefined): string[] {
   const gaps: string[] = []
   for (const heading of BRIEF_HEADINGS) {
-    if (!text || !new RegExp(`^${heading}:`, "im").test(text)) gaps.push(heading)
+    if (!text || !new RegExp(`^${heading}:`, "im").test(text)) {
+      gaps.push(heading)
+      continue
+    }
+    // A bare `Goal:` / `Scope:` line (fresh brief_ensure) is not filled in.
+    if (heading === "Goal" || heading === "Scope") {
+      const body = new RegExp(`^${heading}:[ \\t]*(.*)$`, "im").exec(text)?.[1]?.trim() ?? ""
+      if (!body) gaps.push(heading)
+    }
   }
   if (gaps.includes("Done when") || !text) return gaps
-  const body = /^Done when:\s*(.*)$/im.exec(text)?.[1]?.trim() ?? ""
-  if (!body || !doneWhenRunnable(body)) gaps.push("Done when (needs a runnable check, e.g. `npm test`)")
+  // Same-line whitespace only after the colon (do not let `\s*` eat the next heading).
+  const body = /^Done when:[ \t]*(.*)$/im.exec(text)?.[1]?.trim() ?? ""
+  if (!body || !doneWhenRunnable(body)) {
+    gaps.push(`Done when (accepted form: ${DONE_WHEN_ACCEPTED_FORMAT})`)
+  }
   return gaps
 }
 

@@ -33,22 +33,22 @@ test("deriveTaskId builds work-item-slug ids, caps length, and avoids collisions
 
 test("task_open allocates a readable id, stores the title, and refuses collisions", async () => {
   const h = await fullHost()
-  const first = await h.open({ title: "Fix invoice rounding", workItem: "billing" })
+  const first = await h.open({ title: "Fix invoice rounding", workItem: "billing", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   assert.match(first, /Opened billing-fix-invoice-rounding/)
   assert.match(await h.taskFile("billing-fix-invoice-rounding"), /title: Fix invoice rounding/)
   assert.match(await h.taskFile("billing-fix-invoice-rounding"), /status: queued/)
-  const again = await h.open({ title: "Fix invoice rounding", workItem: "billing" })
+  const again = await h.open({ title: "Fix invoice rounding", workItem: "billing", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   assert.match(again, /Opened billing-fix-invoice-rounding-2/)
-  await assert.rejects(h.open({ title: "x", task: "bad id" }), /is not a task id/)
-  await assert.rejects(h.open({ title: "x", task: "billing-fix-invoice-rounding" }), /already exists/)
-  const explicit = await h.open({ title: "Legacy style", task: "T-99" })
+  await assert.rejects(h.open({ title: "x", task: "bad id", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."}), /is not a task id/)
+  await assert.rejects(h.open({ title: "x", task: "billing-fix-invoice-rounding", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."}), /already exists/)
+  const explicit = await h.open({ title: "Legacy style", task: "T-99", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   assert.match(explicit, /Opened T-99/)
   assert.match(await h.taskFile("T-99"), /title: Legacy style/)
 })
 
 test("task_status and the board show the title beside the id", async () => {
   const h = await fullHost()
-  await h.open({ title: "Readable names", workItem: "ope-10" })
+  await h.open({ title: "Readable names", workItem: "ope-10", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   const out = await h.status({ task: "ope-10-readable-names" })
   assert.match(out, /^task\ttitle\tstatus\tagent\t/)
   assert.match(out, /ope-10-readable-names\tReadable names\tqueued\t-\t/)
