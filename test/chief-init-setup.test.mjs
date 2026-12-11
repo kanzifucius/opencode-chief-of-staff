@@ -1,12 +1,13 @@
 // Regression: /chief-init must register even when agent setup would throw,
 // and the real command path must forward delivery so synthetic replies are visible.
+// Re-init modes (skip / merge / overwrite) are exercised through the same execute path.
 import assert from "node:assert/strict"
-import { access, mkdtemp, realpath, writeFile } from "node:fs/promises"
+import { access, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { formatInit } from "../src/init.ts"
+import { formatInit, INIT_MODE_HELP, parseInitMode } from "../src/init.ts"
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -113,7 +114,7 @@ test("chief-init real path forwards delivery to session.synthetic", async () => 
   assert.match(synthetics[0].text, /Created:/)
 })
 
-test("chief-init re-run reports already initialised instead of looking like a silent no-op", async () => {
+test("chief-init re-run reports already initialised and how to choose a mode", async () => {
   const { home, commands, synthetics } = await boot({})
   await commands["chief-init"].execute({ sessionID: "ses_a", prompt: { text: "" }, delivery: "queue" })
   await access(path.join(home, ".chief"))
@@ -121,18 +122,107 @@ test("chief-init re-run reports already initialised instead of looking like a si
   assert.equal(synthetics.length, 2)
   assert.equal(synthetics[1].delivery, "queue")
   assert.match(synthetics[1].text, /already initialised/i)
+  assert.match(synthetics[1].text, /mode skip/)
   assert.match(synthetics[1].text, /Created: \(nothing new\)/)
   assert.match(synthetics[1].text, /Already present:/)
+  assert.match(synthetics[1].text, /\/chief-init merge/)
+  assert.match(synthetics[1].text, /\/chief-init overwrite/)
+  assert.match(synthetics[1].text, /Re-run modes/)
 })
 
 test("formatInit headline marks a full skip as already initialised", () => {
   const text = formatInit({
     created: [],
     skipped: [".chief/", "wiki/"],
+    updated: [],
+    backedUp: [],
     notes: [],
     stateDir: ".chief",
+    mode: "skip",
+    modeGuidance: true,
   })
   assert.match(text, /already initialised/i)
   assert.match(text, /Created: \(nothing new\)/)
   assert.match(text, /Already present: \.chief\/, wiki\//)
+  assert.match(text, /Re-run modes/)
+  assert.ok(text.includes(INIT_MODE_HELP.split("\n")[0]))
+})
+
+test("parseInitMode reads skip, merge, overwrite and rejects unknowns", () => {
+  assert.deepEqual(parseInitMode(""), {})
+  assert.deepEqual(parseInitMode("merge"), { mode: "merge" })
+  assert.deepEqual(parseInitMode("--mode=overwrite"), { mode: "overwrite" })
+  assert.equal(parseInitMode("explode").mode, undefined)
+  assert.match(parseInitMode("explode").error ?? "", /Unknown \/chief-init mode/)
+})
+
+test("chief-init merge adds missing agent frontmatter and AGENTS lines without clobbering edits", async () => {
+  const { home, commands, synthetics } = await boot({})
+  await commands["chief-init"].execute({ sessionID: "ses_m", prompt: { text: "" }, delivery: "steer" })
+  const chiefPath = path.join(home, ".opencode", "agents", "chief.md")
+  const customBody = "Custom chief standing orders — keep me.\n"
+  await writeFile(
+    chiefPath,
+    ["---", "mode: primary", "---", customBody].join("\n"),
+  )
+  const agentsPath = path.join(home, "AGENTS.md")
+  const agents = await readFile(agentsPath, "utf8")
+  const trimmed = agents
+    .split(/\r?\n/)
+    .filter((line) => !line.includes("`repos/` —"))
+    .join("\n")
+  await writeFile(agentsPath, trimmed.endsWith("\n") ? trimmed : `${trimmed}\n`)
+  const wikiBefore = await readFile(path.join(home, "wiki", "index.md"), "utf8")
+
+  await commands["chief-init"].execute({ sessionID: "ses_m", prompt: { text: "merge" }, delivery: "steer" })
+  assert.equal(synthetics.at(-1)?.delivery, "steer")
+  assert.match(synthetics.at(-1)?.text ?? "", /mode merge/)
+  const mergedChief = await readFile(chiefPath, "utf8")
+  assert.match(mergedChief, /^description:/m)
+  assert.match(mergedChief, /Custom chief standing orders — keep me/)
+  assert.doesNotMatch(mergedChief, /Custom chief standing orders[\s\S]*description:/)
+  assert.match(await readFile(agentsPath, "utf8"), /`repos\/` —/)
+  assert.equal(await readFile(path.join(home, "wiki", "index.md"), "utf8"), wikiBefore)
+})
+
+test("chief-init overwrite replaces agent files after .bak and never touches wiki or areas", async () => {
+  const { home, commands, synthetics } = await boot({})
+  await commands["chief-init"].execute({ sessionID: "ses_o", prompt: { text: "" }, delivery: "queue" })
+  const chiefPath = path.join(home, ".opencode", "agents", "chief.md")
+  const custom = "---\nmode: primary\n---\n\nStale custom chief.\n"
+  await writeFile(chiefPath, custom)
+  const wikiPath = path.join(home, "wiki", "index.md")
+  const wikiCustom = "# Wiki\n\nUser wiki note — do not clobber.\n"
+  await writeFile(wikiPath, wikiCustom)
+  const areaPath = path.join(home, "areas", "billing.md")
+  const areaCustom = "---\nrepos: []\n---\n\n# Billing\n\nUser area note.\n"
+  await writeFile(areaPath, areaCustom)
+  const briefPath = path.join(home, ".chief", "briefs", "my-task.md")
+  await writeFile(briefPath, "# my-task\n\nUser brief.\n")
+  const templatePath = path.join(home, ".chief", "briefs", "_template.md")
+  await writeFile(templatePath, "# old template\n")
+
+  await commands["chief-init"].execute({ sessionID: "ses_o", prompt: { text: "overwrite" }, delivery: "queue" })
+  const reply = synthetics.at(-1)
+  assert.equal(reply?.delivery, "queue")
+  assert.match(reply?.text ?? "", /mode overwrite/)
+  assert.match(reply?.text ?? "", /Backed up:/)
+  assert.match(reply?.text ?? "", /Updated:/)
+  assert.equal(await readFile(`${chiefPath}.bak`, "utf8"), custom)
+  assert.match(await readFile(chiefPath, "utf8"), /mode: primary/)
+  assert.doesNotMatch(await readFile(chiefPath, "utf8"), /Stale custom chief/)
+  assert.equal(await readFile(wikiPath, "utf8"), wikiCustom)
+  assert.equal(await readFile(areaPath, "utf8"), areaCustom)
+  assert.equal(await readFile(briefPath, "utf8"), "# my-task\n\nUser brief.\n")
+  assert.equal(await readFile(`${templatePath}.bak`, "utf8"), "# old template\n")
+  assert.match(await readFile(templatePath, "utf8"), /^Done when:/m)
+})
+
+test("chief-init unknown mode reports clearly with delivery forwarded", async () => {
+  const { commands, synthetics } = await boot({})
+  await commands["chief-init"].execute({ sessionID: "ses_bad", prompt: { text: "explode" }, delivery: "steer" })
+  assert.equal(synthetics.length, 1)
+  assert.equal(synthetics[0].delivery, "steer")
+  assert.match(synthetics[0].text, /Unknown \/chief-init mode "explode"/)
+  assert.match(synthetics[0].text, /Re-run modes/)
 })
