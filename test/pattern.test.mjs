@@ -202,7 +202,7 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
   await h.brief("T-1", "# T-1\nGoal: x\n")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Scope; Done when\)/)
   await h.brief("T-1", "# T-1\nGoal: x\nScope: x\nDone when: true\n")
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /runnable check/)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /accepted form: Done when: `npm test`/)
   await h.brief("T-1")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No worktree recorded for T-1, which touches app, contract under .*repos\. Call task_worktree/)
   await assert.rejects(h.delegate("reviewer", "[review] T-1"), /No worktree recorded for T-1/)

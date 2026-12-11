@@ -9,8 +9,8 @@ import { fullHost } from "./harness.mjs"
 
 test("brief_migrate links open legacy briefs and leaves files unless cleanup", async () => {
   const h = await fullHost()
-  await h.open({ title: "Legacy A", task: "leg-a" })
-  await h.open({ title: "Legacy B", task: "leg-b" })
+  await h.open({ title: "Legacy A", task: "leg-a", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
+  await h.open({ title: "Legacy B", task: "leg-b", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   await h.brief("leg-a", "# leg-a\nGoal: g1\nScope: s1\nDone when: `npm test`\n")
   await h.brief("leg-b", "# leg-b\nGoal: g2\nScope: s2\nDone when: `npm run lint`\n")
 
@@ -35,7 +35,7 @@ test("brief_migrate links open legacy briefs and leaves files unless cleanup", a
 
 test("brief_migrate cleanup removes legacy files when linking", async () => {
   const h = await fullHost()
-  await h.open({ title: "Clean me", task: "leg-clean" })
+  await h.open({ title: "Clean me", task: "leg-clean", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   await h.brief("leg-clean", "# leg-clean\nGoal: g\nScope: s\nDone when: `npm test`\n")
   const out = await h.briefMigrate({ session: "ses_clean", cleanup: true })
   assert.match(out, /Linked: leg-clean/)
@@ -48,7 +48,7 @@ test("brief_migrate cleanup removes legacy files when linking", async () => {
 test("brief_migrate binds brief_session to the slug file key, not the OpenCode session id", async () => {
   const h = await fullHost()
   await h.briefEnsure({ title: "Slug sprint", slug: "mig-sprint", session: "ses_slug_mig" })
-  await h.open({ title: "Legacy slug", task: "leg-slug" })
+  await h.open({ title: "Legacy slug", task: "leg-slug", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   await h.brief("leg-slug", "# leg-slug\nGoal: g\nScope: s\nDone when: `npm test`\n")
 
   const out = await h.briefMigrate({ session: "ses_slug_mig" })

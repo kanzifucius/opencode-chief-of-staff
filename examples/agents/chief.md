@@ -66,7 +66,7 @@ Stop and report if: scope must grow, a check cannot pass, or anything destructiv
 - [ ] …
 ```
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable check (for example `npm test`) is refused. Prefer checklist tasks on the session brief over new phases; legacy `## Phases` still work on unbound legacy briefs. `/chief-init` writes `.chief/sessions/_template.md`. Call `brief_migrate` once to absorb open legacy `.chief/briefs/<id>.md` files into the session brief.
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most 10 lines; the detail is in `.chief/reports/<id>.md`. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` in the accepted form (Done when: `npm test` (backtick a command), or Done when: npm test (name a runner such as npm/pnpm/yarn/bun/npx/make/cargo/pytest/vitest/jest/go), or a path under ./ bin/ or scripts/) is refused. Prefer checklist tasks on the session brief over new phases; legacy `## Phases` still work on unbound legacy briefs. `/chief-init` writes `.chief/sessions/_template.md`. Call `brief_migrate` once to absorb open legacy `.chief/briefs/<id>.md` files into the session brief.
 
 ## State
 

@@ -25,7 +25,7 @@ function truncate(text: string) {
 
 // Pull runnable checks from the Done when: line: backtick commands first, else split on ; / && / and.
 export function commandsFromDoneWhen(brief: string): string[] {
-  const line = /^Done when:\s*(.+)$/im.exec(brief)?.[1]?.trim()
+  const line = /^Done when:[ \t]*(.+)$/im.exec(brief)?.[1]?.trim()
   if (!line) return []
   const ticks = [...line.matchAll(/`([^`]+)`/g)].map((match) => match[1].trim()).filter(Boolean)
   if (ticks.length) return [...new Set(ticks)]
