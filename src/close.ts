@@ -1,6 +1,7 @@
 import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
+import type { FormDef, FormStringField } from "./forms.ts"
 import {
   findSessionBrief,
   listSessionBriefs,
@@ -8,7 +9,7 @@ import {
   updateSessionTask,
 } from "./sessions.ts"
 import { exists, git, isTaskId, type Store } from "./state.ts"
-import { loadTask, type TaskFile } from "./tasks.ts"
+import { listTasks, loadTask, type TaskFile } from "./tasks.ts"
 import { verifyRequired } from "./verify.ts"
 import { unbind, type Worktree } from "./worktrees.ts"
 
@@ -329,35 +330,83 @@ export function closeTool(cfg: Config, store: Store) {
   }
 }
 
-const CLOSE_FORM = {
+export type CloseTaskOption = {
+  id: string
+  title: string
+  status: string
+}
+
+/** Tasks still on disk (task_close deletes the record). Shown in the /chief-close pick list. */
+export async function listCloseableTasks(store: Store): Promise<CloseTaskOption[]> {
+  const tasks = await listTasks(store)
+  return tasks.map((task) => ({
+    id: task.task,
+    title: (task.title ?? task.task).trim() || task.task,
+    status: task.status,
+  }))
+}
+
+const OUTCOME_FIELD: FormStringField = {
+  key: "outcome",
+  type: "string",
+  title: "Outcome (optional)",
+  description: "One short line for the wiki. Leave blank to take a line from the report when present.",
+  default: "",
+}
+
+const FORCE_FIELD: FormStringField = {
+  key: "force",
+  type: "string",
+  title: "Force abandon?",
+  description: "Set to yes only to abandon a task that is not done. Review, findings and worktree safety still apply.",
+  default: "no",
+  options: [
+    { value: "no", label: "No — require done", description: "Refuse unless the task status is done." },
+    {
+      value: "yes",
+      label: "Yes — abandon",
+      description: "Skip the done check. Still refuses dirty or unmerged worktrees and open review or findings.",
+    },
+  ],
+}
+
+/** Static shape kept for docs/tests; live /chief-close builds options from open tasks. */
+export const CLOSE_FORM: FormDef = {
   title: "Close a chief of staff task",
   fields: [
     {
       key: "task",
-      type: "string" as const,
-      title: "Task id",
-      description: "The task to close, for example T-12. It must be done (or you must set force), with review and findings clear.",
+      type: "string",
+      title: "Task",
+      description: "Pick an open task to close (id, title, status).",
       default: "",
     },
-    {
-      key: "outcome",
-      type: "string" as const,
-      title: "Outcome (optional)",
-      description: "One short line for the wiki. Leave blank to take a line from the report when present.",
-      default: "",
-    },
-    {
-      key: "force",
-      type: "string" as const,
-      title: "Force abandon?",
-      description: "Set to yes only to abandon a task that is not done. Review, findings and worktree safety still apply.",
-      default: "no",
-      options: [
-        { value: "no", label: "No — require done", description: "Refuse unless the task status is done." },
-        { value: "yes", label: "Yes — abandon", description: "Skip the done check. Still refuses dirty or unmerged worktrees and open review or findings." },
-      ],
-    },
+    OUTCOME_FIELD,
+    FORCE_FIELD,
   ],
+}
+
+export function closePickForm(tasks: CloseTaskOption[]): FormDef {
+  const options = tasks.map((task) => ({
+    value: task.id,
+    label: `${task.id} — ${task.title}`,
+    description: `status: ${task.status}`,
+  }))
+  return {
+    title: "Close a chief of staff task",
+    fields: [
+      {
+        key: "task",
+        type: "string",
+        title: "Task",
+        description: "Pick an open task to close (id, title, status).",
+        default: options[0]?.value ?? "",
+        options,
+      },
+      OUTCOME_FIELD,
+      FORCE_FIELD,
+    ],
+  }
 }
 
 export type CloseChoice = { task: string; outcome?: string; force: boolean } | "cancel"
@@ -373,7 +422,7 @@ export function closeOf(answer: { task?: unknown; outcome?: unknown; force?: unk
 
 /**
  * Parse `/chief-close <task> [outcome…] [force]` from the slash-command prompt text.
- * Returns undefined when there is no task id, so the form can ask.
+ * Returns undefined when there is no task id, so the pick list can ask.
  */
 export function parseCloseArgs(text: unknown): Exclude<CloseChoice, "cancel"> | undefined {
   const raw = String(text ?? "").trim()
@@ -410,7 +459,10 @@ export function parseCloseArgs(text: unknown): Exclude<CloseChoice, "cancel"> | 
 }
 
 export const CLOSE_NO_TASK_MESSAGE =
-  "No task id was given, so nothing was closed. Pass one as `/chief-close <task-id>` (or `/chief close <task-id>`), optionally with an outcome and `force`, or confirm the form with a task id."
+  "No task id was given, so nothing was closed. Pass one as `/chief-close <task-id>` (or `/chief close <task-id>`), optionally with an outcome and `force`, or pick a task from the form."
+
+export const CLOSE_NO_OPEN_TASKS_MESSAGE =
+  "No open tasks to close. Open one with `task_open`, or pass `/chief-close <task-id>` when a task record exists."
 
 export type CommandDelivery = "steer" | "queue"
 
@@ -418,7 +470,7 @@ export function closeCommand(
   store: Store | undefined,
   cfg: Config | undefined,
   say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
-  ask: (sessionID: string) => Promise<CloseChoice>,
+  ask: (sessionID: string, form: FormDef) => Promise<CloseChoice>,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   const wikiBit =
@@ -429,8 +481,8 @@ export function closeCommand(
     name: "chief-close",
     description:
       `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, report, task record and worktree state. `
-      + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a form asks for it. "
-      + "Refuses dirty or unmerged worktrees and open review or findings. No archive; a reopen needs a new task id.",
+      + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a pick list of open tasks asks. "
+      + "Refuses dirty or unmerged worktrees and open review or findings. No task archive; a reopen needs a new task id.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
@@ -444,14 +496,19 @@ export function closeCommand(
         if (fromPrompt) {
           choice = fromPrompt
         } else {
+          const open = await listCloseableTasks(store)
+          if (!open.length) {
+            await say(sessionID, CLOSE_NO_OPEN_TASKS_MESSAGE, delivery)
+            return
+          }
           // Immediate reply so a missed form does not look like a silent no-op.
           await say(
             sessionID,
-            "Asking which task to close… Fill the form, or cancel and run `/chief-close <task-id>` (or `/chief close <task-id>`).",
+            "Asking which task to close… Pick one from the list, or cancel and run `/chief-close <task-id>` (or `/chief close <task-id>`).",
             delivery,
           )
           try {
-            choice = await ask(sessionID)
+            choice = await ask(sessionID, closePickForm(open))
           } catch (error) {
             await say(
               sessionID,
@@ -462,7 +519,11 @@ export function closeCommand(
           }
         }
         if (choice === "cancel") {
-          await say(sessionID, "Left the task open. Confirm the form with a task id to close, or pass `/chief-close <task-id>`.", delivery)
+          await say(
+            sessionID,
+            "Left the task open. Confirm the form with a task id to close, or pass `/chief-close <task-id>`.",
+            delivery,
+          )
           return
         }
         if (!choice.task.trim()) {
@@ -485,5 +546,3 @@ export function closeCommand(
     },
   }
 }
-
-export { CLOSE_FORM }

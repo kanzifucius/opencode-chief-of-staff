@@ -1,12 +1,20 @@
-// Regression: /chief-close must always reply (delivery forwarded), accept prompt task ids,
-// and /chief close (space) must dispatch to the same handler.
+// Regression: /chief-close and /chief-close-brief must always reply (delivery forwarded),
+// accept prompt args that skip the pick list, and /chief <sub> must dispatch.
 import assert from "node:assert/strict"
-import { mkdtemp, realpath, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { CLOSE_NO_TASK_MESSAGE, parseCloseArgs } from "../src/close.ts"
+import {
+  CLOSE_NO_OPEN_TASKS_MESSAGE,
+  CLOSE_NO_TASK_MESSAGE,
+  parseCloseArgs,
+} from "../src/close.ts"
+import {
+  CLOSE_BRIEF_NO_OPEN_MESSAGE,
+  parseCloseBriefArgs,
+} from "../src/sessions.ts"
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -18,11 +26,13 @@ registerHooks({
 
 const { default: plugin } = await import("../src/index.ts")
 
-async function boot(options = {}, formAnswer = { task: "", outcome: "", force: "no" }) {
+async function boot(options = {}, formState = { status: "answered", answer: {} }) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-close-")))
   await writeFile(path.join(home, "opencode.jsonc"), "{}\n")
   const commands = {}
   const synthetics = []
+  const forms = []
+  let pendingGets = 0
   await plugin.setup({
     location: { directory: home },
     options,
@@ -54,12 +64,59 @@ async function boot(options = {}, formAnswer = { task: "", outcome: "", force: "
         synthetics.push(input)
       },
       form: {
-        create: async () => ({ id: "frm_close" }),
-        get: async () => ({ state: { status: "answered", answer: formAnswer } }),
+        create: async (input) => {
+          const id = `frm_${forms.length + 1}`
+          forms.push({ id, ...input })
+          return { id }
+        },
+        get: async () => {
+          pendingGets += 1
+          if (typeof formState === "function") return formState({ pendingGets, forms })
+          return { state: formState }
+        },
       },
     },
   })
-  return { home, commands, synthetics }
+  return { home, commands, synthetics, forms, pendingGets: () => pendingGets }
+}
+
+async function seedTask(home, id, { title = id, status = "queued" } = {}) {
+  const dir = path.join(home, ".chief", "tasks")
+  await mkdir(dir, { recursive: true })
+  await writeFile(
+    path.join(dir, `${id}.md`),
+    `---\ntask: ${id}\ntitle: ${title}\nstatus: ${status}\nupdated: 2026-01-01T00:00:00.000Z\n---\n\n# ${title}\n`,
+  )
+}
+
+async function seedBrief(home, key, { title = key, slug, status = "open", openTasks = [] } = {}) {
+  const dir = path.join(home, ".chief", "sessions")
+  await mkdir(dir, { recursive: true })
+  const tasks = openTasks
+    .map((id) => `- [ ] \`${id}\` — ${id}`)
+    .concat([])
+    .join("\n")
+  await writeFile(
+    path.join(dir, `${key}.md`),
+    [
+      "---",
+      `session: ${key}`,
+      ...(slug ? [`slug: ${slug}`] : []),
+      `sessions: ${key}`,
+      `title: ${title}`,
+      `status: ${status}`,
+      "updated: 2026-01-01T00:00:00.000Z",
+      "---",
+      "",
+      `# ${title}`,
+      "Goal:",
+      "Scope:",
+      "",
+      "## Tasks",
+      tasks,
+      "",
+    ].join("\n"),
+  )
 }
 
 test("parseCloseArgs reads task, outcome and force from prompt text", () => {
@@ -74,36 +131,109 @@ test("parseCloseArgs reads task, outcome and force from prompt text", () => {
   assert.deepEqual(parseCloseArgs("T-2 --force"), { task: "T-2", outcome: undefined, force: true })
 })
 
-test("chief-close registers alongside chief dispatcher", async () => {
-  const { commands } = await boot()
-  assert.deepEqual(Object.keys(commands).sort(), ["chief", "chief-close", "chief-init"])
+test("parseCloseBriefArgs reads slug/session and force", () => {
+  assert.equal(parseCloseBriefArgs(""), undefined)
+  assert.equal(parseCloseBriefArgs("force"), undefined)
+  assert.deepEqual(parseCloseBriefArgs("ope-sprint-14"), { brief: "ope-sprint-14", force: false })
+  assert.deepEqual(parseCloseBriefArgs("ses_x --force"), { brief: "ses_x", force: true })
 })
 
-test("chief-close with no args replies immediately then reports missing task id (delivery forwarded)", async () => {
-  const { commands, synthetics } = await boot({}, { task: "", outcome: "", force: "no" })
+test("chief-close and chief-close-brief register alongside chief dispatcher", async () => {
+  const { commands } = await boot()
+  assert.deepEqual(Object.keys(commands).sort(), [
+    "chief",
+    "chief-close",
+    "chief-close-brief",
+    "chief-init",
+  ])
+})
+
+test("chief-close with no open tasks says so (delivery forwarded)", async () => {
+  const { commands, synthetics, forms } = await boot()
   await commands["chief-close"].execute({
     sessionID: "ses_close",
     prompt: { text: "" },
     delivery: "steer",
   })
-  assert.ok(synthetics.length >= 2)
+  assert.equal(forms.length, 0)
+  assert.equal(synthetics.length, 1)
   assert.equal(synthetics[0].delivery, "steer")
+  assert.equal(synthetics[0].text, CLOSE_NO_OPEN_TASKS_MESSAGE)
+})
+
+test("chief-close pick list shows open tasks then reports selection", async () => {
+  const { home, commands, synthetics, forms } = await boot(
+    {},
+    { status: "answered", answer: { task: "billing-fix", outcome: "", force: "no" } },
+  )
+  await seedTask(home, "billing-fix", { title: "Fix invoice", status: "done" })
+  await seedTask(home, "other-task", { title: "Other", status: "queued" })
+  await commands["chief-close"].execute({
+    sessionID: "ses_pick",
+    prompt: { text: "" },
+    delivery: "queue",
+  })
+  assert.equal(forms.length, 1)
+  const taskField = forms[0].fields.find((field) => field.key === "task")
+  assert.ok(taskField?.options)
+  assert.deepEqual(
+    taskField.options.map((option) => option.value).sort(),
+    ["billing-fix", "other-task"],
+  )
+  assert.match(taskField.options.find((option) => option.value === "billing-fix").label, /Fix invoice/)
+  assert.match(
+    taskField.options.find((option) => option.value === "billing-fix").description,
+    /status: done/,
+  )
+  assert.equal(synthetics[0].delivery, "queue")
   assert.match(synthetics[0].text, /Asking which task to close/)
-  assert.equal(synthetics.at(-1).delivery, "steer")
-  assert.equal(synthetics.at(-1).text, CLOSE_NO_TASK_MESSAGE)
+  assert.equal(synthetics.at(-1).delivery, "queue")
+  assert.match(synthetics.at(-1).text, /No task record for billing-fix|Closed billing-fix|is done|nothing to close/i)
 })
 
 test("chief-close with prompt task id skips the form and reports why close failed", async () => {
-  const { commands, synthetics } = await boot()
+  const { commands, synthetics, forms } = await boot()
   await commands["chief-close"].execute({
     sessionID: "ses_t",
     prompt: { text: "T-missing" },
     delivery: "queue",
   })
+  assert.equal(forms.length, 0)
   assert.equal(synthetics.length, 1)
   assert.equal(synthetics[0].delivery, "queue")
   assert.match(synthetics[0].text, /No task record for T-missing|nothing to close/i)
   assert.doesNotMatch(synthetics[0].text, /Asking which task/)
+})
+
+test("chief-close form timeout reports clearly with delivery", async () => {
+  const { home, commands, synthetics, forms } = await boot(
+    { formTimeoutMs: 50 },
+    { status: "pending" },
+  )
+  await seedTask(home, "timeout-task", { title: "Timeout", status: "queued" })
+  await commands["chief-close"].execute({
+    sessionID: "ses_to",
+    prompt: { text: "" },
+    delivery: "steer",
+  })
+  assert.equal(forms.length, 1)
+  assert.match(synthetics[0].text, /Asking which task to close/)
+  assert.equal(synthetics.at(-1).delivery, "steer")
+  assert.match(synthetics.at(-1).text, /timed out after 0s|timed out after 1s|Could not ask which task/i)
+})
+
+test("chief-close empty form answer reports missing task id", async () => {
+  const { home, commands, synthetics } = await boot(
+    {},
+    { status: "answered", answer: { task: "", outcome: "", force: "no" } },
+  )
+  await seedTask(home, "keep-open", { title: "Keep", status: "queued" })
+  await commands["chief-close"].execute({
+    sessionID: "ses_empty",
+    prompt: { text: "" },
+    delivery: "steer",
+  })
+  assert.equal(synthetics.at(-1).text, CLOSE_NO_TASK_MESSAGE)
 })
 
 test("/chief close forwards to chief-close with delivery", async () => {
@@ -119,6 +249,110 @@ test("/chief close forwards to chief-close with delivery", async () => {
   assert.match(synthetics[0].text, /No task record for T-gone|nothing to close/i)
 })
 
+test("chief-close-brief with no open briefs says so", async () => {
+  const { commands, synthetics, forms } = await boot()
+  await commands["chief-close-brief"].execute({
+    sessionID: "ses_none",
+    prompt: { text: "" },
+    delivery: "steer",
+  })
+  assert.equal(forms.length, 0)
+  assert.equal(synthetics[0].text, CLOSE_BRIEF_NO_OPEN_MESSAGE)
+  assert.equal(synthetics[0].delivery, "steer")
+})
+
+test("chief-close-brief pick list shows open briefs then archives selection", async () => {
+  const { home, commands, synthetics, forms } = await boot(
+    {},
+    { status: "answered", answer: { brief: "sprint-a", force: "no" } },
+  )
+  await seedBrief(home, "sprint-a", {
+    title: "Sprint A",
+    slug: "sprint-a",
+    openTasks: [],
+  })
+  await seedBrief(home, "sprint-b", {
+    title: "Sprint B",
+    slug: "sprint-b",
+    openTasks: ["t-1", "t-2"],
+  })
+  await seedBrief(home, "old-closed", { title: "Old", status: "closed" })
+  await commands["chief-close-brief"].execute({
+    sessionID: "ses_brief_pick",
+    prompt: { text: "" },
+    delivery: "queue",
+  })
+  assert.equal(forms.length, 1)
+  const briefField = forms[0].fields.find((field) => field.key === "brief")
+  assert.deepEqual(
+    briefField.options.map((option) => option.value).sort(),
+    ["sprint-a", "sprint-b"],
+  )
+  assert.match(briefField.options.find((option) => option.value === "sprint-b").description, /2 open tasks/)
+  assert.match(synthetics[0].text, /Asking which session brief to archive/)
+  assert.match(synthetics.at(-1).text, /Archived session brief sprint-a|kept on disk/i)
+})
+
+test("chief-close-brief prompt args skip the list", async () => {
+  const { home, commands, synthetics, forms } = await boot()
+  await seedBrief(home, "direct-slug", { title: "Direct", slug: "direct-slug" })
+  await commands["chief-close-brief"].execute({
+    sessionID: "ses_direct",
+    prompt: { text: "direct-slug" },
+    delivery: "steer",
+  })
+  assert.equal(forms.length, 0)
+  assert.doesNotMatch(synthetics[0].text, /Asking which session brief/)
+  assert.match(synthetics[0].text, /Archived session brief direct-slug/)
+})
+
+test("chief-close-brief refuses open checklist unless force", async () => {
+  const { home, commands, synthetics } = await boot()
+  await seedBrief(home, "busy", { title: "Busy", openTasks: ["still-1"] })
+  await commands["chief-close-brief"].execute({
+    sessionID: "ses_busy",
+    prompt: { text: "busy" },
+    delivery: "steer",
+  })
+  assert.match(synthetics[0].text, /still has open checklist tasks \(still-1\)/)
+  synthetics.length = 0
+  await commands["chief-close-brief"].execute({
+    sessionID: "ses_busy",
+    prompt: { text: "busy force" },
+    delivery: "steer",
+  })
+  assert.match(synthetics[0].text, /Forced with open tasks still listed: still-1/)
+})
+
+test("chief-close-brief form timeout reports clearly", async () => {
+  const { home, commands, synthetics } = await boot(
+    { formTimeoutMs: 50 },
+    { status: "pending" },
+  )
+  await seedBrief(home, "to-brief", { title: "Timeout brief" })
+  await commands["chief-close-brief"].execute({
+    sessionID: "ses_brief_to",
+    prompt: { text: "" },
+    delivery: "queue",
+  })
+  assert.match(synthetics[0].text, /Asking which session brief to archive/)
+  assert.match(synthetics.at(-1).text, /timed out|Could not ask which session brief/i)
+  assert.equal(synthetics.at(-1).delivery, "queue")
+})
+
+test("/chief close-brief forwards to chief-close-brief with delivery", async () => {
+  const { home, commands, synthetics } = await boot()
+  await seedBrief(home, "via-space", { title: "Via space" })
+  await commands.chief.execute({
+    sessionID: "ses_space_brief",
+    prompt: { text: "close-brief via-space" },
+    delivery: "steer",
+  })
+  assert.equal(synthetics.length, 1)
+  assert.equal(synthetics[0].delivery, "steer")
+  assert.match(synthetics[0].text, /Archived session brief via-space/)
+})
+
 test("/chief without a subcommand reports usage with delivery", async () => {
   const { commands, synthetics } = await boot()
   await commands.chief.execute({
@@ -129,5 +363,5 @@ test("/chief without a subcommand reports usage with delivery", async () => {
   assert.equal(synthetics.length, 1)
   assert.equal(synthetics[0].delivery, "queue")
   assert.match(synthetics[0].text, /Unknown \/chief subcommand/)
-  assert.match(synthetics[0].text, /chief-close/)
+  assert.match(synthetics[0].text, /chief-close-brief/)
 })

@@ -60,16 +60,45 @@ test("task_close checks off the session entry and keeps the session brief", asyn
   await assert.rejects(() => h.taskFile("closable-1"), /ENOENT|no such file/i)
 })
 
-test("brief_close refuses open checklist tasks unless force", async () => {
+test("brief_close refuses open checklist tasks unless force, then archives in place", async () => {
   const h = await fullHost()
   await h.briefEnsure({ title: "Archive", session: "ses_archive" })
   await h.open({ title: "Still open", task: "still-open", session: "ses_archive", doneWhen: "`npm test`" })
-  await assert.rejects(h.briefClose({ session: "ses_archive" }), /still has open checklist tasks/)
+  await assert.rejects(
+    h.briefClose({ session: "ses_archive" }),
+    /still has open checklist tasks \(still-open\)/,
+  )
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "still-open", { status: "done", findings: "none", briefSession: "ses_archive" })
   await h.close({ task: "still-open", outcome: "Done" })
-  assert.match(await h.briefClose({ session: "ses_archive" }), /Closed session brief ses_archive/)
-  assert.equal(await loadSessionBrief(store, "ses_archive"), undefined)
+  assert.match(
+    await h.briefClose({ session: "ses_archive" }),
+    /Archived session brief ses_archive.*kept on disk/i,
+  )
+  const brief = await loadSessionBrief(store, "ses_archive")
+  assert.ok(brief)
+  assert.equal(brief.status, "closed")
+  await assert.rejects(
+    () => h.briefResume({ session: "ses_lonely" }),
+    /No open session brief to resume/,
+  )
+  assert.match(await h.briefClose({ session: "ses_archive" }), /already closed/)
+})
+
+test("brief_close force archives while checklist tasks remain open", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Force archive", slug: "force-sprint", session: "ses_force" })
+  await h.open({ title: "Left open", task: "left-open", session: "ses_force", doneWhen: "`true`" })
+  assert.match(
+    await h.briefClose({ session: "ses_force", force: true }),
+    /Forced with open tasks still listed: left-open/,
+  )
+  const store = openStore(h.home, h.stateDir)
+  assert.equal((await loadSessionBrief(store, "force-sprint"))?.status, "closed")
+  await assert.rejects(
+    () => h.briefResume({ slug: "force-sprint", session: "ses_later" }),
+    /is closed/,
+  )
 })
 
 test("task_close still checks off a checklist entry when brief_session is stale", async () => {
@@ -96,7 +125,7 @@ test("task_close still checks off a checklist entry when brief_session is stale"
   const brief = await loadSessionBrief(store, "ses_real")
   assert.equal(brief?.tasks[0].open, false)
   assert.equal(brief?.tasks[0].status, "done")
-  assert.match(await h.briefClose({ session: "ses_real" }), /Closed session brief ses_real/)
+  assert.match(await h.briefClose({ session: "ses_real" }), /Archived session brief ses_real/)
 })
 
 test("task_close refuses when a worktree directory remains without a worktrees record", async () => {
