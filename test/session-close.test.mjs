@@ -1,7 +1,10 @@
 // task_verify / task_close / brief_close against session brief checklist entries.
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { readFile, rm } from "node:fs/promises"
+import path from "node:path"
 import { test } from "node:test"
+import { foldLine, formatClose } from "../src/close.ts"
 import { openStore } from "../src/state.ts"
 import { loadSessionBrief } from "../src/sessions.ts"
 import { upsertTask } from "../src/tasks.ts"
@@ -67,4 +70,70 @@ test("brief_close refuses open checklist tasks unless force", async () => {
   await h.close({ task: "still-open", outcome: "Done" })
   assert.match(await h.briefClose({ session: "ses_archive" }), /Closed session brief ses_archive/)
   assert.equal(await loadSessionBrief(store, "ses_archive"), undefined)
+})
+
+test("task_close still checks off a checklist entry when brief_session is stale", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Stale pointer", session: "ses_real" })
+  await h.open({
+    title: "Ghost pointer",
+    task: "ghost-pointer",
+    session: "ses_real",
+    doneWhen: "`true`",
+  })
+  const store = openStore(h.home, h.stateDir)
+  // Bound brief_session points nowhere; the real brief still lists the task as open.
+  await upsertTask(store, "ghost-pointer", {
+    status: "done",
+    findings: "none",
+    briefSession: "ses_missing",
+  })
+  const out = await h.close({ task: "ghost-pointer", outcome: "Swept" })
+  assert.match(out, /Closed ghost-pointer/)
+  assert.match(out, /checked off ghost-pointer on session brief ses_real/)
+  assert.equal((out.match(/could not update session checklist/g) || []).length, 0)
+  assert.equal((out.match(/checked off ghost-pointer/g) || []).length, 1)
+  const brief = await loadSessionBrief(store, "ses_real")
+  assert.equal(brief?.tasks[0].open, false)
+  assert.equal(brief?.tasks[0].status, "done")
+  assert.match(await h.briefClose({ session: "ses_real" }), /Closed session brief ses_real/)
+})
+
+test("task_close refuses when a worktree directory remains without a worktrees record", async () => {
+  const h = await fullHost()
+  await h.size({ task: "T-1", paths: [h.invoice] })
+  await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.brief("T-1")
+  await h.worktree({ task: "T-1", repo: "app" })
+  const worktree = path.join(h.home, "repos/app.wt/T-1")
+  assert.equal(existsSync(worktree), true)
+  await rm(h.state("worktrees/T-1.json"))
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-1", { status: "done", findings: "none" })
+  await assert.rejects(
+    () => h.close({ task: "T-1", outcome: "Should refuse" }),
+    /still exists.*worktrees\/T-1\.json is missing|worktrees record is missing/i,
+  )
+  assert.equal(existsSync(worktree), true)
+  assert.equal(existsSync(h.state("tasks/T-1.md")), true)
+})
+
+test("formatClose prints checklist notes once and foldLine avoids a double full stop", () => {
+  const text = formatClose({
+    task: "once-1",
+    wikiLine: "- once-1 — Shipped",
+    wikiFile: "/tmp/wiki/closed-tasks.md",
+    deleted: [".chief/tasks/once-1.md"],
+    notes: [
+      "folded into wiki/closed-tasks.md",
+      "checked off once-1 on session brief ses_x (session brief kept until brief_close)",
+      "Reopen needs a new task id (or a fresh brief and worktree). Closed state is not resurrected.",
+    ],
+  })
+  assert.equal((text.match(/checked off once-1/g) || []).length, 1)
+  assert.match(text, /Reopen needs a new task id/)
+  assert.equal(
+    foldLine("t-1", { title: "Fix", outcome: "Shipped slice.", doneWhen: "`npm test`" }),
+    "- t-1 Fix — Shipped slice. Done when: `npm test`",
+  )
 })
