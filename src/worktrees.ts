@@ -5,6 +5,13 @@ import { branchName, repoRoots, type Config } from "./config.ts"
 import { installInWorktree, installLine, type InstallResult } from "./install.ts"
 import { covers, exists, git, inside, isTaskId, real, type Store } from "./state.ts"
 import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
+import {
+  branchNoteFromWt,
+  worktrunkCommandOf,
+  wtRemove,
+  wtSwitch,
+  type WorktreeBackend,
+} from "./worktrunk.ts"
 
 export type Worktree = {
   task: string
@@ -19,6 +26,8 @@ export type Worktree = {
   baseCommit?: string
   // True if task_worktree made it; false if it adopted one that existed.
   created: boolean
+  // Which tool created this worktree. Remove/close use the matching backend.
+  backend?: WorktreeBackend
   at: string
 }
 type Request = { task: string; repo: string; base?: string; branch?: string; path?: string }
@@ -144,6 +153,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   if (before && before.path !== target)
     throw new Error(`${input.task} already has the worktree ${before.path}. Call task_worktree_remove first to change it.`)
 
+  const backend: WorktreeBackend = cfg.worktreeBackend === "worktrunk" ? "worktrunk" : "git"
   let created = before?.created ?? false
   let base = before?.base
   let baseCommit = before?.baseCommit
@@ -156,8 +166,20 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     const start = await startPoint(clone, input.base)
     await mkdir(path.dirname(target), { recursive: true })
     const has = await git(clone, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).then(() => true, () => false)
-    if (has) await git(clone, "worktree", "add", target, branch)
-    else await git(clone, "worktree", "add", "-b", branch, target, start.ref)
+    if (backend === "worktrunk") {
+      await wtSwitch({
+        command: worktrunkCommandOf(cfg),
+        clone,
+        branch,
+        path: target,
+        create: !has,
+        base: has ? undefined : start.ref,
+      })
+    } else if (has) {
+      await git(clone, "worktree", "add", target, branch)
+    } else {
+      await git(clone, "worktree", "add", "-b", branch, target, start.ref)
+    }
     base = start.ref
     baseCommit = start.sha
     created = true
@@ -168,7 +190,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   await markHome(at, store.home)
 
   const worktree: Worktree = {
-    task: input.task, repo, clone, path: at, branch: head, created, at: new Date().toISOString(),
+    task: input.task, repo, clone, path: at, branch: head, created, backend, at: new Date().toISOString(),
     ...(base && baseCommit ? { base, baseCommit } : {}),
   }
   const same = before !== undefined && before.path === at && before.branch === head
@@ -176,8 +198,15 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   return { worktree, same, cloned, pointer }
 }
 
+function backendOf(record: Worktree, _cfg?: Pick<Config, "worktreeBackend">): WorktreeBackend {
+  if (record.backend === "git" || record.backend === "worktrunk") return record.backend
+  // Legacy records predate backend; they were created with plain git.
+  return "git"
+}
+
 // Removes a worktree task_worktree created; one it adopted is only forgotten.
-export async function unbind(store: Store, task: string) {
+// Uses the backend recorded on the worktree (matching create), falling back to git for legacy records.
+export async function unbind(cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand">, store: Store, task: string) {
   const record = await store.load<Worktree>("worktrees", task)
   if (!record) throw new Error(`No worktree recorded for ${task}.`)
   const notes: string[] = []
@@ -186,12 +215,28 @@ export async function unbind(store: Store, task: string) {
     if (await exists(record.path)) {
       if (await git(record.path, "status", "--porcelain"))
         throw new Error(`${record.path} has uncommitted changes. Have them committed or discarded, then call task_worktree_remove again.`)
-      await git(record.clone, "worktree", "remove", record.path)
+      const backend = backendOf(record, cfg)
+      if (backend === "worktrunk") {
+        const removed = await wtRemove({
+          command: worktrunkCommandOf(cfg),
+          clone: record.clone,
+          target: record.path,
+        })
+        notes.push(`removed ${record.path} (via Worktrunk)`)
+        notes.push(branchNoteFromWt(record.branch, removed.branchOutcome))
+      } else {
+        await git(record.clone, "worktree", "remove", record.path)
+        await git(record.clone, "worktree", "prune")
+        notes.push(`removed ${record.path}`)
+        const deleted = await git(record.clone, "branch", "-d", record.branch).then(() => true, () => false)
+        notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
+      }
+    } else {
+      notes.push(`worktree path ${record.path} was already gone`)
+      if (backendOf(record, cfg) === "git") await git(record.clone, "worktree", "prune").catch(() => undefined)
+      const deleted = await git(record.clone, "branch", "-d", record.branch).then(() => true, () => false)
+      notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
     }
-    await git(record.clone, "worktree", "prune")
-    notes.push(`removed ${record.path}`)
-    const deleted = await git(record.clone, "branch", "-d", record.branch).then(() => true, () => false)
-    notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
   }
   await store.remove("worktrees", task)
   return notes
@@ -237,7 +282,10 @@ export function worktreeTool(cfg: Config, store: Store) {
   return {
     name: "task_worktree",
     description:
-      "Give a task its own worktree of a sub-repo (created with git worktree add), or adopt one that exists, and record it. Every [impl/*] and [review] for the task then runs with its session inside that worktree, so the sub-repo's AGENTS.md and skills are loaded. Call it once per task, before delegating."
+      cfg.worktreeBackend === "worktrunk"
+        ? "Give a task its own worktree of a sub-repo (created with the Worktrunk `wt` CLI), or adopt one that exists, and record it."
+        : "Give a task its own worktree of a sub-repo (created with git worktree add), or adopt one that exists, and record it."
+      + " Every [impl/*] and [review] for the task then runs with its session inside that worktree, so the sub-repo's AGENTS.md and skills are loaded. Call it once per task, before delegating."
       + (cfg.areas && cfg.cloneMissing
         ? " If the clone is missing, it is cloned from the repo's recorded area pointer URL only (never from an arbitrary URL)."
         : "")
@@ -312,7 +360,7 @@ export function worktreeRemoveTool(cfg: Config, store: Store) {
     options: { codemode: false },
     execute: async (raw: unknown) => {
       const input = raw as { task: string }
-      const notes = await unbind(store, input.task)
+      const notes = await unbind(cfg, store, input.task)
       if (cfg.tasks) {
         const task = await loadTask(store, input.task)
         const open = task?.complexity?.level === "high" && task.review !== "finished"

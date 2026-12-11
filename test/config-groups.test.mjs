@@ -20,7 +20,7 @@ test("grouped options flatten into the internal Config fields", () => {
         discover: false,
         map: { docs: { agent: "docs", work: false, tier: "cheap" } },
       },
-      git: { push: "ask", statusBase: "develop" },
+      git: { push: "ask", statusBase: "develop", worktrees: "worktrunk", worktrunk: "/usr/local/bin/wt" },
       pr: { push: "allow", draft: false, closes: true },
       budget: { taskUsd: 1.5 },
       paths: { repos: ["repos", "../other"], wiki: "docs/wiki", areas: "domains" },
@@ -48,6 +48,8 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.deepEqual(parseDelegate(cfg.delegate).get("docs"), { agent: "docs", work: false, tier: "cheap" })
   assert.equal(cfg.push, "ask")
   assert.equal(cfg.statusBase, "develop")
+  assert.equal(cfg.worktreeBackend, "worktrunk")
+  assert.equal(cfg.worktrunkCommand, "/usr/local/bin/wt")
   assert.equal(cfg.prPush, "allow")
   assert.equal(cfg.prDraft, false)
   assert.equal(cfg.prCloses, true)

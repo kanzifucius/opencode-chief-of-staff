@@ -84,7 +84,13 @@ export async function foldIntoWiki(
 }
 
 // Refuses a dirty worktree or an unmerged branch before any delete. Adopted trees are only forgotten.
-async function removeWorktreeIfSafe(store: Store, taskFile: TaskFile, id: string) {
+// Removal goes through the same backend that created the worktree (git or Worktrunk); #47 orphan gate unchanged.
+async function removeWorktreeIfSafe(
+  cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand">,
+  store: Store,
+  taskFile: TaskFile,
+  id: string,
+) {
   const record = await store.load<Worktree>("worktrees", id)
   if (!record) {
     // A lost worktrees/<id>.json must not leave a live tree behind after task files are deleted.
@@ -109,9 +115,10 @@ async function removeWorktreeIfSafe(store: Store, taskFile: TaskFile, id: string
       () => false,
     )
     if (hasBranch) {
+      // `git branch` marks the current branch with * and other worktree checkouts with +.
       const merged = (await git(record.clone, "branch", "--merged").catch(() => ""))
         .split("\n")
-        .map((line) => line.replace(/^\*?\s+/, "").trim())
+        .map((line) => line.replace(/^[*+]?\s+/, "").trim())
         .includes(record.branch)
       if (!merged)
         throw new Error(
@@ -119,7 +126,7 @@ async function removeWorktreeIfSafe(store: Store, taskFile: TaskFile, id: string
         )
     }
   }
-  return unbind(store, id)
+  return unbind(cfg, store, id)
 }
 
 function gateClose(task: TaskFile | undefined, id: string, force: boolean) {
@@ -209,7 +216,7 @@ async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: st
 
 // Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine">,
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand">,
   store: Store,
   input: CloseInput,
 ): Promise<CloseResult> {
@@ -217,7 +224,7 @@ export async function closeTask(
   const task = await loadTask(store, input.task)
   gateClose(task, input.task, Boolean(input.force))
 
-  const notes = await removeWorktreeIfSafe(store, task!, input.task)
+  const notes = await removeWorktreeIfSafe(cfg, store, task!, input.task)
 
   let wikiFile: string | undefined
   let wikiLine: string | undefined
