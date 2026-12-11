@@ -364,12 +364,53 @@ export type CloseChoice = { task: string; outcome?: string; force: boolean } | "
 
 export function closeOf(answer: { task?: unknown; outcome?: unknown; force?: unknown }): Exclude<CloseChoice, "cancel"> {
   const task = String(answer.task ?? "").trim()
-  if (!task) throw new Error("A task id is required to close.")
   const outcome = String(answer.outcome ?? "").trim() || undefined
   const forceRaw = String(answer.force ?? "no").trim().toLowerCase()
-  const force = forceRaw === "yes" || forceRaw === "true" || forceRaw === "force"
+  const force = forceRaw === "yes" || forceRaw === "true" || forceRaw === "force" || forceRaw === "--force"
+  // Empty task is allowed here so the command can report clearly; closeTask still requires an id.
   return { task, outcome, force }
 }
+
+/**
+ * Parse `/chief-close <task> [outcome…] [force]` from the slash-command prompt text.
+ * Returns undefined when there is no task id, so the form can ask.
+ */
+export function parseCloseArgs(text: unknown): Exclude<CloseChoice, "cancel"> | undefined {
+  const raw = String(text ?? "").trim()
+  if (!raw) return undefined
+  const tokens = raw.split(/\s+/).filter(Boolean)
+  let force = false
+  const outcomeParts: string[] = []
+  let task = ""
+  for (const token of tokens) {
+    const lower = token.toLowerCase()
+    if (
+      lower === "force" ||
+      lower === "--force" ||
+      lower === "force=yes" ||
+      lower === "force=true" ||
+      lower === "--force=true"
+    ) {
+      force = true
+      continue
+    }
+    if (lower.startsWith("outcome=")) {
+      const value = token.slice("outcome=".length).trim()
+      if (value) outcomeParts.push(value)
+      continue
+    }
+    if (!task && isTaskId(token)) {
+      task = token
+      continue
+    }
+    outcomeParts.push(token)
+  }
+  if (!task) return undefined
+  return { task, outcome: outcomeParts.join(" ").trim() || undefined, force }
+}
+
+export const CLOSE_NO_TASK_MESSAGE =
+  "No task id was given, so nothing was closed. Pass one as `/chief-close <task-id>` (or `/chief close <task-id>`), optionally with an outcome and `force`, or confirm the form with a task id."
 
 export type CommandDelivery = "steer" | "queue"
 
@@ -387,30 +428,59 @@ export function closeCommand(
   return {
     name: "chief-close",
     description:
-      `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, report, task record and worktree state. Asks for the task id. Refuses dirty or unmerged worktrees and open review or findings. No archive; a reopen needs a new task id.`,
+      `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, report, task record and worktree state. `
+      + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a form asks for it. "
+      + "Refuses dirty or unmerged worktrees and open review or findings. No archive; a reopen needs a new task id.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.
-    execute: async (input: { sessionID: string; delivery?: CommandDelivery }) => {
+    execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
-      if (!store || !cfg) {
-        await say(sessionID, "No home repo was found, so nothing was closed.", delivery)
-        return
-      }
-      let choice: CloseChoice
       try {
-        choice = await ask(sessionID)
+        if (!store || !cfg) {
+          await say(sessionID, "No home repo was found, so nothing was closed.", delivery)
+          return
+        }
+        const fromPrompt = parseCloseArgs(input.prompt?.text)
+        let choice: CloseChoice
+        if (fromPrompt) {
+          choice = fromPrompt
+        } else {
+          // Immediate reply so a missed form does not look like a silent no-op.
+          await say(
+            sessionID,
+            "Asking which task to close… Fill the form, or cancel and run `/chief-close <task-id>` (or `/chief close <task-id>`).",
+            delivery,
+          )
+          try {
+            choice = await ask(sessionID)
+          } catch (error) {
+            await say(
+              sessionID,
+              `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}). Pass a task id as /chief-close <task-id>.`,
+              delivery,
+            )
+            return
+          }
+        }
+        if (choice === "cancel") {
+          await say(sessionID, "Left the task open. Confirm the form with a task id to close, or pass `/chief-close <task-id>`.", delivery)
+          return
+        }
+        if (!choice.task.trim()) {
+          await say(sessionID, CLOSE_NO_TASK_MESSAGE, delivery)
+          return
+        }
+        try {
+          const result = await closeTask(cfg, store, choice)
+          await say(sessionID, formatClose(result), delivery)
+        } catch (error) {
+          await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
+        }
       } catch (error) {
-        await say(sessionID, `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}).`, delivery)
-        return
-      }
-      if (choice === "cancel") {
-        await say(sessionID, "Left the task open. Confirm the form with a task id to close.", delivery)
-        return
-      }
-      try {
-        const result = await closeTask(cfg, store, choice)
-        await say(sessionID, formatClose(result), delivery)
-      } catch (error) {
-        await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
+        await say(
+          sessionID,
+          `chief-close failed: ${error instanceof Error ? error.message : String(error)}`,
+          delivery,
+        )
       }
     },
   }

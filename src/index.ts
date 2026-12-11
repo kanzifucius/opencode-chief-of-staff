@@ -179,10 +179,11 @@ export default Plugin.define({
     // Close folds the outcome into the wiki and deletes per-task state under the home store.
     if (cfg.init)
       await ctx.command.transform((editor) => {
-        editor.add(initCommand(here, store, async (sessionID, text, delivery) => {
-          // delivery must match the slash/command invocation or the synthetic reply stays invisible.
+        // delivery must match the slash/command invocation or the synthetic reply stays invisible.
+        const say = async (sessionID: string, text: string, delivery?: "steer" | "queue") => {
           await ctx.session.synthetic({ sessionID, text, delivery })
-        }, async () => {
+        }
+        const init = initCommand(here, store, say, async () => {
           await ctx.agent.transform((agent) => {
             agent.default("chief")
           })
@@ -211,10 +212,8 @@ export default Plugin.define({
               throw new Error("Install form timed out after 60s with no answer")
             await setTimeout(200)
           }
-        }, cfg))
-        editor.add(closeCommand(store, cfg, async (sessionID, text, delivery) => {
-          await ctx.session.synthetic({ sessionID, text, delivery })
-        }, async (sessionID): Promise<CloseChoice> => {
+        }, cfg)
+        const close = closeCommand(store, cfg, say, async (sessionID): Promise<CloseChoice> => {
           const created = await ctx.session.form.create({
             sessionID,
             title: CLOSE_FORM.title,
@@ -233,7 +232,34 @@ export default Plugin.define({
               throw new Error("Close form timed out after 60s with no answer")
             await setTimeout(200)
           }
-        }))
+        })
+        editor.add(init)
+        editor.add(close)
+        // `/chief close` / `/chief init` (space) are different slash names from the hyphenated commands.
+        editor.add({
+          name: "chief",
+          description:
+            "Chief of staff shortcuts: `/chief close <task-id>` (same as `/chief-close`) and `/chief init` (same as `/chief-init`).",
+          execute: async (input) => {
+            const delivery = input.delivery
+            const tokens = String(input.prompt?.text ?? "").trim().split(/\s+/).filter(Boolean)
+            const sub = (tokens[0] ?? "").toLowerCase()
+            const rest = tokens.slice(1).join(" ")
+            if (sub === "close") {
+              await close.execute({ sessionID: input.sessionID, delivery, prompt: { text: rest } })
+              return
+            }
+            if (sub === "init") {
+              await init.execute({ sessionID: input.sessionID, delivery, prompt: { text: rest } })
+              return
+            }
+            await say(
+              input.sessionID,
+              "Unknown /chief subcommand. Use /chief close <task-id>, /chief-close <task-id>, /chief init, or /chief-init.",
+              delivery,
+            )
+          },
+        })
       })
 
     if (cfg.agents) {

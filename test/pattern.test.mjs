@@ -106,7 +106,7 @@ test("each part can be switched off", async () => {
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
   assert.deepEqual(Object.keys((await fullHost()).tools), ["task_open", "brief_ensure", "brief_resume", "brief_close", "brief_migrate", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
-  assert.deepEqual(Object.keys((await fullHost()).commands), ["chief-init", "chief-close"])
+  assert.deepEqual(Object.keys((await fullHost()).commands).sort(), ["chief", "chief-close", "chief-init"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_open", "brief_ensure", "brief_resume", "brief_close", "brief_migrate", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), [])
   assert.deepEqual(Object.keys((await fullHost({ briefs: false, status: false, init: false, areas: false })).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close"])
@@ -1077,10 +1077,23 @@ test("/chief-close asks for the task and runs the same close", async () => {
   await h.removeWorktree({ task: "T-1" })
   h.world.formAnswer = { task: "T-1", outcome: "Merged", force: "no" }
   const msg = await h.runCommand("chief-close")
+  // Immediate "Asking…" reply, then the close result (delivery forwarded on both).
   assert.match(msg.text, /Closed T-1/)
   assert.match(msg.text, /Wiki: - T-1 — Merged\. Done when: npm test/)
   assert.equal(await exists(h.state("tasks/T-1.md")), false)
   assert.equal(h.world.lastForm.title, "Close a chief of staff task")
+  assert.ok(h.messages.some((entry) => /Asking which task to close/.test(entry.text)))
+})
+
+test("/chief-close <task> closes without a form when the prompt carries the id", async () => {
+  const h = await fullHost()
+  await ready(h)
+  await h.putState("reports/T-1.md", "status: done\nAll checks green.\n")
+  await markDone(h)
+  await h.removeWorktree({ task: "T-1" })
+  const msg = await h.runCommand("chief-close", "chief", "T-1 Merged")
+  assert.match(msg.text, /Closed T-1/)
+  assert.equal(h.world.lastForm, undefined)
 })
 
 test("task_close with closeWikiLine false skips the wiki and still deletes artefacts", async () => {
