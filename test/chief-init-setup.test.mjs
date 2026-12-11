@@ -81,7 +81,7 @@ async function boot(options, { omitPermissions = false } = {}) {
 
 test("nullish paths.* still registers /chief-init and runs init", async () => {
   const { home, commands } = await boot({ paths: { areas: null, wiki: null } })
-  assert.deepEqual(Object.keys(commands).sort(), ["chief-close", "chief-init"])
+  assert.deepEqual(Object.keys(commands).sort(), ["chief", "chief-close", "chief-init"])
   await commands["chief-init"].execute({ sessionID: "chief", prompt: { text: "" }, delivery: "steer" })
   await access(path.join(home, ".chief"))
   await access(path.join(home, ".opencode", "agents", "chief.md"))
@@ -89,7 +89,7 @@ test("nullish paths.* still registers /chief-init and runs init", async () => {
 
 test("missing agent.permissions still registers /chief-init", async () => {
   const { commands, agents } = await boot({}, { omitPermissions: true })
-  assert.deepEqual(Object.keys(commands).sort(), ["chief-close", "chief-init"])
+  assert.deepEqual(Object.keys(commands).sort(), ["chief", "chief-close", "chief-init"])
   assert.ok(Array.isArray(agents.chief?.permissions))
   assert.ok(agents.chief.permissions.length > 0)
 })
