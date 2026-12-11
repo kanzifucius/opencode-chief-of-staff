@@ -62,7 +62,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   }
   steps.push(
-    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` From a chief session with a session brief, it appends a checklist entry and sets \`brief_session\` on \`${state}/tasks/<id>.md\`.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
+    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` Always pass \`doneWhen\` (a runnable check, for example \`npm test\`) and \`ac\` on \`task_open\` so the checklist entry is complete — do not open a task and fill those later. From a chief session with a session brief, it appends a checklist entry and sets \`brief_session\` on \`${state}/tasks/<id>.md\`.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
   )
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Area files use YAML front matter (\`repos:\` list) plus free prose. Do not read every repo's docs.`)
@@ -73,6 +73,9 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
     steps.push("Gather, only if the size result requires it. Send scout the label it names. It replies with the paths it read, what it found, and what it ruled out. It does not write a file, and it does not choose the repo, the size, or the next step.")
   }
+  steps.push(
+    "Scout evidence. Treat a scout path as real only when the reply shows a grep-verified hit (or an equivalent search) for that path — not a guessed or map-only path. If a path is not grep-verified, send scout `[lookup]` again before sizing, rating, or implementing from it.",
+  )
   if (cfg.complexity)
     steps.push(`Rate. Call \`task_complexity\` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from ${cfg.sizing ? "the size on the task record and " : ""}what you have read. If you cannot answer, send scout \`[lookup]\` first.`)
   steps.push(
@@ -88,7 +91,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   if (cfg.briefs) {
     steps.push(
-      `Brief. Fill Goal / Scope on the session brief and Done when / AC on each checklist entry after \`task_open\`. Do not write new \`${state}/briefs/<id>.md\` files. Dual-read still accepts a legacy brief for unbound tasks until they are migrated or closed. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
+      `Brief. Fill Goal / Scope on the session brief. Per-task Done when / AC must already be on the checklist from \`task_open\` (\`doneWhen\` and \`ac\`); amend them only if the checks change. Do not write new \`${state}/briefs/<id>.md\` files. Dual-read still accepts a legacy brief for unbound tasks until they are migrated or closed. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
     )
   }
   steps.push(
@@ -221,7 +224,7 @@ function scoutPrompt(cfg: Config) {
     : `Read a sub-repo's AGENTS.md as a file before you search in it.`
   return `You find and read, and you reply to the chief. You never change product code. You do not write a findings file. You do not choose the repo, the size, or the next step. You may call \`repo_map\` only for a compact wiki map under \`${wiki}/maps/\`.
 
-Reply with the paths you read, what you found, and what you ruled out.
+Reply with the paths you read, what you found, and what you ruled out. Every path you name must be grep-verified (or an equivalent search hit) in this reply — never invent a path from memory or from a map alone. Say which grep/search confirmed it.
 
 - \`[lookup]\`: that reply, in at most 10 lines.
 - \`[size]\`: search (glob, grep) for the candidate files: every file the task might change or must be checked against, and the docs that define what it must do. Do not rule candidates out and do not read whole files. Do not call \`task_size\`. The chief records the size.
