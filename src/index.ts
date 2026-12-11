@@ -1,13 +1,13 @@
 import { Plugin } from "@opencode/plugin"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { setTimeout } from "node:timers/promises"
 import { agentSpecs } from "./agents.ts"
 import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
-import { CLOSE_FORM, closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
+import { closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf } from "./config.ts"
 import { applyContextHandoff } from "./context.ts"
 import { decideContinuation, exhaustReport } from "./continuation.ts"
 import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
+import { awaitFormAnswer, type FormDef } from "./forms.ts"
 import {
   certifyModel,
   formatModelRef,
@@ -23,7 +23,10 @@ import {
   briefEnsureTool,
   briefMigrateTool,
   briefResumeTool,
+  closeBriefCommand,
+  closeBriefOf,
   resolveTaskBrief,
+  type CloseBriefChoice,
 } from "./sessions.ts"
 import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
@@ -173,78 +176,86 @@ export default Plugin.define({
       ),
     }
 
-    // /chief-init and /chief-close register before agent transforms so a throw while updating
-    // agents (nullish paths, missing permissions, …) cannot leave the slash commands unregistered.
+    // /chief-init, /chief-close and /chief-close-brief register before agent transforms so a throw
+    // while updating agents cannot leave the slash commands unregistered.
     // Init writes AGENTS.md and default_agent here, and builds the home skeleton when that home is known.
     // Close folds the outcome into the wiki and deletes per-task state under the home store.
+    // formTimeoutMs (raw options, tests) shortens the form poll; production default is 60s.
+    const rawFormTimeout = (ctx.options as { formTimeoutMs?: unknown } | undefined)?.formTimeoutMs
+    const formTimeoutMs =
+      typeof rawFormTimeout === "number" && Number.isFinite(rawFormTimeout) && rawFormTimeout > 0
+        ? rawFormTimeout
+        : 60_000
     if (cfg.init)
       await ctx.command.transform((editor) => {
         // delivery must match the slash/command invocation or the synthetic reply stays invisible.
         const say = async (sessionID: string, text: string, delivery?: "steer" | "queue") => {
           await ctx.session.synthetic({ sessionID, text, delivery })
         }
+        const askForm = async (sessionID: string, form: FormDef) => {
+          const created = await ctx.session.form.create({
+            sessionID,
+            title: form.title,
+            fields: form.fields,
+          })
+          return awaitFormAnswer(
+            async () => {
+              const detail = await ctx.session.form.get({ sessionID, formID: created.id })
+              return {
+                state: {
+                  status: detail.state.status,
+                  answer:
+                    detail.state.status === "answered"
+                      ? (detail.state.answer as Record<string, unknown>)
+                      : undefined,
+                },
+              }
+            },
+            {
+              timeoutMs: formTimeoutMs,
+              timedOutMessage: `Form timed out after ${Math.round(formTimeoutMs / 1000)}s with no answer`,
+            },
+          )
+        }
         const init = initCommand(here, store, say, async () => {
           await ctx.agent.transform((agent) => {
             agent.default("chief")
           })
         }, async (sessionID): Promise<ScopeChoice> => {
-          const created = await ctx.session.form.create({
-            sessionID,
+          const result = await askForm(sessionID, {
             title: SCOPE_FORM.title,
             fields: [SCOPE_FORM.field],
           })
-          const deadline = Date.now() + 60_000
-          for (;;) {
-            const detail = await ctx.session.form.get({ sessionID, formID: created.id })
-            switch (detail.state.status) {
-              case "answered":
-                return scopeOf(detail.state.answer.scope)
-              case "cancelled":
-                return "cancel"
-              case "pending":
-                break
-              default: {
-                const never: never = detail.state.status
-                throw new Error(never)
-              }
-            }
-            if (Date.now() >= deadline)
-              throw new Error("Install form timed out after 60s with no answer")
-            await setTimeout(200)
-          }
+          if (result.kind === "cancelled") return "cancel"
+          return scopeOf(result.answer.scope)
         }, cfg)
-        const close = closeCommand(store, cfg, say, async (sessionID): Promise<CloseChoice> => {
-          const created = await ctx.session.form.create({
-            sessionID,
-            title: CLOSE_FORM.title,
-            // The SDK types forms as a non-empty field tuple; the close form is three string fields.
-            fields: CLOSE_FORM.fields as [typeof CLOSE_FORM.fields[0], ...typeof CLOSE_FORM.fields],
-          })
-          const deadline = Date.now() + 60_000
-          for (;;) {
-            const detail = await ctx.session.form.get({ sessionID, formID: created.id })
-            const status = detail.state.status
-            if (status === "answered")
-              return closeOf(detail.state.answer as { task?: unknown; outcome?: unknown; force?: unknown })
-            if (status === "cancelled") return "cancel"
-            if (status !== "pending") throw new Error(`Unexpected form status: ${String(status)}`)
-            if (Date.now() >= deadline)
-              throw new Error("Close form timed out after 60s with no answer")
-            await setTimeout(200)
-          }
+        const close = closeCommand(store, cfg, say, async (sessionID, form): Promise<CloseChoice> => {
+          const result = await askForm(sessionID, form)
+          if (result.kind === "cancelled") return "cancel"
+          return closeOf(result.answer as { task?: unknown; outcome?: unknown; force?: unknown })
+        })
+        const closeBrief = closeBriefCommand(store, say, async (sessionID, form): Promise<CloseBriefChoice> => {
+          const result = await askForm(sessionID, form)
+          if (result.kind === "cancelled") return "cancel"
+          return closeBriefOf(result.answer as { brief?: unknown; force?: unknown })
         })
         editor.add(init)
         editor.add(close)
-        // `/chief close` / `/chief init` (space) are different slash names from the hyphenated commands.
+        editor.add(closeBrief)
+        // Spaced forms (`/chief close`, `/chief close-brief`, `/chief init`) share this dispatcher.
         editor.add({
           name: "chief",
           description:
-            "Chief of staff shortcuts: `/chief close <task-id>` (same as `/chief-close`) and `/chief init` (same as `/chief-init`).",
+            "Chief of staff shortcuts: `/chief close <task-id>` (same as `/chief-close`), `/chief close-brief <slug>` (same as `/chief-close-brief`), and `/chief init` (same as `/chief-init`).",
           execute: async (input) => {
             const delivery = input.delivery
             const tokens = String(input.prompt?.text ?? "").trim().split(/\s+/).filter(Boolean)
             const sub = (tokens[0] ?? "").toLowerCase()
             const rest = tokens.slice(1).join(" ")
+            if (sub === "close-brief") {
+              await closeBrief.execute({ sessionID: input.sessionID, delivery, prompt: { text: rest } })
+              return
+            }
             if (sub === "close") {
               await close.execute({ sessionID: input.sessionID, delivery, prompt: { text: rest } })
               return
@@ -255,7 +266,7 @@ export default Plugin.define({
             }
             await say(
               input.sessionID,
-              "Unknown /chief subcommand. Use /chief close <task-id>, /chief-close <task-id>, /chief init, or /chief-init.",
+              "Unknown /chief subcommand. Use /chief close <task-id>, /chief-close <task-id>, /chief close-brief <slug>, /chief-close-brief <slug>, /chief init, or /chief-init.",
               delivery,
             )
           },

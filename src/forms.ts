@@ -1,0 +1,59 @@
+import { setTimeout } from "node:timers/promises"
+
+export type FormPollStatus = "answered" | "cancelled" | "pending"
+
+export type FormPollDetail = {
+  state: {
+    status: FormPollStatus
+    answer?: Record<string, unknown>
+  }
+}
+
+export type FormOption = {
+  value: string
+  label: string
+  description?: string
+}
+
+export type FormStringField = {
+  key: string
+  type: "string"
+  title: string
+  description?: string
+  default?: string
+  options?: FormOption[]
+}
+
+export type FormDef = {
+  title: string
+  fields: [FormStringField, ...FormStringField[]]
+}
+
+/**
+ * Poll a session form until answered, cancelled, or timed out.
+ * Default timeout is 60s (same as /chief-init). Tests may pass a shorter timeoutMs.
+ */
+export async function awaitFormAnswer(
+  get: () => Promise<FormPollDetail>,
+  opts: { timeoutMs?: number; timedOutMessage: string },
+): Promise<{ kind: "answered"; answer: Record<string, unknown> } | { kind: "cancelled" }> {
+  const timeoutMs = opts.timeoutMs && opts.timeoutMs > 0 ? opts.timeoutMs : 60_000
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const detail = await get()
+    switch (detail.state.status) {
+      case "answered":
+        return { kind: "answered", answer: detail.state.answer ?? {} }
+      case "cancelled":
+        return { kind: "cancelled" }
+      case "pending":
+        break
+      default: {
+        const never: never = detail.state.status
+        throw new Error(never)
+      }
+    }
+    if (Date.now() >= deadline) throw new Error(opts.timedOutMessage)
+    await setTimeout(200)
+  }
+}

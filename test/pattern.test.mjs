@@ -106,7 +106,7 @@ test("each part can be switched off", async () => {
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
   assert.deepEqual(Object.keys((await fullHost()).tools), ["task_open", "brief_ensure", "brief_resume", "brief_close", "brief_migrate", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
-  assert.deepEqual(Object.keys((await fullHost()).commands).sort(), ["chief", "chief-close", "chief-init"])
+  assert.deepEqual(Object.keys((await fullHost()).commands).sort(), ["chief", "chief-close", "chief-close-brief", "chief-init"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_open", "brief_ensure", "brief_resume", "brief_close", "brief_migrate", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), [])
   assert.deepEqual(Object.keys((await fullHost({ briefs: false, status: false, init: false, areas: false })).tools), ["task_open", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close"])
@@ -1082,6 +1082,8 @@ test("/chief-close asks for the task and runs the same close", async () => {
   assert.match(msg.text, /Wiki: - T-1 — Merged\. Done when: npm test/)
   assert.equal(await exists(h.state("tasks/T-1.md")), false)
   assert.equal(h.world.lastForm.title, "Close a chief of staff task")
+  const taskField = h.world.lastForm.fields.find((field) => field.key === "task")
+  assert.ok(taskField.options?.some((option) => option.value === "T-1"))
   assert.ok(h.messages.some((entry) => /Asking which task to close/.test(entry.text)))
 })
 

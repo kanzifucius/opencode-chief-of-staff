@@ -121,11 +121,11 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   }
   steps.push(
-    `Close. Once the branch is merged or dropped and the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the legacy brief (if any), report, task record and worktree state, and checks off the session checklist entry when bound. The session brief stays until \`brief_close\`. No archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
+    `Close. Once the branch is merged or dropped and the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the legacy brief (if any), report, task record and worktree state, and checks off the session checklist entry when bound. The session brief stays until \`brief_close\` / \`/chief-close-brief\`. No task archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
   )
   if (cfg.briefs)
     steps.push(
-      "Session close. When the chat is finished and checklist tasks are closed, call `brief_close` to remove the session brief. It does not auto-fold when the last task closes.",
+      "Session close. When the chat is finished and checklist tasks are closed, call `brief_close` or `/chief-close-brief` to archive the session brief (status closed; file kept on disk). `brief_resume` no longer offers it as open. It refuses while checklist tasks are still open unless force. It does not auto-fold when the last task closes.",
     )
   if (cfg.status) steps.push(`Refresh status with \`task_status\` when you need a board view; it updates \`${state}/tasks/\` from git. Closed tasks are gone from the board.`)
 
