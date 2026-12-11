@@ -107,10 +107,14 @@ test("each part can be switched off", async () => {
   assert.match((await fullHost()).agents.chief.system, /task_close/)
   assert.match((await fullHost()).agents.chief.system, /task_open/)
   assert.match((await fullHost()).agents.chief.system, /brief_ensure/)
+  assert.match((await fullHost()).agents.chief.system, /Always pass `doneWhen`.*and `ac` on `task_open`/)
+  assert.match((await fullHost()).agents.chief.system, /grep-verified/)
   assert.match((await fullHost()).agents.chief.system, /\[map\]/)
   assert.match((await fullHost()).agents.scout.system, /area file|repo_index/)
   assert.match((await fullHost()).agents.scout.system, /\[map\]/)
+  assert.match((await fullHost()).agents.scout.system, /grep-verified/)
   assert.doesNotMatch((await fullHost({ areas: false })).agents.chief.system, /repo_index|area file/)
+  assert.doesNotMatch((await fullHost({ briefs: false })).agents.chief.system, /Always pass `doneWhen`/)
 })
 
 test("task_worktree creates a worktree of the sub-repo with git", async () => {
