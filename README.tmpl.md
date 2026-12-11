@@ -103,7 +103,7 @@ home/                      the home repo; start OpenCode here, with the chief ag
 
 1. Run `/chief-init` once in the home repo, and again in a sub-repo if you open that repo on its own. It adds `.chief/` (including `.chief/briefs/_template.md` and `.chief/sessions/_template.md`) for new installs, the wiki at `wikiPath` (default `wiki/`), and gitignore entries for the state folder and `repos/`. Existing installs that already have a `state/` folder keep using it when `stateDir` is unset; there is no migration or rename. It then asks where to put `default_agent`, `AGENTS.md` and the agent files. Confirm, or leave the answer as local, and this repo gets `opencode.jsonc`, `AGENTS.md`, and `.opencode/agents/chief.md`, `scout.md`, `worker.md` and `reviewer.md`. Choose the OpenCode user config and the same files are written under `~/.config/opencode/` (or `$XDG_CONFIG_HOME/opencode`), with the agent files in `agents/` rather than `.opencode/agents/`. It adds an `areas/` sample only when that folder has no area files yet. Set `wikiPath` (for example `docs/wiki`) when the wiki already lives somewhere else. Run it again on a directory that is already set up and it creates only what is missing. Existing agent files, an existing `default_agent`, and the Chief of staff section in `AGENTS.md` are left as they are.
 2. Fill in each area file under `areas/` with YAML front matter listing repos (`name`, `path`, `clone`, optional `branch`, `notes`, and `settings` such as `branchTemplate`), and free prose below for people. An old loose pointer-line file is left for the chief to rewrite (see [Areas](#areas-progressive-disclosure)); the plugin does not convert it.
-3. Define the four model tiers. The defaults expect these aliases under the `github-copilot` provider; point each at a model you have. To use another provider, set the `tiers` option instead. At startup the plugin checks these names against the models OpenCode can see, and warns when a name is a typo or is not in that list.
+3. Define the four model tiers (`cheap`, `wide`, `mid`, `strong` — `wide` is a real tier, used by `[gather]`). The defaults expect these **picker aliases** under the `github-copilot` provider; point each at a model you have. The live model list is matched on `provider/id` (the alias key below), not only on the underlying `modelID`. You may also put a real `provider/modelID` in `models.tiers`; the router still sends the picker id OpenCode lists. Optional `#variant` selects a variant the listed model actually exposes (for example `github-copilot/tier-mid#medium`).
 
 ```jsonc
 {
@@ -116,9 +116,25 @@ home/                      the home repo; start OpenCode here, with the chief ag
         "tier-strong": { "modelID": "<strongest model>",     "name": "Tier: strong" }
       }
     }
-  }
+  },
+  "plugins": [{
+    "package": "{{name}}",
+    "options": {
+      "models": {
+        "tiers": {
+          "cheap":  ["github-copilot/tier-cheap"],
+          "wide":   ["github-copilot/tier-wide"],
+          "mid":    ["github-copilot/tier-mid#medium"],
+          "strong": ["github-copilot/tier-strong"]
+        }
+        // "strictTiers": "refuse"  // abort setup when a tier has no live models
+      }
+    }
+  }]
 }
 ```
+
+At startup the plugin soft-checks those names against `model.list()` and **warns** (it does not abort) when a name is missing, mistyped, or has an unknown variant. Each warning says what was looked up and samples the live list. Route time walks the tier list and uses the first live entry; it **fails closed** only when every entry for that tier is missing. Defaults keep fallback models so a missing first choice still routes. Set `models.strictTiers` to `"refuse"` if you want setup itself to abort when a configured tier has no live models (skipped when the live list is empty, in case providers are still loading).
 
 4. Clone each sub-repo under `repos/` (or let `task_worktree` clone from a pointer when `cloneMissing` is on).
 5. Start OpenCode in the home repo and pick the `chief` agent.
@@ -189,7 +205,7 @@ The first word after the label is the task id, except `[map]`, where it is the r
 | `[impl/normal]` | mid | worker |
 | `[impl/high]` | strong | worker |
 | `[review]` | strong | reviewer |
-| `[escalate]` | strong | follow-up to an existing session |
+| `[escalate]` | strong | follow-up to an existing session (remap with `agents.map.escalate` + `tier` if you want another tier) |
 
 ### Tools
 
@@ -279,10 +295,11 @@ Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
+| `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong` — all valid names). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. Match is against the live picker id or underlying `modelID`. The first live entry wins. `provider/model#variant` selects a variant. Startup warns on misses; route time fails only when the whole list for that tier is missing. |
 | `models.maxStrongPerSession` | `0` | Strong-tier delegations allowed per chief session. `0` means unlimited. |
 | `models.liveCapture` | `false` | When `true`, record the model from `experimental.model.resolve` / `model.request` on bound children (preferred over session selection when certifying). |
 | `models.strictActual` | `"off"` | After each child idle, compare requested vs actual model (with alias normalisation via `Model.Info.modelID`). `"off"` records only; `"flag"` marks `needs-decision` on mismatch; `"refuse"` also blocks further routed work on that task until the mismatch is cleared. |
+| `models.strictTiers` | `"off"` | Startup when a configured tier has **no** live models: `"off"` warns only; `"refuse"` aborts plugin setup. Does not refuse when the live model list is empty (providers may still be loading). Single-entry tiers already fail at route time if that entry is missing. |
 
 On child idle the plugin writes `model_actual`, `model_resolved` and `model_match` (`match` / `mismatch` / `unknown`) onto the task record beside the requested `model`. The board, sidebar and `task_status` show the certified model (resolved or actual) and a `model!` / `!` marker on mismatch.
 
@@ -290,7 +307,7 @@ On child idle the plugin writes `model_actual`, `model_resolved` and `model_matc
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `agents.map` | `{}` | Map of class label → user agent id (or `{ agent, work?, tier?, model? }`). Example: `"pr": { "agent": "pr", "work": true, "model": "openai/gpt-5.3-codex" }`. Remaps which agent runs. Model precedence: explicit `model` (fail-closed if not in the live list) → `tier` → the OpenCode agent model. (Was flat `delegate`.) |
+| `agents.map` | `{}` | Map of class label → user agent id (or `{ agent, work?, tier?, model? }`). Example: `"pr": { "agent": "pr", "work": true, "model": "openai/gpt-5.3-codex" }`. Remaps which agent runs. Model precedence: explicit `model` (fail-closed if not in the live list) → `tier` → the OpenCode agent model. Built-in labels such as `escalate` can set `tier` here (for example `"escalate": { "agent": "worker", "tier": "mid" }`) so follow-ups need not stay on strong. Startup soft-warns when a mapped id is absent from `agent.list()` (case-insensitive; does not refuse the route). (Was flat `delegate`.) |
 | `agents.allow` | `[]` | Explicit allowlist for `[agent/<name>]` pass-through. Permissions stay per-id. (Was `allowAgents`.) |
 | `agents.discover` | `true` | When true, `ctx.agent.list()` adds eligible user agents (`mode` `subagent` or `all`, not hidden, not the built-ins) to that allowlist and to the chief prompt table. (Was `discoverAgents`.) |
 | `agents.prCreator` | `true` | When true, register the `pr-creator` agent and default `agents.map.pr` to `{ agent: "pr-creator", work: true, tier: "mid" }` unless you already mapped `pr`. |
@@ -365,7 +382,7 @@ Flat aliases remain accepted. At startup the plugin warns once per deprecated ke
 | `sizing` / `complexity` / `briefs` / … (part switches) | `features.<same>` |
 | `delegate` | `agents.map` |
 | `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
-| `tiers` / `maxStrongPerSession` / `liveCapture` / `strictActual` | `models.tiers` / `models.maxStrongPerSession` / `models.liveCapture` / `models.strictActual` |
+| `tiers` / `maxStrongPerSession` / `liveCapture` / `strictActual` / `strictTiers` | `models.tiers` / `models.maxStrongPerSession` / `models.liveCapture` / `models.strictActual` / `models.strictTiers` |
 | `push` / `statusBase` | `git.push` / `git.statusBase` |
 | `prPush` / `prDraft` / `prCloses` | `pr.push` / `pr.draft` / `pr.closes` |
 | `taskBudgetUsd` | `budget.taskUsd` |

@@ -25,7 +25,37 @@ export const ROUTES: Record<string, string> = {
 }
 
 type Input = { agent: string; description?: string; prompt?: string; model?: string; sessionID?: string }
-type Listed = { providerID: string; id: string; variants: readonly { id: string }[] }
+type Listed = { providerID: string; id: string; modelID?: string; variants: readonly { id: string }[] }
+
+const AVAILABLE_SAMPLE = 12
+
+/** Format a short "available: a, b, …" clause for warnings (capped). */
+export function availableSample(ids: readonly string[], limit = AVAILABLE_SAMPLE) {
+  if (!ids.length) return "none listed"
+  const shown = ids.slice(0, limit)
+  const more = ids.length > limit ? `, … (+${ids.length - limit} more)` : ""
+  return `${shown.join(", ")}${more}`
+}
+
+/**
+ * Resolve a `provider/id` (no variant) against the live list: picker id first, then underlying
+ * `Model.Info.modelID` so a tier entry can name either the alias or the real model id.
+ * When matched via modelID, returns the picker id OpenCode expects.
+ */
+export function findListedModel(listed: readonly Listed[], providerSlashId: string) {
+  const byPicker = listed.find((model) => `${model.providerID}/${model.id}` === providerSlashId)
+  if (byPicker) return byPicker
+  return listed.find((model) => {
+    const underlying = model.modelID && String(model.modelID).trim()
+    return Boolean(underlying) && `${model.providerID}/${underlying}` === providerSlashId
+  })
+}
+
+/** Picker ref to send to OpenCode for a listed model (`provider/id` or `provider/id#variant`). */
+export function pickerRef(model: Listed, variant?: string) {
+  const base = `${model.providerID}/${model.id}`
+  return variant ? `${base}#${variant}` : base
+}
 
 // OpenCode's child-session Composer omits the model row (anomalyco/opencode#50795). The subagent
 // tool uses `description` as the child session title, so append the routed model there.
@@ -79,70 +109,116 @@ function nearest(id: string, known: readonly string[]) {
   return score <= 2 ? best : ""
 }
 
+export type ModelWarningResult = {
+  warnings: string[]
+  /** Tier names whose configured list has no live model (empty live list is excluded). */
+  emptyTiers: string[]
+}
+
 // Names in the tier lists that are not in the live model list. Default fallbacks that are
 // simply absent stay quiet; a missing first choice, a user-set name, or a near miss is a warning.
-export function modelWarnings(cfg: Config, listed: readonly Listed[]) {
-  const known = new Map(listed.map((model) => [`${model.providerID}/${model.id}`, model]))
-  const ids = [...known.keys()]
+// Messages always say what was looked up and sample what the live list actually contained.
+export function modelWarnings(cfg: Config, listed: readonly Listed[]): ModelWarningResult {
+  const ids = [
+    ...new Set(
+      listed.flatMap((model) => {
+        const picker = `${model.providerID}/${model.id}`
+        const underlying = model.modelID && String(model.modelID).trim()
+        return underlying && `${model.providerID}/${underlying}` !== picker
+          ? [picker, `${model.providerID}/${underlying}`]
+          : [picker]
+      }),
+    ),
+  ].sort()
+  const sample = availableSample(ids)
   const warnings: string[] = []
+  const emptyTiers: string[] = []
+  if (!listed.length) {
+    warnings.push(
+      `Could not validate tier models: the live model list is empty (looked up provider/id and provider/id#variant from models.tiers).`,
+    )
+    return { warnings, emptyTiers }
+  }
   for (const [tier, refs] of Object.entries(cfg.tiers)) {
     if (!refs?.length) continue
     const userSet = (DEFAULTS.tiers[tier] ?? []).join("\0") !== refs.join("\0")
     const missing: string[] = []
+    const nearFor = new Map<string, string>()
     let available = 0
     for (const ref of refs) {
       const [id, variant] = ref.split("#")
-      const found = known.get(id)
+      const found = findListedModel(listed, id)
       if (!found) {
         missing.push(ref)
         const near = nearest(id, ids)
-        if (near) warnings.push(`Tier "${tier}": ${ref} is not in the model list. Did you mean ${near}?`)
+        if (near) nearFor.set(ref, near)
         continue
       }
       available++
-      if (variant !== undefined && !found.variants.some((item) => item.id === variant) && (userSet || ref === refs[0])) {
-        const have = found.variants.map((item) => item.id)
-        warnings.push(`Tier "${tier}": ${id} has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}.`)
+      if (variant !== undefined && !(found.variants ?? []).some((item) => item.id === variant) && (userSet || ref === refs[0])) {
+        const have = (found.variants ?? []).map((item) => item.id)
+        warnings.push(
+          `Tier "${tier}": looked up "${ref}"; ${found.providerID}/${found.id} has no variant "${variant}"${have.length ? ` (available variants: ${have.join(", ")})` : " (no variants listed)"}.`,
+        )
       }
     }
+    const missLine = (ref: string, extra = "") => {
+      const near = nearFor.get(ref)
+      const hint = near ? ` Did you mean ${near}?` : ""
+      return `Tier "${tier}": looked up "${ref}"; not in the live model list (${listed.length} models; available: ${sample}).${hint}${extra}`
+    }
     if (available === 0) {
-      warnings.push(`Tier "${tier}": none of the configured models are in the model list (${refs.join(", ")}).`)
+      emptyTiers.push(tier)
+      for (const ref of missing) warnings.push(missLine(ref))
+      if (!missing.length) {
+        warnings.push(
+          `Tier "${tier}": none of the configured models are in the live model list (looked up: ${refs.join(", ")}; available: ${sample}).`,
+        )
+      }
       continue
     }
-    const tell = missing.filter((ref) => !warnings.some((warning) => warning.includes(ref) && warning.includes("Did you mean")))
+    // Near misses always warn (typo signal). User-set lists warn on every other miss.
+    // Default lists stay quiet for absent fallbacks; only the missing first choice is noted.
+    for (const ref of missing) {
+      if (nearFor.has(ref)) warnings.push(missLine(ref))
+    }
+    const quiet = missing.filter((ref) => !nearFor.has(ref))
     if (userSet) {
-      for (const ref of tell) warnings.push(`Tier "${tier}": ${ref} is not in the model list.`)
-    } else if (tell.includes(refs[0])) {
-      warnings.push(`Tier "${tier}": ${refs[0]} is not in the model list. The first available model in that tier will be used.`)
+      for (const ref of quiet) warnings.push(missLine(ref))
+    } else if (quiet.includes(refs[0])) {
+      warnings.push(
+        `Tier "${tier}": looked up "${refs[0]}"; not in the live model list. The first available model in that tier will be used (available: ${sample}).`,
+      )
     }
   }
-  return warnings
+  return { warnings, emptyTiers }
 }
 
 // Delegate targets and explicit allowlist ids that are absent from the live agent list.
 // Soft only: warn once at startup (and on the first narrated route). Does not refuse the route.
+// Comparison is case-insensitive so a casing mismatch does not false-positive; the configured id is still used at route time.
 export function agentWarnings(cfg: Config, listed: readonly { id: string }[]) {
-  const known = new Set(listed.map((agent) => agent.id).filter(Boolean))
+  const known = new Map<string, string>()
+  for (const agent of listed) {
+    if (!agent?.id) continue
+    known.set(agent.id.toLowerCase(), agent.id)
+  }
+  const listedIds = [...known.values()].sort()
+  const sample = availableSample(listedIds)
   const warnings: string[] = []
   const seen = new Set<string>()
   const builtins = builtinAgentIds()
-  for (const entry of parseDelegate(cfg.delegate).values()) {
-    if (seen.has(entry.agent)) continue
-    seen.add(entry.agent)
-    if (builtins.has(entry.agent)) continue
-    if (!known.has(entry.agent))
-      warnings.push(
-        `Mapped agent "${entry.agent}" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.`,
-      )
-  }
-  for (const id of cfg.allowAgents) {
-    if (!id || seen.has(id)) continue
+  const check = (id: string, kind: "Mapped" | "Allowlisted") => {
+    if (!id || seen.has(id)) return
     seen.add(id)
-    if (!known.has(id))
-      warnings.push(
-        `Allowlisted agent "${id}" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.`,
-      )
+    if (builtins.has(id)) return
+    if (known.has(id.toLowerCase())) return
+    warnings.push(
+      `${kind} agent "${id}" is not in the agent list (looked up id "${id}"; ${listedIds.length} agents; available: ${sample}). Check the id under .opencode/agents/ or opencode.jsonc.`,
+    )
   }
+  for (const entry of parseDelegate(cfg.delegate).values()) check(entry.agent, "Mapped")
+  for (const id of cfg.allowAgents) check(id, "Allowlisted")
   return warnings
 }
 
@@ -191,12 +267,16 @@ export function makeRouter(
     const listed = await models()
     for (const [index, ref] of cfg.tiers[tier].entries()) {
       const [id, variant] = ref.split("#")
-      const found = listed.find((m) => `${m.providerID}/${m.id}` === id)
+      const found = findListedModel(listed, id)
       if (!found) continue
-      const known = variant === undefined || found.variants.some((v) => v.id === variant)
-      return { model: known ? ref : id, index }
+      const known = variant === undefined || (found.variants ?? []).some((v) => v.id === variant)
+      // Prefer the picker id OpenCode lists (alias), even when the tier entry named the underlying modelID.
+      return { model: known ? pickerRef(found, variant) : pickerRef(found), index }
     }
-    throw new Error(`No model in tier "${tier}" is available. Tried: ${cfg.tiers[tier].join(", ")}`)
+    const ids = listed.map((model) => `${model.providerID}/${model.id}`).sort()
+    throw new Error(
+      `No model in tier "${tier}" is available. Tried: ${cfg.tiers[tier].join(", ")} (available: ${availableSample(ids)}).`,
+    )
   }
 
   // Runs before every `subagent` call in the home repo. Rejects by throwing; otherwise rewrites the call.
@@ -446,9 +526,9 @@ export function makeRouter(
         const listed = await models()
         const live = cfg.tiers.review.some((ref) => {
           const [id, variant] = ref.split("#")
-          const found = listed.find((model) => `${model.providerID}/${model.id}` === id)
+          const found = findListedModel(listed, id)
           if (!found) return false
-          return variant === undefined || found.variants.some((item) => item.id === variant)
+          return variant === undefined || (found.variants ?? []).some((item) => item.id === variant)
         })
         if (live) tier = "review"
         else independence = "Review tier has no live models; using strong (independence unverified)"
@@ -461,18 +541,22 @@ export function makeRouter(
       if (pinnedModel) {
         const listed = await models()
         const [id, variant] = pinnedModel.split("#")
-        const found = listed.find((model) => `${model.providerID}/${model.id}` === id)
-        if (!found)
-          throw reject(`Mapped model "${pinnedModel}" is not in the model list.`)
-        if (variant !== undefined && !found.variants.some((item) => item.id === variant)) {
-          const have = found.variants.map((item) => item.id)
+        const found = findListedModel(listed, id)
+        if (!found) {
+          const ids = listed.map((model) => `${model.providerID}/${model.id}`).sort()
+          throw reject(
+            `Mapped model "${pinnedModel}" is not in the model list (looked up "${pinnedModel}"; available: ${availableSample(ids)}).`,
+          )
+        }
+        if (variant !== undefined && !(found.variants ?? []).some((item) => item.id === variant)) {
+          const have = (found.variants ?? []).map((item) => item.id)
           throw reject(
             `Mapped model "${id}" has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}.`,
           )
         }
-        pickedModel = pinnedModel
-        input.model = pinnedModel
-        if (!followUp) input.description = titleWithModel(input.description, pinnedModel)
+        pickedModel = pickerRef(found, variant)
+        input.model = pickedModel
+        if (!followUp) input.description = titleWithModel(input.description, pickedModel)
       } else if (tier) {
         if (tier === "strong" && cfg.maxStrongPerSession > 0) {
           const used = strong.get(event.sessionID) ?? 0

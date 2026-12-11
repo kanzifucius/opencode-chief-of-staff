@@ -8,6 +8,7 @@ import {
   listedModelIndex,
   parseModelRef,
   parseStrictActual,
+  parseStrictTiers,
   pickActualModel,
   resolveUnderlying,
   sessionModelFrom,
@@ -105,4 +106,13 @@ test("parseStrictActual accepts off, flag and refuse", () => {
   assert.equal(parseStrictActual(true), "flag")
   assert.equal(parseStrictActual("flag"), "flag")
   assert.equal(parseStrictActual("refuse"), "refuse")
+})
+
+test("parseStrictTiers accepts off and refuse", () => {
+  assert.equal(parseStrictTiers(undefined), "off")
+  assert.equal(parseStrictTiers(false), "off")
+  assert.equal(parseStrictTiers("off"), "off")
+  assert.equal(parseStrictTiers(true), "refuse")
+  assert.equal(parseStrictTiers("refuse"), "refuse")
+  assert.equal(parseStrictTiers("flag"), "refuse")
 })

@@ -86,8 +86,22 @@ export default Plugin.define({
     let areaIssues: Awaited<ReturnType<typeof loadAreas>>["issues"] = []
     if (atHome) {
       try {
-        modelNotes = modelWarnings(cfg, (await ctx.model.list()).data)
+        const listed = (await ctx.model.list()).data
+        const checked = modelWarnings(cfg, listed)
+        modelNotes = checked.warnings
+        // Refuse only when the live list is non-empty and a configured tier has no live model.
+        // An empty list stays a warning: OpenCode may still be loading providers.
+        if (cfg.strictTiers === "refuse" && listed.length > 0 && checked.emptyTiers.length > 0) {
+          const detail = checked.emptyTiers
+            .map((tier) => `"${tier}" (${(cfg.tiers[tier] ?? []).join(", ") || "no entries"})`)
+            .join("; ")
+          throw new Error(
+            `models.strictTiers is refuse and these tiers have no live models: ${detail}. Fix models.tiers / provider aliases, or set models.strictTiers to off.`,
+          )
+        }
       } catch (error) {
+        if (cfg.strictTiers === "refuse" && error instanceof Error && error.message.includes("models.strictTiers is refuse"))
+          throw error
         modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so tier names were not checked.`]
       }
       for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)

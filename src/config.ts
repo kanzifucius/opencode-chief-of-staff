@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
 import { KEY_FLAT_DEFAULTS, KEY_FLAT_FIELDS } from "./keys.ts"
-import { parseStrictActual, type StrictActual } from "./model-cert.ts"
+import { parseStrictActual, parseStrictTiers, type StrictActual, type StrictTiers } from "./model-cert.ts"
 
 export const PACKAGE = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")) as { name: string; version: string; repository: { url: string } }
 
@@ -102,6 +102,9 @@ export const DEFAULTS = {
   // How to react when requested vs actual model diverge after alias normalisation.
   // "off" records only; "flag" marks needs-decision; "refuse" also blocks further routed work on that task.
   strictActual: "off" as StrictActual,
+  // Startup when a configured tier has no live models: "off" warns; "refuse" aborts plugin setup.
+  // Route time already fails closed once every entry in that tier's list is missing.
+  strictTiers: "off" as StrictTiers,
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
   // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
@@ -209,6 +212,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     maxStrongPerSession: "maxStrongPerSession",
     liveCapture: "liveCapture",
     strictActual: "strictActual",
+    strictTiers: "strictTiers",
   },
   agents: {
     map: "delegate",
@@ -287,6 +291,7 @@ const FLAT_TO_GROUPED: Record<string, string> = {
   maxStrongPerSession: "models.maxStrongPerSession",
   liveCapture: "models.liveCapture",
   strictActual: "models.strictActual",
+  strictTiers: "models.strictTiers",
   delegate: "agents.map",
   allowAgents: "agents.allow",
   discoverAgents: "agents.discover",
@@ -523,6 +528,7 @@ export function resolveConfig(
     sidebarSections,
     liveCapture: boolFlag(given.liveCapture, DEFAULTS.liveCapture),
     strictActual: parseStrictActual(given.strictActual, DEFAULTS.strictActual),
+    strictTiers: parseStrictTiers(given.strictTiers, DEFAULTS.strictTiers),
   }
 }
 

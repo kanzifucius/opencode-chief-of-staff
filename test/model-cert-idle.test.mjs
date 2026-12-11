@@ -8,11 +8,13 @@ import { fullHost, PROVIDER } from "./harness.mjs"
 
 test("grouped models.liveCapture and models.strictActual resolve", () => {
   const cfg = resolveConfig({
-    models: { liveCapture: true, strictActual: "refuse" },
+    models: { liveCapture: true, strictActual: "refuse", strictTiers: "refuse" },
   })
   assert.equal(cfg.liveCapture, true)
   assert.equal(cfg.strictActual, "refuse")
+  assert.equal(cfg.strictTiers, "refuse")
   assert.equal(resolveConfig({}).strictActual, "off")
+  assert.equal(resolveConfig({}).strictTiers, "off")
 })
 
 test("idle records actual model, resolved alias and match on the task", async () => {

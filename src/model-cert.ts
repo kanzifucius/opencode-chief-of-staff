@@ -183,3 +183,19 @@ export function parseStrictActual(raw: unknown, fallback: StrictActual = "off"):
 export function isStrictActual(value: string): value is StrictActual {
   return value === "off" || value === "flag" || value === "refuse"
 }
+
+/** Startup check when a tier has no live models: warn only (`off`) or abort setup (`refuse`). */
+export type StrictTiers = "off" | "refuse"
+
+export function parseStrictTiers(raw: unknown, fallback: StrictTiers = "off"): StrictTiers {
+  if (raw === undefined || raw === null) return fallback
+  if (raw === false || raw === "off" || raw === "false" || raw === "") return "off"
+  if (raw === true || raw === "refuse") return "refuse"
+  // "flag" is accepted as refuse so models.strict* stays consistent for callers who copy the other flag.
+  if (raw === "flag") return "refuse"
+  return fallback
+}
+
+export function isStrictTiers(value: string): value is StrictTiers {
+  return value === "off" || value === "refuse"
+}

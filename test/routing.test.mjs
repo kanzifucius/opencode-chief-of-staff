@@ -264,8 +264,9 @@ test("startup warns about a tier model that is missing or mistyped", async () =>
   try {
     await host({ tiers: { cheap: [`${PROVIDER}/tier-cheep`, `${PROVIDER}/tier-cheap`] } })
     const text = heard.join("\n")
-    assert.match(text, /tier-cheep/)
-    assert.match(text, /not in the model list/)
+    assert.match(text, /looked up ".*tier-cheep"/)
+    assert.match(text, /not in the live model list/)
+    assert.match(text, /available: .*tier-cheap/)
     assert.match(text, /Did you mean .*tier-cheap/)
     const before = heard.length
     const ok = await host()
@@ -449,17 +450,20 @@ test("a successful built-in route records the dispatched agent", async () => {
 
 test("startup warns when a mapped or allowlisted agent is missing from the agent list", async () => {
   const { agentWarnings } = await import("../src/routing.ts")
-  assert.deepEqual(
-    agentWarnings(
-      { delegate: { "[pr]": { agent: "pr", work: true }, "impl/high": "senior-worker" }, allowAgents: ["docs", "pr"] },
-      [{ id: "pr" }, { id: "worker" }],
-    ),
-    [
-      'Mapped agent "senior-worker" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.',
-      'Allowlisted agent "docs" is not in the agent list. Check the id under .opencode/agents/ or opencode.jsonc.',
-    ],
+  const unit = agentWarnings(
+    { delegate: { "[pr]": { agent: "pr", work: true }, "impl/high": "senior-worker" }, allowAgents: ["docs", "pr"] },
+    [{ id: "pr" }, { id: "worker" }],
   )
+  assert.equal(unit.length, 2)
+  assert.match(unit[0], /Mapped agent "senior-worker" is not in the agent list \(looked up id "senior-worker"/)
+  assert.match(unit[0], /available: .*pr/)
+  assert.match(unit[1], /Allowlisted agent "docs" is not in the agent list \(looked up id "docs"/)
   assert.deepEqual(agentWarnings({ delegate: {}, allowAgents: [] }, []), [])
+  // Case-insensitive match: do not warn when the list has a different casing.
+  assert.deepEqual(
+    agentWarnings({ delegate: { azdo: "azdo" }, allowAgents: ["Docs"] }, [{ id: "AZDO" }, { id: "docs" }]),
+    [],
+  )
 
   const heard = []
   const original = console.warn
@@ -474,7 +478,8 @@ test("startup warns when a mapped or allowlisted agent is missing from the agent
       listedAgents: ["worker"],
     })
     const text = heard.join("\n")
-    assert.match(text, /Mapped agent "missing-bot" is not in the agent list/)
+    assert.match(text, /Mapped agent "missing-bot" is not in the agent list \(looked up id "missing-bot"/)
+    assert.match(text, /available: worker/)
     assert.match(text, /Allowlisted agent "also-missing" is not in the agent list/)
   } finally {
     console.warn = original
@@ -564,4 +569,88 @@ test("narration and title tag mapped and pass-through agents", async () => {
   })
   assert.match(after.metadata.title, /via pr \(pass-through\) on its agent model/)
   assert.equal(sent.description, "[agent/pr] T-8 draft the PR · pr (pass-through)")
+})
+
+test("modelWarnings reports looked-up refs, available models, and empty tiers", async () => {
+  const { modelWarnings } = await import("../src/routing.ts")
+  const listed = [
+    { providerID: PROVIDER, id: "tier-cheap", variants: [] },
+    { providerID: PROVIDER, id: "tier-mid", modelID: "claude-sonnet-5.5", variants: [{ id: "medium" }] },
+  ]
+  const cfg = resolveConfig({
+    tiers: {
+      cheap: [`${PROVIDER}/tier-cheep`],
+      mid: [`${PROVIDER}/tier-mid#medium`],
+      strong: [`${PROVIDER}/missing-strong`],
+      wide: [`${PROVIDER}/claude-sonnet-5.5`],
+    },
+  })
+  const { warnings, emptyTiers } = modelWarnings(cfg, listed)
+  assert.deepEqual(emptyTiers.sort(), ["cheap", "strong"])
+  assert.match(warnings.join("\n"), /Tier "cheap": looked up ".*tier-cheep"/)
+  assert.match(warnings.join("\n"), /available: .*tier-cheap/)
+  assert.match(warnings.join("\n"), /Tier "strong": looked up ".*missing-strong"/)
+  assert.equal(warnings.some((line) => line.includes('Tier "mid"') && line.includes("not in")), false)
+  assert.equal(warnings.some((line) => line.includes('Tier "wide"') && line.includes("not in")), false)
+
+  const empty = modelWarnings(cfg, [])
+  assert.deepEqual(empty.emptyTiers, [])
+  assert.match(empty.warnings[0], /live model list is empty/)
+})
+
+test("tier pick matches underlying modelID and prefers the picker alias", async () => {
+  const h = await host(
+    {
+      tiers: { cheap: [`${PROVIDER}/claude-haiku-5.5`] },
+      modelMeta: { "tier-cheap": { modelID: "claude-haiku-5.5" } },
+    },
+    ["tier-cheap", "tier-mid"],
+  )
+  const sent = await h.delegate("scout", "[lookup] where is the retry limit")
+  assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
+})
+
+test("models.strictTiers refuse aborts setup when a tier has no live model", async () => {
+  await assert.rejects(
+    () =>
+      host({
+        tiers: { cheap: [`${PROVIDER}/does-not-exist`] },
+        strictTiers: "refuse",
+      }),
+    /models\.strictTiers is refuse.*cheap/,
+  )
+  // Empty live list stays a warning (providers may still be loading).
+  const heard = []
+  const original = console.warn
+  console.warn = (...args) => {
+    heard.push(args.map(String).join(" "))
+  }
+  try {
+    await host({ strictTiers: "refuse", tiers: { cheap: [`${PROVIDER}/tier-cheap`] } }, [])
+    assert.match(heard.join("\n"), /live model list is empty/)
+  } finally {
+    console.warn = original
+  }
+})
+
+test("route time fails closed when every entry in the tier list is missing", async () => {
+  const h = await host({ tiers: { cheap: [`${PROVIDER}/gone-a`, `${PROVIDER}/gone-b`] } })
+  await assert.rejects(
+    h.delegate("scout", "[lookup] x"),
+    /No model in tier "cheap" is available\. Tried: .*gone-a.* \(available: /,
+  )
+})
+
+test("[escalate] uses strong by default and agents.map can retier it", async () => {
+  const plain = await host()
+  const escalate = await plain.delegate("worker", "[escalate] T-1", { child: "ses_1" })
+  assert.equal(escalate.model, `${PROVIDER}/tier-strong#high`)
+
+  const remapped = await host({
+    delegate: { escalate: { agent: "worker", tier: "mid" } },
+    listedAgents: ["worker"],
+  })
+  const mid = await remapped.delegate("worker", "[escalate] T-1", { child: "ses_1" })
+  assert.equal(mid.model, `${PROVIDER}/tier-mid`)
+  assert.equal(mid.agent, "worker")
 })
