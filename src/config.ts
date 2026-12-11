@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url"
 import path from "node:path"
 import { KEY_FLAT_DEFAULTS, KEY_FLAT_FIELDS } from "./keys.ts"
 import { parseStrictActual, parseStrictTiers, type StrictActual, type StrictTiers } from "./model-cert.ts"
+import type { WorktreeBackend } from "./worktrunk.ts"
 
 export const PACKAGE = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")) as { name: string; version: string; repository: { url: string } }
 
@@ -26,6 +27,11 @@ export const DEFAULTS = {
   // The older `denyPush: false` option still maps to "allow". Agent shells stay on this setting;
   // task_pr uses `prPush` instead so workers cannot push while the PR tool can.
   push: "deny" as "deny" | "ask" | "allow",
+  // How task_worktree creates and removes trees: plain `git worktree` or the Worktrunk (`wt`) CLI.
+  // Grouped as git.worktrees. Never silently falls back when "worktrunk" is set but wt is missing.
+  worktreeBackend: "git" as WorktreeBackend,
+  // Optional path or command for the Worktrunk binary when worktreeBackend is "worktrunk". Empty → "wt".
+  worktrunkCommand: "",
   // How task_pr may push: "ask" (default) prompts once, "allow" pushes without a prompt, "deny" refuses.
   // Independent of `push` so global agent push can stay denied.
   prPush: "ask" as "deny" | "ask" | "allow",
@@ -226,6 +232,8 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
   git: {
     push: "push",
     statusBase: "statusBase",
+    worktrees: "worktreeBackend",
+    worktrunk: "worktrunkCommand",
   },
   pr: {
     push: "prPush",
@@ -301,6 +309,8 @@ const FLAT_TO_GROUPED: Record<string, string> = {
   prCreator: "agents.prCreator",
   push: "git.push",
   statusBase: "git.statusBase",
+  worktreeBackend: "git.worktrees",
+  worktrunkCommand: "git.worktrunk",
   prPush: "pr.push",
   prDraft: "pr.draft",
   prCloses: "pr.closes",
@@ -509,6 +519,8 @@ export function resolveConfig(
     branch: stringPath(given.branch, DEFAULTS.branch),
     branchTemplate: stringPath(given.branchTemplate, DEFAULTS.branchTemplate),
     statusBase: stringPath(given.statusBase, DEFAULTS.statusBase),
+    worktreeBackend: parseWorktreeBackend(given.worktreeBackend, DEFAULTS.worktreeBackend),
+    worktrunkCommand: stringPath(given.worktrunkCommand, DEFAULTS.worktrunkCommand),
     subRepoRoot: subRepoRootOf(given.subRepoRoot),
     keyBoard: stringPath(given.keyBoard, DEFAULTS.keyBoard),
     keySidebarUp: stringPath(given.keySidebarUp, DEFAULTS.keySidebarUp),
@@ -544,6 +556,13 @@ function mergePrDelegate(delegate: Config["delegate"], prCreator: boolean): Conf
     ...delegate,
     pr: { agent: "pr-creator", work: true, tier: "mid" },
   }
+}
+
+function parseWorktreeBackend(raw: unknown, fallback: WorktreeBackend): WorktreeBackend {
+  if (raw === undefined || raw === null || raw === "") return fallback
+  const text = String(raw).trim().toLowerCase()
+  if (text === "git" || text === "worktrunk") return text
+  return fallback
 }
 
 function parseSidebarSections(raw: unknown): SidebarSection[] {
