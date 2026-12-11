@@ -775,8 +775,10 @@ export async function migrateLegacyBriefs(
       continue
     }
     if (task.briefSession) {
+      // brief_session stores the file key (slug when set); also accept an attached OpenCode id.
+      const bound = await findSessionBrief(store, task.briefSession)
       skipped.push(
-        task.briefSession === sessionID
+        bound && bound.session === brief.session
           ? `${id} (already bound)`
           : `${id} (bound to another session ${task.briefSession})`,
       )
@@ -818,7 +820,8 @@ export async function migrateLegacyBriefs(
         },
       ],
     }
-    await upsertTask(store, id, { briefSession: sessionID, title })
+    // Match task_open: brief_session is the session brief file key (slug when durable).
+    await upsertTask(store, id, { briefSession: brief.session, title })
     linked.push(id)
     if (input.cleanup) {
       await rm(legacyPath, { force: true })
@@ -828,7 +831,7 @@ export async function migrateLegacyBriefs(
 
   await saveSessionBrief(store, brief)
   return {
-    session: sessionID,
+    session: brief.session,
     path: ensured.path,
     linked,
     skipped,
