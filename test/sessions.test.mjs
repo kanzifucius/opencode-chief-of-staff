@@ -143,6 +143,8 @@ test("brief_resume attaches to the latest open brief or a named slug", async () 
     /No open session brief to resume/,
   )
   await h.briefEnsure({ title: "First", slug: "sprint-a", session: "ses_old" })
+  // Ensure a later `updated` stamp than sprint-a (same-ms creates are host-dependent).
+  await new Promise((resolve) => setTimeout(resolve, 5))
   await h.briefEnsure({ title: "Second", slug: "sprint-b", session: "ses_mid" })
   const latest = await h.briefResume({ session: "ses_new" })
   assert.match(latest, /Resumed session brief sprint-b/)
