@@ -12,7 +12,7 @@ test("grouped options flatten into the internal Config fields", () => {
   const warnings = []
   const cfg = resolveConfig(
     {
-      features: { registerAgents: false, installDeps: true, continuationRetries: 4 },
+      features: { registerAgents: false, installDeps: true, chiefSelfImpl: true, continuationRetries: 4 },
       models: { maxStrongPerSession: 1, liveCapture: true, strictActual: "flag" },
       agents: {
         prCreator: false,
@@ -36,6 +36,7 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.equal(warnings.length, 0)
   assert.equal(cfg.agents, false)
   assert.equal(cfg.installDeps, true)
+  assert.equal(cfg.chiefSelfImpl, true)
   assert.equal(cfg.continuationRetries, 4)
   assert.equal(cfg.maxStrongPerSession, 1)
   assert.equal(cfg.liveCapture, true)

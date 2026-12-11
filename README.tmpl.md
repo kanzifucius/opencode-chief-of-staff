@@ -2,6 +2,8 @@
 
 An [OpenCode](https://opencode.ai) V2 plugin for the chief of staff pattern: one coordinating agent in a home repo that delegates work in sub-repos to sub-agents.
 
+This plugin is based on the **home-repo pattern** idea: keep orchestration, briefs, wiki and area notes in one home repository, clone product work into nested or sibling sub-repos, and run implementers inside per-task worktrees so each sub-repo's `AGENTS.md` and skills load correctly.
+
 The pattern usually lives in prompts, and prompts get skipped. This plugin moves the rules that matter into code. A delegation that skips a step is rejected with a message saying what to do next.
 
 > Status: version {{version}}, first release. Read [What was tested](#what-was-tested) before relying on it. It has not been run on GitHub Copilot models.
@@ -14,6 +16,7 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 | Sizing | `sizing` | `task_size` counts the files a task needs and stores that on the task record. A heavy task is gathered by a scout, which replies to the chief, before it is implemented. |
 | Complexity | `complexity` | `task_complexity` maps three factual answers to `low`, `normal` or `high`. An `[impl/*]` label that disagrees is corrected. |
 | Stakes | always on | `task_stakes` records `low` or `high` on the task. High means a mistake is costly (production, auth, payments, secrets, schema, irreversible). A high-stakes `[impl/low]` is raised off the cheap tier to mid. |
+| Chief self-impl | `chiefSelfImpl` | When complexity is `low` and stakes are `low`, the chief skips the worker and implements in the worktree itself. The router refuses `[impl/*]` for those tasks. Requires `complexity`. On by default. |
 | Findings | always on | After a review finishes, findings on the task are `pending`. `[escalate]` and a follow-up `[impl/*]` are refused until `task_findings` records `confirmed` (with file:line citations), `not-reproduced`, or `none`. |
 | Open | always on | `task_open` allocates a stable readable task id from a title (optional `workItem` prefix, collision-safe). The id is the filename key for briefs, worktrees and close. Opaque ids such as `T-12` stay valid. |
 | Session brief | `briefs` | `brief_ensure` creates or loads a session brief at `<stateDir>/sessions/<key>.md` for the current chief OpenCode session (idempotent for that chat). Optional durable `slug` names the file so later chats can attach with the same slug or `brief_resume` (latest open brief) — checklist spans multiple transcripts without one chat growing forever. `task_open` appends a checklist entry and sets `brief_session` to the brief key. `[impl/*]` / `[review]` and the `context` hook hand off the session Goal/Scope plus that task’s Done when / AC (not sibling tasks). `brief_migrate` absorbs open legacy `briefs/<id>.md` files. Do not write new per-task briefs. `/chief-init` writes `<stateDir>/sessions/_template.md`. |
@@ -166,7 +169,7 @@ The chief does these in order. Code checks each one.
 7. **Stakes.** `task_stakes` with `low` or `high`. High when a mistake is costly (production path, auth, payments, secrets, schema, irreversible). Separate from size and complexity; high stakes raises cheap implement work to mid.
 8. **Worktree.** `task_worktree` with the task id and the sub-repo. It fetches `origin` and branches from `origin/<default branch>` unless you pass `base`. With `installDeps` on (default off), it then installs dependencies (`settings.install` or a lockfile default) and records pass/fail on the task.
 9. **Brief.** Fill Goal / Scope on the session brief and Done when / AC on the checklist entry. Do not write new `<stateDir>/briefs/<id>.md` files. Call `brief_migrate` once if open legacy briefs remain. A thin or claim-only slice is refused.
-10. **Implement.** `[impl/<level>] <id>` to the worker. When the brief has more than one open phase, name one: `[impl/<level>] <id> phase N` or `phase <name>`. The worker's session is moved into the worktree. The routed tier, model, any correction, and the current phase are written onto the task record.
+10. **Implement.** When `chiefSelfImpl` is on and complexity is low with stakes low, the chief skips the worker and implements in the worktree itself (`[impl/*]` is refused). Otherwise `[impl/<level>] <id>` to the worker. When the brief has more than one open phase, name one: `[impl/<level>] <id> phase N` or `phase <name>`. The worker's session is moved into the worktree. The routed tier, model, any correction, and the current phase are written onto the task record.
 11. **Review.** `[review] <id>` to the reviewer: a fresh session, in the same worktree, read-only. A high task is not done until that review has finished. The task record says `review: finished`, and findings become `pending`.
 12. **Confirm findings.** Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read cited paths (or run a cheap check), then `task_findings` with `confirmed` and citations, `not-reproduced`, or `none`.
 13. **Status.** `task_status` when you want a board; it updates `<stateDir>/tasks/` from git and each report, and shows each task's title and last routed `agent` beside its id. The kanban cards and status strip show the agent when the task record has one.
@@ -270,6 +273,7 @@ Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat
 | `features.registerAgents` | `true` | Register the built-in chief / scout / worker / reviewer / pr-creator agents. (Was flat `agents`.) |
 | `features.continuationRetries` | `2` | Idle steers before the continuation enforcer marks `needs-decision`. `0` marks on the first idle with no terminal status. |
 | `features.installDeps` | `false` | When `true`, after `task_worktree` succeeds, run a dependency install in the worktree before the first `[impl/*]`. Prefers per-repo `settings.install`; otherwise detects `bun.lock` / `pnpm-lock.yaml` / `yarn.lock` / `package-lock.json` / `Cargo.toml` / `go.mod` / `pyproject.toml` / `requirements.txt`. Records pass/fail on the task; a failed install refuses `[impl/*]` and `[review]` until `task_worktree` is called again. Off by default (network and long installs). |
+| `features.chiefSelfImpl` | `true` | When complexity is `low` and stakes are `low`, the chief skips the worker and implements itself. The router refuses `[impl/*]` for those tasks; the chief's blanket product-edit deny is lifted. Requires `features.complexity`. |
 
 ### `models`
 

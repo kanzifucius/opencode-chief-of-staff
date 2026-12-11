@@ -52,6 +52,9 @@ export const DEFAULTS = {
   // After task_worktree succeeds, run a dependency install in the worktree before the first [impl/*].
   // Off by default: installs need network and can be long. Prefer per-repo settings.install; else lockfile detection.
   installDeps: false,
+  // When complexity is low and stakes are low, the chief skips the worker and implements in the worktree itself.
+  // Requires features.complexity. Lifts the chief's blanket product-edit deny; the router refuses [impl/*] for those tasks.
+  chiefSelfImpl: true,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -198,6 +201,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     continuation: "continuation",
     continuationRetries: "continuationRetries",
     installDeps: "installDeps",
+    chiefSelfImpl: "chiefSelfImpl",
     registerAgents: "agents",
   },
   models: {
@@ -277,6 +281,7 @@ const FLAT_TO_GROUPED: Record<string, string> = {
   continuation: "features.continuation",
   continuationRetries: "features.continuationRetries",
   installDeps: "features.installDeps",
+  chiefSelfImpl: "features.chiefSelfImpl",
   agents: "features.registerAgents",
   tiers: "models.tiers",
   maxStrongPerSession: "models.maxStrongPerSession",
@@ -477,6 +482,7 @@ export function resolveConfig(
     cloneMissing: boolFlag(given.cloneMissing, DEFAULTS.cloneMissing),
     narrate: boolFlag(given.narrate, DEFAULTS.narrate),
     installDeps: boolFlag(given.installDeps, DEFAULTS.installDeps),
+    chiefSelfImpl: boolFlag(given.chiefSelfImpl, DEFAULTS.chiefSelfImpl),
     continuation: boolFlag(given.continuation, DEFAULTS.continuation),
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),

@@ -51,10 +51,17 @@ test("registers the built-in agents with their permission rules", async () => {
   const rules = (id) => h.agents[id].permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
   assert.deepEqual(rules("chief"), [
     "* * allow",
-    "edit * deny", "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow",
+    "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow",
     "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow", "subagent pr-creator allow",
     "shell git push * deny",
   ])
+  assert.match(h.agents.chief.system, /skip the worker and implement/)
+  assert.deepEqual(
+    (await fullHost({ chiefSelfImpl: false, discoverAgents: false })).agents.chief.permissions
+      .map((r) => `${r.action} ${r.resource} ${r.effect}`)
+      .filter((line) => line.startsWith("edit ")),
+    ["edit * deny", "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow"],
+  )
   assert.deepEqual(rules("reviewer"), ["* * allow", "edit * deny", "shell git push * deny"])
   assert.deepEqual(rules("pr-creator"), ["* * allow", "edit * deny", "edit .chief/** allow", "shell git push * deny"])
   assert.equal(h.agents.scout.permissions.some((rule) => String(rule.resource).includes("context")), false)
@@ -340,7 +347,7 @@ test("high-stakes evaluate escalates shell and edit to ask", async () => {
   const read = { sessionID: child, action: "read", effect: "allow", resources: ["src/a.ts"] }
   await evaluate(read)
   assert.equal(read.effect, "allow")
-  const low = await fullHost()
+  const low = await fullHost({ chiefSelfImpl: false })
   await ready(low)
   await low.stakes({ task: "T-1", stakes: "low" })
   const lowChild = await low.start(await low.delegate("worker", "[impl/low] T-1 x"))
