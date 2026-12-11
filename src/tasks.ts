@@ -26,8 +26,11 @@ export type TaskFile = {
   baseCommit?: string
   // Bound child OpenCode session id (runtime), when a worker/reviewer is attached.
   session?: string
-  // Session brief file key (slug or first OpenCode id) whose sessions/<key>.md owns this checklist entry.
+  // Session brief file key (slug or first OpenCode id) whose sessions/<key>.md checklist is generated from this task.
   briefSession?: string
+  // Per-task Done when / AC (authoritative). The session brief checklist renders these; do not edit them only on the brief.
+  doneWhen?: string
+  ac?: string
   // The label of the child session bound to this task, for example impl/low or review.
   label?: string
   // Set when a high task's review has finished in its worktree.
@@ -105,6 +108,8 @@ function parse(task: string, text: string): TaskFile {
     baseCommit: meta.base_commit || undefined,
     session: meta.session || undefined,
     briefSession: meta.brief_session || undefined,
+    doneWhen: meta.done_when || undefined,
+    ac: meta.ac || undefined,
     label: meta.label || undefined,
     review: meta.review === "finished" ? "finished" : undefined,
     size: readJson<Size>(meta.size),
@@ -168,6 +173,8 @@ function render(file: TaskFile) {
     ...(file.baseCommit ? [`base_commit: ${file.baseCommit}`] : []),
     ...(file.session ? [`session: ${file.session}`] : []),
     ...(file.briefSession ? [`brief_session: ${file.briefSession}`] : []),
+    ...(file.doneWhen ? [`done_when: ${file.doneWhen}`] : []),
+    ...(file.ac ? [`ac: ${file.ac}`] : []),
     ...(file.label ? [`label: ${file.label}`] : []),
     ...(file.review ? [`review: ${file.review}`] : []),
     ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
@@ -223,6 +230,25 @@ export async function listTasks(store: Store) {
   return files.filter((f): f is TaskFile => f !== undefined).sort((a, b) => a.task.localeCompare(b.task))
 }
 
+export type TaskWriteOptions = {
+  /** Skip regenerating the bound session brief checklist (used by checklist sync itself). */
+  skipChecklistSync?: boolean
+}
+
+export type TaskWriteHook = (
+  store: Store,
+  file: TaskFile,
+  before: TaskFile | undefined,
+  options: TaskWriteOptions,
+) => Promise<void>
+
+const writeHooks: TaskWriteHook[] = []
+
+/** Register a post-write hook (e.g. regenerate the session brief checklist). */
+export function onTaskWrite(hook: TaskWriteHook) {
+  writeHooks.push(hook)
+}
+
 export async function saveTask(store: Store, file: TaskFile) {
   await mkdir(store.file("tasks"), { recursive: true })
   const next = { ...file, updated: new Date().toISOString() }
@@ -230,16 +256,34 @@ export async function saveTask(store: Store, file: TaskFile) {
   return next
 }
 
+function checklistFieldsChanged(before: TaskFile | undefined, next: TaskFile) {
+  if (!next.briefSession) return false
+  if (!before) return true
+  return (
+    before.title !== next.title ||
+    before.status !== next.status ||
+    before.doneWhen !== next.doneWhen ||
+    before.ac !== next.ac ||
+    before.briefSession !== next.briefSession
+  )
+}
+
 // Creates or updates the task file. Empty fields are left as they are.
-export async function upsertTask(store: Store, task: string, patch: Partial<Omit<TaskFile, "task" | "body" | "updated">> & { body?: string; title?: string }) {
-  const before = (await loadTask(store, task)) ?? {
+export async function upsertTask(
+  store: Store,
+  task: string,
+  patch: Partial<Omit<TaskFile, "task" | "body" | "updated">> & { body?: string; title?: string },
+  options: TaskWriteOptions = {},
+) {
+  const existing = await loadTask(store, task)
+  const before = existing ?? {
     task, status: "queued" as TaskStatus, updated: new Date().toISOString(), body: `# ${task}\n`,
   }
   const title = patch.title ?? before.title
   let body = patch.body ?? before.body
   if (title && !/^#\s+/m.test(body)) body = `# ${title}\n\n${body}`
   else if (title) body = body.replace(/^#\s+.+$/m, `# ${title}`)
-  return saveTask(store, {
+  const next = await saveTask(store, {
     ...before,
     ...patch,
     task,
@@ -247,6 +291,10 @@ export async function upsertTask(store: Store, task: string, patch: Partial<Omit
     body,
     status: patch.status ?? before.status,
   })
+  if (!options.skipChecklistSync && checklistFieldsChanged(existing, next)) {
+    for (const hook of writeHooks) await hook(store, next, existing, options)
+  }
+  return next
 }
 
 export async function titleFromBrief(store: Store, task: string) {

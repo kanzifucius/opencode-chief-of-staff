@@ -70,13 +70,13 @@ export async function runVerify(
   if (!resolved) {
     const briefPath = store.file("briefs", `${task}.md`)
     throw new Error(
-      `No brief for ${task}. Fill Done when on the session checklist entry (brief_session) or write ${briefPath}.`,
+      `No brief for ${task}. Set doneWhen on the task (task_open / task record) or write ${briefPath}.`,
     )
   }
   const commands = commandsFromDoneWhen(resolved.text)
   if (commands.length === 0)
     throw new Error(
-      `The ${resolved.source === "session" ? "session task entry" : "brief"} for ${task} has no runnable Done when: checks. Add backtick commands or a command line (for example \`npm test\`).`,
+      `The ${resolved.source === "session" ? "task record / session checklist" : "brief"} for ${task} has no runnable Done when: checks. Add backtick commands or a command line (for example \`npm test\`).`,
     )
   const cwd = record?.worktree
   if (!cwd || !(await exists(cwd)))
@@ -119,7 +119,7 @@ export function verifyTool(cfg: Config, store: Store) {
   return {
     name: "task_verify",
     description:
-      "Run this task's Done when: commands (session checklist entry when brief_session is set, else the legacy brief) in the task worktree and record pass or fail on the task. High or high-stakes tasks need a pass before task_close (unless force).",
+      "Run this task's Done when: commands (from the task record when brief_session is set, else the legacy brief) in the task worktree and record pass or fail on the task. High or high-stakes tasks need a pass before task_close (unless force).",
     input: {
       type: "object",
       properties: {
