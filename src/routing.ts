@@ -5,7 +5,7 @@ import { budgetBlocks } from "./cost.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "./maps.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
 import { resolveTaskBrief } from "./sessions.ts"
-import { loadLine } from "./sizing.ts"
+import { isSimpleSelfImpl, loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
 import { worktreeFor } from "./worktrees.ts"
@@ -306,6 +306,11 @@ export function makeRouter(
       }
       if (kind === "impl" && cfg.complexity) {
         if (!rated) throw reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
+        if (isSimpleSelfImpl(cfg, recorded)) {
+          throw reject(
+            `${task} is simple (complexity low, stakes low). Implement it yourself in the worktree; do not send a worker.`,
+          )
+        }
         if (label !== `impl/${rated.level}`) {
           relabel(`impl/${rated.level}`)
           applyMapped(delegates.get(label!), true)

@@ -14,7 +14,10 @@ const known = { cause_known: true, design_choice: false }
 test("registers both tools", async () => {
   const h = await host()
   assert.match(await h.size({ task: "T-1", paths: h.small }), /^Load: files=4 repos=2 bytes=1000 approx_tokens=250\nContext load: light\. No gathering\. Next: call task_complexity for T-1\./)
-  assert.match(await h.rate({ task: "T-1", files: [h.invoice], ...known }), /^Complexity: low \(files=1 dirs=1 cause_known=yes design_choice=no\)\nNext: worker "\[impl\/low\] T-1"\./)
+  assert.match(
+    await h.rate({ task: "T-1", files: [h.invoice], ...known }),
+    /^Complexity: low \(files=1 dirs=1 cause_known=yes design_choice=no\)\nNext: call task_stakes for T-1\. If stakes are low, implement yourself/,
+  )
 })
 
 test("an implementation needs a task id, a size record and a complexity record", async () => {
@@ -74,7 +77,7 @@ test("a rating must stay inside the size record", async () => {
 test("a rating before sizing asks for the size record", async () => {
   const h = await host()
   assert.match(await h.rate({ task: "T-1", files: [h.invoice], ...known }), /Required next: a size record\. Call task_size for T-1, or send scout "\[size\] T-1"\./)
-  assert.match(await h.size({ task: "T-1", paths: h.small }), /Next: worker "\[impl\/low\] T-1"\./)
+  assert.match(await h.size({ task: "T-1", paths: h.small }), /call task_stakes for T-1\. If stakes are low, implement yourself/)
 })
 
 test("a light task cannot be gathered", async () => {
@@ -297,17 +300,37 @@ test("high stakes raises cheap implement work to mid", async () => {
   assert.equal(await exists(h.state("routing.jsonl")), false)
 })
 
-test("low stakes leaves cheap implement on the cheap tier", async () => {
+test("low stakes with low complexity refuses the worker when chiefSelfImpl is on", async () => {
   const h = await host()
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  assert.match(await h.stakes({ task: "T-1", stakes: "low" }), /Implement yourself for T-1/)
+  await assert.rejects(
+    h.delegate("worker", "[impl/low] T-1 x"),
+    /T-1 is simple \(complexity low, stakes low\)\. Implement it yourself/,
+  )
+})
+
+test("low stakes with normal complexity still sends the worker", async () => {
+  const h = await host()
+  await h.size({ task: "T-1", paths: [...h.small, h.orders[0]] })
+  await h.rate({ task: "T-1", files: [h.invoice, h.tax, h.orders[0]], ...known })
+  await h.stakes({ task: "T-1", stakes: "low" })
+  const sent = await h.delegate("worker", "[impl/normal] T-1 x")
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
+  const record = await readFile(h.state("tasks", "T-1.md"), "utf8")
+  assert.match(record, /stakes: low/)
+  assert.match(record, /tier: mid/)
+  assert.doesNotMatch(record, /corrected:/)
+})
+
+test("chiefSelfImpl off still sends a worker for low complexity and low stakes", async () => {
+  const h = await host({ chiefSelfImpl: false })
+  await h.size({ task: "T-1", paths: h.small })
+  assert.match(await h.rate({ task: "T-1", files: [h.invoice], ...known }), /Next: worker "\[impl\/low\] T-1"\./)
   await h.stakes({ task: "T-1", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
-  const record = await readFile(h.state("tasks", "T-1.md"), "utf8")
-  assert.match(record, /stakes: low/)
-  assert.match(record, /tier: cheap/)
-  assert.doesNotMatch(record, /corrected:/)
 })
 
 test("a successful route records model, tier and label correction on the task", async () => {

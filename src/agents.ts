@@ -94,9 +94,15 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       `Brief. Fill Goal / Scope on the session brief. Per-task Done when / AC must already be on the checklist from \`task_open\` (\`doneWhen\` and \`ac\`); amend them only if the checks change. Do not write new \`${state}/briefs/<id>.md\` files. Dual-read still accepts a legacy brief for unbound tasks until they are migrated or closed. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
     )
   }
-  steps.push(
-    `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
-  )
+  if (cfg.chiefSelfImpl && cfg.complexity) {
+    steps.push(
+      `Self-impl or send worker. When complexity is low and stakes are low, skip the worker: implement in the worktree yourself (read and edit product code only then), write the report under \`${state}/reports/<id>.md\` when briefs are on, then verify/close as usual. The router refuses \`[impl/*]\` for those simple tasks. Otherwise send worker the \`[impl/...]\` label the rating gives.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " A worker session is moved into the worktree for you." : ""}`,
+    )
+  } else {
+    steps.push(
+      `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
+    )
+  }
   steps.push(`Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session. A high task is not done until that review has finished.`)
   steps.push(
     "Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).",
@@ -131,8 +137,11 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   const mapHint = parseDelegate(cfg.delegate).size
     ? ` Mapped labels send the configured agent; set \`work: true\` on a mutating agent so it moves into the task worktree.`
     : ""
+  const role = cfg.chiefSelfImpl && cfg.complexity
+    ? `You coordinate by default. When a task is simple — complexity low and stakes low — skip the worker and implement it yourself in the worktree (read and edit product code only then). Otherwise you triage, delegate, track status and report; send scout \`[lookup]\` for a fact, and do not edit product code on non-simple work.`
+    : `You coordinate; you do not implement. You triage, delegate, track status and report. You never edit product code, and you do not read source, diffs or logs yourself: send scout \`[lookup]\` for a fact.`
   const sections = [
-    `You coordinate; you do not implement. You triage, delegate, track status and report. You never edit product code, and you do not read source, diffs or logs yourself: send scout \`[lookup]\` for a fact.`,
+    role,
     `## Delegating
 
 Start each delegation's \`description\` with one label, then the task id: \`[impl/normal] billing-fix-invoice short title\`. Built-in labels pick a tier model; never pass \`model\`.${passHint}${mapHint}
@@ -243,10 +252,13 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
   const specs: AgentSpec[] = [
     {
       id: "chief",
-      description: "Chief of staff. Triages, delegates, tracks status, reports. Never edits product code.",
+      description:
+        cfg.chiefSelfImpl && cfg.complexity
+          ? "Chief of staff. Triages, delegates, tracks status, reports. Implements simple (low complexity, low stakes) tasks itself; otherwise does not edit product code."
+          : "Chief of staff. Triages, delegates, tracks status, reports. Never edits product code.",
       mode: "primary",
       permissions: [
-        deny("edit", "*"),
+        ...(cfg.chiefSelfImpl && cfg.complexity ? [] : [deny("edit", "*")]),
         allow("edit", `${state}/**`),
         allow("edit", `${cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")}/**`),
         ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),

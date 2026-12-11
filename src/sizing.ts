@@ -32,6 +32,33 @@ const yesNo = (b: boolean) => (b ? "yes" : "no")
 export const ratingLine = (r: Rating) =>
   `Complexity: ${r.level} (files=${r.files} dirs=${r.dirs} cause_known=${yesNo(r.cause_known)} design_choice=${yesNo(r.design_choice)})`
 
+/** True when the chief should skip the worker and implement itself. */
+export function isSimpleSelfImpl(
+  cfg: Config,
+  task: { complexity?: Rating; stakes?: Stakes } | undefined,
+): boolean {
+  if (!cfg.chiefSelfImpl || !cfg.complexity) return false
+  return task?.complexity?.level === "low" && task?.stakes === "low"
+}
+
+/** Next-step line after size / complexity / stakes for an implementable task. */
+export function implementNextLine(
+  cfg: Config,
+  task: string,
+  level: "low" | "normal" | "high",
+  stakes: Stakes | undefined,
+): string {
+  if (cfg.chiefSelfImpl && level === "low" && stakes === "low") {
+    return `Next: implement yourself for ${task} (simple: complexity low, stakes low). Do not send a worker.`
+  }
+  if (cfg.chiefSelfImpl && level === "low" && stakes === undefined) {
+    return `Next: call task_stakes for ${task}. If stakes are low, implement yourself (skip the worker); otherwise worker "[impl/low] ${task}".`
+  }
+  const review =
+    level === "high" ? `. Then reviewer "[review] ${task}". Do not mark it done until that review has finished` : ""
+  return `Next: worker "[impl/${level}] ${task}"${review}.`
+}
+
 // The repository a file belongs to: the nearest parent holding a .git entry (a directory, or a file in a worktree).
 async function repoOf(file: string) {
   for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
@@ -110,8 +137,13 @@ export function sizeTool(cfg: Config, store: Store) {
       const before = (await loadTask(store, size.task))?.size
       const same = before !== undefined && before.bytes === size.bytes && before.paths.join() === size.paths.join()
       if (!same) await upsertTask(store, size.task, { size })
-      const rated = cfg.complexity ? (await loadTask(store, size.task))?.complexity : undefined
-      const then = rated ? `worker "[impl/${rated.level}] ${size.task}"` : cfg.complexity ? `call task_complexity for ${size.task}` : "send the worker"
+      const recorded = cfg.complexity ? await loadTask(store, size.task) : undefined
+      const rated = recorded?.complexity
+      const then = rated
+        ? implementNextLine(cfg, size.task, rated.level, recorded?.stakes).replace(/^Next: /, "")
+        : cfg.complexity
+          ? `call task_complexity for ${size.task}`
+          : "send the worker"
       const next = size.gather
         ? `Context load: heavy. Required next: scout "[${size.gather}] ${size.task}" replies with the paths it read, what it found, and what it ruled out. Then ${then}.`
         : `Context load: light. No gathering. Next: ${then}.`
@@ -148,7 +180,7 @@ export function complexityTool(cfg: Config, store: Store) {
       if (!same) await upsertTask(store, rating.task, { complexity: rating })
       const sized = !cfg.sizing || size !== undefined || (!cfg.lowNeedsSize && rating.level === "low")
       const next = sized
-        ? `Next: worker "[impl/${rating.level}] ${rating.task}"${rating.level === "high" ? `. Then reviewer "[review] ${rating.task}". Do not mark it done until that review has finished` : ""}.`
+        ? implementNextLine(cfg, rating.task, rating.level, task?.stakes)
         : `Required next: a size record. Call task_size for ${rating.task}, or send scout "[size] ${rating.task}".`
       return { content: `${ratingLine(rating)}\n${next}\n${same ? "Already recorded" : "Recorded"}. Do not call task_complexity again with the same answers.` }
     },
@@ -158,7 +190,7 @@ export function complexityTool(cfg: Config, store: Store) {
 export const stakesLine = (stakes: Stakes) => `Stakes: ${stakes}`
 
 // Records whether a mistake would be high-consequence (production, auth, payments, secrets, schema, irreversible).
-export function stakesTool(_cfg: Config, store: Store) {
+export function stakesTool(cfg: Config, store: Store) {
   return {
     name: "task_stakes",
     description:
@@ -181,9 +213,18 @@ export function stakesTool(_cfg: Config, store: Store) {
       const before = (await loadTask(store, task))?.stakes
       const same = before === stakes
       if (!same) await upsertTask(store, task, { stakes })
-      const next = stakes === "high"
-        ? `High stakes. An [impl/low] delegation will be raised off the cheap tier (at least mid).`
-        : `Low stakes. The implement tier follows complexity as usual.`
+      const recorded = await loadTask(store, task)
+      const level = recorded?.complexity?.level
+      let next: string
+      if (stakes === "high") {
+        next = `High stakes. An [impl/low] delegation will be raised off the cheap tier (at least mid).`
+      } else if (cfg.chiefSelfImpl && level === "low") {
+        next = `Low stakes and complexity low. Implement yourself for ${task}; do not send a worker.`
+      } else if (level) {
+        next = `Low stakes. ${implementNextLine(cfg, task, level, stakes)}`
+      } else {
+        next = `Low stakes. The implement tier follows complexity as usual.`
+      }
       return { content: `${stakesLine(stakes)}\n${next}\n${same ? "Already recorded" : "Recorded"}.` }
     },
   }
