@@ -1,10 +1,12 @@
-// Regression: /chief-init must register even when agent setup would throw.
+// Regression: /chief-init must register even when agent setup would throw,
+// and the real command path must forward delivery so synthetic replies are visible.
 import assert from "node:assert/strict"
 import { access, mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
+import { formatInit } from "../src/init.ts"
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -23,6 +25,7 @@ async function boot(options, { omitPermissions = false } = {}) {
   const agents = {}
   const tools = {}
   const hooks = {}
+  const synthetics = []
   const warnings = []
   const warn = console.warn
   console.warn = (...args) => {
@@ -60,9 +63,11 @@ async function boot(options, { omitPermissions = false } = {}) {
         move: async () => {},
         get: async () => ({ location: { directory: home } }),
         update: async () => {},
-        synthetic: async () => {},
+        synthetic: async (input) => {
+          synthetics.push(input)
+        },
         form: {
-          create: async () => ({ id: "f" }),
+          create: async () => ({ id: "frm_test" }),
           get: async () => ({ state: { status: "answered", answer: { scope: "local" } } }),
         },
       },
@@ -70,13 +75,13 @@ async function boot(options, { omitPermissions = false } = {}) {
   } finally {
     console.warn = warn
   }
-  return { home, commands, agents, tools, warnings }
+  return { home, commands, agents, tools, warnings, synthetics }
 }
 
 test("nullish paths.* still registers /chief-init and runs init", async () => {
   const { home, commands } = await boot({ paths: { areas: null, wiki: null } })
   assert.deepEqual(Object.keys(commands).sort(), ["chief-close", "chief-init"])
-  await commands["chief-init"].execute({ sessionID: "chief" })
+  await commands["chief-init"].execute({ sessionID: "chief", prompt: { text: "" }, delivery: "steer" })
   await access(path.join(home, ".chief"))
   await access(path.join(home, ".opencode", "agents", "chief.md"))
 })
@@ -91,4 +96,43 @@ test("missing agent.permissions still registers /chief-init", async () => {
 test("features.init false still omits the command", async () => {
   const { commands } = await boot({ features: { init: false } })
   assert.deepEqual(Object.keys(commands), [])
+})
+
+test("chief-init real path forwards delivery to session.synthetic", async () => {
+  const { commands, synthetics } = await boot({})
+  assert.ok(commands["chief-init"], "chief-init must be registered")
+  await commands["chief-init"].execute({
+    sessionID: "ses_chief",
+    prompt: { text: "" },
+    delivery: "steer",
+  })
+  assert.equal(synthetics.length, 1)
+  assert.equal(synthetics[0].sessionID, "ses_chief")
+  assert.equal(synthetics[0].delivery, "steer")
+  assert.match(synthetics[0].text, /Chief of staff home initialised/)
+  assert.match(synthetics[0].text, /Created:/)
+})
+
+test("chief-init re-run reports already initialised instead of looking like a silent no-op", async () => {
+  const { home, commands, synthetics } = await boot({})
+  await commands["chief-init"].execute({ sessionID: "ses_a", prompt: { text: "" }, delivery: "queue" })
+  await access(path.join(home, ".chief"))
+  await commands["chief-init"].execute({ sessionID: "ses_a", prompt: { text: "" }, delivery: "queue" })
+  assert.equal(synthetics.length, 2)
+  assert.equal(synthetics[1].delivery, "queue")
+  assert.match(synthetics[1].text, /already initialised/i)
+  assert.match(synthetics[1].text, /Created: \(nothing new\)/)
+  assert.match(synthetics[1].text, /Already present:/)
+})
+
+test("formatInit headline marks a full skip as already initialised", () => {
+  const text = formatInit({
+    created: [],
+    skipped: [".chief/", "wiki/"],
+    notes: [],
+    stateDir: ".chief",
+  })
+  assert.match(text, /already initialised/i)
+  assert.match(text, /Created: \(nothing new\)/)
+  assert.match(text, /Already present: \.chief\/, wiki\//)
 })

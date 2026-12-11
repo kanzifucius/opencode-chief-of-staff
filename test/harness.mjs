@@ -203,8 +203,8 @@ async function boot(directory, options, world) {
               world.updates.push(input)
             },
           }),
-      synthetic: async ({ sessionID, text, resume }) => {
-        messages.push({ sessionID, text, resume })
+      synthetic: async ({ sessionID, text, resume, delivery }) => {
+        messages.push({ sessionID, text, resume, delivery })
       },
       form: {
         create: async (input) => {

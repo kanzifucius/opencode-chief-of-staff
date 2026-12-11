@@ -222,8 +222,11 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
 
 export function formatInit(result: InitResult) {
   const stateDir = result.stateDir || ".chief"
+  const already = result.created.length === 0 && result.skipped.length > 0
   return [
-    "Chief of staff home initialised.",
+    already
+      ? "Chief of staff home already initialised — nothing new was created (idempotent re-run)."
+      : "Chief of staff home initialised.",
     result.created.length ? `Created: ${result.created.join(", ")}` : "Created: (nothing new)",
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
@@ -421,10 +424,12 @@ export async function initAt(
   return result
 }
 
+export type CommandDelivery = "steer" | "queue"
+
 export function initCommand(
   here: string,
   store: Store | undefined,
-  say: (sessionID: string, text: string) => Promise<void>,
+  say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
   setDefault: () => Promise<void>,
   ask: (sessionID: string) => Promise<ScopeChoice>,
   cfg?: Config,
@@ -437,8 +442,18 @@ export function initCommand(
       `Create the home-repo skeleton: ${stateDir}/ (including ${stateDir}/briefs/_template.md), ${wikiPath}/, and gitignore entries for ${stateDir}/ and repos/`
       + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template when no area files exist yet` : "")
       + ". Asks whether default_agent, AGENTS.md and the agent files go in this repo (the default if you confirm) or in the OpenCode user config. Local writes .opencode/agents/. A later run creates only what is missing: it leaves existing agent files, an existing default_agent, and an existing Chief of staff section.",
-    execute: async ({ sessionID }: { sessionID: string }) => {
-      await say(sessionID, formatInit(await initAt(here, store, cfg, setDefault, ask, sessionID)))
+    // OpenCode passes delivery from the slash/command invocation; synthetic must forward it or the reply is silent.
+    execute: async (input: { sessionID: string; delivery?: CommandDelivery }) => {
+      const delivery = input.delivery
+      try {
+        await say(input.sessionID, formatInit(await initAt(here, store, cfg, setDefault, ask, input.sessionID)), delivery)
+      } catch (error) {
+        await say(
+          input.sessionID,
+          `chief-init failed: ${error instanceof Error ? error.message : String(error)}`,
+          delivery,
+        )
+      }
     },
   }
 }

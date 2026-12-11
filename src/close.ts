@@ -364,10 +364,12 @@ export function closeOf(answer: { task?: unknown; outcome?: unknown; force?: unk
   return { task, outcome, force }
 }
 
+export type CommandDelivery = "steer" | "queue"
+
 export function closeCommand(
   store: Store | undefined,
   cfg: Config | undefined,
-  say: (sessionID: string, text: string) => Promise<void>,
+  say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
   ask: (sessionID: string) => Promise<CloseChoice>,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
@@ -379,27 +381,29 @@ export function closeCommand(
     name: "chief-close",
     description:
       `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, report, task record and worktree state. Asks for the task id. Refuses dirty or unmerged worktrees and open review or findings. No archive; a reopen needs a new task id.`,
-    execute: async ({ sessionID }: { sessionID: string }) => {
+    // Forward the invocation delivery so session.synthetic is visible in the command path.
+    execute: async (input: { sessionID: string; delivery?: CommandDelivery }) => {
+      const { sessionID, delivery } = input
       if (!store || !cfg) {
-        await say(sessionID, "No home repo was found, so nothing was closed.")
+        await say(sessionID, "No home repo was found, so nothing was closed.", delivery)
         return
       }
       let choice: CloseChoice
       try {
         choice = await ask(sessionID)
       } catch (error) {
-        await say(sessionID, `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}).`)
+        await say(sessionID, `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}).`, delivery)
         return
       }
       if (choice === "cancel") {
-        await say(sessionID, "Left the task open. Confirm the form with a task id to close.")
+        await say(sessionID, "Left the task open. Confirm the form with a task id to close.", delivery)
         return
       }
       try {
         const result = await closeTask(cfg, store, choice)
-        await say(sessionID, formatClose(result))
+        await say(sessionID, formatClose(result), delivery)
       } catch (error) {
-        await say(sessionID, error instanceof Error ? error.message : String(error))
+        await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
       }
     },
   }
