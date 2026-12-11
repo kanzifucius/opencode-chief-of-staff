@@ -62,7 +62,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   }
   steps.push(
-    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` Always pass \`doneWhen\` (a runnable check, for example \`npm test\`) and \`ac\` on \`task_open\` so the checklist entry is complete — do not open a task and fill those later. From a chief session with a session brief, it appends a checklist entry and sets \`brief_session\` on \`${state}/tasks/<id>.md\`.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
+    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` Always pass \`doneWhen\` (a runnable check, for example \`npm test\`) and \`ac\` on \`task_open\` so they are stored on the task record — do not open a task and fill those later. From a chief session with a session brief, it sets \`brief_session\` on \`${state}/tasks/<id>.md\` and regenerates the brief's ## Tasks checklist from task records.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
   )
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Area files use YAML front matter (\`repos:\` list) plus free prose. Do not read every repo's docs.`)
@@ -91,7 +91,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   if (cfg.briefs) {
     steps.push(
-      `Brief. Fill Goal / Scope on the session brief. Per-task Done when / AC must already be on the checklist from \`task_open\` (\`doneWhen\` and \`ac\`); amend them only if the checks change. Do not write new \`${state}/briefs/<id>.md\` files. Dual-read still accepts a legacy brief for unbound tasks until they are migrated or closed. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
+      `Brief. Fill Goal / Scope on the session brief (outside the generated ## Tasks markers). Per-task Done when / AC live on the task from \`task_open\` (\`doneWhen\` and \`ac\`); amend the task record if the checks change — the checklist is regenerated from tasks. Do not write new \`${state}/briefs/<id>.md\` files. Dual-read still accepts a legacy brief for unbound tasks until they are migrated or closed. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
     )
   }
   if (cfg.chiefSelfImpl && cfg.complexity) {
@@ -113,7 +113,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       ? `It folds Done when and a short outcome into one line under \`${cfg.wikiPath}/closed-tasks.md\`, removes the worktree when safe, then deletes`
       : "With `closeWikiLine` off it skips the wiki line, removes the worktree when safe, then deletes"
   steps.push(
-    "Verify. For high or high-stakes tasks, call `task_verify` so that task's Done when: commands (session checklist entry or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).",
+    "Verify. For high or high-stakes tasks, call `task_verify` so that task's Done when: commands (from the task record / generated checklist, or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).",
   )
   if (cfg.prCreator) {
     steps.push(
@@ -121,7 +121,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   }
   steps.push(
-    `Close. Once the branch is merged or dropped and the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the legacy brief (if any), report, task record and worktree state, and checks off the session checklist entry when bound. The session brief stays until \`brief_close\` / \`/chief-close-brief\`. No task archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
+    `Close. Once the branch is merged or dropped and the task is done and review/findings/verify are clear, call \`task_close\` (or \`/chief-close\`) with the task id. ${closeWiki} the legacy brief (if any), report, task record and worktree state, and regenerates the session checklist with that task checked off when bound. The session brief stays until \`brief_close\` / \`/chief-close-brief\`. No task archive. It refuses a dirty or unmerged worktree and never deletes before those gates pass. A reopen needs a new task id.`,
   )
   if (cfg.briefs)
     steps.push(

@@ -3,10 +3,11 @@ import path from "node:path"
 import type { Config } from "./config.ts"
 import type { FormDef, FormStringField } from "./forms.ts"
 import {
+  entryFromTask,
   findSessionBrief,
   listSessionBriefs,
   resolveTaskBrief,
-  updateSessionTask,
+  syncSessionChecklist,
 } from "./sessions.ts"
 import { exists, git, isTaskId, type Store } from "./state.ts"
 import { listTasks, loadTask, type TaskFile } from "./tasks.ts"
@@ -167,29 +168,30 @@ async function deleteArtefacts(store: Store, task: string) {
   return deleted
 }
 
-// Check off the checklist entry; leave the session brief on disk until brief_close.
-async function checkOffSessionTask(store: Store, briefSession: string, task: string) {
-  await updateSessionTask(store, briefSession, task, {
-    open: false,
-    status: "done",
-  })
-}
-
 function softCheckOffMiss(message: string) {
-  return /No session brief for |is not on the session brief/.test(message)
+  return /No session brief for /.test(message)
 }
 
+// Regenerate checklists with this task closed (ledger entry); leave the session brief until brief_close.
 // Bound brief_session first; then sweep every brief that still lists this task as open.
 // Never delete task artefacts while an open checklist entry remains (brief_close would stick).
 async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: string, notes: string[]) {
+  const closing = { ...entryFromTask(task, false), status: "done" as const }
   const checked = new Set<string>()
   if (task.briefSession) {
     try {
       const brief = await findSessionBrief(store, task.briefSession)
-      await checkOffSessionTask(store, task.briefSession, id)
-      const key = brief?.session ?? task.briefSession
-      checked.add(key)
-      notes.push(`checked off ${id} on session brief ${key} (session brief kept until brief_close)`)
+      if (!brief) {
+        notes.push(
+          `bound session brief ${task.briefSession} was skipped (No session brief for ${task.briefSession}.)`,
+        )
+      } else {
+        await syncSessionChecklist(store, brief.session, { closing })
+        checked.add(brief.session)
+        notes.push(
+          `checked off ${id} on session brief ${brief.session} (session brief kept until brief_close)`,
+        )
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       if (!softCheckOffMiss(message)) throw error
@@ -200,7 +202,7 @@ async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: st
   for (const brief of await listSessionBriefs(store)) {
     if (checked.has(brief.session)) continue
     if (!brief.tasks.some((entry) => entry.id === id && entry.open)) continue
-    await checkOffSessionTask(store, brief.session, id)
+    await syncSessionChecklist(store, brief.session, { closing })
     checked.add(brief.session)
     notes.push(`checked off ${id} on session brief ${brief.session} (session brief kept until brief_close)`)
   }
@@ -294,7 +296,7 @@ function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine">) {
     cfg.closeWikiLine !== false
       ? `fold Done when and a short outcome into one wiki line (under ${cfg.wikiPath}/closed-tasks.md), `
       : "skip the wiki line (closeWikiLine is off), "
-  return `Close a finished task: ${wiki}remove the worktree when safe, check off the session checklist entry when brief_session is set (session brief is kept until brief_close), then delete the legacy brief (if any), report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged. A reopen needs a new task id.`
+  return `Close a finished task: ${wiki}remove the worktree when safe, regenerate the session checklist with that task checked off when brief_session is set (session brief is kept until brief_close), then delete the legacy brief (if any), report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged. A reopen needs a new task id.`
 }
 
 export function closeTool(cfg: Config, store: Store) {

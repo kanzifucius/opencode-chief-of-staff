@@ -1,13 +1,14 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { briefHeadings } from "./context.ts"
 import type { FormDef, FormStringField } from "./forms.ts"
 import type { Store } from "./state.ts"
-import { listTasks, upsertTask } from "./tasks.ts"
+import { listTasks, loadTask, onTaskWrite, upsertTask, type TaskFile } from "./tasks.ts"
 
 // One durable session brief, stored under sessions/<key>.md.
 // The file key (`session`) is either a human slug (preferred for multi-chat work) or the first
 // OpenCode session id. Several OpenCode chief chats may attach via `sessions:`; task files still
-// point at the file key through brief_session. Task runtime fields stay on tasks/<id>.md.
+// point at the file key through brief_session. Tasks are the checklist source of truth: the
+// ## Tasks block between chief:tasks markers is regenerated from task records.
 
 export type SessionBriefStatus = "open" | "closed"
 
@@ -88,13 +89,19 @@ Scope: what may change across this session; what must not.
 Done when: optional session-level checks for when the *chat* is finished (not a substitute for per-task verify).
 
 ## Tasks
+<!-- chief:tasks:begin -->
 - [ ] \`task-id\` — Short task title
   Done when: \`npm test -- something\`
   AC: WHEN … the system SHALL …
+<!-- chief:tasks:end -->
 
-Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. Acceptance criteria live on the task entry here.
+Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. The checklist between the markers is generated from task records (Done when / AC live on \`tasks/<id>.md\`); edit Goal / Scope and other hand-written sections outside the markers only.
 Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
 `
+
+/** Delimiters for the generated checklist. Hand-written brief content outside this block is preserved. */
+export const TASKS_BEGIN = "<!-- chief:tasks:begin -->"
+export const TASKS_END = "<!-- chief:tasks:end -->"
 
 function parseFrontMatter(text: string): { meta: Record<string, string>; body: string } {
   const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text)
@@ -115,17 +122,12 @@ function headingValue(body: string, name: string): string | undefined {
 const TASK_ITEM = /^[-*+]\s+\[([ xX])\]\s+`([^`]+)`\s*(?:—|-)?\s*(.*)$/
 const NESTED = /^\s{2,}(Done when|AC|status):\s*(.*)$/i
 
-// Checklist under ## Tasks until the next ## heading.
-export function tasksOf(body: string): SessionTaskEntry[] {
-  const start = /^##\s+Tasks\s*$/im.exec(body)
-  if (!start || start.index === undefined) return []
-  const after = body.slice(start.index + start[0].length)
-  const end = /^##\s+/m.exec(after)
-  const section = (end ? after.slice(0, end.index) : after).trimEnd()
+function parseTaskEntries(section: string): SessionTaskEntry[] {
   const tasks: SessionTaskEntry[] = []
   let current: SessionTaskEntry | undefined
   for (const raw of section.split("\n")) {
     const line = raw.replace(/\s+$/, "")
+    if (line.includes("chief:tasks:begin") || line.includes("chief:tasks:end")) continue
     const item = TASK_ITEM.exec(line.trim())
     if (item) {
       current = {
@@ -146,6 +148,95 @@ export function tasksOf(body: string): SessionTaskEntry[] {
     else if (key === "status") current.status = value
   }
   return tasks
+}
+
+/** Slice of the body that holds checklist items (generated markers when present, else ## Tasks). */
+export function tasksSectionOf(body: string): string {
+  const begin = body.indexOf(TASKS_BEGIN)
+  const end = body.indexOf(TASKS_END)
+  if (begin >= 0 && end > begin) {
+    return body.slice(begin + TASKS_BEGIN.length, end)
+  }
+  const start = /^##\s+Tasks\s*$/im.exec(body)
+  if (!start || start.index === undefined) return ""
+  const after = body.slice(start.index + start[0].length)
+  const next = /^##\s+/m.exec(after)
+  return (next ? after.slice(0, next.index) : after).trimEnd()
+}
+
+// Checklist under ## Tasks (generated block when markers exist; legacy section otherwise).
+export function tasksOf(body: string): SessionTaskEntry[] {
+  return parseTaskEntries(tasksSectionOf(body))
+}
+
+export function renderTaskEntry(entry: SessionTaskEntry) {
+  const mark = entry.open ? " " : "x"
+  const lines = [`- [${mark}] \`${entry.id}\` — ${entry.title}`]
+  if (entry.doneWhen) lines.push(`  Done when: ${entry.doneWhen}`)
+  if (entry.ac) lines.push(`  AC: ${entry.ac}`)
+  if (entry.status) lines.push(`  status: ${entry.status}`)
+  return lines.join("\n")
+}
+
+export function renderTasksBlock(entries: SessionTaskEntry[]) {
+  const lines = [
+    "## Tasks",
+    TASKS_BEGIN,
+    ...entries.map(renderTaskEntry),
+    TASKS_END,
+    "",
+  ]
+  return lines.join("\n")
+}
+
+/**
+ * Replace or insert the generated ## Tasks block. Preserves hand-written content outside it.
+ * Returns migrated=true when a legacy unmarked ## Tasks section (or missing section) was rewritten.
+ */
+export function applyTasksBlock(
+  body: string,
+  entries: SessionTaskEntry[],
+): { body: string; migrated: boolean } {
+  const block = renderTasksBlock(entries).trimEnd() + "\n"
+  const begin = body.indexOf(TASKS_BEGIN)
+  const end = body.indexOf(TASKS_END)
+  if (begin >= 0 && end > begin) {
+    // Expand to include a preceding ## Tasks heading when present.
+    let start = begin
+    const before = body.slice(0, begin)
+    const heading = /(^|\n)##\s+Tasks\s*\n$/i.exec(before)
+    if (heading) start = begin - heading[0].length + (heading[1] === "\n" ? 1 : 0)
+    const afterEnd = end + TASKS_END.length
+    const rest = body.slice(afterEnd).replace(/^\n*/, "\n")
+    return { body: `${body.slice(0, start)}${block}${rest}`.replace(/\n{3,}/g, "\n\n"), migrated: false }
+  }
+
+  const start = /^##\s+Tasks\s*$/im.exec(body)
+  if (start && start.index !== undefined) {
+    const after = body.slice(start.index + start[0].length)
+    const next = /^##\s+/m.exec(after)
+    const before = body.slice(0, start.index)
+    const rest = next ? after.slice(next.index) : ""
+    const joined = `${before.trimEnd()}\n\n${block}${rest ? `\n${rest.trimStart()}` : ""}`
+    return { body: joined.replace(/\n{3,}/g, "\n\n"), migrated: true }
+  }
+
+  const trimmed = body.trimEnd()
+  return {
+    body: `${trimmed}${trimmed ? "\n\n" : ""}${block}`,
+    migrated: true,
+  }
+}
+
+export function entryFromTask(task: TaskFile, open = true): SessionTaskEntry {
+  return {
+    id: task.task,
+    title: (task.title ?? task.task).trim() || task.task,
+    open,
+    doneWhen: task.doneWhen,
+    ac: task.ac,
+    status: task.status,
+  }
 }
 
 export function parseSessionBrief(session: string, text: string): SessionBrief {
@@ -175,15 +266,6 @@ export function parseSessionBrief(session: string, text: string): SessionBrief {
   }
 }
 
-function renderTaskEntry(entry: SessionTaskEntry) {
-  const mark = entry.open ? " " : "x"
-  const lines = [`- [${mark}] \`${entry.id}\` — ${entry.title}`]
-  if (entry.doneWhen) lines.push(`  Done when: ${entry.doneWhen}`)
-  if (entry.ac) lines.push(`  AC: ${entry.ac}`)
-  if (entry.status) lines.push(`  status: ${entry.status}`)
-  return lines.join("\n")
-}
-
 function renderBody(brief: SessionBrief) {
   const lines = [
     `# ${brief.title}`,
@@ -193,17 +275,16 @@ function renderBody(brief: SessionBrief) {
     `Scope: ${brief.scope ?? ""}`,
     ...(brief.doneWhen !== undefined && brief.doneWhen !== "" ? [`Done when: ${brief.doneWhen}`] : []),
     "",
-    "## Tasks",
-    ...brief.tasks.map(renderTaskEntry),
+    renderTasksBlock(brief.tasks).trimEnd(),
     "",
   ]
   return lines.join("\n")
 }
 
-export function renderSessionBrief(brief: SessionBrief) {
+function renderFrontMatter(brief: SessionBrief) {
   const sessions =
     brief.sessions.length > 0 ? brief.sessions : [brief.session]
-  const lines = [
+  return [
     "---",
     `session: ${brief.session}`,
     ...(brief.slug ? [`slug: ${brief.slug}`] : []),
@@ -213,10 +294,14 @@ export function renderSessionBrief(brief: SessionBrief) {
     `updated: ${brief.updated}`,
     "---",
     "",
-    renderBody(brief).trimEnd(),
-    "",
-  ]
-  return lines.join("\n")
+  ].join("\n")
+}
+
+export function renderSessionBrief(brief: SessionBrief) {
+  const body = brief.body.trim()
+    ? applyTasksBlock(brief.body, brief.tasks).body
+    : renderBody(brief)
+  return `${renderFrontMatter(brief)}${body.trimEnd()}\n`
 }
 
 export function sessionBriefPath(store: Store, sessionID: string) {
@@ -272,13 +357,161 @@ export async function briefKeysForSession(store: Store, sessionID: string) {
   return keys
 }
 
-export async function saveSessionBrief(store: Store, brief: SessionBrief) {
+export type SaveBriefOptions = {
+  /** When true, write `<file>.bak` before rewriting a legacy unmarked checklist (idempotent sync skips when already marked). */
+  backupIfMigrating?: boolean
+}
+
+/** Update or insert a `Name: value` line without rewriting the rest of the body. */
+export function applyHeadingLine(body: string, name: string, value: string | undefined) {
+  if (value === undefined) return body
+  const re = new RegExp(`^${name}:\\s*.*$`, "im")
+  if (re.test(body)) return body.replace(re, `${name}: ${value}`)
+  const title = /^#\s+.+$/m.exec(body)
+  if (title && title.index !== undefined) {
+    const at = title.index + title[0].length
+    return `${body.slice(0, at)}\n${name}: ${value}${body.slice(at)}`
+  }
+  return `${name}: ${value}\n${body}`
+}
+
+function applyBriefHeadings(body: string, brief: SessionBrief) {
+  let next = body
+  next = applyHeadingLine(next, "Goal", brief.goal ?? "")
+  next = applyHeadingLine(next, "Pointers", brief.pointers ?? "")
+  next = applyHeadingLine(next, "Ruled out", brief.ruledOut ?? "")
+  next = applyHeadingLine(next, "Scope", brief.scope ?? "")
+  if (brief.doneWhen !== undefined && brief.doneWhen !== "") {
+    next = applyHeadingLine(next, "Done when", brief.doneWhen)
+  }
+  // Keep the # title heading in sync with front matter title.
+  if (brief.title && /^#\s+/m.test(next)) {
+    next = next.replace(/^#\s+.+$/m, `# ${brief.title}`)
+  }
+  return next
+}
+
+export async function saveSessionBrief(
+  store: Store,
+  brief: SessionBrief,
+  options: SaveBriefOptions = {},
+) {
   await mkdir(store.file("sessions"), { recursive: true })
   const sessions =
     brief.sessions.length > 0 ? [...new Set(brief.sessions)] : [brief.session]
   const next = { ...brief, sessions, updated: new Date().toISOString() }
-  await writeFile(sessionBriefPath(store, brief.session), renderSessionBrief(next))
-  return next
+  const path = sessionBriefPath(store, brief.session)
+  const existing = await readFile(path, "utf8").catch(() => undefined)
+  let bodySource = next.body
+  if (existing) {
+    const { body: rawBody } = parseFrontMatter(existing)
+    bodySource = rawBody.trim() ? rawBody : next.body
+  }
+  if (!bodySource.trim()) {
+    bodySource = renderBody({ ...next, tasks: [] })
+  } else {
+    bodySource = applyBriefHeadings(bodySource, next)
+  }
+  const applied = applyTasksBlock(bodySource, next.tasks)
+  if (
+    options.backupIfMigrating &&
+    applied.migrated &&
+    existing &&
+    !existing.includes(TASKS_BEGIN)
+  ) {
+    await copyFile(path, `${path}.bak`)
+  }
+  const toWrite = {
+    ...next,
+    body: applied.body,
+    tasks: tasksOf(applied.body),
+  }
+  await writeFile(path, `${renderFrontMatter(toWrite)}${applied.body.trimEnd()}\n`)
+  return toWrite
+}
+
+function taskBoundToBrief(task: TaskFile, brief: SessionBrief) {
+  if (!task.briefSession) return false
+  return (
+    task.briefSession === brief.session ||
+    task.briefSession === brief.slug ||
+    brief.sessions.includes(task.briefSession)
+  )
+}
+
+/**
+ * Regenerate the session brief checklist from task records (SSOT).
+ * Live bound tasks appear open; previously checked-off entries whose task files are gone stay closed.
+ * Copies Done when / AC from a legacy checklist entry onto the task file when the task lacks them.
+ */
+export async function syncSessionChecklist(
+  store: Store,
+  sessionRef: string,
+  options: SaveBriefOptions & { closing?: SessionTaskEntry } = {},
+): Promise<SessionBrief | undefined> {
+  const brief = await findSessionBrief(store, sessionRef)
+  if (!brief) return undefined
+
+  const allTasks = await listTasks(store)
+  const live = allTasks.filter((task) => taskBoundToBrief(task, brief))
+
+  // Lift Done when / AC from checklist onto task files when missing (legacy dual-write cleanup).
+  for (const task of live) {
+    const prior = brief.tasks.find((entry) => entry.id === task.task)
+    if (!prior) continue
+    const doneWhen = task.doneWhen || prior.doneWhen
+    const ac = task.ac || prior.ac
+    if ((doneWhen && doneWhen !== task.doneWhen) || (ac && ac !== task.ac)) {
+      await upsertTask(
+        store,
+        task.task,
+        { ...(doneWhen ? { doneWhen } : {}), ...(ac ? { ac } : {}) },
+        { skipChecklistSync: true },
+      )
+    }
+  }
+
+  const closing = options.closing
+  const closingId = closing?.id
+  const refreshed = await listTasks(store)
+  // While closing, the task file may still exist — treat it as closed for this sync.
+  const liveNow = refreshed.filter(
+    (task) => taskBoundToBrief(task, brief) && task.task !== closingId,
+  )
+  const liveIdsNow = new Set(liveNow.map((task) => task.task))
+
+  const closedKept = brief.tasks.filter((entry) => !entry.open && !liveIdsNow.has(entry.id))
+  const closed = [...closedKept]
+  if (closing) {
+    const next = { ...closing, open: false as const, status: closing.status ?? "done" }
+    const index = closed.findIndex((entry) => entry.id === closing.id)
+    if (index >= 0) closed[index] = next
+    else closed.push(next)
+  }
+
+  // Stable order: existing brief order for surviving ids, then new live tasks, then closed ledger.
+  const order: string[] = []
+  for (const entry of brief.tasks) {
+    if (liveIdsNow.has(entry.id) || closed.some((c) => c.id === entry.id)) {
+      if (!order.includes(entry.id)) order.push(entry.id)
+    }
+  }
+  for (const task of liveNow) {
+    if (!order.includes(task.task)) order.push(task.task)
+  }
+  for (const entry of closed) {
+    if (!order.includes(entry.id)) order.push(entry.id)
+  }
+
+  const byLive = new Map(liveNow.map((task) => [task.task, task]))
+  const byClosed = new Map(closed.map((entry) => [entry.id, entry]))
+  const tasks: SessionTaskEntry[] = order.map((id) => {
+    const task = byLive.get(id)
+    if (task) return entryFromTask(task, true)
+    return byClosed.get(id) ?? { id, title: id, open: false, status: "done" }
+  })
+
+  return saveSessionBrief(store, { ...brief, tasks }, { backupIfMigrating: options.backupIfMigrating !== false })
 }
 
 export type EnsureResult = {
@@ -365,8 +598,10 @@ export async function ensureSessionBrief(
       const { brief, attached } = await attachOpenCodeSession(store, bySlug, sessionID)
       if (!brief.slug) {
         const withSlug = await saveSessionBrief(store, { ...brief, slug })
+        await syncSessionChecklist(store, withSlug.session)
         return toEnsureResult(withSlug, sessionBriefPath(store, withSlug.session), false, attached)
       }
+      await syncSessionChecklist(store, brief.session)
       return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
     }
     if (mine) {
@@ -379,6 +614,7 @@ export async function ensureSessionBrief(
         ? mine
         : await saveSessionBrief(store, { ...mine, slug })
       const { brief, attached } = await attachOpenCodeSession(store, stamped, sessionID)
+      await syncSessionChecklist(store, brief.session)
       return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
     }
     const title = (input.title ?? "").trim() || slug
@@ -397,11 +633,13 @@ export async function ensureSessionBrief(
       body: "",
     }
     const saved = await saveSessionBrief(store, brief)
+    await syncSessionChecklist(store, saved.session)
     return toEnsureResult(saved, sessionBriefPath(store, saved.session), true, true)
   }
 
   if (mine) {
     const { brief, attached } = await attachOpenCodeSession(store, mine, sessionID)
+    await syncSessionChecklist(store, brief.session)
     return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
   }
 
@@ -420,6 +658,7 @@ export async function ensureSessionBrief(
     body: "",
   }
   const saved = await saveSessionBrief(store, brief)
+  await syncSessionChecklist(store, saved.session)
   return toEnsureResult(saved, sessionBriefPath(store, saved.session), true, true)
 }
 
@@ -443,6 +682,7 @@ export async function resumeSessionBrief(
 
   const mine = await findSessionBrief(store, sessionID)
   if (mine) {
+    await syncSessionChecklist(store, mine.session)
     return toEnsureResult(mine, sessionBriefPath(store, mine.session), false, false)
   }
 
@@ -460,6 +700,7 @@ export async function resumeSessionBrief(
     )
   }
   const { brief, attached } = await attachOpenCodeSession(store, open[0], sessionID)
+  await syncSessionChecklist(store, brief.session)
   return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
 }
 
@@ -493,7 +734,7 @@ export type BriefEnsureContext = {
 export function briefEnsureTool(store: Store) {
   return {
     name: "brief_ensure",
-    description: `Create or load a session brief under ${store.stateDir}/sessions/<key>.md for the current chief OpenCode session. Idempotent for that chat. Optional slug names the file and lets later chief chats attach with the same slug (or brief_resume) so the checklist spans multiple transcripts.`,
+    description: `Create or load a session brief under ${store.stateDir}/sessions/<key>.md for the current chief OpenCode session. Idempotent for that chat. Regenerates the ## Tasks checklist from bound task records. Optional slug names the file and lets later chief chats attach with the same slug (or brief_resume) so the checklist spans multiple transcripts.`,
     input: {
       type: "object",
       properties: {
@@ -537,7 +778,7 @@ export function briefEnsureTool(store: Store) {
 export function briefResumeTool(store: Store) {
   return {
     name: "brief_resume",
-    description: `Attach the current chief OpenCode session to an existing open session brief so work continues across chats without growing one transcript forever. Pass slug to pick a brief; omit slug to attach to the latest open brief. Creates nothing — use brief_ensure to start a new brief.`,
+    description: `Attach the current chief OpenCode session to an existing open session brief so work continues across chats without growing one transcript forever. Regenerates the ## Tasks checklist from bound task records. Pass slug to pick a brief; omit slug to attach to the latest open brief. Creates nothing — use brief_ensure to start a new brief.`,
     input: {
       type: "object",
       properties: {
@@ -572,8 +813,8 @@ export function briefResumeTool(store: Store) {
   }
 }
 
-// Append a checklist entry. Refuses a closed session brief or a duplicate task id.
-// `sessionID` may be a file key, slug, or attached OpenCode session id.
+// Append is now a sync from task records. Prefer task_open (writes the task, then syncs).
+// Kept for callers that already wrote the task file. Refuses a closed brief or duplicate id.
 export async function appendSessionTask(
   store: Store,
   sessionID: string,
@@ -593,10 +834,16 @@ export async function appendSessionTask(
   if (brief.tasks.some((task) => task.id === entry.id)) {
     throw new Error(`Task ${entry.id} is already on the session brief for ${brief.session}.`)
   }
-  return saveSessionBrief(store, {
-    ...brief,
-    tasks: [...brief.tasks, { ...entry, open: entry.open !== false }],
-  })
+  const synced = await syncSessionChecklist(store, brief.session)
+  if (!synced) throw new Error(`No session brief for ${sessionID}.`)
+  // If the task file is not bound yet, fall back to writing the entry then syncing again after bind.
+  if (!synced.tasks.some((task) => task.id === entry.id)) {
+    return saveSessionBrief(store, {
+      ...synced,
+      tasks: [...synced.tasks, { ...entry, open: entry.open !== false }],
+    })
+  }
+  return synced
 }
 
 export async function updateSessionTask(
@@ -609,8 +856,22 @@ export async function updateSessionTask(
   if (!brief) throw new Error(`No session brief for ${sessionID}.`)
   const index = brief.tasks.findIndex((task) => task.id === taskId)
   if (index < 0) throw new Error(`Task ${taskId} is not on the session brief for ${brief.session}.`)
-  const tasks = brief.tasks.map((task, i) => (i === index ? { ...task, ...patch, id: task.id } : task))
-  return saveSessionBrief(store, { ...brief, tasks })
+  if (patch.open === false) {
+    const prior = brief.tasks[index]
+    const closing: SessionTaskEntry = {
+      ...prior,
+      ...patch,
+      id: taskId,
+      open: false,
+      status: patch.status ?? prior.status ?? "done",
+    }
+    const synced = await syncSessionChecklist(store, brief.session, { closing })
+    if (!synced) throw new Error(`No session brief for ${sessionID}.`)
+    return synced
+  }
+  const synced = await syncSessionChecklist(store, brief.session)
+  if (!synced) throw new Error(`No session brief for ${sessionID}.`)
+  return synced
 }
 
 export type ResolvedBrief = {
@@ -637,7 +898,8 @@ export function taskSliceText(brief: SessionBrief, entry: SessionTaskEntry) {
   return lines.join("\n")
 }
 
-// Dual-read: prefer the session brief entry when the task has brief_session; else legacy briefs/<id>.md.
+// Dual-read: prefer the session brief + task record when brief_session is set; else legacy briefs/<id>.md.
+// Task Done when / AC win over a stale checklist line (tasks are authoritative).
 export async function resolveTaskBrief(
   store: Store,
   taskId: string,
@@ -646,7 +908,19 @@ export async function resolveTaskBrief(
   if (briefSession) {
     const sessionBrief = await findSessionBrief(store, briefSession)
     if (sessionBrief) {
-      const entry = sessionBrief.tasks.find((task) => task.id === taskId)
+      const task = await loadTask(store, taskId)
+      let entry = sessionBrief.tasks.find((item) => item.id === taskId)
+      if (!entry && task && taskBoundToBrief(task, sessionBrief)) {
+        entry = entryFromTask(task)
+      } else if (entry && task) {
+        entry = {
+          ...entry,
+          title: task.title || entry.title,
+          doneWhen: task.doneWhen || entry.doneWhen,
+          ac: task.ac || entry.ac,
+          status: task.status || entry.status,
+        }
+      }
       if (entry) {
         return {
           source: "session",
@@ -1035,21 +1309,17 @@ export async function migrateLegacyBriefs(
       if (pointers) brief = { ...brief, pointers }
     }
     const title = task.title || /^#\s+(.+)$/m.exec(text)?.[1]?.trim() || id
-    brief = {
-      ...brief,
-      tasks: [
-        ...brief.tasks,
-        {
-          id,
-          title,
-          open: true,
-          doneWhen: headings.doneWhen,
-          status: task.status,
-        },
-      ],
-    }
-    // Match task_open: brief_session is the session brief file key (slug when durable).
-    await upsertTask(store, id, { briefSession: brief.session, title })
+    // Match task_open: brief_session is the session brief file key; Done when lives on the task.
+    await upsertTask(
+      store,
+      id,
+      {
+        briefSession: brief.session,
+        title,
+        ...(headings.doneWhen ? { doneWhen: headings.doneWhen } : {}),
+      },
+      { skipChecklistSync: true },
+    )
     linked.push(id)
     if (input.cleanup) {
       await rm(legacyPath, { force: true })
@@ -1057,9 +1327,14 @@ export async function migrateLegacyBriefs(
     }
   }
 
-  await saveSessionBrief(store, brief)
+  // Goal/Scope may have been lifted onto the brief above; persist those, then regenerate checklist from tasks.
+  if (brief.goal || brief.scope || brief.pointers) {
+    await saveSessionBrief(store, brief)
+  }
+  await syncSessionChecklist(store, brief.session)
+  const finalBrief = (await findSessionBrief(store, brief.session))!
   return {
-    session: brief.session,
+    session: finalBrief.session,
     path: ensured.path,
     linked,
     skipped,
@@ -1079,7 +1354,7 @@ export function formatMigrate(result: MigrateResult, stateDir = ".chief") {
     result.removedLegacy.length
       ? `Removed legacy files: ${result.removedLegacy.join(", ")}`
       : "Legacy brief files left on disk (pass cleanup to remove after linking).",
-    "New work: call brief_ensure + task_open. Do not write new briefs/<id>.md files.",
+    "New work: call brief_ensure + task_open. Do not write new briefs/<id>.md files. The ## Tasks checklist is generated from task records.",
   ]
   return lines.filter(Boolean).join("\n")
 }
@@ -1087,7 +1362,7 @@ export function formatMigrate(result: MigrateResult, stateDir = ".chief") {
 export function briefMigrateTool(store: Store) {
   return {
     name: "brief_migrate",
-    description: `One-shot migrate: create or load the session brief for this chief session, link open tasks that still use ${store.stateDir}/briefs/<id>.md, and copy Goal/Scope/Done when onto checklist entries. Does not delete legacy files unless cleanup is true. Closed tasks left alone.`,
+    description: `One-shot migrate: create or load the session brief for this chief session, link open tasks that still use ${store.stateDir}/briefs/<id>.md, copy Goal/Scope onto the session brief and Done when onto the task record, then regenerate the checklist. Does not delete legacy files unless cleanup is true. Closed tasks left alone.`,
     input: {
       type: "object",
       properties: {
@@ -1125,3 +1400,9 @@ export function briefMigrateTool(store: Store) {
     },
   }
 }
+
+// Keep the session checklist aligned whenever checklist-visible task fields change.
+onTaskWrite(async (store, file, _before, options) => {
+  if (options.skipChecklistSync || !file.briefSession) return
+  await syncSessionChecklist(store, file.briefSession)
+})

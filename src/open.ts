@@ -1,4 +1,4 @@
-import { appendSessionTask, findSessionBrief } from "./sessions.ts"
+import { findSessionBrief, syncSessionChecklist } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
 
@@ -11,7 +11,7 @@ export type OpenInput = {
   task?: string
   // Chief OpenCode session id. When set, an open session brief is required and the task is appended.
   session?: string
-  // Optional Done when / AC written onto the session checklist entry when binding.
+  // Optional Done when / AC stored on the task record (checklist is generated from the task).
   doneWhen?: string
   ac?: string
 }
@@ -28,7 +28,7 @@ export type OpenContext = {
 }
 
 // Opens a task with a stable readable id. When a chief session id is known, require an open
-// session brief, append a checklist entry, and record brief_session on the task file.
+// session brief, record brief_session + Done when / AC on the task file, and regenerate the checklist.
 // Without a session id, keep the legacy path (task file only; per-task briefs still work).
 export async function openTask(store: Store, input: OpenInput): Promise<OpenResult> {
   const title = input.title.trim()
@@ -61,35 +61,38 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
   } else {
     task = deriveTaskId({ title, workItem: input.workItem, taken })
   }
-  await upsertTask(store, task, {
-    title,
-    status: "queued",
-    ...(briefKey ? { briefSession: briefKey } : {}),
-  })
-  if (briefKey) {
-    await appendSessionTask(store, briefKey, {
-      id: task,
+  const doneWhen = input.doneWhen?.trim() || undefined
+  const ac = input.ac?.trim() || undefined
+  await upsertTask(
+    store,
+    task,
+    {
       title,
-      open: true,
-      doneWhen: input.doneWhen?.trim() || undefined,
-      ac: input.ac?.trim() || undefined,
-    })
+      status: "queued",
+      ...(briefKey ? { briefSession: briefKey } : {}),
+      ...(doneWhen ? { doneWhen } : {}),
+      ...(ac ? { ac } : {}),
+    },
+    { skipChecklistSync: true },
+  )
+  if (briefKey) {
+    await syncSessionChecklist(store, briefKey)
   }
   return { task, title, created: true, briefSession: briefKey || undefined }
 }
 
 export function formatOpen(result: OpenResult, stateDir = ".chief") {
   if (result.briefSession) {
-    return `Opened ${result.task} on session brief ${result.briefSession}. Title: ${result.title}. Checklist entry appended under ${stateDir}/sessions/${result.briefSession}.md. Use this id for the worktree and every later tool. Do not rename it.`
+    return `Opened ${result.task} on session brief ${result.briefSession}. Title: ${result.title}. Checklist regenerated under ${stateDir}/sessions/${result.briefSession}.md from task records. Use this id for the worktree and every later tool. Do not rename it.`
   }
-  return `Opened ${result.task}. Title: ${result.title}. Call brief_ensure for this chief session, then task_open again with the session so the checklist entry is appended — do not write ${stateDir}/briefs/${result.task}.md. Use this id for the worktree and every later tool. Do not rename it.`
+  return `Opened ${result.task}. Title: ${result.title}. Call brief_ensure for this chief session, then task_open again with the session so the checklist is regenerated — do not write ${stateDir}/briefs/${result.task}.md. Use this id for the worktree and every later tool. Do not rename it.`
 }
 
 export function openTool(store: Store) {
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title. When called from a chief session that has a session brief (or with session set), appends a checklist entry and sets brief_session. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title (and optional doneWhen / ac). When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {
@@ -112,11 +115,11 @@ export function openTool(store: Store) {
         },
         doneWhen: {
           type: "string",
-          description: "Optional Done when line stored on the session checklist entry when binding to a session brief.",
+          description: "Optional Done when line stored on the task record and rendered into the session checklist when binding to a session brief.",
         },
         ac: {
           type: "string",
-          description: "Optional acceptance criteria stored on the session checklist entry (session brief only).",
+          description: "Optional acceptance criteria stored on the task record and rendered into the session checklist (session brief only).",
         },
       },
       required: ["title"],

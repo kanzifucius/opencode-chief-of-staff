@@ -1,0 +1,192 @@
+// Generated ## Tasks checklist from task records (single source of truth).
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import { test } from "node:test"
+import {
+  applyTasksBlock,
+  loadSessionBrief,
+  syncSessionChecklist,
+  TASKS_BEGIN,
+  TASKS_END,
+  tasksOf,
+} from "../src/sessions.ts"
+import { openStore } from "../src/state.ts"
+import { loadTask, upsertTask } from "../src/tasks.ts"
+import { fullHost } from "./harness.mjs"
+
+test("task_open stores doneWhen on the task and regenerates a marked checklist", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Sync sprint", session: "ses_sync" })
+  await h.open({
+    title: "Authoritative",
+    task: "auth-task",
+    session: "ses_sync",
+    doneWhen: "`npm test -- auth`",
+    ac: "WHEN opened, the checklist SHALL match the task.",
+  })
+  const taskText = await h.taskFile("auth-task")
+  assert.match(taskText, /^done_when: `npm test -- auth`$/m)
+  assert.match(taskText, /^ac: WHEN opened/m)
+
+  const briefText = await readFile(h.state("sessions/ses_sync.md"), "utf8")
+  assert.match(briefText, new RegExp(TASKS_BEGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  assert.match(briefText, new RegExp(TASKS_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  assert.match(briefText, /- \[ \] `auth-task` — Authoritative/)
+  assert.match(briefText, /Done when: `npm test -- auth`/)
+})
+
+test("hand-edited checklist is overwritten on sync; notes outside the block are kept", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Hand edit", session: "ses_hand" })
+  await h.open({
+    title: "Real task",
+    task: "real-task",
+    session: "ses_hand",
+    doneWhen: "`true`",
+  })
+  const store = openStore(h.home, h.stateDir)
+  const path = store.file("sessions", "ses_hand.md")
+  let raw = await readFile(path, "utf8")
+  raw = raw
+    .replace(/^Goal:.*$/m, "Goal: keep me")
+    .replace(
+      new RegExp(`${TASKS_BEGIN}[\\s\\S]*?${TASKS_END}`),
+      `${TASKS_BEGIN}\n- [ ] \`fake-task\` — Hand forged\n  Done when: \`false\`\n${TASKS_END}`,
+    )
+  raw += "\n## Notes\nDo not lose this chief note.\n"
+  await h.putState("sessions/ses_hand.md", raw)
+
+  await syncSessionChecklist(store, "ses_hand")
+  const next = await readFile(path, "utf8")
+  assert.match(next, /^Goal: keep me$/m)
+  assert.match(next, /## Notes\nDo not lose this chief note\./)
+  assert.match(next, /- \[ \] `real-task` — Real task/)
+  assert.doesNotMatch(next, /fake-task/)
+})
+
+test("task closed without brief update is repaired by brief_ensure / sync", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Drift close", session: "ses_drift" })
+  await h.open({
+    title: "Will close",
+    task: "will-close",
+    session: "ses_drift",
+    doneWhen: "`npm test`",
+  })
+  const store = openStore(h.home, h.stateDir)
+  // Simulate a close that deleted the task but left the checklist open (pre-SSOT drift).
+  await h.putState(
+    "sessions/ses_drift.md",
+    (await readFile(h.state("sessions/ses_drift.md"), "utf8")).replace(
+      "- [ ] `will-close`",
+      "- [ ] `will-close`",
+    ),
+  )
+  const { rm } = await import("node:fs/promises")
+  await rm(store.file("tasks", "will-close.md"), { force: true })
+
+  await h.briefEnsure({ session: "ses_drift" })
+  const brief = await loadSessionBrief(store, "ses_drift")
+  assert.ok(brief)
+  assert.equal(brief.tasks.some((entry) => entry.id === "will-close" && entry.open), false)
+})
+
+test("missing bound task is added to the checklist on sync", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Missing", session: "ses_miss" })
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "orphan-bound", {
+    title: "Orphan bound",
+    status: "queued",
+    briefSession: "ses_miss",
+    doneWhen: "`npm test`",
+  })
+  // upsertTask syncs via hook; assert the checklist gained the task.
+  const brief = await loadSessionBrief(store, "ses_miss")
+  assert.ok(brief?.tasks.some((entry) => entry.id === "orphan-bound" && entry.open))
+  assert.match(await readFile(h.state("sessions/ses_miss.md"), "utf8"), /orphan-bound/)
+})
+
+test("legacy unmarked ## Tasks migrates with .bak and preserves free text", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Legacy", session: "ses_legacy" })
+  await h.open({
+    title: "Legacy task",
+    task: "leg-task",
+    session: "ses_legacy",
+    doneWhen: "`npm test`",
+  })
+  const store = openStore(h.home, h.stateDir)
+  // Strip markers to simulate a pre-SSOT brief, keep a Notes section.
+  const unmarked = `---
+session: ses_legacy
+sessions: ses_legacy
+title: Legacy
+status: open
+updated: 2026-01-01T00:00:00.000Z
+---
+
+# Legacy
+Goal: preserve goal
+Pointers:
+Ruled out:
+Scope: preserve scope
+
+## Tasks
+- [ ] \`leg-task\` — stale title
+  Done when: \`stale\`
+- [x] \`already-done\` — Finished earlier
+  status: done
+
+## Notes
+Chief scratch that must survive.
+`
+  await h.putState("sessions/ses_legacy.md", unmarked)
+  await syncSessionChecklist(store, "ses_legacy")
+
+  const bak = await readFile(h.state("sessions/ses_legacy.md.bak"), "utf8")
+  assert.match(bak, /stale title/)
+  assert.doesNotMatch(bak, /chief:tasks:begin/)
+
+  const next = await readFile(h.state("sessions/ses_legacy.md"), "utf8")
+  assert.match(next, /chief:tasks:begin/)
+  assert.match(next, /chief:tasks:end/)
+  assert.match(next, /^Goal: preserve goal$/m)
+  assert.match(next, /## Notes\nChief scratch that must survive\./)
+  assert.match(next, /- \[ \] `leg-task` — Legacy task/)
+  assert.match(next, /Done when: `npm test`/)
+  assert.match(next, /- \[x\] `already-done` — Finished earlier/)
+
+  // Idempotent: second sync does not rewrite .bak from the marked file.
+  const bakAgain = await readFile(h.state("sessions/ses_legacy.md.bak"), "utf8")
+  await syncSessionChecklist(store, "ses_legacy")
+  assert.equal(await readFile(h.state("sessions/ses_legacy.md.bak"), "utf8"), bakAgain)
+
+  const task = await loadTask(store, "leg-task")
+  assert.equal(task?.doneWhen, "`npm test`")
+})
+
+test("applyTasksBlock preserves content outside the generated markers", () => {
+  const body = `# Sprint
+Goal: g
+## Notes
+keep
+
+## Tasks
+${TASKS_BEGIN}
+- [ ] \`a\` — A
+${TASKS_END}
+
+## Epilogue
+tail
+`
+  const { body: next, migrated } = applyTasksBlock(body, [
+    { id: "b", title: "B", open: true, doneWhen: "`t`" },
+  ])
+  assert.equal(migrated, false)
+  assert.match(next, /## Notes\nkeep/)
+  assert.match(next, /## Epilogue\ntail/)
+  assert.match(next, /- \[ \] `b` — B/)
+  assert.doesNotMatch(next, /`a`/)
+  assert.deepEqual(tasksOf(next).map((t) => t.id), ["b"])
+})
