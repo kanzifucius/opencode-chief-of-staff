@@ -44,3 +44,27 @@ test("brief_migrate cleanup removes legacy files when linking", async () => {
   const store = openStore(h.home, h.stateDir)
   assert.equal((await loadTaskFile(store, "leg-clean"))?.briefSession, "ses_clean")
 })
+
+test("brief_migrate binds brief_session to the slug file key, not the OpenCode session id", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Slug sprint", slug: "mig-sprint", session: "ses_slug_mig" })
+  await h.open({ title: "Legacy slug", task: "leg-slug" })
+  await h.brief("leg-slug", "# leg-slug\nGoal: g\nScope: s\nDone when: `npm test`\n")
+
+  const out = await h.briefMigrate({ session: "ses_slug_mig" })
+  assert.match(out, /Migrated legacy briefs onto session brief mig-sprint/)
+  assert.match(out, /\.chief\/sessions\/mig-sprint\.md/)
+  assert.doesNotMatch(out, /sessions\/ses_slug_mig\.md/)
+  assert.match(out, /Linked: leg-slug/)
+
+  assert.match(await h.taskFile("leg-slug"), /^brief_session: mig-sprint$/m)
+  const store = openStore(h.home, h.stateDir)
+  assert.equal((await loadTaskFile(store, "leg-slug"))?.briefSession, "mig-sprint")
+  const brief = await loadSessionBrief(store, "mig-sprint")
+  assert.ok(brief?.tasks.some((entry) => entry.id === "leg-slug"))
+
+  // A second pass must treat the slug binding as already bound to this brief.
+  const again = await h.briefMigrate({ session: "ses_slug_mig" })
+  assert.match(again, /Linked: \(none\)/)
+  assert.match(again, /already bound/)
+})
