@@ -57,6 +57,9 @@ export type TaskRow = {
   label?: string
   tier?: string
   model?: string
+  modelActual?: string
+  modelResolved?: string
+  modelMatch?: "match" | "mismatch" | "unknown"
   spend?: TaskSpend
   verify?: "pass" | "fail"
   verifyDetail?: string
@@ -176,6 +179,9 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       label: file?.label,
       tier: file?.tier,
       model: file?.model,
+      modelActual: file?.modelActual,
+      modelResolved: file?.modelResolved,
+      modelMatch: file?.modelMatch,
       spend: file?.spend,
       verify: file?.verify,
       verifyDetail: file?.verifyDetail,
@@ -275,10 +281,13 @@ export function selectedRow(columns: readonly BoardColumn[], cursor: BoardCursor
   return columns[cursor.column]?.rows[cursor.card]
 }
 
-export function cardFlags(row: Pick<TaskRow, "review" | "findings" | "prNumber" | "prUrl" | "branchPushed">) {
+export function cardFlags(
+  row: Pick<TaskRow, "review" | "findings" | "prNumber" | "prUrl" | "branchPushed" | "modelMatch">,
+) {
   const flags: string[] = []
   if (row.review === "finished") flags.push("★R")
   if (row.findings === "pending") flags.push("!")
+  if (row.modelMatch === "mismatch") flags.push("model!")
   if (row.prNumber !== undefined) flags.push(`PR#${row.prNumber}`)
   else if (row.prUrl) flags.push("PR")
   else if (row.branchPushed) flags.push("pushed")
@@ -313,6 +322,11 @@ export function cardLines(row: TaskRow) {
   const lines = [cardTitle(row)]
   // Only add a line when the task record has an agent, so cards stay short for unset tasks.
   if (row.agent) lines.push(row.agent)
+  const shown = row.modelResolved || row.modelActual || row.model
+  if (shown) {
+    const clipped = shown.length > 22 ? `${shown.slice(0, 21)}…` : shown
+    lines.push(row.modelMatch === "mismatch" ? `model! ${clipped}` : clipped)
+  }
   lines.push(`${load} ${complexity}`, stakes, row.branch === "-" ? "-" : row.branch, ahead)
   return lines
 }

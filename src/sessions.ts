@@ -445,9 +445,14 @@ export async function resumeSessionBrief(
     return toEnsureResult(mine, sessionBriefPath(store, mine.session), false, false)
   }
 
+  // Newest `updated` first. Tie-break on session key so equal timestamps (same ms) stay deterministic across hosts.
   const open = (await listSessionBriefs(store))
     .filter((brief) => brief.status === "open")
-    .sort((a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0))
+    .sort((a, b) => {
+      if (a.updated < b.updated) return 1
+      if (a.updated > b.updated) return -1
+      return b.session.localeCompare(a.session)
+    })
   if (!open.length) {
     throw new Error(
       "No open session brief to resume. Call brief_ensure (optionally with a slug) to create one.",

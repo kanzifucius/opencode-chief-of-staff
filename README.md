@@ -277,6 +277,10 @@ Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat
 | --- | --- | --- |
 | `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong`). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. The first one in the live model list wins. `provider/model#variant` selects a variant. |
 | `models.maxStrongPerSession` | `0` | Strong-tier delegations allowed per chief session. `0` means unlimited. |
+| `models.liveCapture` | `false` | When `true`, record the model from `experimental.model.resolve` / `model.request` on bound children (preferred over session selection when certifying). |
+| `models.strictActual` | `"off"` | After each child idle, compare requested vs actual model (with alias normalisation via `Model.Info.modelID`). `"off"` records only; `"flag"` marks `needs-decision` on mismatch; `"refuse"` also blocks further routed work on that task until the mismatch is cleared. |
+
+On child idle the plugin writes `model_actual`, `model_resolved` and `model_match` (`match` / `mismatch` / `unknown`) onto the task record beside the requested `model`. The board, sidebar and `task_status` show the certified model (resolved or actual) and a `model!` / `!` marker on mismatch.
 
 ### `agents`
 
@@ -357,7 +361,7 @@ Flat aliases remain accepted. At startup the plugin warns once per deprecated ke
 | `sizing` / `complexity` / `briefs` / … (part switches) | `features.<same>` |
 | `delegate` | `agents.map` |
 | `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
-| `tiers` / `maxStrongPerSession` | `models.tiers` / `models.maxStrongPerSession` |
+| `tiers` / `maxStrongPerSession` / `liveCapture` / `strictActual` | `models.tiers` / `models.maxStrongPerSession` / `models.liveCapture` / `models.strictActual` |
 | `push` / `statusBase` | `git.push` / `git.statusBase` |
 | `prPush` / `prDraft` / `prCloses` | `pr.push` / `pr.draft` / `pr.closes` |
 | `taskBudgetUsd` | `budget.taskUsd` |

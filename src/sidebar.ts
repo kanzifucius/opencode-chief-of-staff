@@ -45,10 +45,17 @@ export function statusGlyph(status: string) {
   }
 }
 
-export function shortModel(model: string | undefined) {
+export function shortModel(model: string | undefined, mismatch = false) {
   if (!model) return undefined
   const clipped = model.length > 22 ? `${model.slice(0, 21)}…` : model
-  return clipped
+  return mismatch ? `!${clipped}` : clipped
+}
+
+/** Prefer certified actual/resolved model for sidebar display. */
+export function sidebarModelOf(
+  row: Pick<{ model?: string; modelActual?: string; modelResolved?: string; modelMatch?: string }, "model" | "modelActual" | "modelResolved" | "modelMatch">,
+) {
+  return shortModel(row.modelResolved || row.modelActual || row.model, row.modelMatch === "mismatch")
 }
 
 export function sumOpenSpend(rows: readonly Pick<TaskRow, "status" | "spend">[]): TaskSpend {
@@ -206,7 +213,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
       child: {
         task: childRow.task,
         status: childRow.status,
-        model: childRow.model,
+        model: sidebarModelOf(childRow),
         briefTitle: input.brief?.title,
       },
       hints,
@@ -273,7 +280,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
       agents.push({
         task: row.task,
         agent: row.agent,
-        model: shortModel(row.model),
+        model: sidebarModelOf(row),
         tag: routeKindOf(row.label),
         session: row.session,
       })

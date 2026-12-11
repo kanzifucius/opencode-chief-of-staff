@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
 import { KEY_FLAT_DEFAULTS, KEY_FLAT_FIELDS } from "./keys.ts"
+import { parseStrictActual, type StrictActual } from "./model-cert.ts"
 
 export const PACKAGE = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")) as { name: string; version: string; repository: { url: string } }
 
@@ -93,6 +94,11 @@ export const DEFAULTS = {
   } as Record<string, string[]>,
   // Strong-tier delegations allowed per chief session. 0 means unlimited.
   maxStrongPerSession: 0,
+  // When true, record the model from experimental.model.resolve / model.request on bound children.
+  liveCapture: false,
+  // How to react when requested vs actual model diverge after alias normalisation.
+  // "off" records only; "flag" marks needs-decision; "refuse" also blocks further routed work on that task.
+  strictActual: "off" as StrictActual,
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
   // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
@@ -197,6 +203,8 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
   models: {
     tiers: "tiers",
     maxStrongPerSession: "maxStrongPerSession",
+    liveCapture: "liveCapture",
+    strictActual: "strictActual",
   },
   agents: {
     map: "delegate",
@@ -272,6 +280,8 @@ const FLAT_TO_GROUPED: Record<string, string> = {
   agents: "features.registerAgents",
   tiers: "models.tiers",
   maxStrongPerSession: "models.maxStrongPerSession",
+  liveCapture: "models.liveCapture",
+  strictActual: "models.strictActual",
   delegate: "agents.map",
   allowAgents: "agents.allow",
   discoverAgents: "agents.discover",
@@ -505,6 +515,8 @@ export function resolveConfig(
     allowAgents,
     continuationRetries,
     sidebarSections,
+    liveCapture: boolFlag(given.liveCapture, DEFAULTS.liveCapture),
+    strictActual: parseStrictActual(given.strictActual, DEFAULTS.strictActual),
   }
 }
 

@@ -335,6 +335,16 @@ export function makeRouter(
         budgetUsd: cfg.taskBudgetUsd,
       })
       if (overBudget) throw reject(overBudget)
+      // Strict model certification: refuse further routed work when the last run mismatched.
+      if (
+        cfg.strictActual === "refuse" &&
+        recorded?.modelMatch === "mismatch" &&
+        (work || kind === "escalate" || kind === "impl" || kind === "review")
+      ) {
+        throw reject(
+          `Model mismatch for ${task}: requested ${recorded.model ?? "(none)"}, actual ${recorded.modelActual ?? "(unknown)"}. Fix the route or set models.strictActual to flag/off before continuing.`,
+        )
+      }
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
         if (kind === "review" && followUp) throw reject("A review starts a fresh session. Send [review] without a sessionID.")
