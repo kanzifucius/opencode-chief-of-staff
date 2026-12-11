@@ -100,7 +100,7 @@ test("certifyModel records requested, actual, resolved and match", () => {
 })
 
 test("parseStrictActual accepts off, flag and refuse", () => {
-  assert.equal(parseStrictActual(undefined), "off")
+  assert.equal(parseStrictActual(undefined), "refuse")
   assert.equal(parseStrictActual(false), "off")
   assert.equal(parseStrictActual("off"), "off")
   assert.equal(parseStrictActual(true), "flag")
@@ -109,10 +109,17 @@ test("parseStrictActual accepts off, flag and refuse", () => {
 })
 
 test("parseStrictTiers accepts off and refuse", () => {
-  assert.equal(parseStrictTiers(undefined), "off")
+  assert.equal(parseStrictTiers(undefined), "refuse")
   assert.equal(parseStrictTiers(false), "off")
   assert.equal(parseStrictTiers("off"), "off")
   assert.equal(parseStrictTiers(true), "refuse")
   assert.equal(parseStrictTiers("refuse"), "refuse")
   assert.equal(parseStrictTiers("flag"), "refuse")
+})
+
+test("compareModels stays unknown without a live list so aliases cannot false-positive", () => {
+  assert.equal(compareModels(`${PROVIDER}/tier-cheap`, `${PROVIDER}/claude-haiku-5.5`), "unknown")
+  assert.equal(compareModels(`${PROVIDER}/tier-cheap`, `${PROVIDER}/claude-haiku-5.5`, listedModelIndex([])), "unknown")
+  const listed = listedModelIndex([{ providerID: PROVIDER, id: "tier-cheap", modelID: "claude-haiku-5.5" }])
+  assert.equal(compareModels(`${PROVIDER}/tier-cheap`, `${PROVIDER}/claude-haiku-5.5`, listed), "match")
 })

@@ -101,10 +101,13 @@ export const DEFAULTS = {
   liveCapture: false,
   // How to react when requested vs actual model diverge after alias normalisation.
   // "off" records only; "flag" marks needs-decision; "refuse" also blocks further routed work on that task.
-  strictActual: "off" as StrictActual,
-  // Startup when a configured tier has no live models: "off" warns; "refuse" aborts plugin setup.
+  // Default refuse: opt out with "flag" or "off" for the older soft behaviour.
+  strictActual: "refuse" as StrictActual,
+  // Startup when a required tier (cheap/wide/mid/strong) has no live models: "off" warns; "refuse" aborts setup.
+  // Skips refuse when the live list is empty or none of the tier providers appear yet (still loading).
   // Route time already fails closed once every entry in that tier's list is missing.
-  strictTiers: "off" as StrictTiers,
+  // Default refuse: opt out with "off" for the older soft behaviour.
+  strictTiers: "refuse" as StrictTiers,
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
   // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,

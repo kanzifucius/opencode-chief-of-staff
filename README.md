@@ -127,14 +127,14 @@ home/                      the home repo; start OpenCode here, with the chief ag
           "mid":    ["github-copilot/tier-mid#medium"],
           "strong": ["github-copilot/tier-strong"]
         }
-        // "strictTiers": "refuse"  // abort setup when a tier has no live models
+        // Soft behaviour (previous defaults): "strictTiers": "off", "strictActual": "off"
       }
     }
   }]
 }
 ```
 
-At startup the plugin soft-checks those names against `model.list()` and **warns** (it does not abort) when a name is missing, mistyped, or has an unknown variant. Each warning says what was looked up and samples the live list. Route time walks the tier list and uses the first live entry; it **fails closed** only when every entry for that tier is missing. Defaults keep fallback models so a missing first choice still routes. Set `models.strictTiers` to `"refuse"` if you want setup itself to abort when a configured tier has no live models (skipped when the live list is empty, in case providers are still loading).
+At startup the plugin checks those names against `model.list()`. Each warning says what was looked up and samples the live list. By default `models.strictTiers` is `"refuse"`: setup **aborts** when a required tier (`cheap` / `wide` / `mid` / `strong`) has no live model. It does **not** refuse when the live list is empty, when none of the tier providers appear yet (providers still loading), or when only the optional `review` tier is empty. Route time walks each tier list and uses the first live entry; it fails closed when every entry for that tier is missing. Set `models.strictTiers` to `"off"` to keep the older warn-only startup. `models.strictActual` also defaults to `"refuse"` (alias-normalised via `Model.Info.modelID`; comparison stays `unknown` when the live list is empty so aliases cannot false-positive).
 
 4. Clone each sub-repo under `repos/` (or let `task_worktree` clone from a pointer when `cloneMissing` is on).
 5. Start OpenCode in the home repo and pick the `chief` agent.
@@ -298,8 +298,8 @@ Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat
 | `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered model preferences per tier (`cheap`, `wide`, `mid`, `strong` — all valid names). Optional `review` list prefers those models for `[review]` when any are live; otherwise `[review]` stays on `strong` and notes that independence is unverified. Match is against the live picker id or underlying `modelID`. The first live entry wins. `provider/model#variant` selects a variant. Startup warns on misses; route time fails only when the whole list for that tier is missing. |
 | `models.maxStrongPerSession` | `0` | Strong-tier delegations allowed per chief session. `0` means unlimited. |
 | `models.liveCapture` | `false` | When `true`, record the model from `experimental.model.resolve` / `model.request` on bound children (preferred over session selection when certifying). |
-| `models.strictActual` | `"off"` | After each child idle, compare requested vs actual model (with alias normalisation via `Model.Info.modelID`). `"off"` records only; `"flag"` marks `needs-decision` on mismatch; `"refuse"` also blocks further routed work on that task until the mismatch is cleared. |
-| `models.strictTiers` | `"off"` | Startup when a configured tier has **no** live models: `"off"` warns only; `"refuse"` aborts plugin setup. Does not refuse when the live model list is empty (providers may still be loading). Single-entry tiers already fail at route time if that entry is missing. |
+| `models.strictActual` | `"refuse"` | After each child idle, compare requested vs actual model (with alias normalisation via `Model.Info.modelID`). `"refuse"` (default) marks `needs-decision` and blocks further routed work on that task until the mismatch is cleared; `"flag"` marks only; `"off"` records only. Comparison is `unknown` (not a mismatch) when the live list is empty, so picker aliases cannot false-positive against underlying ids. |
+| `models.strictTiers` | `"refuse"` | Startup when a **required** tier (`cheap` / `wide` / `mid` / `strong`) has **no** live models: `"refuse"` (default) aborts plugin setup; `"off"` warns only. Does not refuse when the live list is empty, when none of the configured tier providers appear yet, or when only optional `review` is empty. Single-entry tiers already fail at route time if that entry is missing. |
 
 On child idle the plugin writes `model_actual`, `model_resolved` and `model_match` (`match` / `mismatch` / `unknown`) onto the task record beside the requested `model`. The board, sidebar and `task_status` show the certified model (resolved or actual) and a `model!` / `!` marker on mismatch.
 
@@ -398,6 +398,8 @@ Flat aliases remain accepted. At startup the plugin warns once per deprecated ke
 Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `agents`, `sidebar`): a **non-object** value is the flat flag; an **object** is the nested group.
 
 Nullish or non-string `paths.*` values (and nullish feature switches such as `features.init`) fall back to the defaults above, so a bad option cannot abort plugin setup before `/chief-init` registers.
+
+**Strict model defaults:** `models.strictTiers` and `models.strictActual` default to `"refuse"`. Earlier releases defaulted both to `"off"` (warn / record only). To restore that soft behaviour, set both to `"off"` (or `strictActual` to `"flag"` if you still want a needs-decision mark without blocking routes). Fresh setups are not bricked by an empty or not-yet-loaded model list: `strictTiers` only aborts when the list is loaded, a configured tier provider is present, and a required tier still has no live model; `strictActual` treats comparisons as `unknown` when the list is empty so alias normalisation cannot false-positive.
 
 ### Using routing alone
 

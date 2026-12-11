@@ -216,7 +216,8 @@ test("a missing model falls to the next entry in its tier", async () => {
   const noWide = await host({}, ["tier-cheap", "tier-mid", "tier-strong"])
   await noWide.size({ task: "T-2", paths: noWide.large })
   assert.equal((await noWide.delegate("scout", "[gather] T-2 x")).model, `${PROVIDER}/tier-mid`)
-  const noStrong = await host({}, ["tier-cheap", "tier-mid"])
+  // Soft startup so a wholly missing strong tier can still exercise route-time fallback.
+  const noStrong = await host({ strictTiers: "off" }, ["tier-cheap", "tier-mid"])
   assert.equal((await noStrong.delegate("reviewer", "[review] T-1")).model, `${PROVIDER}/tier-mid`)
   const none = await host({}, [])
   await assert.rejects(none.delegate("scout", "[lookup] x"), /No model in tier "cheap" is available\. Tried: /)
@@ -583,10 +584,12 @@ test("modelWarnings reports looked-up refs, available models, and empty tiers", 
       mid: [`${PROVIDER}/tier-mid#medium`],
       strong: [`${PROVIDER}/missing-strong`],
       wide: [`${PROVIDER}/claude-sonnet-5.5`],
+      review: [`${PROVIDER}/missing-review`],
     },
   })
-  const { warnings, emptyTiers } = modelWarnings(cfg, listed)
-  assert.deepEqual(emptyTiers.sort(), ["cheap", "strong"])
+  const { warnings, emptyTiers, emptyRequiredTiers } = modelWarnings(cfg, listed)
+  assert.deepEqual(emptyTiers.sort(), ["cheap", "review", "strong"])
+  assert.deepEqual(emptyRequiredTiers.sort(), ["cheap", "strong"])
   assert.match(warnings.join("\n"), /Tier "cheap": looked up ".*tier-cheep"/)
   assert.match(warnings.join("\n"), /available: .*tier-cheap/)
   assert.match(warnings.join("\n"), /Tier "strong": looked up ".*missing-strong"/)
@@ -595,6 +598,7 @@ test("modelWarnings reports looked-up refs, available models, and empty tiers", 
 
   const empty = modelWarnings(cfg, [])
   assert.deepEqual(empty.emptyTiers, [])
+  assert.deepEqual(empty.emptyRequiredTiers, [])
   assert.match(empty.warnings[0], /live model list is empty/)
 })
 
@@ -610,7 +614,7 @@ test("tier pick matches underlying modelID and prefers the picker alias", async 
   assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
 })
 
-test("models.strictTiers refuse aborts setup when a tier has no live model", async () => {
+test("models.strictTiers refuse aborts setup when a required tier has no live model", async () => {
   await assert.rejects(
     () =>
       host({
@@ -619,6 +623,17 @@ test("models.strictTiers refuse aborts setup when a tier has no live model", asy
       }),
     /models\.strictTiers is refuse.*cheap/,
   )
+  // Default is refuse — same abort without passing the option.
+  await assert.rejects(
+    () => host({ tiers: { cheap: [`${PROVIDER}/does-not-exist`] } }),
+    /models\.strictTiers is refuse.*cheap/,
+  )
+  // Empty review alone does not abort (optional tier).
+  const reviewOnly = await host({
+    tiers: { review: [`${PROVIDER}/other-family`] },
+    strictTiers: "refuse",
+  })
+  assert.ok(reviewOnly)
   // Empty live list stays a warning (providers may still be loading).
   const heard = []
   const original = console.warn
@@ -634,7 +649,11 @@ test("models.strictTiers refuse aborts setup when a tier has no live model", asy
 })
 
 test("route time fails closed when every entry in the tier list is missing", async () => {
-  const h = await host({ tiers: { cheap: [`${PROVIDER}/gone-a`, `${PROVIDER}/gone-b`] } })
+  // Opt out of startup refuse so this case can exercise route-time failure.
+  const h = await host({
+    tiers: { cheap: [`${PROVIDER}/gone-a`, `${PROVIDER}/gone-b`] },
+    strictTiers: "off",
+  })
   await assert.rejects(
     h.delegate("scout", "[lookup] x"),
     /No model in tier "cheap" is available\. Tried: .*gone-a.* \(available: /,

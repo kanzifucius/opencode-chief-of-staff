@@ -109,10 +109,31 @@ function nearest(id: string, known: readonly string[]) {
   return score <= 2 ? best : ""
 }
 
+/** Built-in routing tiers that must have at least one live model when models.strictTiers is refuse. */
+export const REQUIRED_TIERS = new Set(["cheap", "wide", "mid", "strong"])
+
 export type ModelWarningResult = {
   warnings: string[]
   /** Tier names whose configured list has no live model (empty live list is excluded). */
   emptyTiers: string[]
+  /** Required tiers (cheap/wide/mid/strong) with no live model — used by models.strictTiers refuse. */
+  emptyRequiredTiers: string[]
+}
+
+/** True when the live list includes at least one provider referenced by a required tier entry. */
+export function tierProvidersPresent(cfg: Config, listed: readonly Listed[]) {
+  const needed = new Set<string>()
+  for (const [tier, refs] of Object.entries(cfg.tiers)) {
+    if (!REQUIRED_TIERS.has(tier) || !refs?.length) continue
+    for (const ref of refs) {
+      const id = ref.split("#")[0]
+      const slash = id.indexOf("/")
+      if (slash > 0) needed.add(id.slice(0, slash))
+    }
+  }
+  if (!needed.size) return true
+  const have = new Set(listed.map((model) => model.providerID).filter(Boolean))
+  return [...needed].some((provider) => have.has(provider))
 }
 
 // Names in the tier lists that are not in the live model list. Default fallbacks that are
@@ -137,7 +158,7 @@ export function modelWarnings(cfg: Config, listed: readonly Listed[]): ModelWarn
     warnings.push(
       `Could not validate tier models: the live model list is empty (looked up provider/id and provider/id#variant from models.tiers).`,
     )
-    return { warnings, emptyTiers }
+    return { warnings, emptyTiers, emptyRequiredTiers: [] }
   }
   for (const [tier, refs] of Object.entries(cfg.tiers)) {
     if (!refs?.length) continue
@@ -191,7 +212,8 @@ export function modelWarnings(cfg: Config, listed: readonly Listed[]): ModelWarn
       )
     }
   }
-  return { warnings, emptyTiers }
+  const emptyRequiredTiers = emptyTiers.filter((tier) => REQUIRED_TIERS.has(tier))
+  return { warnings, emptyTiers, emptyRequiredTiers }
 }
 
 // Delegate targets and explicit allowlist ids that are absent from the live agent list.

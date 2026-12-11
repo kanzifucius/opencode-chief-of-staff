@@ -25,7 +25,7 @@ import {
   briefResumeTool,
   resolveTaskBrief,
 } from "./sessions.ts"
-import { agentWarnings, makeRouter, modelWarnings, REF, type Job } from "./routing.ts"
+import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
@@ -89,10 +89,24 @@ export default Plugin.define({
         const listed = (await ctx.model.list()).data
         const checked = modelWarnings(cfg, listed)
         modelNotes = checked.warnings
-        // Refuse only when the live list is non-empty and a configured tier has no live model.
-        // An empty list stays a warning: OpenCode may still be loading providers.
-        if (cfg.strictTiers === "refuse" && listed.length > 0 && checked.emptyTiers.length > 0) {
-          const detail = checked.emptyTiers
+        // Refuse only when the live list is non-empty, at least one configured tier provider is
+        // present (so we are not looking at an unrelated partial load), and a *required* tier
+        // (cheap/wide/mid/strong — not optional review) has no live model.
+        // An empty list, or a list with none of the tier providers, stays a warning.
+        const providersReady = tierProvidersPresent(cfg, listed)
+        if (!providersReady && listed.length > 0) {
+          modelNotes = [
+            ...modelNotes,
+            `Tier providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${[...new Set(listed.map((model: { providerID?: string }) => model.providerID).filter(Boolean))].sort().join(", ") || "none"}).`,
+          ]
+        }
+        if (
+          cfg.strictTiers === "refuse" &&
+          listed.length > 0 &&
+          providersReady &&
+          checked.emptyRequiredTiers.length > 0
+        ) {
+          const detail = checked.emptyRequiredTiers
             .map((tier) => `"${tier}" (${(cfg.tiers[tier] ?? []).join(", ") || "no entries"})`)
             .join("; ")
           throw new Error(
