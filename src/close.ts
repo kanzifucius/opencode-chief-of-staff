@@ -2,10 +2,9 @@ import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
 import {
-  loadSessionBrief,
+  findSessionBrief,
+  listSessionBriefs,
   resolveTaskBrief,
-  saveSessionBrief,
-  sessionBriefPath,
   updateSessionTask,
 } from "./sessions.ts"
 import { exists, git, isTaskId, type Store } from "./state.ts"
@@ -61,7 +60,8 @@ function outcomeOf(report: string, given: string | undefined) {
 // One durable line: outcome and Done when, kept in the wiki after per-task files are deleted.
 export function foldLine(task: string, parts: { title?: string; outcome?: string; doneWhen?: string }) {
   const label = parts.title && parts.title !== task ? `${task} ${parts.title}` : task
-  const body = [parts.outcome, parts.doneWhen ? `Done when: ${parts.doneWhen}` : undefined].filter(Boolean).join(". ")
+  const outcome = parts.outcome?.replace(/\.+$/, "").trim() || undefined
+  const body = [outcome, parts.doneWhen ? `Done when: ${parts.doneWhen}` : undefined].filter(Boolean).join(". ")
   return body ? `- ${label} — ${body}` : `- ${label}`
 }
 
@@ -84,9 +84,18 @@ export async function foldIntoWiki(
 }
 
 // Refuses a dirty worktree or an unmerged branch before any delete. Adopted trees are only forgotten.
-async function removeWorktreeIfSafe(store: Store, task: string) {
-  const record = await store.load<Worktree>("worktrees", task)
-  if (!record) return [] as string[]
+async function removeWorktreeIfSafe(store: Store, taskFile: TaskFile, id: string) {
+  const record = await store.load<Worktree>("worktrees", id)
+  if (!record) {
+    // A lost worktrees/<id>.json must not leave a live tree behind after task files are deleted.
+    const orphan = taskFile.worktree?.trim()
+    if (orphan && (await exists(orphan))) {
+      throw new Error(
+        `${orphan} still exists but ${store.stateDir}/worktrees/${id}.json is missing. Recreate the worktree record (call task_worktree again, or remove the directory by hand), then call task_close again. Close does not leave an unrecorded worktree behind.`,
+      )
+    }
+    return [] as string[]
+  }
   if (record.created) {
     if (await exists(record.path)) {
       const dirty = await git(record.path, "status", "--porcelain").catch(() => "x")
@@ -110,7 +119,7 @@ async function removeWorktreeIfSafe(store: Store, task: string) {
         )
     }
   }
-  return unbind(store, task)
+  return unbind(store, id)
 }
 
 function gateClose(task: TaskFile | undefined, id: string, force: boolean) {
@@ -158,6 +167,46 @@ async function checkOffSessionTask(store: Store, briefSession: string, task: str
   })
 }
 
+function softCheckOffMiss(message: string) {
+  return /No session brief for |is not on the session brief/.test(message)
+}
+
+// Bound brief_session first; then sweep every brief that still lists this task as open.
+// Never delete task artefacts while an open checklist entry remains (brief_close would stick).
+async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: string, notes: string[]) {
+  const checked = new Set<string>()
+  if (task.briefSession) {
+    try {
+      const brief = await findSessionBrief(store, task.briefSession)
+      await checkOffSessionTask(store, task.briefSession, id)
+      const key = brief?.session ?? task.briefSession
+      checked.add(key)
+      notes.push(`checked off ${id} on session brief ${key} (session brief kept until brief_close)`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!softCheckOffMiss(message)) throw error
+      notes.push(`bound session brief ${task.briefSession} was skipped (${message})`)
+    }
+  }
+
+  for (const brief of await listSessionBriefs(store)) {
+    if (checked.has(brief.session)) continue
+    if (!brief.tasks.some((entry) => entry.id === id && entry.open)) continue
+    await checkOffSessionTask(store, brief.session, id)
+    checked.add(brief.session)
+    notes.push(`checked off ${id} on session brief ${brief.session} (session brief kept until brief_close)`)
+  }
+
+  for (const brief of await listSessionBriefs(store)) {
+    const open = brief.tasks.find((entry) => entry.id === id && entry.open)
+    if (open) {
+      throw new Error(
+        `Session brief ${brief.session} still has open checklist task ${id}. Close could not check it off; refusing to delete task state.`,
+      )
+    }
+  }
+}
+
 // Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
 export async function closeTask(
   cfg: Pick<Config, "wikiPath" | "closeWikiLine">,
@@ -168,7 +217,7 @@ export async function closeTask(
   const task = await loadTask(store, input.task)
   gateClose(task, input.task, Boolean(input.force))
 
-  const notes = await removeWorktreeIfSafe(store, input.task)
+  const notes = await removeWorktreeIfSafe(store, task!, input.task)
 
   let wikiFile: string | undefined
   let wikiLine: string | undefined
@@ -193,18 +242,7 @@ export async function closeTask(
     notes.push("closeWikiLine is off; skipped the wiki line")
   }
 
-  if (task?.briefSession) {
-    try {
-      await checkOffSessionTask(store, task.briefSession, input.task)
-      notes.push(
-        `checked off ${input.task} on session brief ${task.briefSession} (session brief kept until brief_close)`,
-      )
-    } catch (error) {
-      notes.push(
-        `could not update session checklist (${error instanceof Error ? error.message : String(error)})`,
-      )
-    }
-  }
+  if (task) await checkOffOpenChecklistEntries(store, task, input.task, notes)
 
   const deleted = await deleteArtefacts(store, input.task)
   notes.push(
@@ -213,24 +251,30 @@ export async function closeTask(
   return { task: input.task, wikiLine, wikiFile, deleted, notes }
 }
 
+function isWikiNote(note: string) {
+  return (
+    note.startsWith("folded into") ||
+    note.startsWith("nothing useful") ||
+    note.startsWith("closeWikiLine is off")
+  )
+}
+
+function isChecklistNote(note: string) {
+  return (
+    note.startsWith("checked off") ||
+    note.startsWith("could not update session") ||
+    note.startsWith("bound session brief")
+  )
+}
+
 export function formatClose(result: CloseResult) {
   const parts = [
     `Closed ${result.task}.`,
     result.wikiLine ? `Wiki: ${result.wikiLine}` : undefined,
     result.deleted.length ? `Deleted: ${result.deleted.join(", ")}` : "Deleted: (nothing left on disk)",
-    ...result.notes.filter(
-      (note) =>
-        !note.startsWith("folded into") &&
-        !note.startsWith("nothing useful") &&
-        !note.startsWith("closeWikiLine is off"),
-    ),
-    result.notes.find(
-      (note) =>
-        note.startsWith("folded into") ||
-        note.startsWith("nothing useful") ||
-        note.startsWith("closeWikiLine is off"),
-    ),
-    result.notes.find((note) => note.startsWith("checked off") || note.startsWith("could not update session")),
+    ...result.notes.filter((note) => !isWikiNote(note) && !isChecklistNote(note)),
+    result.notes.find(isWikiNote),
+    ...result.notes.filter(isChecklistNote),
   ]
   return parts.filter(Boolean).join("\n")
 }
