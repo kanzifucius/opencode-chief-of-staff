@@ -6,7 +6,7 @@ This plugin is based on the **home-repo pattern** idea: keep orchestration, brie
 
 The pattern usually lives in prompts, and prompts get skipped. This plugin moves the rules that matter into code. A delegation that skips a step is rejected with a message saying what to do next.
 
-> Status: version 0.1.2, first release. Read [What was tested](#what-was-tested) before relying on it. It has not been run on GitHub Copilot models.
+> Status: version 0.1.3, first release. Read [What was tested](#what-was-tested) before relying on it. It has not been run on GitHub Copilot models.
 
 ## What it does
 
