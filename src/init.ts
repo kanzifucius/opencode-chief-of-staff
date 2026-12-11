@@ -1,10 +1,10 @@
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { appendFile, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { agentFile, agentSpecs } from "./agents.ts"
 import { stateDirOf, type Config } from "./config.ts"
 import { SESSION_BRIEF_TEMPLATE } from "./sessions.ts"
-import { exists, fromHome, type Store } from "./state.ts"
+import { exists, type Store } from "./state.ts"
 
 // Asked once per /chief-init, before default_agent and AGENTS.md are written. Confirming keeps local.
 export const SCOPE_FORM = {
@@ -33,11 +33,40 @@ export const SCOPE_FORM = {
 
 export type ScopeChoice = "local" | "global" | "cancel"
 
+/** How a re-run treats files that already exist. Default (when omitted) is skip. */
+export type InitMode = "skip" | "merge" | "overwrite"
+
+export const INIT_MODE_HELP = [
+  "Re-run modes (pass as the command argument):",
+  "  /chief-init skip — leave existing files as they are; create only what is missing (safe default).",
+  "  /chief-init merge — add missing sections, keys, lines and agent frontmatter fields; never rewrite user edits.",
+  "  /chief-init overwrite — replace agent files and templates with the latest versions after writing a `.bak` copy; never touches wiki, areas or briefs.",
+].join("\n")
+
 // A blank answer, or a plain confirmation, stays local. Only an explicit global choice leaves this repo.
 export function scopeOf(value: unknown): "local" | "global" {
   const text = String(value ?? "").trim().toLowerCase()
   if (text === "global" || text === "user") return "global"
   return "local"
+}
+
+/** Parse `/chief-init <mode>` from the command prompt text. Empty means the safe skip default. */
+export function parseInitMode(text: unknown): { mode?: InitMode; error?: string } {
+  const raw = String(text ?? "").trim().toLowerCase()
+  if (!raw) return {}
+  const tokens = raw.split(/\s+/).filter(Boolean)
+  let candidate = tokens[0] ?? ""
+  if (candidate.startsWith("--mode=") || candidate.startsWith("mode="))
+    candidate = candidate.slice(candidate.indexOf("=") + 1)
+  else if (candidate === "--mode" || candidate === "mode")
+    candidate = tokens[1] ?? ""
+  if (!candidate) return {}
+  if (candidate === "skip" || candidate === "merge" || candidate === "overwrite")
+    return { mode: candidate }
+  return {
+    error:
+      `Unknown /chief-init mode "${candidate}". Use skip, merge, or overwrite.\n${INIT_MODE_HELP}`,
+  }
 }
 
 // OpenCode's user config directory. Matches @opencode/util roots("opencode").config.
@@ -139,19 +168,158 @@ function gitignoreEntry(stateDir: string) {
   return `${rel}/`
 }
 
-export type InitResult = { created: string[]; skipped: string[]; notes: string[]; stateDir?: string }
+export type InitResult = {
+  created: string[]
+  skipped: string[]
+  updated: string[]
+  backedUp: string[]
+  notes: string[]
+  stateDir?: string
+  mode: InitMode
+  /** True when the caller omitted a mode and existing files were found (guidance is included). */
+  modeGuidance?: boolean
+}
 
-// Creates the home-repo skeleton the pattern expects. Never overwrites a file that already has content.
-// Skips the sample area file when area files already exist, and uses wikiPath instead of always creating wiki/.
-export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir">): Promise<InitResult & { sampleArea: boolean }> {
+function emptyResult(mode: InitMode, stateDir?: string): InitResult {
+  return { created: [], skipped: [], updated: [], backedUp: [], notes: [], stateDir, mode }
+}
+
+/** Append missing pointer bullets into an existing Chief of staff section without rewriting user lines. */
+export function mergeChiefSection(text: string, pointers: string): { text: string; changed: boolean; added: string[] } {
+  const bullets = pointers.split(/\r?\n/).filter((line) => line.startsWith("- "))
+  if (!text.includes("## Chief of staff")) {
+    const next = `${text.endsWith("\n") ? text : `${text}\n`}\n${pointers}\n`
+    return { text: next, changed: true, added: bullets }
+  }
+  const missing = bullets.filter((line) => !text.includes(line))
+  if (!missing.length) return { text, changed: false, added: [] }
+  const match = /(## Chief of staff[^\n]*\n)([\s\S]*?)(?=\n## |\n#[^#]|$)/.exec(text)
+  if (!match || match.index === undefined) {
+    const next = `${text.endsWith("\n") ? text : `${text}\n`}\n${missing.join("\n")}\n`
+    return { text: next, changed: true, added: missing }
+  }
+  const start = match.index
+  const head = match[1] ?? ""
+  const body = match[2] ?? ""
+  const before = text.slice(0, start)
+  const after = text.slice(start + match[0].length)
+  const bodyTrim = body.replace(/\s*$/, "")
+  const inserted = `${bodyTrim}${bodyTrim.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`
+  return { text: `${before}${head}${inserted}${after}`, changed: true, added: missing }
+}
+
+/** Add missing description/mode/permission frontmatter fields; leave the prompt body untouched. */
+export function mergeAgentFrontmatter(existing: string, wanted: string): { text: string; changed: boolean; added: string[] } {
+  const have = splitFrontmatter(existing)
+  const need = splitFrontmatter(wanted)
+  if (!have || !need) return { text: existing, changed: false, added: [] }
+
+  const haveFields = parseFrontmatterFields(have.fm)
+  const needFields = parseFrontmatterFields(need.fm)
+  const added: string[] = []
+  let description = haveFields.description
+  let mode = haveFields.mode
+  if (!description && needFields.description) {
+    description = needFields.description
+    added.push("description")
+  }
+  if (!mode && needFields.mode) {
+    mode = needFields.mode
+    added.push("mode")
+  }
+  const permissions = [...haveFields.permissions]
+  for (const rule of needFields.permissions) {
+    if (permissions.includes(rule)) continue
+    permissions.push(rule)
+    added.push(`permission ${rule}`)
+  }
+  if (!added.length) return { text: existing, changed: false, added: [] }
+
+  const lines = ["---"]
+  if (description) lines.push(`description: ${description}`)
+  if (mode) lines.push(`mode: ${mode}`)
+  for (const line of haveFields.other) lines.push(line)
+  if (permissions.length) {
+    lines.push("permissions:")
+    for (const rule of permissions) lines.push(rule)
+  }
+  lines.push("---", have.body.endsWith("\n") ? have.body.replace(/\n$/, "") : have.body, "")
+  return { text: lines.join("\n"), changed: true, added }
+}
+
+function splitFrontmatter(text: string): { fm: string; body: string } | undefined {
+  if (!text.startsWith("---")) return undefined
+  const end = text.indexOf("\n---", 3)
+  if (end < 0) return undefined
+  const fm = text.slice(4, end).replace(/^\r?\n/, "")
+  const body = text.slice(end + 4).replace(/^\r?\n/, "")
+  return { fm, body }
+}
+
+function parseFrontmatterFields(fm: string) {
+  const lines = fm.split(/\r?\n/)
+  let description: string | undefined
+  let mode: string | undefined
+  const permissions: string[] = []
+  const other: string[] = []
+  let inPermissions = false
+  for (const line of lines) {
+    if (/^permissions:\s*$/.test(line)) {
+      inPermissions = true
+      continue
+    }
+    if (inPermissions) {
+      if (/^\s+- /.test(line)) {
+        permissions.push(line)
+        continue
+      }
+      inPermissions = false
+    }
+    const desc = /^description:\s*(.*)$/.exec(line)
+    if (desc) {
+      description = desc[1]
+      continue
+    }
+    const modeMatch = /^mode:\s*(.*)$/.exec(line)
+    if (modeMatch) {
+      mode = modeMatch[1]
+      continue
+    }
+    if (line.trim()) other.push(line)
+  }
+  return { description, mode, permissions, other }
+}
+
+async function backupThenWrite(file: string, content: string, result: InitResult, label: string) {
+  const bak = `${file}.bak`
+  if (await exists(file)) {
+    await copyFile(file, bak)
+    result.backedUp.push(`${label}.bak`)
+  }
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFile(file, content.endsWith("\n") ? content : `${content}\n`)
+  result.updated.push(label)
+}
+
+export type InitHomeOptions = Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir"> & { mode?: InitMode }
+
+// Creates the home-repo skeleton the pattern expects.
+// skip: never overwrites. merge: same for wiki/areas/briefs; still creates missing dirs/files.
+// overwrite: replaces plugin templates only (with .bak); never touches wiki, areas or briefs content.
+export async function initHome(store: Store, cfg?: InitHomeOptions): Promise<InitResult & { sampleArea: boolean }> {
+  const mode: InitMode = cfg?.mode ?? "skip"
   const created: string[] = []
   const skipped: string[] = []
+  const updated: string[] = []
+  const backedUp: string[] = []
   const notes: string[] = []
+  const result: InitResult = { created, skipped, updated, backedUp, notes, mode }
   const home = store.home
   const withAreas = cfg?.areas !== false
   const areaRoot = cfg?.areaRoot ?? "areas"
   const wikiPath = (cfg?.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
   const stateDir = store.stateDir || stateDirOf(cfg ?? { stateDir: "" })
+  result.stateDir = stateDir
 
   const ensureDir = async (rel: string) => {
     const dir = path.join(home, rel)
@@ -162,9 +330,13 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
     }
   }
 
-  const ensureFile = async (rel: string, content: string) => {
+  const ensureFile = async (rel: string, content: string, opts?: { template?: boolean }) => {
     const file = path.join(home, rel)
     if (await exists(file)) {
+      if (opts?.template && mode === "overwrite") {
+        await backupThenWrite(file, content, result, rel)
+        return content
+      }
       skipped.push(rel)
       return readFile(file, "utf8")
     }
@@ -185,9 +357,11 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
   ])
     await ensureDir(dir)
 
-  await ensureFile(`${stateDir}/briefs/_template.md`, BRIEF_TEMPLATE)
-  await ensureFile(`${stateDir}/sessions/_template.md`, SESSION_BRIEF_TEMPLATE)
+  // Templates are plugin-managed; briefs/<id>.md content is never touched.
+  await ensureFile(`${stateDir}/briefs/_template.md`, BRIEF_TEMPLATE, { template: true })
+  await ensureFile(`${stateDir}/sessions/_template.md`, SESSION_BRIEF_TEMPLATE, { template: true })
 
+  // Wiki and areas are never overwritten or merged into.
   if (await exists(path.join(home, wikiPath))) skipped.push(`${wikiPath}/`)
   else await ensureDir(wikiPath)
   await ensureFile(path.join(wikiPath, "index.md"), WIKI_INDEX)
@@ -208,6 +382,7 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
   const ignore = await readFile(ignorePath, "utf8").catch(() => "")
   const wanted = [...GITIGNORE_LINES, gitignoreEntry(stateDir)]
   const missing = wanted.filter((line) => !ignore.split(/\r?\n/).includes(line))
+  // skip and merge both append missing lines; overwrite does not rewrite .gitignore wholesale.
   if (missing.length) {
     await appendFile(ignorePath, `${ignore && !ignore.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`)
     created.push(`.gitignore (+ ${missing.join(", ")})`)
@@ -217,19 +392,28 @@ export async function initHome(store: Store, cfg?: Pick<Config, "areas" | "areaR
     created.push(".gitignore")
   }
 
-  return { created, skipped, notes, stateDir, sampleArea: withAreas && !areasExist }
+  return { ...result, sampleArea: withAreas && !areasExist }
 }
 
 export function formatInit(result: InitResult) {
   const stateDir = result.stateDir || ".chief"
-  const already = result.created.length === 0 && result.skipped.length > 0
+  const mode = result.mode ?? "skip"
+  const already = result.created.length === 0 && result.updated.length === 0 && result.skipped.length > 0
+  const headline = already
+    ? mode === "skip"
+      ? "Chief of staff home already initialised — nothing new was created (idempotent re-run, mode skip)."
+      : `Chief of staff home already initialised — nothing changed under mode ${mode}.`
+    : mode === "skip"
+      ? "Chief of staff home initialised."
+      : `Chief of staff home initialised (mode ${mode}).`
   return [
-    already
-      ? "Chief of staff home already initialised — nothing new was created (idempotent re-run)."
-      : "Chief of staff home initialised.",
+    headline,
     result.created.length ? `Created: ${result.created.join(", ")}` : "Created: (nothing new)",
+    result.updated.length ? `Updated: ${result.updated.join(", ")}` : undefined,
+    result.backedUp.length ? `Backed up: ${result.backedUp.join(", ")}` : undefined,
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
+    result.modeGuidance ? INIT_MODE_HELP : undefined,
     `Next: call brief_ensure for this chief session (pattern in ${stateDir}/sessions/_template.md), then task_open. Do not write new ${stateDir}/briefs/<id>.md files; call brief_migrate if open legacy briefs remain. Fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.`,
   ].filter(Boolean).join("\n")
 }
@@ -277,6 +461,7 @@ async function setDefaultAgentFile(dir: string, home: string | undefined, result
       result.skipped.push(`${label(chosen)} (default_agent)`)
       return
     }
+    // merge and skip both only insert a missing key; overwrite never replaces an existing default_agent value.
     await writeFile(file, updated.text.endsWith("\n") ? updated.text : `${updated.text}\n`)
     result.created.push(`${label(chosen)} (default_agent chief)`)
   } catch (error) {
@@ -285,7 +470,12 @@ async function setDefaultAgentFile(dir: string, home: string | undefined, result
 }
 
 // The home repo's AGENTS.md: layout pointers, and the sample area list only when this init created it.
-async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir"> | undefined, sampleArea: boolean, result: InitResult) {
+async function writeHomeAgents(
+  home: string,
+  cfg: Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir"> | undefined,
+  sampleArea: boolean,
+  result: InitResult,
+) {
   const wikiPath = (cfg?.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
   const stateDir = result.stateDir || stateDirOf(cfg ?? { stateDir: "" })
   const areaRoot = cfg?.areaRoot ?? "areas"
@@ -293,6 +483,7 @@ async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRo
   const file = path.join(home, "AGENTS.md")
   const pointers = agentsPointers(wikiPath, stateDir)
   const areas = withAreas && sampleArea ? AREAS_POINTERS.replace(/areas\//g, `${areaRoot}/`) : ""
+  const mode = result.mode
   try {
     if (!(await exists(file))) {
       await writeFile(file, `# Home repo\n\n${pointers}\n${areas ? areas + "\n" : ""}`)
@@ -300,20 +491,35 @@ async function writeHomeAgents(home: string, cfg: Pick<Config, "areas" | "areaRo
       return
     }
     const text = await readFile(file, "utf8")
+    let next = text
     let changed = false
-    // The Chief of staff section is created once. A later run does not rewrite it or append a second copy.
-    if (!text.includes("## Chief of staff")) {
-      await appendFile(file, `\n${pointers}\n`)
-      changed = true
-      result.notes.push(`Appended the ${stateDir}/ and ${wikiPath}/ pointers to AGENTS.md.`)
+    if (mode === "merge" || !text.includes("## Chief of staff")) {
+      if (!text.includes("## Chief of staff")) {
+        const merged = mergeChiefSection(next, pointers)
+        next = merged.text
+        if (merged.changed) {
+          changed = true
+          result.notes.push(`Appended the ${stateDir}/ and ${wikiPath}/ pointers to AGENTS.md.`)
+        }
+      } else if (mode === "merge") {
+        const merged = mergeChiefSection(next, pointers)
+        next = merged.text
+        if (merged.changed) {
+          changed = true
+          result.notes.push(`Merged missing Chief of staff pointer lines into AGENTS.md (${merged.added.length}).`)
+        }
+      }
     }
-    if (areas && !text.includes(`${areaRoot}/`) && !text.includes("## Areas")) {
-      await appendFile(file, `\n${areas}\n`)
+    if (areas && !next.includes(`${areaRoot}/`) && !next.includes("## Areas")) {
+      next = `${next.endsWith("\n") ? next : `${next}\n`}\n${areas}\n`
       changed = true
       result.notes.push(`Appended the ${areaRoot}/ pointers to AGENTS.md.`)
     }
-    if (changed) result.created.push("AGENTS.md (pointers appended)")
-    else result.skipped.push("AGENTS.md")
+    if (changed) {
+      await writeFile(file, next.endsWith("\n") ? next : `${next}\n`)
+      if (mode === "merge" && text.includes("## Chief of staff")) result.updated.push("AGENTS.md (pointers merged)")
+      else result.created.push("AGENTS.md (pointers appended)")
+    } else result.skipped.push("AGENTS.md")
   } catch (error) {
     result.notes.push(`Could not write AGENTS.md: ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -333,6 +539,17 @@ async function ensureLocalAgents(dir: string, home: string | undefined, label: s
     }
     const text = await readFile(file, "utf8")
     if (text.includes(CHIEF_SECTION)) {
+      if (result.mode === "merge") {
+        const bullets = section.split(/\r?\n/).filter((line) => line.trim() && !line.startsWith("#"))
+        const missing = bullets.filter((line) => !text.includes(line))
+        if (missing.length) {
+          const next = `${text.endsWith("\n") ? text : `${text}\n`}${missing.join("\n")}\n`
+          await writeFile(file, next)
+          result.updated.push(`${label} (chief lines merged)`)
+          result.notes.push(`Merged missing Chief of staff lines into ${label}.`)
+          return
+        }
+      }
       result.skipped.push(label)
       return
     }
@@ -343,17 +560,35 @@ async function ensureLocalAgents(dir: string, home: string | undefined, label: s
   }
 }
 
-// chief.md, scout.md, worker.md and reviewer.md. An existing file is left as it is.
+// chief.md, scout.md, worker.md and reviewer.md.
+// skip: leave existing files. merge: add missing frontmatter fields. overwrite: replace after .bak.
 async function writeAgentDefinitions(folder: string, cfg: Config, result: InitResult) {
   await mkdir(folder, { recursive: true })
+  const mode = result.mode
   for (const spec of agentSpecs(cfg)) {
     const file = path.join(folder, `${spec.id}.md`)
-    if (await exists(file)) {
-      result.skipped.push(file)
+    const wanted = agentFile(spec)
+    if (!(await exists(file))) {
+      await writeFile(file, wanted)
+      result.created.push(file)
       continue
     }
-    await writeFile(file, agentFile(spec))
-    result.created.push(file)
+    if (mode === "overwrite") {
+      await backupThenWrite(file, wanted, result, file)
+      result.notes.push(`Overwrote ${path.basename(file)} (previous copy at ${path.basename(file)}.bak).`)
+      continue
+    }
+    if (mode === "merge") {
+      const existing = await readFile(file, "utf8")
+      const merged = mergeAgentFrontmatter(existing, wanted)
+      if (merged.changed) {
+        await writeFile(file, merged.text.endsWith("\n") ? merged.text : `${merged.text}\n`)
+        result.updated.push(`${file} (+ ${merged.added.join(", ")})`)
+        result.notes.push(`Merged agent frontmatter into ${path.basename(file)}: ${merged.added.join(", ")}.`)
+      } else result.skipped.push(file)
+      continue
+    }
+    result.skipped.push(file)
   }
 }
 
@@ -374,13 +609,16 @@ export async function initAt(
   setDefault: () => Promise<void>,
   ask: (sessionID: string) => Promise<ScopeChoice>,
   sessionID: string,
+  mode: InitMode = "skip",
+  opts?: { modeExplicit?: boolean },
 ): Promise<InitResult> {
   const stateDir = store?.stateDir || stateDirOf(cfg ?? { stateDir: "" })
   const ready = store
-    ? await initHome(store, cfg)
-    : { created: [] as string[], skipped: [] as string[], notes: ["No home repo was found, so only this directory was initialised."], sampleArea: false, stateDir }
+    ? await initHome(store, { ...cfg, mode })
+    : { ...emptyResult(mode, stateDir), notes: ["No home repo was found, so only this directory was initialised."], sampleArea: false }
   const result: InitResult = ready
   result.stateDir ??= stateDir
+  result.mode = mode
   const home = store?.home
   let scope: ScopeChoice
   try {
@@ -421,6 +659,7 @@ export async function initAt(
       throw new Error(never)
     }
   }
+  if (!opts?.modeExplicit && result.skipped.length > 0) result.modeGuidance = true
   return result
 }
 
@@ -441,12 +680,23 @@ export function initCommand(
     description:
       `Create the home-repo skeleton: ${stateDir}/ (including ${stateDir}/briefs/_template.md), ${wikiPath}/, and gitignore entries for ${stateDir}/ and repos/`
       + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template when no area files exist yet` : "")
-      + ". Asks whether default_agent, AGENTS.md and the agent files go in this repo (the default if you confirm) or in the OpenCode user config. Local writes .opencode/agents/. A later run creates only what is missing: it leaves existing agent files, an existing default_agent, and an existing Chief of staff section.",
+      + ". Asks whether default_agent, AGENTS.md and the agent files go in this repo (the default if you confirm) or in the OpenCode user config. Local writes .opencode/agents/."
+      + " Re-run modes: skip (default — create only what is missing), merge (add missing sections/keys/lines and agent frontmatter), overwrite (replace agent files and templates after `.bak`; never wiki/areas/briefs)."
+      + " Pass the mode as the argument, for example `/chief-init merge`.",
     // OpenCode passes delivery from the slash/command invocation; synthetic must forward it or the reply is silent.
-    execute: async (input: { sessionID: string; delivery?: CommandDelivery }) => {
+    execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const delivery = input.delivery
       try {
-        await say(input.sessionID, formatInit(await initAt(here, store, cfg, setDefault, ask, input.sessionID)), delivery)
+        const parsed = parseInitMode(input.prompt?.text)
+        if (parsed.error) {
+          await say(input.sessionID, parsed.error, delivery)
+          return
+        }
+        const mode = parsed.mode ?? "skip"
+        const result = await initAt(here, store, cfg, setDefault, ask, input.sessionID, mode, {
+          modeExplicit: parsed.mode !== undefined,
+        })
+        await say(input.sessionID, formatInit(result), delivery)
       } catch (error) {
         await say(
           input.sessionID,

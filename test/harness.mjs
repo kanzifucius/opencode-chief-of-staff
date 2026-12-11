@@ -296,10 +296,10 @@ async function host(fx, options, models) {
     status: call("task_status"), index: call("repo_index"),
     boot: (directory) => boot(directory, options, world),
     use,
-    runCommand: async (name, sessionID = "chief") => {
+    runCommand: async (name, sessionID = "chief", promptText = "") => {
       const command = at.commands[name]
       if (!command) throw new Error(`No command ${name}`)
-      await command.execute({ sessionID })
+      await command.execute({ sessionID, prompt: { text: promptText }, delivery: "steer" })
       return at.messages.at(-1)
     },
     delegate: (agent, description, extra = {}) =>
