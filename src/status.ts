@@ -1,7 +1,7 @@
 import { areaForRepo, formatAreaIssues, loadAreas } from "./areas.ts"
 import type { Config } from "./config.ts"
 import type { Store } from "./state.ts"
-import { factsFor, listTasks, loadTask, statusFrom, statusLine, titleFromBrief, upsertTask } from "./tasks.ts"
+import { displayModel, factsFor, listTasks, loadTask, statusFrom, statusLine, titleFromBrief, upsertTask } from "./tasks.ts"
 import type { Worktree } from "./worktrees.ts"
 
 const URGENCY: Record<string, number> = {
@@ -57,7 +57,14 @@ export function statusTool(cfg: Config, store: Store) {
           await upsertTask(store, task, { status, ...(title ? { title } : {}) })
           const label = title && title !== task ? title : "-"
           const agent = before?.agent?.trim() || "-"
-          rows.push({ task, status, area, line: `${task}\t${label}\t${status}\t${agent}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)` })
+          const model = displayModel(before) || "-"
+          const match = before?.modelMatch || "-"
+          rows.push({
+            task,
+            status,
+            area,
+            line: `${task}\t${label}\t${status}\t${agent}\t${model}\t${match}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)`,
+          })
           continue
         }
         const facts = await factsFor(store, record, base, cfg.statusBase)
@@ -69,7 +76,15 @@ export function statusTool(cfg: Config, store: Store) {
           branch: facts.branch,
           ...(title ? { title } : {}),
         })
-        rows.push({ task, status, area, line: statusLine(facts, status, title, before?.agent) })
+        rows.push({
+          task,
+          status,
+          area,
+          line: statusLine(facts, status, title, before?.agent, {
+            display: displayModel(before),
+            match: before?.modelMatch,
+          }),
+        })
       }
 
       const areaIssues = cfg.areas ? (await loadAreas(cfg, store.home)).issues : []
@@ -88,13 +103,13 @@ export function statusTool(cfg: Config, store: Store) {
           lines.push(row.line)
         }
         return {
-          content: `task\ttitle\tstatus\tagent\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated ${tasksPath}/. Grouped by area; report decisions and blocked tasks first.${suffix}`,
+          content: `task\ttitle\tstatus\tagent\tmodel\tmatch\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated ${tasksPath}/. Grouped by area; report decisions and blocked tasks first.${suffix}`,
         }
       }
 
       rows.sort((a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
       return {
-        content: `task\ttitle\tstatus\tagent\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated ${tasksPath}/. Report decisions and blocked tasks first.${suffix}`,
+        content: `task\ttitle\tstatus\tagent\tmodel\tmatch\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated ${tasksPath}/. Report decisions and blocked tasks first.${suffix}`,
       }
     },
   }

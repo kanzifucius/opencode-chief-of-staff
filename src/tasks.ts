@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { spendOf, type TaskSpend } from "./cost.ts"
+import type { ModelMatch } from "./model-cert.ts"
 import { isInstallStatus, type InstallStatus } from "./install.ts"
 import type { Rating, Size } from "./sizing.ts"
 import { exists, git, type Store } from "./state.ts"
@@ -36,7 +37,14 @@ export type TaskFile = {
   stakes?: Stakes
   // What the router last chose for this task: tier, model, dispatched agent, and any label or stakes correction.
   tier?: string
+  /** Requested model ref from the last route (`provider/id` or `provider/id#variant`). */
   model?: string
+  /** Model the host reported for the last child run (session, message, or live capture). */
+  modelActual?: string
+  /** Underlying model id after alias resolution (`Model.Info.modelID`). */
+  modelResolved?: string
+  /** Whether requested and actual match after alias normalisation. */
+  modelMatch?: ModelMatch
   agent?: string
   corrected?: string
   // Finding check after review: pending until confirmed, not-reproduced, or none (approve / no repair).
@@ -69,9 +77,11 @@ export type TaskFile = {
 const STATUSES: readonly TaskStatus[] = ["queued", "running", "blocked", "needs-decision", "in-review", "done"]
 const STAKES: readonly Stakes[] = ["low", "high"]
 const FINDINGS: readonly Findings[] = ["pending", "confirmed", "not-reproduced", "none"]
+const MODEL_MATCHES: readonly ModelMatch[] = ["match", "mismatch", "unknown"]
 const isStatus = (value: string): value is TaskStatus => (STATUSES as readonly string[]).includes(value)
 export const isStakes = (value: string): value is Stakes => (STAKES as readonly string[]).includes(value)
 export const isFindings = (value: string): value is Findings => (FINDINGS as readonly string[]).includes(value)
+const isModelMatch = (value: string): value is ModelMatch => (MODEL_MATCHES as readonly string[]).includes(value)
 
 function parse(task: string, text: string): TaskFile {
   const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text)
@@ -102,6 +112,9 @@ function parse(task: string, text: string): TaskFile {
     stakes: meta.stakes && isStakes(meta.stakes) ? meta.stakes : undefined,
     tier: meta.tier || undefined,
     model: meta.model || undefined,
+    modelActual: meta.model_actual || undefined,
+    modelResolved: meta.model_resolved || undefined,
+    modelMatch: meta.model_match && isModelMatch(meta.model_match) ? meta.model_match : undefined,
     agent: meta.agent || undefined,
     corrected: meta.corrected || undefined,
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
@@ -162,6 +175,9 @@ function render(file: TaskFile) {
     ...(file.stakes ? [`stakes: ${file.stakes}`] : []),
     ...(file.tier ? [`tier: ${file.tier}`] : []),
     ...(file.model ? [`model: ${file.model}`] : []),
+    ...(file.modelActual ? [`model_actual: ${file.modelActual}`] : []),
+    ...(file.modelResolved ? [`model_resolved: ${file.modelResolved}`] : []),
+    ...(file.modelMatch ? [`model_match: ${file.modelMatch}`] : []),
     ...(file.agent ? [`agent: ${file.agent}`] : []),
     ...(file.corrected ? [`corrected: ${file.corrected}`] : []),
     ...(file.findings ? [`findings: ${file.findings}`] : []),
@@ -316,10 +332,24 @@ export async function statusFrom(store: Store, facts: GitFacts, current?: TaskFi
   return current?.status === "done" ? "done" : "queued"
 }
 
-export function statusLine(facts: GitFacts, status: TaskStatus, title?: string, agent?: string) {
+export function statusLine(
+  facts: GitFacts,
+  status: TaskStatus,
+  title?: string,
+  agent?: string,
+  model?: { display?: string; match?: ModelMatch },
+) {
   const age = facts.lastCommitAgeHours === undefined ? "no commits" : `${facts.lastCommitAgeHours}h ago`
   const tree = facts.exists ? facts.worktree : "(missing)"
   const label = title?.trim() && title.trim() !== facts.task ? title.trim() : "-"
   const who = agent?.trim() || "-"
-  return `${facts.task}\t${label}\t${status}\t${who}\t${facts.repo}\t${facts.branch}\t${facts.dirty ? "dirty" : "clean"}\tahead=${facts.ahead}\tbehind=${facts.behind}\t${age}\t${tree}`
+  const modelText = model?.display?.trim() || "-"
+  const matchText = model?.match || "-"
+  return `${facts.task}\t${label}\t${status}\t${who}\t${modelText}\t${matchText}\t${facts.repo}\t${facts.branch}\t${facts.dirty ? "dirty" : "clean"}\tahead=${facts.ahead}\tbehind=${facts.behind}\t${age}\t${tree}`
+}
+
+/** Prefer resolved/actual for display; fall back to the requested route model. */
+export function displayModel(file: Pick<TaskFile, "model" | "modelActual" | "modelResolved" | "modelMatch"> | undefined) {
+  if (!file) return undefined
+  return file.modelResolved || file.modelActual || file.model
 }

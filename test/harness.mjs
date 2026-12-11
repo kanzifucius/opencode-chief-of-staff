@@ -105,7 +105,15 @@ async function boot(directory, options, world) {
     options,
     model: {
       list: async () => ({
-        data: world.models.map((id) => ({ providerID: PROVIDER, id, variants: id === "tier-strong" ? [{ id: "high" }] : [] })),
+        data: world.models.map((id) => {
+          const meta = world.modelMeta?.[id] ?? {}
+          return {
+            providerID: PROVIDER,
+            id,
+            modelID: meta.modelID ?? id,
+            variants: id === "tier-strong" ? [{ id: "high" }] : [],
+          }
+        }),
       }),
     },
     agent: {
@@ -127,7 +135,18 @@ async function boot(directory, options, world) {
           },
         }),
     },
-    tool: { transform: async (edit) => edit({ add: (tool) => (tools[tool.name] = tool) }), hook: async (name, cb) => (hooks[name] = cb) },
+    tool: {
+      transform: async (edit) => edit({ add: (tool) => (tools[tool.name] = tool) }),
+      hook: async (name, cb) => {
+        const prev = hooks[name]
+        hooks[name] = prev
+          ? async (event) => {
+              await prev(event)
+              await cb(event)
+            }
+          : cb
+      },
+    },
     command: {
       transform: async (edit) => edit({ add: (command) => (commands[command.name] = command) }),
     },
@@ -141,23 +160,41 @@ async function boot(directory, options, world) {
         : {
             hook: async (name, cb) => {
               if (world.permissionHookFails) throw new Error("permission hook refused")
-              hooks[`permission.${name}`] = cb
+              const key = `permission.${name}`
+              const prev = hooks[key]
+              hooks[key] = prev
+                ? async (event) => {
+                    await prev(event)
+                    await cb(event)
+                  }
+                : cb
             },
           }),
     },
     session: {
-      hook: async (name, cb) => (hooks[name] = cb),
+      hook: async (name, cb) => {
+        const prev = hooks[name]
+        hooks[name] = prev
+          ? async (event) => {
+              await prev(event)
+              await cb(event)
+            }
+          : cb
+      },
       move: async ({ sessionID, directory: to }) => {
         if (world.moveFails) throw new Error("move refused")
         world.sessions[sessionID] = to
       },
       get: async ({ sessionID }) => {
         const cost = world.sessionCosts?.[sessionID]
+        const model = world.sessionModels?.[sessionID]
         return {
           location: { directory: world.stickToHome ? directory : (world.sessions[sessionID] ?? directory) },
           ...(cost ? { cost: cost.cost, tokens: cost.tokens } : {}),
+          ...(model ? { model } : {}),
         }
       },
+      context: async ({ sessionID }) => world.sessionMessages?.[sessionID] ?? [],
       ...(world.omitSessionUpdate
         ? {}
         : {
@@ -199,6 +236,12 @@ async function host(fx, options, models) {
     sessions: {},
     // Optional mock host session spend: { [sessionID]: { cost, tokens } }.
     sessionCosts: options?.sessionCosts ?? {},
+    // Optional Session.Info.model per child session id.
+    sessionModels: options?.sessionModels ?? {},
+    // Optional session.context messages per child session id.
+    sessionMessages: options?.sessionMessages ?? {},
+    // Optional Model.Info.modelID overrides keyed by picker id (alias → underlying).
+    modelMeta: options?.modelMeta ?? {},
     moveFails: false,
     stickToHome: false,
     asks: [],
@@ -214,7 +257,14 @@ async function host(fx, options, models) {
     lastForm: undefined,
     listedAgents: options?.listedAgents,
   }
-  const { listedAgents: _listedAgents, sessionCosts: _sessionCosts, ...pluginOptions } = options ?? {}
+  const {
+    listedAgents: _listedAgents,
+    sessionCosts: _sessionCosts,
+    sessionModels: _sessionModels,
+    sessionMessages: _sessionMessages,
+    modelMeta: _modelMeta,
+    ...pluginOptions
+  } = options ?? {}
   const stateDir = await resolveStateDir(fx.home, { stateDir: pluginOptions.stateDir ?? "" })
   const at = await boot(fx.home, pluginOptions, world)
   const call = (name) => async (input) => {

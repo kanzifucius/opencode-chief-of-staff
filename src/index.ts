@@ -8,6 +8,13 @@ import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf }
 import { applyContextHandoff } from "./context.ts"
 import { decideContinuation, exhaustReport } from "./continuation.ts"
 import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
+import {
+  certifyModel,
+  formatModelRef,
+  listedModelIndex,
+  pickActualModel,
+  type ListedModel,
+} from "./model-cert.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { mapTool } from "./maps.ts"
 import { openTool } from "./open.ts"
@@ -71,6 +78,8 @@ export default Plugin.define({
     const jobs = new Map<string, Job | undefined>()
     // Idle steers already injected for a bound session (continuation enforcer).
     const continuationSteers = new Map<string, number>()
+    // Last model seen on experimental.model.resolve / model.request for a bound child (liveCapture).
+    const liveModels = new Map<string, string>()
     const activity = cfg.narrate ? new Map<string, string[]>() : undefined
     let modelNotes: string[] = []
     let agentNotes: string[] = []
@@ -409,6 +418,37 @@ export default Plugin.define({
             : undefined
           if (activity && job.call && activity.has(job.call) && spend)
             activity.get(job.call)!.push(`Spend for ${job.task}: ${formatSpend(spend)}.`)
+
+          // Certify requested vs actual model (session selection, assistant messages, optional live capture).
+          let listed: ListedModel[] = []
+          try {
+            listed = ((await ctx.model.list()).data ?? []) as ListedModel[]
+          } catch {
+            listed = []
+          }
+          const messages = await ctx.session.context?.({ sessionID: event.sessionID }).catch(() => undefined)
+          const actual = pickActualModel({
+            live: liveModels.get(event.sessionID),
+            messages,
+            sessionInfo: info,
+          })
+          const cert = certifyModel({
+            requested: task?.model,
+            actual,
+            listed: listedModelIndex(listed),
+          })
+          liveModels.delete(event.sessionID)
+          if (activity && job.call && activity.has(job.call) && (cert.actual || cert.match !== "unknown")) {
+            const via = cert.resolved && cert.resolved !== cert.actual ? ` (resolved ${cert.resolved})` : ""
+            activity.get(job.call)!.push(
+              cert.match === "mismatch"
+                ? `Model mismatch for ${job.task}: requested ${cert.requested ?? "(none)"}, actual ${cert.actual ?? "(unknown)"}${via}.`
+                : `Model for ${job.task}: ${cert.actual ?? "(unknown)"}${via} (${cert.match}).`,
+            )
+          }
+          const strictFlag =
+            cert.match === "mismatch" && (cfg.strictActual === "flag" || cfg.strictActual === "refuse")
+          if (strictFlag) status = "needs-decision"
           await upsertTask(store, job.task, {
             status,
             session: event.sessionID,
@@ -417,6 +457,19 @@ export default Plugin.define({
               ? { review: "finished" as const, findings: "pending" as const }
               : {}),
             ...(spend ? { spend } : {}),
+            ...(cert.actual ? { modelActual: cert.actual } : {}),
+            ...(cert.resolved ? { modelResolved: cert.resolved } : {}),
+            modelMatch: cert.match,
+            ...(strictFlag
+              ? {
+                  corrected: [
+                    task?.corrected,
+                    `model mismatch: requested ${cert.requested ?? "(none)"}, actual ${cert.actual ?? "(unknown)"}`,
+                  ]
+                    .filter(Boolean)
+                    .join("; "),
+                }
+              : {}),
           })
         }
 
@@ -496,6 +549,23 @@ export default Plugin.define({
           ac,
         })
       })
+
+    // Optional live capture: remember the model OpenCode resolves for a bound child's primary request.
+    if (store && cfg.liveCapture) {
+      const capture = async (event: {
+        sessionID: string
+        kind?: string
+        model: { providerID: string; id: string; variant?: string }
+      }) => {
+        if (event.kind && event.kind !== "primary") return
+        const job = await jobOf(event.sessionID)
+        if (!job) return
+        const ref = formatModelRef(event.model)
+        if (ref) liveModels.set(event.sessionID, ref)
+      }
+      await ctx.session.hook("experimental.model.resolve", capture)
+      await ctx.session.hook("model.request", capture)
+    }
   },
 })
 
