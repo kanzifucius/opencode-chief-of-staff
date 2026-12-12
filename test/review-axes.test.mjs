@@ -12,6 +12,7 @@ const exists = (file) => access(file).then(() => true, () => false)
 async function highReady(h, task = "T-1") {
   await h.size({ task, paths: [h.invoice] })
   await h.rate({ task, files: [h.invoice], ...known })
+  await h.stakes({ task, stakes: "high" })
   await h.brief(task)
   await h.worktree({ task, repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt", task)

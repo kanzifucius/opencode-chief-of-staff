@@ -299,17 +299,24 @@ export function makeRouter(
 
   const pick = async (tier: string) => {
     const listed = await models()
+    const missingVariants: string[] = []
     for (const [index, ref] of cfg.tiers[tier].entries()) {
       const [id, variant] = ref.split("#")
       const found = findListedModel(listed, id)
       if (!found) continue
       const known = variant === undefined || (found.variants ?? []).some((v) => v.id === variant)
+      // A listed model without the requested variant is skipped. Dropping #variant would send a weaker base model.
+      if (!known) {
+        missingVariants.push(ref)
+        continue
+      }
       // Prefer the picker id OpenCode lists (alias), even when the tier entry named the underlying modelID.
-      return { model: known ? pickerRef(found, variant) : pickerRef(found), index }
+      return { model: pickerRef(found, variant), index }
     }
     const ids = listed.map((model) => `${model.providerID}/${model.id}`).sort()
+    const variantNote = missingVariants.length ? ` Missing variants: ${missingVariants.join(", ")}.` : ""
     throw new Error(
-      `No model in tier "${tier}" is available. Tried: ${cfg.tiers[tier].join(", ")} (available: ${availableSample(ids)}).`,
+      `No model in tier "${tier}" is available.${variantNote} Tried: ${cfg.tiers[tier].join(", ")} (available: ${availableSample(ids)}).`,
     )
   }
 
@@ -431,6 +438,8 @@ export function makeRouter(
       }
       if (kind === "impl" && cfg.complexity) {
         if (!rated) throw reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
+        if (recorded?.stakes !== "low" && recorded?.stakes !== "high")
+          throw reject(`No stakes recorded for ${task}. Call task_stakes with low or high.`)
         if (isSimpleSelfImpl(cfg, recorded)) {
           throw reject(
             `${task} is simple (complexity low, stakes low). Implement it yourself in the worktree; do not send a worker.`,

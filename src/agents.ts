@@ -93,7 +93,9 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   if (cfg.complexity)
     steps.push(`Rate. Call \`task_complexity\` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from ${cfg.sizing ? "the size on the task record and " : ""}what you have read. If you cannot answer, send scout \`[lookup]\` first.${cfg.prototype ? " When `features.prototype` is on and `design_choice` is true, settle the choice in the grill and call `task_complexity` again with `design_choice: false`, or open a separate prototype task and call `task_prototype` with the verdict and the question it settled. `[impl/*]` is refused until that verdict is on the product task. A prototype branch is not opened as a pull request unless you record that the verdict is the implementation. The product task quotes the verdict and does not cherry-pick the prototype wholesale." : ""}`)
   steps.push(
-    "Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.",
+    cfg.complexity
+      ? "Stakes. Call `task_stakes` with low or high before `[impl/*]`. The router refuses an implement route until stakes are recorded. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work."
+      : "Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.",
   )
   if (cfg.bugLoop) {
     steps.push(

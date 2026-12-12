@@ -18,6 +18,7 @@ const seam = {
 async function rateHigh(h, task) {
   await h.size({ task, paths: h.small })
   await h.rate({ task, files: [h.invoice], ...high })
+  await h.stakes({ task, stakes: "high" })
 }
 
 test("high implement without seams is refused when features.seams is on", async () => {
@@ -124,9 +125,10 @@ test("task_open stores a short seams string and the handoff names it", async () 
 })
 
 test("low complexity with no seams still implements when features.seams is on", async () => {
-  const h = await routingHost({ seams: true })
+  const h = await routingHost({ seams: true, chiefSelfImpl: false })
   await h.size({ task: "low-no-seams", paths: h.small })
   await h.rate({ task: "low-no-seams", files: [h.invoice], ...known })
+  await h.stakes({ task: "low-no-seams", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/low] low-no-seams x")
   assert.match(sent.description, /^\[impl\/low\] low-no-seams/)
 })

@@ -12,6 +12,7 @@ const settled = { cause_known: true, design_choice: false }
 async function rate(h, task, facts) {
   await h.size({ task, paths: h.small ?? [h.invoice] })
   await h.rate({ task, files: [h.invoice], ...facts })
+  await h.stakes({ task, stakes: "high" })
 }
 
 async function openProduct(h, task) {

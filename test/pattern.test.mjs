@@ -40,6 +40,7 @@ function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n
 async function ready(h, task = "T-1") {
   await h.size({ task, paths: [h.invoice, h.tax, h.contract] })
   await h.rate({ task, files: [h.invoice], ...known })
+  await h.stakes({ task, stakes: "high" })
   await h.brief(task)
   await h.worktree({ task, repo: "app" })
   return path.join(h.home, "repos/app.wt", task)
@@ -198,6 +199,7 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
   const h = await fullHost()
   await h.size({ task: "T-1", paths: [h.invoice, h.tax, h.contract] })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "high" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\./)
   await h.brief("T-1", "# T-1\nGoal: x\n")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Scope; Done when\)/)
@@ -225,6 +227,7 @@ test("a task with no records needs a worktree; a task that stays in the home rep
   const home = await fullHost()
   await home.size({ task: "T-2", paths: [home.note] })
   await home.rate({ task: "T-2", files: [home.note], ...known })
+  await home.stakes({ task: "T-2", stakes: "high" })
   await home.brief("T-2")
   const sent = await home.delegate("worker", "[impl/low] T-2 tidy the wiki")
   assert.doesNotMatch(sent.prompt, /Worktree:/)
@@ -240,6 +243,7 @@ test("a task changes one repository, and its worktree must still exist", async (
   const h = await fullHost()
   await h.size({ task: "T-1", paths: [h.invoice, h.contract] })
   await h.rate({ task: "T-1", files: [h.invoice, h.contract], ...known })
+  await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /T-1 changes files outside its worktree's repository \(app\): .*api-contract\.md\. One task per repository/)
@@ -264,7 +268,7 @@ test("the child is moved into its worktree before it starts", async () => {
   await h.at.hooks["execute.after"]({
     tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: sent, result,
   })
-  assert.match(result.content, /Chief of staff: Routed \[impl\/low\] T-1 via worker on cheap/)
+  assert.match(result.content, /Chief of staff: Routed \[impl\/low\] T-1 via worker on mid/)
   assert.match(result.content, /Chief of staff: Bound T-1 to repos\/app\.wt\/T-1/)
   assert.match(result.content, /Chief of staff: Locked edits to repos\/app\.wt\/T-1/)
   assert.doesNotMatch(result.content, /mismatch/)
@@ -436,6 +440,7 @@ test("a high task stays open until its review has finished", async () => {
   const h = await fullHost()
   await h.size({ task: "T-1", paths: [h.invoice] })
   await h.rate({ task: "T-1", files: [h.invoice], cause_known: true, design_choice: true })
+  await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")
@@ -957,6 +962,7 @@ test("with worktrees off nothing is moved, and briefs still apply", async () => 
   const h = await fullHost({ worktrees: false })
   await h.size({ task: "T-1", paths: [h.invoice] })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "high" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1/)
   await h.brief("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
@@ -1002,6 +1008,7 @@ test("task_close folds into the wiki, deletes artefacts, and drops the task from
 test("task_close refuses before gates pass and refuses a dirty or unmerged worktree", async () => {
   const h = await fullHost()
   await ready(h)
+  await h.stakes({ task: "T-1", stakes: "low" })
   await assert.rejects(h.close({ task: "T-1" }), /is queued, not done/)
   await markDone(h)
   await writeFile(path.join(h.home, "repos/app.wt/T-1", "scratch.txt"), "x")
@@ -1072,6 +1079,7 @@ test("task_close force-abandons a non-done task and respects wikiPath for custom
 test("/chief-close asks for the task and runs the same close", async () => {
   const h = await fullHost()
   await ready(h)
+  await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nAll checks green.\n")
   await markDone(h)
   await h.removeWorktree({ task: "T-1" })
@@ -1090,6 +1098,7 @@ test("/chief-close asks for the task and runs the same close", async () => {
 test("/chief-close <task> closes without a form when the prompt carries the id", async () => {
   const h = await fullHost()
   await ready(h)
+  await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nAll checks green.\n")
   await markDone(h)
   await h.removeWorktree({ task: "T-1" })
@@ -1101,6 +1110,7 @@ test("/chief-close <task> closes without a form when the prompt carries the id",
 test("task_close with closeWikiLine false skips the wiki and still deletes artefacts", async () => {
   const h = await fullHost({ closeWikiLine: false })
   await ready(h)
+  await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nRounded the invoice total.\n")
   await markDone(h)
   await h.removeWorktree({ task: "T-1" })

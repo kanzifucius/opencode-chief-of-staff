@@ -46,6 +46,7 @@ test("a brief with several open phases requires a named phase on implement", asy
   const h = await fullHost()
   await h.size({ task: "T-1", paths: [h.note] })
   await h.rate({ task: "T-1", files: [h.note], ...known })
+  await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1", multi)
   await assert.rejects(
     h.delegate("worker", "[impl/low] T-1 x"),
@@ -71,6 +72,7 @@ test("briefs without ## Phases, or with at most one open phase, stay bare-implem
   const h = await fullHost()
   await h.size({ task: "T-1", paths: [h.note] })
   await h.rate({ task: "T-1", files: [h.note], ...known })
+  await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   const plain = await h.delegate("worker", "[impl/low] T-1 x")
   assert.doesNotMatch(plain.prompt, /Phase:/)
