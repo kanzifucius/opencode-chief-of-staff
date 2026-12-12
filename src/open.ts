@@ -1,7 +1,23 @@
 import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
-import { findSessionBrief, syncSessionChecklist } from "./sessions.ts"
+import type { Config } from "./config.ts"
+import { findSessionBrief, syncSessionChecklist, type SessionBrief } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
 import { blockedByCycle, listTasks, loadTask, upsertTask } from "./tasks.ts"
+
+const NOTHING_TO_DECIDE = /nothing to decide/i
+
+// When features.grill is on, a chief-session open waits for a confirmed or skipped grill.
+// Confirmed also needs a decision line, unless the reason says there was nothing to decide.
+function grillRefusal(brief: SessionBrief): string | undefined {
+  if (brief.grill === "skipped") return undefined
+  if (brief.grill !== "confirmed") {
+    return `Session brief ${brief.session} is not grilled. Call brief_grill with confirmed or skipped before task_open.`
+  }
+  if (brief.decisions.length === 0 && !NOTHING_TO_DECIDE.test(brief.grillReason ?? "")) {
+    return `Session brief ${brief.session} is marked confirmed but ## Decisions is empty. Record a decision with brief_decide, or call brief_grill again with a reason that the user confirmed there was nothing to decide.`
+  }
+  return undefined
+}
 
 export type OpenInput = {
   // Human title stored on the task record and shown on the board / task_status.
@@ -45,7 +61,11 @@ export type OpenContext = {
 // Opens a task with a stable readable id. When a chief session id is known, require an open
 // session brief, record brief_session + Done when / AC on the task file, and regenerate the checklist.
 // Without a session id, keep the legacy path (task file only; per-task briefs still work).
-export async function openTask(store: Store, input: OpenInput): Promise<OpenResult> {
+export async function openTask(
+  store: Store,
+  input: OpenInput,
+  options: { grill?: boolean } = {},
+): Promise<OpenResult> {
   const title = input.title.trim()
   if (!title) throw new Error("A title is required to open a task.")
   const sessionID = input.session?.trim() || ""
@@ -63,6 +83,10 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
       )
     }
     briefKey = brief.session
+    if (options.grill) {
+      const refusal = grillRefusal(brief)
+      if (refusal) throw new Error(refusal)
+    }
   }
   const taken = await takenTaskIds(store)
   let task = input.task?.trim() || ""
@@ -146,11 +170,12 @@ export function formatOpen(result: OpenResult, stateDir = ".chief") {
   return `Opened ${result.task}. Title: ${result.title}. Call brief_ensure for this chief session, then task_open again with the session so the checklist is regenerated — do not write ${stateDir}/briefs/${result.task}.md. Use this id for the worktree and every later tool. Do not rename it.`
 }
 
-export function openTool(store: Store) {
+export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs">) {
+  const grillGate = Boolean(cfg?.grill && cfg.briefs)
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records.${grillGate ? " With features.grill on, refuses until that brief is confirmed or skipped with brief_grill." : ""} Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {
@@ -203,7 +228,7 @@ export function openTool(store: Store) {
         doneWhen: input.doneWhen !== undefined ? String(input.doneWhen) : "",
         ac: input.ac !== undefined ? String(input.ac) : "",
         blockedBy: input.blockedBy,
-      })
+      }, { grill: grillGate })
       return { content: formatOpen(result, store.stateDir) }
     },
   }

@@ -19,6 +19,9 @@ export const DEFAULTS = {
   complexity: true,
   // An [impl/*] or [review] needs Goal/Scope/Done when from the session brief task entry (or a legacy briefs/<id>.md until migrated).
   briefs: true,
+  // When true, task_open from a chief session refuses until the session brief grill is confirmed or skipped.
+  // Off by default. Needs features.briefs. Set only with features.grill.
+  grill: false,
   // task_worktree, and the move of each [impl/*] and [review] child into its task's worktree.
   worktrees: true,
   // Registers the chief, scout, worker and reviewer agents.
@@ -203,6 +206,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     sizing: "sizing",
     complexity: "complexity",
     briefs: "briefs",
+    grill: "grill",
     worktrees: "worktrees",
     tasks: "tasks",
     status: "status",
@@ -393,6 +397,8 @@ export function flattenOptions(
     // an object is the nested group; a non-object is the legacy flat value.
     if (GROUP_NAMES.has(key) && isPlainObject(value)) continue
     // Unknown top-level keys (other than groups) are ignored quietly — same as before.
+    // New switches are grouped only. A flat `grill` is not a legacy alias.
+    if (key === "grill") continue
     if (!(key in DEFAULTS) && !(key in FLAT_TO_GROUPED)) continue
     out[key] = value
     fromFlat.add(key)
@@ -491,6 +497,7 @@ export function resolveConfig(
     sizing: boolFlag(given.sizing, DEFAULTS.sizing),
     complexity: boolFlag(given.complexity, DEFAULTS.complexity),
     briefs: boolFlag(given.briefs, DEFAULTS.briefs),
+    grill: boolFlag(given.grill, DEFAULTS.grill),
     worktrees: boolFlag(given.worktrees, DEFAULTS.worktrees),
     agents: boolFlag(given.agents, DEFAULTS.agents),
     tasks: boolFlag(given.tasks, DEFAULTS.tasks),

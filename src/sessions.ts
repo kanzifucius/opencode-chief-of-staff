@@ -117,7 +117,7 @@ D1: <question>. <answer>. <yyyy-mm-dd>.
 <!-- chief:tasks:end -->
 
 Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. The checklist between the markers is generated from task records (Done when / AC live on \`tasks/<id>.md\`); edit Goal / Scope, \`## Decisions\`, and other hand-written sections outside the markers only. Record each settled decision with \`brief_decide\`. Call \`brief_grill\` to mark the grill \`confirmed\` or \`skipped\`.
-Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
+Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. When \`features.grill\` is on, \`task_open\` waits until \`brief_grill\` marks this brief \`confirmed\` or \`skipped\`. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
 `
 
 /** Delimiters for the generated checklist. Hand-written brief content outside this block is preserved. */
@@ -1029,7 +1029,7 @@ export function briefGrillTool(store: Store) {
   return {
     name: "brief_grill",
     description:
-      "Mark the session grill confirmed or skipped. Confirmed is refused when ## Decisions is empty, unless the reason says the user confirmed there was nothing to decide. Skipped requires a one-line reason. This tool writes the mark. It does not refuse task_open.",
+      "Mark the session grill confirmed or skipped. Confirmed is refused when ## Decisions is empty, unless the reason says the user confirmed there was nothing to decide. Skipped requires a one-line reason. When features.grill is on, task_open refuses until this mark is confirmed or skipped.",
     input: {
       type: "object",
       properties: {
