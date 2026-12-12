@@ -94,9 +94,10 @@ test("a second child session adds to the cumulative spend", async () => {
 })
 
 test("soft budget blocks [impl/high] and [escalate] unless budget-ok", async () => {
-  const h = await host({ taskBudgetUsd: 0.05 })
+  const h = await host({ chiefSelfImpl: false, taskBudgetUsd: 0.05 })
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], cause_known: false, design_choice: false })
+  await h.stakes({ task: "T-1", stakes: "low" })
   const { upsertTask } = await import("../src/tasks.ts")
   const { openStore } = await import("../src/state.ts")
   const store = openStore(h.home, h.stateDir)
@@ -114,6 +115,7 @@ test("soft budget blocks [impl/high] and [escalate] unless budget-ok", async () 
   // Cheaper labels are not blocked by the soft budget.
   await h.size({ task: "T-2", paths: h.small })
   await h.rate({ task: "T-2", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-2", stakes: "low" })
   await upsertTask(store, "T-2", {
     spend: {
       cost: 1,

@@ -112,6 +112,7 @@ test("a failed install is recorded and refuses implement until task_worktree ret
 
   await h.size({ task: "T-1", paths: [h.invoice] })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   await assert.rejects(
     h.delegate("worker", "[impl/low] T-1 x"),
@@ -137,6 +138,7 @@ test("installDeps with no command skips and still allows implement", async () =>
 
   await h.size({ task: "T-1", paths: [h.invoice] })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.match(sent.prompt, /Worktree:/)

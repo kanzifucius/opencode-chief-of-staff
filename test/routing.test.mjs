@@ -29,20 +29,24 @@ test("an implementation needs a task id, a size record and a complexity record",
   await h.size({ task: "T-1", paths: h.small })
   await assert.rejects(h.delegate("worker", "[impl/normal] T-1 x"), /No complexity recorded for T-1/)
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No stakes recorded for T-1\. Call task_stakes/)
+  await h.stakes({ task: "T-1", stakes: "high" })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
-  assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   assert.equal(sent.prompt, "P")
 })
 
 test("the implementation label is corrected to the recorded complexity", async () => {
-  const h = await host()
+  const h = await host({ chiefSelfImpl: false })
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "low" })
   const up = await h.delegate("worker", "[impl/high] T-1 x")
   assert.equal(up.description, `[impl/low] T-1 x · ${PROVIDER}/tier-cheap`)
   assert.equal(up.model, `${PROVIDER}/tier-cheap`)
   await h.size({ task: "T-2", paths: h.large.slice(0, 6) })
   await h.rate({ task: "T-2", files: [h.invoice, h.orders[0], h.orders[1]], ...known })
+  await h.stakes({ task: "T-2", stakes: "low" })
   const down = await h.delegate("worker", "[impl/low] T-2 x")
   assert.equal(down.description, `[impl/normal] T-2 x · ${PROVIDER}/tier-mid`)
   assert.equal(down.model, `${PROVIDER}/tier-mid`)
@@ -91,6 +95,7 @@ test("a heavy task asks the scout to reply, and the worker is not given a findin
   const h = await host()
   assert.match(await h.size({ task: "T-2", paths: h.large }), /^Load: files=11 repos=2 bytes=127000 approx_tokens=31750\nContext load: heavy\. Required next: scout "\[gather\] T-2" replies with the paths it read, what it found, and what it ruled out\. Then call task_complexity for T-2\./)
   await h.rate({ task: "T-2", files: [h.invoice, ...h.orders], ...known })
+  await h.stakes({ task: "T-2", stakes: "low" })
   const gather = await h.delegate("scout", "[gather/deep] T-2 x")
   assert.equal(gather.description, `[gather] T-2 x · ${PROVIDER}/tier-wide`)
   assert.equal(gather.model, `${PROVIDER}/tier-wide`)
@@ -212,20 +217,44 @@ test("a review tier with no live models falls back to strong", async () => {
   assert.match(await h.taskFile("T-1"), /independence unverified/)
 })
 
+test("a missing tier variant is skipped rather than sent as the base model", async () => {
+  const fallback = await host(
+    { tiers: { strong: [`${PROVIDER}/tier-mid#high`, `${PROVIDER}/tier-cheap`] } },
+    ["tier-cheap", "tier-mid", "tier-strong"],
+  )
+  const sent = await fallback.delegate("reviewer", "[review] T-1")
+  assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
+  assert.match(await fallback.taskFile("T-1"), new RegExp(`model: ${PROVIDER}/tier-cheap`))
+
+  const none = await host(
+    { tiers: { strong: [`${PROVIDER}/tier-mid#high`] }, strictTiers: "off" },
+    ["tier-mid"],
+  )
+  await assert.rejects(
+    none.delegate("reviewer", "[review] T-2"),
+    /No model in tier "strong" is available.*Missing variants: .*tier-mid#high/,
+  )
+})
+
 test("a missing model falls to the next entry in its tier", async () => {
   const noWide = await host({}, ["tier-cheap", "tier-mid", "tier-strong"])
   await noWide.size({ task: "T-2", paths: noWide.large })
   assert.equal((await noWide.delegate("scout", "[gather] T-2 x")).model, `${PROVIDER}/tier-mid`)
-  // Soft startup so a wholly missing strong tier can still exercise route-time fallback.
+  // Soft startup so a wholly missing strong tier can still exercise route-time failure.
+  // Default strong entries all request #high, so a live tier-mid without that variant is not sent.
   const noStrong = await host({ strictTiers: "off" }, ["tier-cheap", "tier-mid"])
-  assert.equal((await noStrong.delegate("reviewer", "[review] T-1")).model, `${PROVIDER}/tier-mid`)
+  await assert.rejects(
+    noStrong.delegate("reviewer", "[review] T-1"),
+    /No model in tier "strong" is available.*Missing variants: .*tier-mid#high/,
+  )
   const none = await host({}, [])
   await assert.rejects(none.delegate("scout", "[lookup] x"), /No model in tier "cheap" is available\. Tried: /)
 })
 
 test("options override the defaults", async () => {
-  const h = await host({ lowNeedsSize: false, lightMaxTokens: 100, lowMaxFiles: 1, maxStrongPerSession: 1, tiers: { cheap: [`${PROVIDER}/tier-mid`] } })
+  const h = await host({ chiefSelfImpl: false, lowNeedsSize: false, lightMaxTokens: 100, lowMaxFiles: 1, maxStrongPerSession: 1, tiers: { cheap: [`${PROVIDER}/tier-mid`] } })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/low] T-1 no size record")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   assert.match(await h.rate({ task: "T-4", files: [h.invoice, h.tax], ...known }), /^Complexity: normal .*\nRequired next: a size record/)
@@ -302,6 +331,27 @@ test("high stakes raises cheap implement work to mid", async () => {
   assert.equal(await exists(h.state("routing.jsonl")), false)
 })
 
+test("an implement route refuses until task_stakes is set when complexity is on", async () => {
+  const h = await host({ chiefSelfImpl: false })
+  await h.size({ task: "T-1", paths: h.small })
+  await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await assert.rejects(
+    h.delegate("worker", "[impl/low] T-1 x"),
+    /No stakes recorded for T-1\. Call task_stakes with low or high/,
+  )
+  await h.stakes({ task: "T-1", stakes: "low" })
+  const sent = await h.delegate("worker", "[impl/low] T-1 x")
+  assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
+  assert.match(await h.taskFile("T-1"), /stakes: low/)
+})
+
+test("complexity off still implements without task_stakes", async () => {
+  const h = await host({ complexity: false })
+  await h.size({ task: "T-1", paths: h.small })
+  const sent = await h.delegate("worker", "[impl/low] T-1 x")
+  assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
+})
+
 test("low stakes with low complexity refuses the worker when chiefSelfImpl is on", async () => {
   const h = await host()
   await h.size({ task: "T-1", paths: h.small })
@@ -336,9 +386,10 @@ test("chiefSelfImpl off still sends a worker for low complexity and low stakes",
 })
 
 test("a successful route records model, tier and label correction on the task", async () => {
-  const h = await host()
+  const h = await host({ chiefSelfImpl: false })
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/high] T-1 x")
   const record = await readFile(h.state("tasks", "T-1.md"), "utf8")
   assert.match(record, /tier: cheap/)
@@ -348,9 +399,10 @@ test("a successful route records model, tier and label correction on the task", 
 })
 
 test("pending findings block escalate and repair until confirmed", async () => {
-  const h = await host()
+  const h = await host({ chiefSelfImpl: false })
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
   const { upsertTask } = await import("../src/tasks.ts")
   const { openStore } = await import("../src/state.ts")
@@ -381,6 +433,7 @@ test("a delegate map sends a custom label to that agent and keeps its model", as
   assert.doesNotMatch(record, /model:/)
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], cause_known: false, design_choice: false })
+  await h.stakes({ task: "T-1", stakes: "low" })
   const high = await h.delegate("worker", "[impl/high] T-1 x")
   assert.equal(high.agent, "senior-worker")
   assert.equal(high.model, `${PROVIDER}/tier-strong#high`)
@@ -442,9 +495,10 @@ test("discovery fills the pass-through allowlist from ctx.agent.list", async () 
 })
 
 test("a successful built-in route records the dispatched agent", async () => {
-  const h = await host()
+  const h = await host({ chiefSelfImpl: false })
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
   assert.match(await readFile(h.state("tasks", "T-1.md"), "utf8"), /agent: worker/)
 })
