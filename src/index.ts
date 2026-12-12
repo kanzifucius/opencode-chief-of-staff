@@ -4,7 +4,7 @@ import { agentSpecs } from "./agents.ts"
 import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
 import { closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf } from "./config.ts"
-import { applyContextHandoff } from "./context.ts"
+import { applyContextHandoff, WRITE_TOOLS } from "./context.ts"
 import { decideContinuation, exhaustReport } from "./continuation.ts"
 import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
 import { awaitFormAnswer, type FormDef } from "./forms.ts"
@@ -36,13 +36,28 @@ import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, REF, ty
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
-import { formatSeams, loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
+import { formatSeams, frontierRefusal, listTasks, loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
 import { applyWorktreeLock, installHighStakesHook } from "./lockdown.ts"
 import { prTool } from "./pr.ts"
 import { verifyTool } from "./verify.ts"
 import { worktreeRemoveTool, worktreeTool, type Worktree } from "./worktrees.ts"
 
 // `git push`, allowing for git's own options before the subcommand (git -C dir push), but not `git stash push`.
+function editTarget(input: unknown) {
+  if (!input || typeof input !== "object") return ""
+  const row = input as Record<string, unknown>
+  for (const key of ["path", "filePath", "file"]) {
+    if (typeof row[key] === "string" && row[key]) return row[key] as string
+  }
+  return ""
+}
+
+function protectedChiefPath(store: { stateDir: string }, cfg: { wikiPath: string; areaRoot: string }, target: string) {
+  const abs = target.replace(/\\/g, "/")
+  const roots = [store.stateDir, cfg.wikiPath, cfg.areaRoot].map((root) => root.replace(/\\/g, "/").replace(/\/+$/, ""))
+  return roots.some((root) => root && (abs === root || abs.startsWith(`${root}/`) || abs.includes(`/${root}/`)))
+}
+
 const PUSH = /(?:^|[\s;&|(])git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+push(?:\s|$)/
 
 type RunningTool = {
@@ -452,6 +467,25 @@ export default Plugin.define({
           throw new Error("From the home repo this tool makes a worktree of the home repo itself. For a sub-repo, call task_worktree with the task id and the sub-repo.")
       }
       if (route && event.tool === "subagent") await route(event)
+      // Self-impl is a chief product edit, not a delegation. Refuse it while that task's blocker is open.
+      if (store && cfg.frontier && event.agent === "chief" && (WRITE_TOOLS as readonly string[]).includes(event.tool)) {
+        const target = editTarget(event.input)
+        if (target && !protectedChiefPath(store, cfg, target)) {
+          const files = await listTasks(store)
+          const abs = target.replace(/\\/g, "/")
+          const hit = files.find((file) => {
+            const tree = file.worktree?.replace(/\\/g, "/").replace(/\/+$/, "")
+            if (!tree) return false
+            return abs === tree || abs.startsWith(`${tree}/`)
+          })
+          // A path inside a worktree belongs to that task. A home product edit is refused while any open task is still waiting.
+          const waitingIds = hit ? [hit.task] : files.filter((file) => file.status !== "done").map((file) => file.task)
+          for (const id of waitingIds) {
+            const blocked = await frontierRefusal(store, id)
+            if (blocked) throw new Error(blocked)
+          }
+        }
+      }
     })
 
     if (activity)

@@ -309,6 +309,23 @@ export function readyTaskIds(files: readonly TaskFile[]) {
     .map((file) => file.task)
 }
 
+/** Refusal text when `task` still has an open blocker. Undefined when the task is ready or missing. */
+export async function frontierRefusal(store: Store, task: string) {
+  const files = await listTasks(store)
+  const file = files.find((item) => item.task === task)
+  if (!file) return undefined
+  const byId = new Map(files.map((item) => [item.task, item]))
+  const open = openBlockers(file.blockedBy, byId)
+  if (!open.length) return undefined
+  const ready = readyTaskIds(files).filter((id) => {
+    const other = byId.get(id)
+    if (!file.briefSession) return !other?.briefSession
+    return other?.briefSession === file.briefSession
+  })
+  const readyText = ready.length ? ready.join(", ") : "none"
+  return `${task} is waiting on ${open.join(", ")}. Ready: ${readyText}. Start only a ready task.`
+}
+
 function render(file: TaskFile) {
   const lines = [
     "---",

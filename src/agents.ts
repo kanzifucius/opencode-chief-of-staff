@@ -109,6 +109,11 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
     )
   }
+  if (cfg.frontier) {
+    steps.push(
+      "Ready frontier. Send a worker or a review only for a task whose blockers are done. Several ready tasks may run at once, each in its own worktree. `[lookup]` and `[gather]` may still prepare a waiting task. Closing a blocker does not start the next task.",
+    )
+  }
   if (cfg.reviewAxes) {
     steps.push(
       "Send reviewer `[review/standards] <id>` and `[review/spec] <id>` after every `[impl/high]`, each as a new session. Do not send `[review]`. A high task is not done until both axes have finished. The two reports stay separate. Do not merge or rerank findings across the axes.",

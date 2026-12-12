@@ -302,6 +302,7 @@ Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat
 | `features.seams` | `false` | When `true`, a high `[impl]` needs seams on the task, and high close needs a `Red:` line in the report. Seams are stored whenever `task_open` or `task_seams` passes them, including while the flag is off. |
 | `features.reviewAxes` | `false` | When `true`, `[review]` is refused and the chief sends `[review/standards]` and `[review/spec]`. Both axes must finish before a high task counts as reviewed. Two strong-tier reviews can hit `models.maxStrongPerSession` sooner. If no standards file exists, the Standards child still runs on the smell list and says that no repo standard was found. |
 | `features.prototype` | `false` | When `true`, an open design choice refuses `[impl/*]` until `task_prototype` records a verdict. A later rating with `design_choice: false` clears the gate. |
+| `features.frontier` | `false` | When `true`, `[impl/*]`, `[review]`, and a chief product edit for a waiting task are refused while a `blockedBy` task is still open. `[lookup]` and `[gather]` stay allowed. The refusal names the open blockers and the ready tasks. Several ready tasks may run at once, each in its own worktree. Closing a blocker does not start the next task. Grouped name only. |
 
 ### `models`
 
