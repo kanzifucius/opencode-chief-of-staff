@@ -17,7 +17,7 @@ import {
 } from "./model-cert.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { mapTool } from "./maps.ts"
-import { openTool } from "./open.ts"
+import { openTool, seamsTool } from "./open.ts"
 import {
   briefCloseTool,
   briefDecideTool,
@@ -34,7 +34,7 @@ import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, REF, ty
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
-import { loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
+import { formatSeams, loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
 import { applyWorktreeLock, installHighStakesHook } from "./lockdown.ts"
 import { prTool } from "./pr.ts"
 import { verifyTool } from "./verify.ts"
@@ -327,6 +327,7 @@ export default Plugin.define({
       await ctx.tool.transform((editor) => {
         const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
         add(openTool(store))
+        add(seamsTool(store))
         if (cfg.briefs) {
           add(briefEnsureTool(store))
           add(briefResumeTool(store))
@@ -604,6 +605,7 @@ export default Plugin.define({
         let briefText: string | undefined
         let source: "session" | "legacy" | undefined
         let ac: string | undefined
+        let seams: string | undefined
         if (cfg.briefs && job?.task) {
           const taskFile = await loadTask(store, job.task)
           const resolved = await resolveTaskBrief(store, job.task, taskFile?.briefSession)
@@ -612,6 +614,7 @@ export default Plugin.define({
             briefText = resolved.text
             source = resolved.source
             ac = resolved.entry?.ac
+            seams = formatSeams(taskFile?.seams ?? resolved.entry?.seams)
           }
         }
         applyContextHandoff(event, {
@@ -623,6 +626,7 @@ export default Plugin.define({
           taskId: job?.task,
           source,
           ac,
+          seams,
         })
       })
 

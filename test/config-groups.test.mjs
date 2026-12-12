@@ -104,6 +104,12 @@ test("grouped options win over flat aliases and warn that the flat key was ignor
   assert.match(warnings.join("\n"), /"prPush" was ignored/)
 })
 
+test("features.seams defaults off and accepts the grouped name", () => {
+  resetConfigDeprecationWarnings()
+  assert.equal(resolveConfig({}).seams, false)
+  assert.equal(resolveConfig({ features: { seams: true } }).seams, true)
+})
+
 test("features.registerAgents maps to internal agents", () => {
   resetConfigDeprecationWarnings()
   const cfg = resolveConfig({ features: { registerAgents: false } })
