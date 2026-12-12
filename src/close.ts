@@ -11,7 +11,7 @@ import {
 } from "./sessions.ts"
 import { pendingAxes, reviewComplete } from "./review.ts"
 import { exists, git, isTaskId, type Store } from "./state.ts"
-import { listTasks, loadTask, type TaskFile } from "./tasks.ts"
+import { listTasks, loadTask, openBlockers, type TaskFile } from "./tasks.ts"
 import { verifyRequired } from "./verify.ts"
 import { unbind, type Worktree } from "./worktrees.ts"
 
@@ -227,7 +227,7 @@ async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: st
 
 // Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams">,
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams" | "frontier">,
   store: Store,
   input: CloseInput,
 ): Promise<CloseResult> {
@@ -271,6 +271,14 @@ export async function closeTask(
   if (task) await checkOffOpenChecklistEntries(store, task, input.task, notes)
 
   const deleted = await deleteArtefacts(store, input.task)
+  if (cfg.frontier) {
+    const remaining = await listTasks(store)
+    const byId = new Map(remaining.map((file) => [file.task, file]))
+    const ready = remaining
+      .filter((file) => file.status !== "done" && file.blockedBy?.includes(input.task) && openBlockers(file.blockedBy, byId).length === 0)
+      .map((file) => file.task)
+    if (ready.length) notes.push(`Ready now: ${ready.join(", ")}. Do not start them until you send the next step.`)
+  }
   notes.push(
     "Reopen needs a new task id (or a fresh brief and worktree). Closed state is not resurrected.",
   )

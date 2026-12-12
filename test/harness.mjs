@@ -286,6 +286,7 @@ async function host(fx, options, models) {
     tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
     seams: call("task_seams"),
+    prototype: call("task_prototype"),
     briefEnsure: call("brief_ensure"),
     briefResume: call("brief_resume"),
     briefClose: call("brief_close"),

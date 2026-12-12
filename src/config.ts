@@ -70,6 +70,10 @@ export const DEFAULTS = {
   // When true, a second task on a session brief needs a spec file with at least one seam.
   // Off by default. Needs features.briefs. Set only with features.spec.
   spec: false,
+  // When true, an open design choice refuses [impl/*] until task_prototype records a verdict.
+  prototype: false,
+  // When true, [impl/*], [review], and chief self-impl refuse while a blockedBy id is still open.
+  frontier: false,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -227,6 +231,8 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     reviewAxes: "reviewAxes",
     seams: "seams",
     spec: "spec",
+    prototype: "prototype",
+    frontier: "frontier",
     registerAgents: "agents",
   },
   models: {
@@ -366,6 +372,8 @@ const FLAT_TO_GROUPED: Record<string, string> = {
 }
 
 const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
+// New flags accept the grouped name only. A top-level key is ignored.
+const GROUPED_ONLY = new Set(["frontier", "grill", "spec"])
 
 // One warning per deprecated / ignored key per process (startup).
 const emittedDeprecations = new Set<string>()
@@ -406,8 +414,8 @@ export function flattenOptions(
     // an object is the nested group; a non-object is the legacy flat value.
     if (GROUP_NAMES.has(key) && isPlainObject(value)) continue
     // Unknown top-level keys (other than groups) are ignored quietly — same as before.
-    // New switches are grouped only. Flat `grill` and `spec` are not legacy aliases.
-    if (key === "grill" || key === "spec") continue
+    // New switches are grouped only. A flat key is not a legacy alias.
+    if (GROUPED_ONLY.has(key)) continue
     if (!(key in DEFAULTS) && !(key in FLAT_TO_GROUPED)) continue
     out[key] = value
     fromFlat.add(key)
@@ -520,6 +528,8 @@ export function resolveConfig(
     reviewAxes: boolFlag(given.reviewAxes, DEFAULTS.reviewAxes),
     seams: boolFlag(given.seams, DEFAULTS.seams),
     spec: boolFlag(given.spec, DEFAULTS.spec),
+    prototype: boolFlag(given.prototype, DEFAULTS.prototype),
+    frontier: boolFlag(given.frontier, DEFAULTS.frontier),
     continuation: boolFlag(given.continuation, DEFAULTS.continuation),
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),
