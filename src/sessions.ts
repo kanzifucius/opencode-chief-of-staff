@@ -114,8 +114,10 @@ function parseFrontMatter(text: string): { meta: Record<string, string>; body: s
   return { meta, body: match[2] }
 }
 
+// Same-line whitespace only after the colon. `\s*` would eat the newline on an empty
+// `Goal: ` line and capture the next heading (mangling briefs on parse → save).
 function headingValue(body: string, name: string): string | undefined {
-  const match = new RegExp(`^${name}:\\s*(.*)$`, "im").exec(body)
+  const match = new RegExp(`^${name}:[ \\t]*(.*)$`, "im").exec(body)
   return match?.[1]?.trim() || undefined
 }
 
@@ -269,11 +271,13 @@ export function parseSessionBrief(session: string, text: string): SessionBrief {
 function renderBody(brief: SessionBrief) {
   const lines = [
     `# ${brief.title}`,
-    `Goal: ${brief.goal ?? ""}`,
-    `Pointers: ${brief.pointers ?? ""}`,
-    `Ruled out: ${brief.ruledOut ?? ""}`,
-    `Scope: ${brief.scope ?? ""}`,
-    ...(brief.doneWhen !== undefined && brief.doneWhen !== "" ? [`Done when: ${brief.doneWhen}`] : []),
+    headingLine("Goal", brief.goal ?? ""),
+    headingLine("Pointers", brief.pointers ?? ""),
+    headingLine("Ruled out", brief.ruledOut ?? ""),
+    headingLine("Scope", brief.scope ?? ""),
+    ...(brief.doneWhen !== undefined && brief.doneWhen !== ""
+      ? [headingLine("Done when", brief.doneWhen)]
+      : []),
     "",
     renderTasksBlock(brief.tasks).trimEnd(),
     "",
@@ -362,17 +366,24 @@ export type SaveBriefOptions = {
   backupIfMigrating?: boolean
 }
 
+function headingLine(name: string, value: string) {
+  return value ? `${name}: ${value}` : `${name}:`
+}
+
 /** Update or insert a `Name: value` line without rewriting the rest of the body. */
 export function applyHeadingLine(body: string, name: string, value: string | undefined) {
   if (value === undefined) return body
-  const re = new RegExp(`^${name}:\\s*.*$`, "im")
-  if (re.test(body)) return body.replace(re, `${name}: ${value}`)
+  const line = headingLine(name, value)
+  // Same-line whitespace only — see headingValue.
+  const re = new RegExp(`^${name}:[ \\t]*.*$`, "im")
+  if (re.test(body)) return body.replace(re, line)
   const title = /^#\s+.+$/m.exec(body)
   if (title && title.index !== undefined) {
     const at = title.index + title[0].length
-    return `${body.slice(0, at)}\n${name}: ${value}${body.slice(at)}`
+    const rest = body.slice(at).replace(/^\r?\n/, "")
+    return `${body.slice(0, at)}\n${line}\n${rest}`
   }
-  return `${name}: ${value}\n${body}`
+  return `${line}\n${body}`
 }
 
 function applyBriefHeadings(body: string, brief: SessionBrief) {
@@ -1305,7 +1316,7 @@ export async function migrateLegacyBriefs(
     if (!brief.goal && headings.goal) brief = { ...brief, goal: headings.goal }
     if (!brief.scope && headings.scope) brief = { ...brief, scope: headings.scope }
     if (!brief.pointers) {
-      const pointers = /^Pointers:\s*(.*)$/im.exec(text)?.[1]?.trim()
+      const pointers = /^Pointers:[ \t]*(.*)$/im.exec(text)?.[1]?.trim()
       if (pointers) brief = { ...brief, pointers }
     }
     const title = task.title || /^#\s+(.+)$/m.exec(text)?.[1]?.trim() || id

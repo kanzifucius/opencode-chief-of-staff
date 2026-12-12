@@ -95,7 +95,7 @@ test("task_worktree with git.worktrees worktrunk uses wt switch and records back
   installGitBackedWtStub(calls)
   try {
     const h = await fullHost({ git: { worktrees: "worktrunk", worktrunk: "wt-stub" } })
-    await h.open({ title: "Worktrunk path", task: "T-wt" })
+    await h.open({ title: "Worktrunk path", task: "T-wt", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
     const msg = await h.worktree({ task: "T-wt", repo: "app" })
     assert.match(msg, /Worktree:/)
     assert.match(msg, /created/)
@@ -125,7 +125,7 @@ test("task_worktree worktrunk refuses when wt is missing through the real tool p
   })
   try {
     const h = await fullHost({ git: { worktrees: "worktrunk" } })
-    await h.open({ title: "Missing wt", task: "T-miss" })
+    await h.open({ title: "Missing wt", task: "T-miss", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
     await assert.rejects(
       () => h.worktree({ task: "T-miss", repo: "app" }),
       /git\.worktrees is "worktrunk".*does not fall back/,
@@ -140,7 +140,7 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
   installGitBackedWtStub(calls)
   try {
     const h = await fullHost({ git: { worktrees: "worktrunk", worktrunk: "wt-stub" } })
-    await h.open({ title: "Close via wt", task: "T-close-wt" })
+    await h.open({ title: "Close via wt", task: "T-close-wt", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
     await h.worktree({ task: "T-close-wt", repo: "app" })
     const record = JSON.parse(await readFile(h.state("worktrees", "T-close-wt.json"), "utf8"))
     assert.equal(record.backend, "worktrunk")
@@ -170,7 +170,7 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
     // #47 orphan gate: live path + missing record still refuses.
     const orphanDir = path.join(h.home, "repos/app.wt/orphan-live")
     await mkdir(orphanDir, { recursive: true })
-    await h.open({ title: "Orphan", task: "T-orphan" })
+    await h.open({ title: "Orphan", task: "T-orphan", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
     await writeFile(
       h.state("tasks", "T-orphan.md"),
       `---\ntask: T-orphan\nstatus: done\nworktree: ${orphanDir}\nupdated: 2026-01-01T00:00:00.000Z\n---\n# T-orphan\n`,

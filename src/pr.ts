@@ -87,15 +87,15 @@ function titleOf(task: TaskFile, briefText: string, given?: string) {
 }
 
 function goalOf(briefText: string) {
-  return /^Goal:\s*(.+)$/im.exec(briefText)?.[1]?.trim()
+  return /^Goal:[ \t]*(.+)$/im.exec(briefText)?.[1]?.trim()
 }
 
 function scopeOf(briefText: string) {
-  return /^Scope:\s*(.+)$/im.exec(briefText)?.[1]?.trim()
+  return /^Scope:[ \t]*(.+)$/im.exec(briefText)?.[1]?.trim()
 }
 
 function acLines(briefText: string) {
-  const ac = /^AC:\s*(.+)$/im.exec(briefText)?.[1]?.trim()
+  const ac = /^AC:[ \t]*(.+)$/im.exec(briefText)?.[1]?.trim()
   if (!ac) return [] as string[]
   return ac.split(/\s*;\s*|\s*\|\s*/).map((part) => part.trim()).filter(Boolean)
 }

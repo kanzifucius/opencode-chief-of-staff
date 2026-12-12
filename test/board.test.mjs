@@ -69,7 +69,7 @@ test("a missing Goal, Scope or Done when line is named on the brief screen", () 
   assert.match(text, /Missing: Done when/)
   assert.doesNotMatch(text, /Missing: Scope/)
   assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: npm test\n"), /are present/)
-  assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: true\n"), /runnable check/)
+  assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: true\n"), /accepted form: Done when: `npm test`/)
   assert.match(briefScreen("T-1", undefined), /Missing: Goal[\s\S]*\(no brief\)/)
 })
 

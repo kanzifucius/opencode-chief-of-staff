@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { briefGaps } from "./board.ts"
+import { briefGaps, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
 import { builtinAgentIds, DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { budgetBlocks } from "./cost.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "./maps.ts"
@@ -474,7 +474,7 @@ export function makeRouter(
                 ? `session brief ${resolved.path} (task \`${task}\` entry)`
                 : `brief ${resolved.path}`
             throw reject(
-              `The ${where} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line that names at least one runnable check (for example \`npm test\`). See ${resolved.source === "session" ? sessionTemplate : legacyTemplate}.`,
+              `The ${where} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line in the accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}. See ${resolved.source === "session" ? sessionTemplate : legacyTemplate}.`,
             )
           }
           if (resolved.source === "session") {

@@ -1,5 +1,6 @@
 import type { AreaIssue } from "./areas.ts"
 import { areasPromptSection } from "./areas.ts"
+import { DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
 import { parseDelegate, stateDirOf, type Config } from "./config.ts"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
@@ -176,7 +177,7 @@ Stop and report if: scope must grow, a check cannot pass, or anything destructiv
 - [ ] …
 \`\`\`
 
-The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief missing \`Goal:\`, \`Scope:\`, or a \`Done when:\` that names a runnable check (for example \`npm test\`) is refused. Prefer checklist tasks on the session brief over new phases; legacy \`## Phases\` still work on unbound legacy briefs. \`/chief-init\` writes \`${state}/sessions/_template.md\`. Call \`brief_migrate\` once to absorb open legacy \`${state}/briefs/<id>.md\` files into the session brief.`)
+The worktree, the report path and the reply format are added to the delegation for you. Each reply is at most ${cfg.replyLines} lines; the detail is in \`${state}/reports/<id>.md\`. Judge by the checks a reply lists, not by its claim. A brief missing \`Goal:\`, \`Scope:\`, or a \`Done when:\` in the accepted form (${DONE_WHEN_ACCEPTED_FORMAT}) is refused. Prefer checklist tasks on the session brief over new phases; legacy \`## Phases\` still work on unbound legacy briefs. \`/chief-init\` writes \`${state}/sessions/_template.md\`. Call \`brief_migrate\` once to absorb open legacy \`${state}/briefs/<id>.md\` files into the session brief.`)
   const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
   const editPlaces = cfg.areas
     ? `\`${state}/\`, \`${cfg.wikiPath}/\` and \`${areaRoot}/\` (area files only)`

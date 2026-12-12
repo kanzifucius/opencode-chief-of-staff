@@ -43,6 +43,7 @@ test("hand-edited checklist is overwritten on sync; notes outside the block are 
     task: "real-task",
     session: "ses_hand",
     doneWhen: "`true`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
   const path = store.file("sessions", "ses_hand.md")
@@ -72,6 +73,7 @@ test("task closed without brief update is repaired by brief_ensure / sync", asyn
     task: "will-close",
     session: "ses_drift",
     doneWhen: "`npm test`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
   // Simulate a close that deleted the task but left the checklist open (pre-SSOT drift).
@@ -115,6 +117,7 @@ test("legacy unmarked ## Tasks migrates with .bak and preserves free text", asyn
     task: "leg-task",
     session: "ses_legacy",
     doneWhen: "`npm test`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
   // Strip markers to simulate a pre-SSOT brief, keep a Notes section.

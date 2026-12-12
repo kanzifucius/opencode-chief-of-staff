@@ -38,7 +38,7 @@ function wikiDir(cfg: Pick<Config, "wikiPath">, home: string) {
 }
 
 function doneWhenOf(brief: string) {
-  const match = /^Done when:\s*(.+)$/im.exec(brief)
+  const match = /^Done when:[ \t]*(.+)$/im.exec(brief)
   return match?.[1]?.trim() || undefined
 }
 

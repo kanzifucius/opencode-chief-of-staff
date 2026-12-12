@@ -9,17 +9,50 @@ import { fullHost } from "./harness.mjs"
 
 test("task_open without a session keeps the legacy path", async () => {
   const h = await fullHost()
-  const out = await h.open({ title: "Legacy open" })
+  const out = await h.open({
+    title: "Legacy open",
+    doneWhen: "`npm test`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
+  })
   assert.match(out, /Opened legacy-open/)
   assert.match(out, /do not write .*briefs\/legacy-open\.md/)
   const task = await h.taskFile("legacy-open")
   assert.doesNotMatch(task, /brief_session:/)
 })
 
+test("task_open requires doneWhen and ac", async () => {
+  const h = await fullHost()
+  await assert.rejects(
+    () => h.open({ title: "Missing both" }),
+    /task_open requires doneWhen in the accepted form/,
+  )
+  await assert.rejects(
+    () => h.open({ title: "Missing ac", doneWhen: "`npm test`" }),
+    /task_open requires ac/,
+  )
+  await assert.rejects(
+    () => h.open({
+      title: "Bad doneWhen",
+      doneWhen: "true",
+      ac: "WHEN x, the system SHALL y.",
+    }),
+    /doneWhen is not runnable\. Use the accepted form/,
+  )
+  const out = await h.open({
+    title: "Complete open",
+    task: "complete-open",
+    doneWhen: "`npm test`",
+    ac: "WHEN opened, the task SHALL record doneWhen and ac.",
+  })
+  assert.match(out, /Opened complete-open/)
+  assert.match(await h.taskFile("complete-open"), /^done_when: `npm test`$/m)
+  assert.match(await h.taskFile("complete-open"), /^ac: WHEN opened/m)
+})
+
 test("task_open with a session requires brief_ensure then appends the checklist", async () => {
   const h = await fullHost()
   await assert.rejects(
-    () => h.open({ title: "Needs brief", session: "ses_bind" }),
+    () => h.open({ title: "Needs brief", session: "ses_bind", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."}),
     /No session brief for ses_bind/,
   )
   await h.briefEnsure({ title: "Bind sprint", session: "ses_bind" })
@@ -57,6 +90,7 @@ test("resolveTaskBrief dual-reads session slice then legacy file", async () => {
     task: "slice-task",
     session: "ses_dual",
     doneWhen: "`npm test`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
   // Fill session Goal/Scope so the slice has them.

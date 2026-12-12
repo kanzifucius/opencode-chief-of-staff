@@ -46,7 +46,7 @@ test("session-bound task gates and prompts from the checklist slice", async () =
 
 test("legacy brief path still gates when brief_session is absent", async () => {
   const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
-  await h.open({ title: "Legacy route", task: "legacy-route" })
+  await h.open({ title: "Legacy route", task: "legacy-route", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   await assert.rejects(h.delegate("worker", "[impl/low] legacy-route x"), /No brief for legacy-route/)
   await h.brief("legacy-route", "# legacy-route\nGoal: x\nScope: x\nDone when: `npm test`\n")
   const sent = await h.delegate("worker", "[impl/low] legacy-route x")
@@ -56,9 +56,45 @@ test("legacy brief path still gates when brief_session is absent", async () => {
 test("incomplete session entry is refused with a clear gap message", async () => {
   const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
   await h.briefEnsure({ title: "Thin", session: "ses_thin" })
-  await h.open({ title: "Thin task", task: "thin-task", session: "ses_thin" })
+  await h.open({
+    title: "Thin task",
+    task: "thin-task",
+    session: "ses_thin",
+    doneWhen: "`npm test`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
+  })
+  // Fresh ensure leaves Goal/Scope empty — gate must name the gaps.
   await assert.rejects(
     h.delegate("worker", "[impl/low] thin-task x"),
-    /incomplete|Done when/,
+    /incomplete \(Goal; Scope\)/,
+  )
+})
+
+test("non-runnable Done when names the accepted form", async () => {
+  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  await h.briefEnsure({ title: "Format", session: "ses_fmt" })
+  await h.open({
+    title: "Format task",
+    task: "format-task",
+    session: "ses_fmt",
+    doneWhen: "`npm test`",
+    ac: "WHEN checks run, the system SHALL report pass or fail.",
+  })
+  const raw = await readFile(h.state("sessions/ses_fmt.md"), "utf8")
+  await h.putState(
+    "sessions/ses_fmt.md",
+    raw
+      .replace(/^Goal:.*$/m, "Goal: format gate")
+      .replace(/^Scope:.*$/m, "Scope: one task"),
+  )
+  // Corrupt the task record so the slice Done when is a bare claim.
+  const task = await h.taskFile("format-task")
+  await h.putState(
+    "tasks/format-task.md",
+    task.replace(/^done_when:.*$/m, "done_when: true"),
+  )
+  await assert.rejects(
+    h.delegate("worker", "[impl/low] format-task x"),
+    /accepted form: Done when: `npm test` \(backtick a command\)/,
   )
 })
