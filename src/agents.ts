@@ -73,7 +73,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   }
   steps.push(
-    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` Always pass \`doneWhen\` (a runnable check, for example \`npm test\`) and \`ac\` on \`task_open\` so they are stored on the task record — do not open a task and fill those later. From a chief session with a session brief, it sets \`brief_session\` on \`${state}/tasks/<id>.md\` and regenerates the brief's ## Tasks checklist from task records.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Optional \`blockedBy\` lists task ids that must finish first; they are stored and shown, and a cycle, an unknown id, or a blocker on another brief is refused. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.${cfg.seams ? " Pass `seams` on `task_open`, or call `task_seams` later, with the public boundary a new test observes. Prefer one existing seam. A high task needs seams before `[impl/high]`." : ""}`,
+    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` Always pass \`doneWhen\` (a runnable check, for example \`npm test\`) and \`ac\` on \`task_open\` so they are stored on the task record — do not open a task and fill those later. From a chief session with a session brief, it sets \`brief_session\` on \`${state}/tasks/<id>.md\` and regenerates the brief's ## Tasks checklist from task records.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Optional \`blockedBy\` lists task ids that must finish first; they are stored and shown, and a cycle, an unknown id, or a blocker on another brief is refused. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.${cfg.seams ? " Pass `seams` on `task_open`, or call `task_seams` later, with the public boundary a new test observes. Prefer one existing seam. A high task needs seams before `[impl/high]`." : ""}${cfg.bugLoop ? " For a defect, pass `kind: bug` on `task_open`. Omit `kind` for a feature task." : ""}`,
   )
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Area files use YAML front matter (\`repos:\` list) plus free prose. Do not read every repo's docs.`)
@@ -92,6 +92,11 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   steps.push(
     "Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.",
   )
+  if (cfg.bugLoop) {
+    steps.push(
+      "Bug loop. Before `[impl/*]` on a `kind: bug` task, call `task_verify` and let Done when fail, or run one Done when command yourself and call `task_bug_loop` with that command. The command must be one of the Done when commands. `[impl/*]` is refused until that fail is on the task. `task_verify` does not mark the task done.",
+    )
+  }
   if (cfg.worktrees)
     steps.push(
       "Worktree. Call `task_worktree` with the task id and the sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way."

@@ -17,6 +17,7 @@ import {
 } from "./model-cert.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { mapTool } from "./maps.ts"
+import { bugLoopTool } from "./bug.ts"
 import { openTool, seamsTool } from "./open.ts"
 import { specWriteTool } from "./spec.ts"
 import { prototypeTool } from "./prototype.ts"
@@ -352,6 +353,7 @@ export default Plugin.define({
         add(openTool(store, cfg))
         add(seamsTool(store))
         add(prototypeTool(store))
+        add(bugLoopTool(store))
         if (cfg.briefs) {
           add(briefEnsureTool(store))
           add(briefResumeTool(store))
