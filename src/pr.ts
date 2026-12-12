@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { promisify } from "node:util"
 import type { Config } from "./config.ts"
+import { reviewComplete } from "./review.ts"
 import { resolveTaskBrief } from "./sessions.ts"
 import { exists, git as defaultGit, isTaskId, type Store } from "./state.ts"
 import { factsFor, loadTask, upsertTask, type TaskFile } from "./tasks.ts"
@@ -202,15 +203,16 @@ export function refuseDefaultBranch(branch: string, extra: readonly string[] = [
   }
 }
 
-async function gatePr(task: TaskFile, force: boolean) {
+async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
   if (task.findings === "pending" && !force) {
     throw new Error(
       `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a draft anyway.`,
     )
   }
-  if (task.complexity?.level === "high" && task.review !== "finished" && !force) {
+  if (task.complexity?.level === "high" && !reviewComplete(task) && !force) {
+    const send = reviewAxes ? `[review/standards] ${task.task} and [review/spec] ${task.task}` : `[review] ${task.task}`
     throw new Error(
-      `${task.task} is rated high and its review has not finished. Send [review] ${task.task}, then call task_pr.`,
+      `${task.task} is rated high and its review has not finished. Send ${send}, then call task_pr.`,
     )
   }
   if (!force && verifyRequired(task) && task.verify !== "pass") {
@@ -226,7 +228,7 @@ async function gatePr(task: TaskFile, force: boolean) {
 }
 
 export async function runTaskPr(
-  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase">,
+  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase" | "reviewAxes">,
   store: Store,
   input: PrInput,
   options: PrOptions = {},
@@ -241,7 +243,7 @@ export async function runTaskPr(
 
   const task = await loadTask(store, input.task)
   if (!task) throw new Error(`No task record for ${input.task}. Call task_open first.`)
-  await gatePr(task, force)
+  await gatePr(task, force, Boolean(cfg.reviewAxes))
 
   const tree = await store.load<Worktree>("worktrees", input.task)
   if (!tree) throw new Error(`No worktree for ${input.task}. Call task_worktree first.`)

@@ -4,6 +4,16 @@ import { builtinAgentIds, DEFAULTS, parseDelegate, type Config, type DelegateEnt
 import { budgetBlocks } from "./cost.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "./maps.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
+import {
+  assertFixedPoint,
+  axisReportName,
+  reviewAxisOf,
+  reviewComplete,
+  specPrompt,
+  standardsFiles,
+  standardsPrompt,
+} from "./review.ts"
+import { briefHeadings } from "./context.ts"
 import { resolveTaskBrief } from "./sessions.ts"
 import { isSimpleSelfImpl, loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
@@ -268,7 +278,8 @@ export type RouterCustoms = {
 function labelHelp(cfg: Config, allow: readonly string[]) {
   const mapped = [...parseDelegate(cfg.delegate).keys()].map((key) => `[${key}]`)
   const pass = allow.length ? " [agent/<name>]" : ""
-  return `${[...Object.keys(ROUTES).map((k) => `[${k}]`), ...mapped].join(" ")}${pass}`
+  const axes = cfg.reviewAxes ? " [review/standards] [review/spec]" : ""
+  return `${[...Object.keys(ROUTES).map((k) => `[${k}]`), ...mapped].join(" ")}${axes}${pass}`
 }
 
 export function makeRouter(
@@ -321,7 +332,14 @@ export function makeRouter(
     if (label !== undefined || !followUp) {
       const pass = label ? /^agent\/([a-z][\w-]*)$/.exec(label) : null
       let mapped: DelegateEntry | undefined = label ? delegates.get(label) : undefined
-      const builtin = label !== undefined && label in ROUTES
+      const axis = reviewAxisOf(label)
+      if (axis && !cfg.reviewAxes)
+        throw reject(`Start the description with one class label: ${labelHelp(cfg, [...allow])}. [escalate] needs a sessionID.`)
+      if (cfg.reviewAxes && label === "review")
+        throw reject(
+          `features.reviewAxes is on. Send [review/standards] ${task || "<id>"} and [review/spec] ${task || "<id>"} instead of [review].`,
+        )
+      const builtin = label !== undefined && (label in ROUTES || Boolean(axis && cfg.reviewAxes))
       if (label === undefined || (label === "escalate" && !followUp) || (!builtin && !mapped && !pass))
         throw reject(`Start the description with one class label: ${labelHelp(cfg, [...allow])}. [escalate] needs a sessionID.`)
       if (pass && !allow.has(pass[1]))
@@ -332,7 +350,7 @@ export function makeRouter(
       let kind = label!.split("/")[0]
       let work = kind === "impl" || kind === "review"
       let repair = kind === "impl" || label === "escalate"
-      let tier: string | undefined = builtin ? ROUTES[label!] : undefined
+      let tier: string | undefined = builtin ? (axis ? ROUTES.review : ROUTES[label!]) : undefined
       // Explicit map pin beats tier and the OpenCode agent model (validated fail-closed below).
       let pinnedModel: string | undefined
       const applyMapped = (entry: DelegateEntry | undefined, asBuiltin: boolean) => {
@@ -419,6 +437,11 @@ export function makeRouter(
         }
       }
       // Findings from a finished review stay pending until the chief confirms, clears, or marks them not reproduced.
+      const axesStarted = Boolean(recorded?.reviewStandards || recorded?.reviewSpec || recorded?.status === "in-review")
+      if (cfg.reviewAxes && repair && axesStarted && !reviewComplete(recorded))
+        throw reject(
+          `Review axes for ${task} are still open. Send the missing [review/standards] or [review/spec], then call task_findings before a repair [impl/*].`,
+        )
       if (repair && recorded?.findings === "pending")
         throw reject(
           `Findings for ${task} are unconfirmed. Send scout "[lookup] ${task}" to re-read the cited paths (or run a cheap check), then call task_findings with confirmed and citations, not-reproduced, or none.`,
@@ -454,7 +477,12 @@ export function makeRouter(
       }
       if (work) {
         // The implementer must not review itself, so a review never reuses a session.
-        if (kind === "review" && followUp) throw reject("A review starts a fresh session. Send [review] without a sessionID.")
+        if (kind === "review" && followUp)
+          throw reject(
+            axis
+              ? `A review starts a fresh session. Send [review/${axis}] without a sessionID.`
+              : "A review starts a fresh session. Send [review] without a sessionID.",
+          )
         const job: Job = { parent: event.sessionID, task, label: label!, call: event.id }
         const mine: string[] = []
         if (cfg.briefs) {
@@ -524,9 +552,36 @@ export function makeRouter(
             mine.push(`Worktree: ${worktree.path} on branch ${worktree.branch}. Your session has been moved there, so its AGENTS.md and skills are loaded. Work only inside it.`)
           }
         }
+        if (axis && cfg.reviewAxes) {
+          await assertFixedPoint(job.worktree ?? recorded?.worktree, recorded?.baseCommit).catch((error: Error) => {
+            throw reject(error.message)
+          })
+        }
         if (cfg.briefs && kind !== "review") {
           job.report = store.file("reports", `${task}.md`)
           mine.push(`Report: write ${job.report}, then reply in at most ${cfg.replyLines} lines: status (done, blocked or needs-decision), decisions needed, what changed, and the checks you ran with their results.`)
+        }
+        if (axis && cfg.reviewAxes) {
+          const report = store.file("reports", axisReportName(task, axis))
+          job.report = report
+          if (axis === "standards") {
+            const files = await standardsFiles([job.worktree ?? "", store.home])
+            mine.push(standardsPrompt({ files, baseCommit: recorded?.baseCommit ?? "", report }))
+          } else {
+            const resolved = cfg.briefs ? await resolveTaskBrief(store, task, recorded?.briefSession) : undefined
+            const headings = resolved ? briefHeadings(resolved.text) : {}
+            mine.push(
+              specPrompt({
+                goal: headings.goal,
+                scope: headings.scope,
+                doneWhen: recorded?.doneWhen ?? headings.doneWhen,
+                ac: recorded?.ac ?? resolved?.entry?.ac,
+                seams: recorded?.seams,
+                baseCommit: recorded?.baseCommit ?? "",
+                report,
+              }),
+            )
+          }
         }
         if (cfg.briefs && kind === "review")
           mine.push(`Reply in at most ${cfg.replyLines} lines: verdict (approve or changes-needed), then findings, most serious first, each with file and line.`)

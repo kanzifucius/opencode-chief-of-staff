@@ -61,6 +61,7 @@ export const DEFAULTS = {
   // When complexity is low and stakes are low, the chief skips the worker and implements in the worktree itself.
   // Requires features.complexity. Lifts the chief's blanket product-edit deny; the router refuses [impl/*] for those tasks.
   chiefSelfImpl: true,
+  reviewAxes: false,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -214,6 +215,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     continuationRetries: "continuationRetries",
     installDeps: "installDeps",
     chiefSelfImpl: "chiefSelfImpl",
+    reviewAxes: "reviewAxes",
     registerAgents: "agents",
   },
   models: {
@@ -501,6 +503,7 @@ export function resolveConfig(
     narrate: boolFlag(given.narrate, DEFAULTS.narrate),
     installDeps: boolFlag(given.installDeps, DEFAULTS.installDeps),
     chiefSelfImpl: boolFlag(given.chiefSelfImpl, DEFAULTS.chiefSelfImpl),
+    reviewAxes: boolFlag(given.reviewAxes, DEFAULTS.reviewAxes),
     continuation: boolFlag(given.continuation, DEFAULTS.continuation),
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),
