@@ -7,6 +7,17 @@ import {
   resolveConfig,
 } from "../src/config.ts"
 
+test("features.frontier defaults off and has no flat alias", () => {
+  resetConfigDeprecationWarnings()
+  const warnings = []
+  assert.equal(resolveConfig({}, { warn: (message) => warnings.push(message) }).frontier, false)
+  const grouped = resolveConfig({ features: { frontier: true } }, { warn: (message) => warnings.push(message) })
+  assert.equal(grouped.frontier, true)
+  assert.equal(warnings.length, 0)
+  const flat = resolveConfig({ frontier: true }, { warn: (message) => warnings.push(message) })
+  assert.equal(flat.frontier, false)
+})
+
 test("grouped options flatten into the internal Config fields", () => {
   resetConfigDeprecationWarnings()
   const warnings = []

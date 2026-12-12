@@ -17,7 +17,7 @@ import { briefHeadings } from "./context.ts"
 import { resolveTaskBrief } from "./sessions.ts"
 import { isSimpleSelfImpl, loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
-import { formatSeams, loadTask, seamsEmpty, upsertTask } from "./tasks.ts"
+import { formatSeams, frontierRefusal, loadTask, seamsEmpty, upsertTask } from "./tasks.ts"
 import { worktreeFor } from "./worktrees.ts"
 
 // Class label at the start of a delegation's description -> tier.
@@ -391,6 +391,10 @@ export function makeRouter(
       if (kind === "map" && !task)
         throw reject(`Put the repo name straight after the label, for example "[map] app".`)
       const recorded = task && kind !== "map" ? await loadTask(store, task) : undefined
+      if (cfg.frontier && task && (kind === "impl" || kind === "review")) {
+        const blocked = await frontierRefusal(store, task)
+        if (blocked) throw reject(blocked)
+      }
       const size = cfg.sizing && gated ? recorded?.size : undefined
       const rated = cfg.complexity && gated && (kind === "impl" || kind === "review") ? recorded?.complexity : undefined
       const notes: string[] = []
