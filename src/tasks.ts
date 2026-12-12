@@ -31,6 +31,8 @@ export type TaskFile = {
   // Per-task Done when / AC (authoritative). The session brief checklist renders these; do not edit them only on the brief.
   doneWhen?: string
   ac?: string
+  // Task ids that must be done before this task is on the ready frontier. Not the worker-reported `blocked` status.
+  blockedBy?: string[]
   // The label of the child session bound to this task, for example impl/low or review.
   label?: string
   // Set when a high task's review has finished in its worktree.
@@ -110,6 +112,7 @@ function parse(task: string, text: string): TaskFile {
     briefSession: meta.brief_session || undefined,
     doneWhen: meta.done_when || undefined,
     ac: meta.ac || undefined,
+    blockedBy: parseBlockedBy(meta.blocked_by),
     label: meta.label || undefined,
     review: meta.review === "finished" ? "finished" : undefined,
     size: readJson<Size>(meta.size),
@@ -162,6 +165,57 @@ function readJson<T>(value: string | undefined): T | undefined {
   }
 }
 
+/** Front-matter `blocked_by` is a JSON array of task ids. A bad value is treated as absent. */
+export function parseBlockedBy(raw: string | undefined): string[] | undefined {
+  const value = readJson<unknown>(raw)
+  if (!Array.isArray(value)) return undefined
+  const ids: string[] = []
+  for (const item of value) {
+    if (typeof item !== "string") continue
+    const id = item.trim()
+    if (id && !ids.includes(id)) ids.push(id)
+  }
+  return ids.length ? ids : undefined
+}
+
+/** A blocker is done when its task file is gone (closed) or its status is `done`. */
+export function blockerIsDone(id: string, byId: ReadonlyMap<string, TaskFile>) {
+  const file = byId.get(id)
+  return !file || file.status === "done"
+}
+
+export function openBlockers(blockedBy: readonly string[] | undefined, byId: ReadonlyMap<string, TaskFile>) {
+  return (blockedBy ?? []).filter((id) => !blockerIsDone(id, byId))
+}
+
+/** True when `task` blocked by `blockedBy` can reach itself through existing edges. */
+export function blockedByCycle(task: string, blockedBy: readonly string[], files: readonly TaskFile[]) {
+  const graph = new Map<string, readonly string[]>()
+  for (const file of files) graph.set(file.task, file.blockedBy ?? [])
+  graph.set(task, blockedBy)
+  const seen = new Set<string>()
+  const stack = new Set<string>()
+  const visit = (id: string): boolean => {
+    if (stack.has(id)) return true
+    if (seen.has(id)) return false
+    seen.add(id)
+    stack.add(id)
+    for (const next of graph.get(id) ?? []) {
+      if (visit(next)) return true
+    }
+    stack.delete(id)
+    return false
+  }
+  return visit(task)
+}
+
+export function readyTaskIds(files: readonly TaskFile[]) {
+  const byId = new Map(files.map((file) => [file.task, file]))
+  return files
+    .filter((file) => file.status !== "done" && openBlockers(file.blockedBy, byId).length === 0)
+    .map((file) => file.task)
+}
+
 function render(file: TaskFile) {
   const lines = [
     "---",
@@ -175,6 +229,7 @@ function render(file: TaskFile) {
     ...(file.briefSession ? [`brief_session: ${file.briefSession}`] : []),
     ...(file.doneWhen ? [`done_when: ${file.doneWhen}`] : []),
     ...(file.ac ? [`ac: ${file.ac}`] : []),
+    ...(file.blockedBy?.length ? [`blocked_by: ${JSON.stringify(file.blockedBy)}`] : []),
     ...(file.label ? [`label: ${file.label}`] : []),
     ...(file.review ? [`review: ${file.review}`] : []),
     ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
@@ -264,6 +319,7 @@ function checklistFieldsChanged(before: TaskFile | undefined, next: TaskFile) {
     before.status !== next.status ||
     before.doneWhen !== next.doneWhen ||
     before.ac !== next.ac ||
+    (before.blockedBy ?? []).join("\0") !== (next.blockedBy ?? []).join("\0") ||
     before.briefSession !== next.briefSession
   )
 }

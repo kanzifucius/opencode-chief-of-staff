@@ -39,7 +39,10 @@ function Section(props: { title: string; children: any }) {
 function lineForTask(task: SidebarTaskLine) {
   const name = task.title && task.title !== task.id ? `${task.id} ${task.title}` : task.id
   const clipped = name.length > 28 ? `${name.slice(0, 27)}…` : name
-  return `${task.glyph} ${clipped}  ${task.status}`
+  const wait = task.blockedBy?.length
+    ? `  ${task.ready === false ? "waiting" : "ready"} blocked by ${task.blockedBy.join(", ")}`
+    : ""
+  return `${task.glyph} ${clipped}  ${task.status}${wait}`
 }
 
 function SidebarBody(props: SidebarViewProps) {
