@@ -7,6 +7,17 @@ import {
   resolveConfig,
 } from "../src/config.ts"
 
+test("features.frontier defaults off and has no flat alias", () => {
+  resetConfigDeprecationWarnings()
+  const warnings = []
+  assert.equal(resolveConfig({}, { warn: (message) => warnings.push(message) }).frontier, false)
+  const grouped = resolveConfig({ features: { frontier: true } }, { warn: (message) => warnings.push(message) })
+  assert.equal(grouped.frontier, true)
+  assert.equal(warnings.length, 0)
+  const flat = resolveConfig({ frontier: true }, { warn: (message) => warnings.push(message) })
+  assert.equal(flat.frontier, false)
+})
+
 test("grouped options flatten into the internal Config fields", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
@@ -108,6 +119,12 @@ test("features.seams defaults off and accepts the grouped name", () => {
   resetConfigDeprecationWarnings()
   assert.equal(resolveConfig({}).seams, false)
   assert.equal(resolveConfig({ features: { seams: true } }).seams, true)
+})
+
+test("features.prototype defaults off and accepts the grouped name", () => {
+  resetConfigDeprecationWarnings()
+  assert.equal(resolveConfig({}).prototype, false)
+  assert.equal(resolveConfig({ features: { prototype: true } }).prototype, true)
 })
 
 test("features.registerAgents maps to internal agents", () => {

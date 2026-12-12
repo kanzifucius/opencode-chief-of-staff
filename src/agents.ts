@@ -83,7 +83,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     "Scout evidence. Treat a scout path as real only when the reply shows a grep-verified hit (or an equivalent search) for that path — not a guessed or map-only path. If a path is not grep-verified, send scout `[lookup]` again before sizing, rating, or implementing from it.",
   )
   if (cfg.complexity)
-    steps.push(`Rate. Call \`task_complexity\` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from ${cfg.sizing ? "the size on the task record and " : ""}what you have read. If you cannot answer, send scout \`[lookup]\` first.`)
+    steps.push(`Rate. Call \`task_complexity\` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from ${cfg.sizing ? "the size on the task record and " : ""}what you have read. If you cannot answer, send scout \`[lookup]\` first.${cfg.prototype ? " When `features.prototype` is on and `design_choice` is true, settle the choice in the grill and call `task_complexity` again with `design_choice: false`, or open a separate prototype task and call `task_prototype` with the verdict and the question it settled. `[impl/*]` is refused until that verdict is on the product task. A prototype branch is not opened as a pull request unless you record that the verdict is the implementation. The product task quotes the verdict and does not cherry-pick the prototype wholesale." : ""}`)
   steps.push(
     "Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.",
   )
@@ -107,6 +107,11 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   } else {
     steps.push(
       `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
+    )
+  }
+  if (cfg.frontier) {
+    steps.push(
+      "Ready frontier. Send a worker or a review only for a task whose blockers are done. Several ready tasks may run at once, each in its own worktree. `[lookup]` and `[gather]` may still prepare a waiting task. Closing a blocker does not start the next task.",
     )
   }
   if (cfg.reviewAxes) {
@@ -217,6 +222,8 @@ function workerPrompt(cfg: Config) {
   lines.push("Run the task's checks before you reply, and commit your work on the worktree's branch.")
   if (cfg.seams)
     lines.push("On a high task, write one failing test at a recorded seam, run it, then change product code, then run Done when. Name the red command and the green command in the report, with a Red: line.")
+  if (cfg.prototype)
+    lines.push("If the prompt names a prototype verdict, quote it and do not cherry-pick a prototype branch wholesale. A throwaway prototype stays on its own branch.")
   if (cfg.push === "deny") lines.push("Never push.")
   else if (cfg.push === "ask") lines.push("A push asks the user for approval before it runs.")
   if (cfg.briefs)
