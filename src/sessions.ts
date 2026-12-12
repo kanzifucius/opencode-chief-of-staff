@@ -2,7 +2,7 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promi
 import { briefHeadings } from "./context.ts"
 import type { FormDef, FormStringField } from "./forms.ts"
 import type { Store } from "./state.ts"
-import { listTasks, loadTask, onTaskWrite, upsertTask, type TaskFile } from "./tasks.ts"
+import { formatSeams, listTasks, loadTask, onTaskWrite, upsertTask, type Seams, type TaskFile } from "./tasks.ts"
 
 // One durable session brief, stored under sessions/<key>.md.
 // The file key (`session`) is either a human slug (preferred for multi-chat work) or the first
@@ -19,6 +19,7 @@ export type SessionTaskEntry = {
   // Optional lines nested under the checklist item (Done when / AC / status).
   doneWhen?: string
   ac?: string
+  seams?: Seams
   status?: string
   blockedBy?: string[]
 }
@@ -114,6 +115,7 @@ D1: <question>. <answer>. <yyyy-mm-dd>.
 - [ ] \`task-id\` — Short task title
   Done when: \`npm test -- something\`
   AC: WHEN … the system SHALL …
+  Seams: optional test boundary, under AC
 <!-- chief:tasks:end -->
 
 Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. The checklist between the markers is generated from task records (Done when / AC live on \`tasks/<id>.md\`); edit Goal / Scope, \`## Decisions\`, and other hand-written sections outside the markers only. Record each settled decision with \`brief_decide\`. Call \`brief_grill\` to mark the grill \`confirmed\` or \`skipped\`.
@@ -143,7 +145,7 @@ function headingValue(body: string, name: string): string | undefined {
 }
 
 const TASK_ITEM = /^[-*+]\s+\[([ xX])\]\s+`([^`]+)`\s*(?:—|-)?\s*(.*)$/
-const NESTED = /^\s{2,}(Done when|AC|status|blocked by):\s*(.*)$/i
+const NESTED = /^\s{2,}(Done when|AC|Seams|status|blocked by):\s*(.*)$/i
 
 function parseTaskEntries(section: string): SessionTaskEntry[] {
   const tasks: SessionTaskEntry[] = []
@@ -168,6 +170,7 @@ function parseTaskEntries(section: string): SessionTaskEntry[] {
     const value = nested[2].trim()
     if (key === "done when") current.doneWhen = value
     else if (key === "ac") current.ac = value
+    else if (key === "seams") current.seams = value
     else if (key === "status") current.status = value
     else if (key === "blocked by") {
       const ids = value.split(",").map((part) => part.trim()).filter(Boolean)
@@ -256,6 +259,8 @@ export function renderTaskEntry(entry: SessionTaskEntry) {
   const lines = [`- [${mark}] \`${entry.id}\` — ${entry.title}`]
   if (entry.doneWhen) lines.push(`  Done when: ${entry.doneWhen}`)
   if (entry.ac) lines.push(`  AC: ${entry.ac}`)
+  const seams = formatSeams(entry.seams)
+  if (seams) lines.push(`  Seams: ${seams}`)
   if (entry.status) lines.push(`  status: ${entry.status}`)
   if (entry.blockedBy?.length) lines.push(`  blocked by: ${entry.blockedBy.join(", ")}`)
   return lines.join("\n")
@@ -318,6 +323,7 @@ export function entryFromTask(task: TaskFile, open = true): SessionTaskEntry {
     open,
     doneWhen: task.doneWhen,
     ac: task.ac,
+    seams: task.seams,
     status: task.status,
     blockedBy: task.blockedBy,
   }
@@ -1189,6 +1195,7 @@ export function taskSliceText(brief: SessionBrief, entry: SessionTaskEntry) {
     `Scope: ${brief.scope ?? ""}`,
     ...(entry.doneWhen ? [`Done when: ${entry.doneWhen}`] : []),
     ...(entry.ac ? [`AC: ${entry.ac}`] : []),
+    ...(formatSeams(entry.seams) ? [`Seams: ${formatSeams(entry.seams)}`] : []),
     "",
   ]
   return lines.join("\n")
@@ -1214,6 +1221,7 @@ export async function resolveTaskBrief(
           title: task.title || entry.title,
           doneWhen: task.doneWhen || entry.doneWhen,
           ac: task.ac || entry.ac,
+          seams: task.seams ?? entry.seams,
           status: task.status || entry.status,
         }
       }

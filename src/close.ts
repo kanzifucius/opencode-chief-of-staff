@@ -219,13 +219,21 @@ async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: st
 
 // Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand">,
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "seams">,
   store: Store,
   input: CloseInput,
 ): Promise<CloseResult> {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
   const task = await loadTask(store, input.task)
   gateClose(task, input.task, Boolean(input.force))
+  if (!input.force && cfg.seams && task?.complexity?.level === "high") {
+    const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+    if (!/^Red:\s*\S/m.test(report)) {
+      throw new Error(
+        `${input.task} is rated high and the report has no Red: line. Write the failing test command as Red: in ${store.stateDir}/reports/${input.task}.md, then call task_close. Pass force to abandon.`,
+      )
+    }
+  }
 
   const notes = await removeWorktreeIfSafe(cfg, store, task!, input.task)
 
@@ -291,12 +299,15 @@ export function formatClose(result: CloseResult) {
 
 const taskId = { type: "string", description: "Task id, for example T-12" } as const
 
-function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine">) {
+function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "seams">) {
   const wiki =
     cfg.closeWikiLine !== false
       ? `fold Done when and a short outcome into one wiki line (under ${cfg.wikiPath}/closed-tasks.md), `
       : "skip the wiki line (closeWikiLine is off), "
-  return `Close a finished task: ${wiki}remove the worktree when safe, regenerate the session checklist with that task checked off when brief_session is set (session brief is kept until brief_close), then delete the legacy brief (if any), report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged. A reopen needs a new task id.`
+  const red = cfg.seams
+    ? " When features.seams is on, a high task also needs a Red: line in the report unless force."
+    : ""
+  return `Close a finished task: ${wiki}remove the worktree when safe, regenerate the session checklist with that task checked off when brief_session is set (session brief is kept until brief_close), then delete the legacy brief (if any), report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged.${red} A reopen needs a new task id.`
 }
 
 export function closeTool(cfg: Config, store: Store) {
