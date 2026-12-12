@@ -20,6 +20,7 @@ export type SessionTaskEntry = {
   doneWhen?: string
   ac?: string
   status?: string
+  blockedBy?: string[]
 }
 
 export type SessionBrief = {
@@ -122,7 +123,7 @@ function headingValue(body: string, name: string): string | undefined {
 }
 
 const TASK_ITEM = /^[-*+]\s+\[([ xX])\]\s+`([^`]+)`\s*(?:—|-)?\s*(.*)$/
-const NESTED = /^\s{2,}(Done when|AC|status):\s*(.*)$/i
+const NESTED = /^\s{2,}(Done when|AC|status|blocked by):\s*(.*)$/i
 
 function parseTaskEntries(section: string): SessionTaskEntry[] {
   const tasks: SessionTaskEntry[] = []
@@ -148,6 +149,10 @@ function parseTaskEntries(section: string): SessionTaskEntry[] {
     if (key === "done when") current.doneWhen = value
     else if (key === "ac") current.ac = value
     else if (key === "status") current.status = value
+    else if (key === "blocked by") {
+      const ids = value.split(",").map((part) => part.trim()).filter(Boolean)
+      current.blockedBy = ids.length ? ids : undefined
+    }
   }
   return tasks
 }
@@ -177,6 +182,7 @@ export function renderTaskEntry(entry: SessionTaskEntry) {
   if (entry.doneWhen) lines.push(`  Done when: ${entry.doneWhen}`)
   if (entry.ac) lines.push(`  AC: ${entry.ac}`)
   if (entry.status) lines.push(`  status: ${entry.status}`)
+  if (entry.blockedBy?.length) lines.push(`  blocked by: ${entry.blockedBy.join(", ")}`)
   return lines.join("\n")
 }
 
@@ -238,6 +244,7 @@ export function entryFromTask(task: TaskFile, open = true): SessionTaskEntry {
     doneWhen: task.doneWhen,
     ac: task.ac,
     status: task.status,
+    blockedBy: task.blockedBy,
   }
 }
 

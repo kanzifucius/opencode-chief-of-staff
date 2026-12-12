@@ -101,6 +101,8 @@ export type SidebarTaskLine = {
   status: string
   glyph: string
   session?: string
+  blockedBy?: string[]
+  ready?: boolean
 }
 
 export type SidebarAgentLine = {
@@ -255,6 +257,8 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
           status,
           glyph: statusGlyph(status),
           session: row?.session,
+          blockedBy: row?.blockedBy,
+          ready: row?.ready,
         })
       }
     } else {
@@ -266,6 +270,8 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
           status: row.status,
           glyph: statusGlyph(row.status),
           session: row.session,
+          blockedBy: row.blockedBy,
+          ready: row.ready,
         })
       }
     }
