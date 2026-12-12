@@ -22,6 +22,15 @@ export type SessionTaskEntry = {
   status?: string
 }
 
+export type GrillMark = "confirmed" | "skipped"
+
+export type BriefDecision = {
+  n: number
+  question: string
+  answer: string
+  date: string
+}
+
 export type SessionBrief = {
   // Canonical file key under sessions/<session>.md (slug when set on create, else first OpenCode id).
   session: string
@@ -38,6 +47,10 @@ export type SessionBrief = {
   scope?: string
   // Session-level Done when (advisory for the chief). Per-task Done when lives on checklist entries.
   doneWhen?: string
+  // Grill mark written by brief_grill. Absent on briefs written before this field existed.
+  grill?: GrillMark
+  grillReason?: string
+  decisions: BriefDecision[]
   tasks: SessionTaskEntry[]
   body: string
 }
@@ -45,6 +58,10 @@ export type SessionBrief = {
 const STATUSES: readonly SessionBriefStatus[] = ["open", "closed"]
 const isStatus = (value: string): value is SessionBriefStatus =>
   (STATUSES as readonly string[]).includes(value)
+
+const GRILL_MARKS: readonly GrillMark[] = ["confirmed", "skipped"]
+const isGrillMark = (value: string): value is GrillMark =>
+  (GRILL_MARKS as readonly string[]).includes(value)
 
 // OpenCode session ids and human slugs share path-safety rules (typically ses_… or ope-sprint-14).
 export function isSessionId(id: string) {
@@ -88,6 +105,9 @@ Ruled out: what was tried or decided against.
 Scope: what may change across this session; what must not.
 Done when: optional session-level checks for when the *chat* is finished (not a substitute for per-task verify).
 
+## Decisions
+D1: <question>. <answer>. <yyyy-mm-dd>.
+
 ## Tasks
 <!-- chief:tasks:begin -->
 - [ ] \`task-id\` — Short task title
@@ -95,7 +115,7 @@ Done when: optional session-level checks for when the *chat* is finished (not a 
   AC: WHEN … the system SHALL …
 <!-- chief:tasks:end -->
 
-Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. The checklist between the markers is generated from task records (Done when / AC live on \`tasks/<id>.md\`); edit Goal / Scope and other hand-written sections outside the markers only.
+Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. The checklist between the markers is generated from task records (Done when / AC live on \`tasks/<id>.md\`); edit Goal / Scope, \`## Decisions\`, and other hand-written sections outside the markers only. Record each settled decision with \`brief_decide\`. Call \`brief_grill\` to mark the grill \`confirmed\` or \`skipped\`.
 Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
 `
 
@@ -169,6 +189,61 @@ export function tasksSectionOf(body: string): string {
 // Checklist under ## Tasks (generated block when markers exist; legacy section otherwise).
 export function tasksOf(body: string): SessionTaskEntry[] {
   return parseTaskEntries(tasksSectionOf(body))
+}
+
+const DECISION_LINE = /^D(\d+):\s*(.+)\.\s+(.+)\.\s+(\d{4}-\d{2}-\d{2})\.\s*$/
+
+/** Slice of the body under ## Decisions, stopping at the next heading. */
+export function decisionsSectionOf(body: string): string {
+  const start = /^##\s+Decisions\s*$/im.exec(body)
+  if (!start || start.index === undefined) return ""
+  const after = body.slice(start.index + start[0].length)
+  const next = /^##\s+/m.exec(after)
+  return (next ? after.slice(0, next.index) : after).trimEnd()
+}
+
+export function decisionsOf(body: string): BriefDecision[] {
+  const decisions: BriefDecision[] = []
+  for (const raw of decisionsSectionOf(body).split("\n")) {
+    const match = DECISION_LINE.exec(raw.trim())
+    if (!match) continue
+    decisions.push({
+      n: Number(match[1]),
+      question: match[2].trim(),
+      answer: match[3].trim(),
+      date: match[4],
+    })
+  }
+  return decisions
+}
+
+export function renderDecisionLine(decision: BriefDecision) {
+  return `D${decision.n}: ${decision.question}. ${decision.answer}. ${decision.date}.`
+}
+
+function oneLine(value: string) {
+  return value.replace(/\s+/g, " ").trim()
+}
+
+/** Append one decision line. Creates ## Decisions before ## Tasks when the section is missing. */
+export function applyDecisionLine(body: string, line: string): string {
+  const start = /^##\s+Decisions\s*$/im.exec(body)
+  if (start && start.index !== undefined) {
+    const afterStart = start.index + start[0].length
+    const after = body.slice(afterStart)
+    const next = /^##\s+/m.exec(after)
+    const section = (next ? after.slice(0, next.index) : after).replace(/^\n+/, "").replace(/\n+$/, "")
+    const rest = next ? after.slice(next.index) : ""
+    const kept = section ? `${section}\n${line}` : line
+    return `${body.slice(0, afterStart)}\n${kept}\n\n${rest}`.replace(/\n{3,}/g, "\n\n")
+  }
+  const tasks = /^##\s+Tasks\s*$/im.exec(body)
+  const block = `## Decisions\n${line}\n\n`
+  if (tasks && tasks.index !== undefined) {
+    return `${body.slice(0, tasks.index).trimEnd()}\n\n${block}${body.slice(tasks.index)}`
+  }
+  const trimmed = body.trimEnd()
+  return `${trimmed}${trimmed ? "\n\n" : ""}${block}`
 }
 
 export function renderTaskEntry(entry: SessionTaskEntry) {
@@ -251,6 +326,9 @@ export function parseSessionBrief(session: string, text: string): SessionBrief {
   const status: SessionBriefStatus =
     meta.status && isStatus(meta.status) ? meta.status : "open"
   const slug = meta.slug?.trim() || undefined
+  const grill = meta.grill && isGrillMark(meta.grill) ? meta.grill : undefined
+  const grillReason = meta.grill_reason?.trim() || undefined
+  const parsedBody = body.trim() ? body : `# ${title}\n`
   return {
     session: key,
     slug,
@@ -263,8 +341,11 @@ export function parseSessionBrief(session: string, text: string): SessionBrief {
     ruledOut: headingValue(body, "Ruled out"),
     scope: headingValue(body, "Scope"),
     doneWhen: headingValue(body, "Done when"),
+    grill,
+    grillReason,
+    decisions: decisionsOf(parsedBody),
     tasks: tasksOf(body),
-    body: body.trim() ? body : `# ${title}\n`,
+    body: parsedBody,
   }
 }
 
@@ -278,6 +359,9 @@ function renderBody(brief: SessionBrief) {
     ...(brief.doneWhen !== undefined && brief.doneWhen !== ""
       ? [headingLine("Done when", brief.doneWhen)]
       : []),
+    "",
+    "## Decisions",
+    ...brief.decisions.map(renderDecisionLine),
     "",
     renderTasksBlock(brief.tasks).trimEnd(),
     "",
@@ -295,6 +379,8 @@ function renderFrontMatter(brief: SessionBrief) {
     `sessions: ${sessions.join(", ")}`,
     `title: ${brief.title}`,
     `status: ${brief.status}`,
+    ...(brief.grill ? [`grill: ${brief.grill}`] : []),
+    ...(brief.grillReason ? [`grill_reason: ${brief.grillReason}`] : []),
     `updated: ${brief.updated}`,
     "---",
     "",
@@ -640,6 +726,7 @@ export async function ensureSessionBrief(
       pointers: "",
       ruledOut: "",
       scope: "",
+      decisions: [],
       tasks: [],
       body: "",
     }
@@ -665,6 +752,7 @@ export async function ensureSessionBrief(
     pointers: "",
     ruledOut: "",
     scope: "",
+    decisions: [],
     tasks: [],
     body: "",
   }
@@ -782,6 +870,196 @@ export function briefEnsureTool(store: Store) {
         slug: input.slug !== undefined ? String(input.slug) : undefined,
       })
       return { content: formatEnsure(result, store.stateDir) }
+    },
+  }
+}
+
+async function openBriefForWrite(store: Store, sessionID: string) {
+  const brief = await findSessionBrief(store, sessionID)
+  if (!brief) {
+    throw new Error(
+      `No session brief for ${sessionID}. Call brief_ensure first, then brief_decide or brief_grill.`,
+    )
+  }
+  if (brief.status === "closed") {
+    throw new Error(`Session brief ${brief.session} is closed. Decisions stay on the archived brief.`)
+  }
+  return brief
+}
+
+async function replaceBriefBody(store: Store, session: string, body: string) {
+  const path = sessionBriefPath(store, session)
+  const existing = await readFile(path, "utf8")
+  const parsed = parseFrontMatter(existing)
+  const header = existing.slice(0, existing.length - parsed.body.length)
+  await writeFile(path, `${header}${body.trimEnd()}\n`)
+}
+
+export type DecideResult = {
+  session: string
+  decision: BriefDecision
+}
+
+export async function decideSessionBrief(
+  store: Store,
+  sessionID: string,
+  input: { question?: string; answer?: string; date?: string },
+): Promise<DecideResult> {
+  const brief = await openBriefForWrite(store, sessionID)
+  const question = oneLine(input.question ?? "")
+  const answer = oneLine(input.answer ?? "")
+  if (!question) throw new Error("brief_decide requires a question.")
+  if (!answer) throw new Error("brief_decide requires an answer.")
+  const date = (input.date ?? "").trim() || new Date().toISOString().slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error("brief_decide date must be yyyy-mm-dd.")
+  }
+  const n = brief.decisions.reduce((max, decision) => Math.max(max, decision.n), 0) + 1
+  const decision = { n, question, answer, date }
+  const body = applyDecisionLine(brief.body, renderDecisionLine(decision))
+  await replaceBriefBody(store, brief.session, body)
+  await saveSessionBrief(store, { ...brief, body, decisions: [...brief.decisions, decision] })
+  return { session: brief.session, decision }
+}
+
+export function formatDecide(result: DecideResult) {
+  return `Recorded ${renderDecisionLine(result.decision)} on session brief ${result.session}.`
+}
+
+export function briefDecideTool(store: Store) {
+  return {
+    name: "brief_decide",
+    description:
+      "Append one settled decision to the session brief under ## Decisions. Call this after each answered grill round so a later brief_resume can read what was settled. Does not mark the grill confirmed.",
+    input: {
+      type: "object",
+      properties: {
+        question: {
+          type: "string",
+          description: "The question the user answered.",
+        },
+        answer: {
+          type: "string",
+          description: "The answer the user confirmed.",
+        },
+        date: {
+          type: "string",
+          description: "Optional date as yyyy-mm-dd. Defaults to today in UTC.",
+        },
+        session: {
+          type: "string",
+          description:
+            "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+        },
+      },
+      required: ["question", "answer"],
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown, context?: BriefEnsureContext) => {
+      const input = (raw ?? {}) as { question?: unknown; answer?: unknown; date?: unknown; session?: unknown }
+      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
+      const fromContext = context?.sessionID?.trim() ?? ""
+      const sessionID = fromInput || fromContext
+      if (!sessionID) {
+        throw new Error(
+          "No OpenCode session id is available. Call brief_decide from the chief session, or pass session explicitly.",
+        )
+      }
+      const result = await decideSessionBrief(store, sessionID, {
+        question: input.question !== undefined ? String(input.question) : undefined,
+        answer: input.answer !== undefined ? String(input.answer) : undefined,
+        date: input.date !== undefined ? String(input.date) : undefined,
+      })
+      return { content: formatDecide(result) }
+    },
+  }
+}
+
+export type GrillResult = {
+  session: string
+  grill: GrillMark
+  reason?: string
+}
+
+const NOTHING_TO_DECIDE = /nothing to decide/i
+
+export async function grillSessionBrief(
+  store: Store,
+  sessionID: string,
+  input: { status?: string; reason?: string },
+): Promise<GrillResult> {
+  const brief = await openBriefForWrite(store, sessionID)
+  const status = String(input.status ?? "").trim()
+  if (!isGrillMark(status)) {
+    throw new Error('brief_grill status must be "confirmed" or "skipped".')
+  }
+  const reason = oneLine(input.reason ?? "")
+  if (status === "skipped" && !reason) {
+    throw new Error("brief_grill skipped requires a one-line reason.")
+  }
+  if (status === "confirmed" && brief.decisions.length === 0) {
+    if (!reason || !NOTHING_TO_DECIDE.test(reason)) {
+      throw new Error(
+        "brief_grill confirmed needs at least one ## Decisions line, unless the reason says the user confirmed there was nothing to decide.",
+      )
+    }
+  }
+  await saveSessionBrief(store, {
+    ...brief,
+    grill: status,
+    grillReason: reason || undefined,
+  })
+  return { session: brief.session, grill: status, reason: reason || undefined }
+}
+
+export function formatGrill(result: GrillResult) {
+  const reason = result.reason ? ` Reason: ${result.reason}.` : ""
+  return `Session brief ${result.session} grill is ${result.grill}.${reason}`
+}
+
+export function briefGrillTool(store: Store) {
+  return {
+    name: "brief_grill",
+    description:
+      "Mark the session grill confirmed or skipped. Confirmed is refused when ## Decisions is empty, unless the reason says the user confirmed there was nothing to decide. Skipped requires a one-line reason. This tool writes the mark. It does not refuse task_open.",
+    input: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          description: 'confirmed or skipped.',
+        },
+        reason: {
+          type: "string",
+          description:
+            "Required for skipped. Required for confirmed when ## Decisions is empty. One line.",
+        },
+        session: {
+          type: "string",
+          description:
+            "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+        },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown, context?: BriefEnsureContext) => {
+      const input = (raw ?? {}) as { status?: unknown; reason?: unknown; session?: unknown }
+      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
+      const fromContext = context?.sessionID?.trim() ?? ""
+      const sessionID = fromInput || fromContext
+      if (!sessionID) {
+        throw new Error(
+          "No OpenCode session id is available. Call brief_grill from the chief session, or pass session explicitly.",
+        )
+      }
+      const result = await grillSessionBrief(store, sessionID, {
+        status: input.status !== undefined ? String(input.status) : undefined,
+        reason: input.reason !== undefined ? String(input.reason) : undefined,
+      })
+      return { content: formatGrill(result) }
     },
   }
 }

@@ -13,6 +13,7 @@ import {
   loadSessionBrief,
   parseSessionBrief,
   tasksOf,
+  decisionsOf,
 } from "../src/sessions.ts"
 import { openStore, resolveStateDir } from "../src/state.ts"
 import { fullHost } from "./harness.mjs"
@@ -75,6 +76,96 @@ Done when: all checklist tasks closed
 
 test("tasksOf returns [] when ## Tasks is absent", () => {
   assert.deepEqual(tasksOf("# Only\nGoal: x\n"), [])
+})
+
+test("parseSessionBrief reads ## Decisions and an optional grill mark", () => {
+  const text = `---
+session: ses_dec
+title: Grill sprint
+status: open
+grill: confirmed
+grill_reason: user confirmed the shared understanding
+updated: 2026-01-01T00:00:00.000Z
+---
+
+# Grill sprint
+Goal: settle the store
+Scope: billing only
+
+## Decisions
+D1: Which store holds invoices. SQLite. 2026-12-12.
+D2: Who owns retries. The worker. 2026-12-12.
+
+## Tasks
+- [ ] \`billing-fix-invoice\` — Fix invoice rounding
+`
+
+  const brief = parseSessionBrief("ses_dec", text)
+  assert.equal(brief.grill, "confirmed")
+  assert.equal(brief.grillReason, "user confirmed the shared understanding")
+  assert.equal(brief.decisions.length, 2)
+  assert.equal(brief.decisions[0].n, 1)
+  assert.equal(brief.decisions[0].question, "Which store holds invoices")
+  assert.equal(brief.decisions[0].answer, "SQLite")
+  assert.equal(brief.decisions[0].date, "2026-12-12")
+  assert.equal(brief.tasks[0].id, "billing-fix-invoice")
+  assert.deepEqual(decisionsOf("# Only\nGoal: x\n"), [])
+})
+
+test("brief_decide appends a decision and brief_grill writes the mark", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Decide sprint", session: "ses_decide" })
+  await assert.rejects(
+    () => h.briefGrill({ session: "ses_decide", status: "confirmed" }),
+    /nothing to decide/,
+  )
+  const decided = await h.briefDecide({
+    session: "ses_decide",
+    question: "Which store holds invoices",
+    answer: "SQLite",
+    date: "2026-12-12",
+  })
+  assert.match(decided, /D1: Which store holds invoices\. SQLite\. 2026-12-12\./)
+  const confirmed = await h.briefGrill({ session: "ses_decide", status: "confirmed" })
+  assert.match(confirmed, /grill is confirmed/)
+  const text = await readFile(h.state("sessions/ses_decide.md"), "utf8")
+  assert.match(text, /^grill: confirmed$/m)
+  assert.match(text, /^## Decisions$/m)
+  assert.match(text, /^D1: Which store holds invoices\. SQLite\. 2026-12-12\.$/m)
+
+  await h.briefEnsure({ title: "Skip sprint", session: "ses_skip" })
+  await assert.rejects(
+    () => h.briefGrill({ session: "ses_skip", status: "skipped" }),
+    /requires a one-line reason/,
+  )
+  const skipped = await h.briefGrill({
+    session: "ses_skip",
+    status: "skipped",
+    reason: "single known fix",
+  })
+  assert.match(skipped, /grill is skipped/)
+  assert.match(await readFile(h.state("sessions/ses_skip.md"), "utf8"), /^grill: skipped$/m)
+
+  await h.briefEnsure({ title: "Empty confirm", session: "ses_empty" })
+  const empty = await h.briefGrill({
+    session: "ses_empty",
+    status: "confirmed",
+    reason: "the user confirmed there was nothing to decide",
+  })
+  assert.match(empty, /grill is confirmed/)
+})
+
+test("task_open still succeeds before a grill mark", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "No gate", session: "ses_nogate" })
+  const out = await h.open({
+    title: "Still open",
+    task: "still-open",
+    session: "ses_nogate",
+    doneWhen: "`npm test`",
+    ac: "WHEN opened, the task SHALL exist.",
+  })
+  assert.match(out, /Opened still-open/)
 })
 
 test("ensureSessionBrief creates once and reloads the same file", async () => {
@@ -195,4 +286,6 @@ test("initHome writes sessions/_template.md", async () => {
   const template = await readFile(path.join(home, store.stateDir, "sessions", "_template.md"), "utf8")
   assert.match(template, /brief_ensure/)
   assert.match(template, /## Tasks/)
+  assert.match(template, /## Decisions/)
+  assert.match(template, /brief_decide/)
 })

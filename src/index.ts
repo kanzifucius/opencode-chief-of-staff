@@ -20,7 +20,9 @@ import { mapTool } from "./maps.ts"
 import { openTool } from "./open.ts"
 import {
   briefCloseTool,
+  briefDecideTool,
   briefEnsureTool,
+  briefGrillTool,
   briefMigrateTool,
   briefResumeTool,
   closeBriefCommand,
@@ -330,6 +332,8 @@ export default Plugin.define({
           add(briefResumeTool(store))
           add(briefCloseTool(store))
           add(briefMigrateTool(store))
+          add(briefDecideTool(store))
+          add(briefGrillTool(store))
         }
         if (cfg.sizing) add(sizeTool(cfg, store))
         if (cfg.complexity) add(complexityTool(cfg, store))
