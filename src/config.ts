@@ -67,6 +67,9 @@ export const DEFAULTS = {
   reviewAxes: false,
   // When true, a high [impl] needs seams on the task, and high close needs a Red: line in the report.
   seams: false,
+  // When true, a second task on a session brief needs a spec file with at least one seam.
+  // Off by default. Needs features.briefs. Set only with features.spec.
+  spec: false,
   // When true, an open design choice refuses [impl/*] until task_prototype records a verdict.
   prototype: false,
   // When true, [impl/*], [review], and chief self-impl refuse while a blockedBy id is still open.
@@ -230,6 +233,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     chiefSelfImpl: "chiefSelfImpl",
     reviewAxes: "reviewAxes",
     seams: "seams",
+    spec: "spec",
     prototype: "prototype",
     frontier: "frontier",
     bugLoop: "bugLoop",
@@ -374,7 +378,7 @@ const FLAT_TO_GROUPED: Record<string, string> = {
 
 const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
 // New flags accept the grouped name only. A top-level key is ignored.
-const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill"])
+const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "spec"])
 
 // One warning per deprecated / ignored key per process (startup).
 const emittedDeprecations = new Set<string>()
@@ -528,6 +532,7 @@ export function resolveConfig(
     chiefSelfImpl: boolFlag(given.chiefSelfImpl, DEFAULTS.chiefSelfImpl),
     reviewAxes: boolFlag(given.reviewAxes, DEFAULTS.reviewAxes),
     seams: boolFlag(given.seams, DEFAULTS.seams),
+    spec: boolFlag(given.spec, DEFAULTS.spec),
     prototype: boolFlag(given.prototype, DEFAULTS.prototype),
     frontier: boolFlag(given.frontier, DEFAULTS.frontier),
     bugLoop: boolFlag(given.bugLoop, DEFAULTS.bugLoop),

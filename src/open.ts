@@ -2,6 +2,7 @@ import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
 import type { Config } from "./config.ts"
 import { findSessionBrief, syncSessionChecklist, type SessionBrief } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
+import { specGateRefusal } from "./spec.ts"
 import { blockedByCycle, listTasks, loadTask, parseSeamsInput, seamsEmpty, upsertTask, type Seams } from "./tasks.ts"
 
 const NOTHING_TO_DECIDE = /nothing to decide/i
@@ -76,7 +77,7 @@ export type OpenContext = {
 export async function openTask(
   store: Store,
   input: OpenInput,
-  options: { grill?: boolean } = {},
+  options: { grill?: boolean; spec?: boolean } = {},
 ): Promise<OpenResult> {
   const title = input.title.trim()
   if (!title) throw new Error("A title is required to open a task.")
@@ -97,6 +98,10 @@ export async function openTask(
     briefKey = brief.session
     if (options.grill) {
       const refusal = grillRefusal(brief)
+      if (refusal) throw new Error(refusal)
+    }
+    if (options.spec) {
+      const refusal = await specGateRefusal(store, brief)
       if (refusal) throw new Error(refusal)
     }
   }
@@ -184,12 +189,13 @@ export function formatOpen(result: OpenResult, stateDir = ".chief") {
   return `Opened ${result.task}. Title: ${result.title}. Call brief_ensure for this chief session, then task_open again with the session so the checklist is regenerated — do not write ${stateDir}/briefs/${result.task}.md. Use this id for the worktree and every later tool. Do not rename it.`
 }
 
-export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "bugLoop">) {
+export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "spec" | "bugLoop">) {
   const grillGate = Boolean(cfg?.grill && cfg.briefs)
+  const specGate = Boolean(cfg?.spec && cfg.briefs)
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. Optional seams sit beside Done when. Optional kind bug marks a defect.${cfg?.bugLoop ? " With features.bugLoop on, [impl/*] for a bug refuses until task_verify records fail or task_bug_loop records a Done when command." : ""} When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records.${grillGate ? " With features.grill on, refuses until that brief is confirmed or skipped with brief_grill." : ""} Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. Optional seams sit beside Done when. Optional kind bug marks a defect.${cfg?.bugLoop ? " With features.bugLoop on, [impl/*] for a bug refuses until task_verify records fail or task_bug_loop records a Done when command." : ""} When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records.${grillGate ? " With features.grill on, refuses until that brief is confirmed or skipped with brief_grill." : ""}${specGate ? " With features.spec on, a second task on that brief refuses until spec_write has written a spec with at least one seam." : ""} Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {
@@ -252,7 +258,7 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "
         blockedBy: input.blockedBy,
         seams: parseSeamsInput((input as { seams?: unknown }).seams),
         kind: readKind((input as { kind?: unknown }).kind),
-      }, { grill: grillGate })
+      }, { grill: grillGate, spec: specGate })
       return { content: formatOpen(result, store.stateDir) }
     },
   }
