@@ -85,6 +85,18 @@ test("spec_write quotes brief decisions and task seams, then the second task ope
   assert.match(spec, /^## Out of scope$/m)
   const brief = await readFile(h.state("sessions/ses_write.md"), "utf8")
   assert.match(brief, /Spec: .*sessions\/ses_write\.spec\.md/)
+  await assert.rejects(
+    () => h.open({ title: "Second", task: "spec-write-two", session: "ses_write", ...OPEN }),
+    /no approved ticket draft/,
+  )
+  await h.ticketDraft({
+    session: "ses_write",
+    tickets: [
+      { title: "First", delivers: "the first slice" },
+      { title: "Second", delivers: "the second slice" },
+    ],
+  })
+  await h.ticketApprove({ session: "ses_write" })
   const second = await h.open({ title: "Second", task: "spec-write-two", session: "ses_write", ...OPEN })
   assert.match(second, /Opened spec-write-two/)
   const resumed = await h.briefResume({ session: "ses_resume" })

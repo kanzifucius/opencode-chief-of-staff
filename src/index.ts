@@ -20,6 +20,7 @@ import { mapTool } from "./maps.ts"
 import { bugLoopTool } from "./bug.ts"
 import { openTool, seamsTool } from "./open.ts"
 import { specWriteTool } from "./spec.ts"
+import { ticketApproveTool, ticketDraftTool } from "./tickets.ts"
 import { prototypeTool } from "./prototype.ts"
 import {
   briefCloseTool,
@@ -362,7 +363,11 @@ export default Plugin.define({
           add(briefMigrateTool(store))
           add(briefDecideTool(store))
           add(briefGrillTool(store))
-          if (cfg.spec) add(specWriteTool(store, cfg))
+          if (cfg.spec) {
+            add(specWriteTool(store, cfg))
+            add(ticketDraftTool(store, cfg))
+            add(ticketApproveTool(store, cfg))
+          }
         }
         if (cfg.sizing) add(sizeTool(cfg, store))
         if (cfg.complexity) add(complexityTool(cfg, store))
