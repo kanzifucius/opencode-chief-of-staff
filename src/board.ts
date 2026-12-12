@@ -11,7 +11,7 @@ import {
 } from "./sessions.ts"
 import { findHome, fromHome, openStore, resolveStateDir, type Store } from "./state.ts"
 import type { TaskSpend } from "./cost.ts"
-import { factsFor, listTasks, titleFromBrief, type Findings, type TaskStatus } from "./tasks.ts"
+import { factsFor, listTasks, openBlockers, titleFromBrief, type Findings, type TaskStatus } from "./tasks.ts"
 import { initAt, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import type { Worktree } from "./worktrees.ts"
 
@@ -87,6 +87,9 @@ export type TaskRow = {
   prNumber?: number
   prDraft?: boolean
   branchPushed?: boolean
+  blockedBy?: string[]
+  // True when every named blocker is done or closed. A task with no blockers is ready.
+  ready?: boolean
 }
 
 export type BoardColumnId = "queued" | "running" | "blocked" | "decide" | "review" | "done"
@@ -166,6 +169,7 @@ function shortLevel(level: "low" | "normal" | "high" | undefined) {
 // Does not write the task, the brief, or a log. Closed tasks are absent: task_close deletes their files.
 export async function taskRows(store: Store): Promise<TaskRow[]> {
   const files = await listTasks(store)
+  const byId = new Map(files.map((file) => [file.task, file]))
   const trees = await store.all<Worktree>("worktrees")
   const ids = new Set<string>([...files.map((file) => file.task), ...trees.map((tree) => tree.task)])
   const rows: TaskRow[] = []
@@ -209,6 +213,8 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       prNumber: file?.prNumber,
       prDraft: file?.prDraft,
       branchPushed: file?.branchPushed,
+      blockedBy: file?.blockedBy,
+      ready: openBlockers(file?.blockedBy, byId).length === 0,
     })
   }
   return rows
@@ -343,6 +349,10 @@ export function cardLines(row: TaskRow) {
     lines.push(row.modelMatch === "mismatch" ? `model! ${clipped}` : clipped)
   }
   lines.push(`${load} ${complexity}`, stakes, row.branch === "-" ? "-" : row.branch, ahead)
+  if (row.blockedBy?.length) {
+    const waiting = row.ready === false ? "waiting" : "ready"
+    lines.push(`${waiting} · blocked by ${row.blockedBy.join(", ")}`)
+  }
   return lines
 }
 

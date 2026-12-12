@@ -1,7 +1,7 @@
 import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
 import { findSessionBrief, syncSessionChecklist } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
-import { loadTask, upsertTask } from "./tasks.ts"
+import { blockedByCycle, listTasks, loadTask, upsertTask } from "./tasks.ts"
 
 export type OpenInput = {
   // Human title stored on the task record and shown on the board / task_status.
@@ -15,6 +15,20 @@ export type OpenInput = {
   // Required Done when / AC stored on the task record (checklist is generated from the task).
   doneWhen: string
   ac: string
+  // Optional task ids that must be done before this task is on the ready frontier.
+  blockedBy?: unknown
+}
+
+function readBlockedBy(raw: unknown): string[] | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined
+  if (!Array.isArray(raw)) throw new Error("blockedBy must be a list of task ids.")
+  const ids: string[] = []
+  for (const item of raw) {
+    const id = String(item).trim()
+    if (!id) continue
+    if (!ids.includes(id)) ids.push(id)
+  }
+  return ids.length ? ids : undefined
 }
 
 export type OpenResult = {
@@ -79,6 +93,33 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
       "task_open requires ac (acceptance criteria), for example: WHEN … the system SHALL …",
     )
   }
+  const blockedBy = readBlockedBy(input.blockedBy)
+  if (blockedBy) {
+    const files = await listTasks(store)
+    const byId = new Map(files.map((file) => [file.task, file]))
+    for (const id of blockedBy) {
+      if (!isTaskId(id)) throw new Error(`blockedBy names "${id}", which is not a task id.`)
+      const blocker = byId.get(id)
+      if (!blocker) {
+        throw new Error(`blockedBy names ${id}, which has no task record. Open that task first.`)
+      }
+      const blockerBrief = blocker.briefSession ?? ""
+      if (briefKey) {
+        if (blockerBrief !== briefKey) {
+          throw new Error(
+            `blockedBy names ${id}, which is not on session brief ${briefKey}. A blocker must sit on the same brief.`,
+          )
+        }
+      } else if (blockerBrief) {
+        throw new Error(
+          `blockedBy names ${id}, which is on session brief ${blockerBrief}. Open this task on that brief, or drop the edge.`,
+        )
+      }
+    }
+    if (blockedByCycle(task, blockedBy, files)) {
+      throw new Error(`blockedBy would cycle: ${task} depends on ${blockedBy.join(", ")}.`)
+    }
+  }
   await upsertTask(
     store,
     task,
@@ -88,6 +129,7 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
       ...(briefKey ? { briefSession: briefKey } : {}),
       doneWhen,
       ac,
+      ...(blockedBy ? { blockedBy } : {}),
     },
     { skipChecklistSync: true },
   )
@@ -108,7 +150,7 @@ export function openTool(store: Store) {
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {
@@ -138,6 +180,12 @@ export function openTool(store: Store) {
           description:
             "Required acceptance criteria stored on the task record and rendered into the session checklist (for example: WHEN … the system SHALL …).",
         },
+        blockedBy: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Optional task ids that must be done before this task is ready. Stored as blocked_by. Unknown ids, another session brief, and cycles are refused. Does not change status.",
+        },
       },
       required: ["title", "doneWhen", "ac"],
       additionalProperties: false,
@@ -154,6 +202,7 @@ export function openTool(store: Store) {
         session: fromInput || fromContext || undefined,
         doneWhen: input.doneWhen !== undefined ? String(input.doneWhen) : "",
         ac: input.ac !== undefined ? String(input.ac) : "",
+        blockedBy: input.blockedBy,
       })
       return { content: formatOpen(result, store.stateDir) }
     },

@@ -289,6 +289,8 @@ async function host(fx, options, models) {
     briefResume: call("brief_resume"),
     briefClose: call("brief_close"),
     briefMigrate: call("brief_migrate"),
+    briefDecide: call("brief_decide"),
+    briefGrill: call("brief_grill"),
     size: call("task_size"), rate: call("task_complexity"), stakes: call("task_stakes"), findings: call("task_findings"),
     verify: call("task_verify"),
     map: call("repo_map"),
