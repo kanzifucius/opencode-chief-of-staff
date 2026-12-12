@@ -17,6 +17,7 @@ import { briefHeadings } from "./context.ts"
 import { resolveTaskBrief } from "./sessions.ts"
 import { isSimpleSelfImpl, loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
+import { bugReproduced } from "./bug.ts"
 import { formatSeams, frontierRefusal, loadTask, seamsEmpty, upsertTask } from "./tasks.ts"
 import { worktreeFor } from "./worktrees.ts"
 
@@ -448,6 +449,11 @@ export function makeRouter(
       if (kind === "impl" && cfg.prototype && recorded?.complexity?.design_choice && !recorded.prototype?.trim()) {
         throw reject(
           `Design choice is still open for ${task}. Settle it in the grill and call task_complexity with design_choice false, or record the runnable answer with task_prototype, then send [impl] again.`,
+        )
+      }
+      if (kind === "impl" && cfg.bugLoop && recorded?.kind === "bug" && !(await bugReproduced(store, recorded))) {
+        throw reject(
+          `Bug ${task} has no failing Done when command yet. Call task_verify so Done when fails, or run one Done when command and call task_bug_loop with that command, then send [impl] again.`,
         )
       }
       // Findings from a finished review stay pending until the chief confirms, clears, or marks them not reproduced.

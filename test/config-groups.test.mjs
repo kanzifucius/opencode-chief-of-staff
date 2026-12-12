@@ -127,6 +127,12 @@ test("features.prototype defaults off and accepts the grouped name", () => {
   assert.equal(resolveConfig({ features: { prototype: true } }).prototype, true)
 })
 
+test("features.bugLoop defaults off and accepts the grouped name", () => {
+  resetConfigDeprecationWarnings()
+  assert.equal(resolveConfig({}).bugLoop, false)
+  assert.equal(resolveConfig({ features: { bugLoop: true } }).bugLoop, true)
+})
+
 test("features.registerAgents maps to internal agents", () => {
   resetConfigDeprecationWarnings()
   const cfg = resolveConfig({ features: { registerAgents: false } })

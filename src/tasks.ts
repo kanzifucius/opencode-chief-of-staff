@@ -60,6 +60,10 @@ export type TaskFile = {
   // Mechanical Done when: run via task_verify.
   verify?: "pass" | "fail"
   verifyDetail?: string
+  // bug marks a defect. Omitted kind is a feature task and keeps today's implement path.
+  kind?: "bug"
+  // One Done when command that already failed. Set by task_verify on a bug fail, or by task_bug_loop.
+  bugLoop?: string
   // Test seams beside Done when. A string is stored as written. A list is named boundaries.
   seams?: Seams
   // Prototype verdict that settled an open design choice. One line, stored as written.
@@ -216,6 +220,8 @@ function parse(task: string, text: string): TaskFile {
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,
+    kind: meta.kind === "bug" ? "bug" : undefined,
+    bugLoop: meta.bug_loop || undefined,
     seams: parseStoredSeams(meta.seams),
     prototype: meta.prototype || undefined,
     prototypeQuestion: meta.prototype_question || undefined,
@@ -357,6 +363,8 @@ function render(file: TaskFile) {
     ...(file.findings ? [`findings: ${file.findings}`] : []),
     ...(file.verify ? [`verify: ${file.verify}`] : []),
     ...(file.verifyDetail ? [`verify_detail: ${file.verifyDetail}`] : []),
+    ...(file.kind === "bug" ? [`kind: bug`] : []),
+    ...(file.bugLoop ? [`bug_loop: ${file.bugLoop}`] : []),
     ...(file.seams && !seamsEmpty(file.seams) ? [`seams: ${renderSeams(file.seams)}`] : []),
     ...(file.prototype ? [`prototype: ${file.prototype}`] : []),
     ...(file.prototypeQuestion ? [`prototype_question: ${file.prototypeQuestion}`] : []),

@@ -287,6 +287,7 @@ async function host(fx, options, models) {
     open: call("task_open"),
     seams: call("task_seams"),
     prototype: call("task_prototype"),
+    bugLoop: call("task_bug_loop"),
     briefEnsure: call("brief_ensure"),
     briefResume: call("brief_resume"),
     briefClose: call("brief_close"),

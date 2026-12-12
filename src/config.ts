@@ -71,6 +71,8 @@ export const DEFAULTS = {
   prototype: false,
   // When true, [impl/*], [review], and chief self-impl refuse while a blockedBy id is still open.
   frontier: false,
+  // When true, a task opened with kind: bug refuses [impl/*] until Done when has failed once.
+  bugLoop: false,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -230,6 +232,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     seams: "seams",
     prototype: "prototype",
     frontier: "frontier",
+    bugLoop: "bugLoop",
     registerAgents: "agents",
   },
   models: {
@@ -527,6 +530,7 @@ export function resolveConfig(
     seams: boolFlag(given.seams, DEFAULTS.seams),
     prototype: boolFlag(given.prototype, DEFAULTS.prototype),
     frontier: boolFlag(given.frontier, DEFAULTS.frontier),
+    bugLoop: boolFlag(given.bugLoop, DEFAULTS.bugLoop),
     continuation: boolFlag(given.continuation, DEFAULTS.continuation),
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),

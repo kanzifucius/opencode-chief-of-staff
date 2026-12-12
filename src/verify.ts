@@ -90,6 +90,7 @@ export async function runVerify(
   }
   const status: VerifyStatus = results.every((item) => item.code === 0) ? "pass" : "fail"
   const runAt = new Date().toISOString()
+  const failed = results.find((item) => item.code !== 0)
   await upsertTask(store, task, {
     verify: status,
     verifyDetail: JSON.stringify({
@@ -97,6 +98,8 @@ export async function runVerify(
       at: runAt,
       commands: results.map((item) => ({ command: item.command, code: item.code })),
     }),
+    // A bug fail is the reproduction mark. Keep the command if a later verify passes.
+    ...(record?.kind === "bug" && failed ? { bugLoop: failed.command } : {}),
   })
   return { status, commands: results, at: runAt }
 }
@@ -119,7 +122,7 @@ export function verifyTool(cfg: Config, store: Store) {
   return {
     name: "task_verify",
     description:
-      "Run this task's Done when: commands (from the task record when brief_session is set, else the legacy brief) in the task worktree and record pass or fail on the task. High or high-stakes tasks need a pass before task_close (unless force).",
+      "Run this task's Done when: commands (from the task record when brief_session is set, else the legacy brief) in the task worktree and record pass or fail on the task. High or high-stakes tasks need a pass before task_close (unless force). A fail on a bug task records the failing command as bug_loop. Verify does not mark the task done.",
     input: {
       type: "object",
       properties: {
