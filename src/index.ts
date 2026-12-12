@@ -331,7 +331,7 @@ export default Plugin.define({
     if (store && atHome) {
       await ctx.tool.transform((editor) => {
         const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
-        add(openTool(store))
+        add(openTool(store, cfg))
         add(seamsTool(store))
         if (cfg.briefs) {
           add(briefEnsureTool(store))
