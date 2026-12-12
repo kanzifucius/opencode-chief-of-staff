@@ -110,6 +110,12 @@ test("features.seams defaults off and accepts the grouped name", () => {
   assert.equal(resolveConfig({ features: { seams: true } }).seams, true)
 })
 
+test("features.prototype defaults off and accepts the grouped name", () => {
+  resetConfigDeprecationWarnings()
+  assert.equal(resolveConfig({}).prototype, false)
+  assert.equal(resolveConfig({ features: { prototype: true } }).prototype, true)
+})
+
 test("features.registerAgents maps to internal agents", () => {
   resetConfigDeprecationWarnings()
   const cfg = resolveConfig({ features: { registerAgents: false } })

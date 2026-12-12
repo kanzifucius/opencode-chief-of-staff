@@ -204,6 +204,11 @@ export function refuseDefaultBranch(branch: string, extra: readonly string[] = [
 }
 
 async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
+  if (task.prototypeOf && !task.prototypeImplements) {
+    throw new Error(
+      `${task.task} is a throwaway prototype for ${task.prototypeOf}. Do not open a pull request unless the chief records that the verdict is the implementation. Call task_prototype with implements true.`,
+    )
+  }
   if (task.findings === "pending" && !force) {
     throw new Error(
       `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a draft anyway.`,

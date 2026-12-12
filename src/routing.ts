@@ -441,6 +441,11 @@ export function makeRouter(
           )
         }
       }
+      if (kind === "impl" && cfg.prototype && recorded?.complexity?.design_choice && !recorded.prototype?.trim()) {
+        throw reject(
+          `Design choice is still open for ${task}. Settle it in the grill and call task_complexity with design_choice false, or record the runnable answer with task_prototype, then send [impl] again.`,
+        )
+      }
       // Findings from a finished review stay pending until the chief confirms, clears, or marks them not reproduced.
       const axesStarted = Boolean(recorded?.reviewStandards || recorded?.reviewSpec || recorded?.status === "in-review")
       if (cfg.reviewAxes && repair && axesStarted && !reviewComplete(recorded))
@@ -572,6 +577,14 @@ export function makeRouter(
           if (cfg.seams && kind === "impl" && rated?.level === "high") {
             mine.push(
               "Test-first: write one failing test at a recorded seam, run it, then change product code, then run Done when. The report must include a Red: line naming the failing command and a Green: line naming the passing command.",
+            )
+          }
+          if (recorded?.prototype) {
+            mine.push(`Prototype verdict: ${recorded.prototype}. Quote this verdict. Do not cherry-pick a prototype branch wholesale.`)
+          }
+          if (recorded?.prototypeOf) {
+            mine.push(
+              `This task is a throwaway prototype for ${recorded.prototypeOf}. Keep the branch off the product pull request unless the chief records that the verdict is the implementation.`,
             )
           }
         }

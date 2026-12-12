@@ -62,6 +62,14 @@ export type TaskFile = {
   verifyDetail?: string
   // Test seams beside Done when. A string is stored as written. A list is named boundaries.
   seams?: Seams
+  // Prototype verdict that settled an open design choice. One line, stored as written.
+  prototype?: string
+  // The question that verdict settled.
+  prototypeQuestion?: string
+  // Product task this throwaway prototype serves. task_pr refuses this branch unless prototypeImplements.
+  prototypeOf?: string
+  // Chief said this prototype verdict is the implementation, so task_pr may open a PR.
+  prototypeImplements?: boolean
   // Cumulative child-session spend from the host (tokens + USD). Updated on idle / after a run finishes.
   spend?: TaskSpend
   // Dependency install after task_worktree when installDeps is on: pass, fail, or skipped (no command).
@@ -209,6 +217,10 @@ function parse(task: string, text: string): TaskFile {
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,
     seams: parseStoredSeams(meta.seams),
+    prototype: meta.prototype || undefined,
+    prototypeQuestion: meta.prototype_question || undefined,
+    prototypeOf: meta.prototype_of || undefined,
+    prototypeImplements: meta.prototype_implements === "true" ? true : undefined,
     spend: readSpend(meta),
     install: meta.install && isInstallStatus(meta.install) ? meta.install : undefined,
     installCommand: meta.install_command || undefined,
@@ -329,6 +341,10 @@ function render(file: TaskFile) {
     ...(file.verify ? [`verify: ${file.verify}`] : []),
     ...(file.verifyDetail ? [`verify_detail: ${file.verifyDetail}`] : []),
     ...(file.seams && !seamsEmpty(file.seams) ? [`seams: ${renderSeams(file.seams)}`] : []),
+    ...(file.prototype ? [`prototype: ${file.prototype}`] : []),
+    ...(file.prototypeQuestion ? [`prototype_question: ${file.prototypeQuestion}`] : []),
+    ...(file.prototypeOf ? [`prototype_of: ${file.prototypeOf}`] : []),
+    ...(file.prototypeImplements ? [`prototype_implements: true`] : []),
     ...(file.spend ? [`spend: ${JSON.stringify(file.spend)}`] : []),
     ...(file.spend ? [`cost: ${file.spend.cost}`] : []),
     ...(file.spend ? [`tokens: ${JSON.stringify(file.spend.tokens)}`] : []),
