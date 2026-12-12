@@ -7,7 +7,7 @@ import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from 
 import { resolveTaskBrief } from "./sessions.ts"
 import { isSimpleSelfImpl, loadLine } from "./sizing.ts"
 import type { Store } from "./state.ts"
-import { loadTask, upsertTask } from "./tasks.ts"
+import { formatSeams, loadTask, seamsEmpty, upsertTask } from "./tasks.ts"
 import { worktreeFor } from "./worktrees.ts"
 
 // Class label at the start of a delegation's description -> tier.
@@ -417,6 +417,11 @@ export function makeRouter(
           relabel(`impl/${rated.level}`)
           applyMapped(delegates.get(label!), true)
         }
+        if (cfg.seams && rated.level === "high" && seamsEmpty(recorded?.seams)) {
+          throw reject(
+            `No test seams recorded for ${task}. Call task_seams (or task_open with seams) with the public boundary a new test observes, then send [impl/high] again.`,
+          )
+        }
       }
       // Findings from a finished review stay pending until the chief confirms, clears, or marks them not reproduced.
       if (repair && recorded?.findings === "pending")
@@ -482,8 +487,12 @@ export function makeRouter(
               `Session brief: ${resolved.path}; Task: \`${task}\`. Read the session Goal/Scope and this task's Done when / AC; do not assume sibling tasks.`,
             )
             if (resolved.entry?.ac) mine.push(`AC: ${resolved.entry.ac}`)
+            const seams = formatSeams(resolved.entry?.seams ?? recorded?.seams)
+            if (seams) mine.push(`Seams: ${seams}`)
           } else {
             mine.push(`Brief: ${resolved.path}. Read it first; it is the whole task.`)
+            const seams = formatSeams(recorded?.seams)
+            if (seams) mine.push(`Seams: ${seams}`)
           }
           // Optional ## Phases on legacy briefs only: more than one open item means each [impl/*] must name one phase.
           // Prefer checklist tasks on the session brief over new phases.
@@ -527,6 +536,11 @@ export function makeRouter(
         if (cfg.briefs && kind !== "review") {
           job.report = store.file("reports", `${task}.md`)
           mine.push(`Report: write ${job.report}, then reply in at most ${cfg.replyLines} lines: status (done, blocked or needs-decision), decisions needed, what changed, and the checks you ran with their results.`)
+          if (cfg.seams && kind === "impl" && rated?.level === "high") {
+            mine.push(
+              "Test-first: write one failing test at a recorded seam, run it, then change product code, then run Done when. The report must include a Red: line naming the failing command and a Green: line naming the passing command.",
+            )
+          }
         }
         if (cfg.briefs && kind === "review")
           mine.push(`Reply in at most ${cfg.replyLines} lines: verdict (approve or changes-needed), then findings, most serious first, each with file and line.`)
