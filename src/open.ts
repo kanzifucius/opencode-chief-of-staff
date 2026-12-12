@@ -4,6 +4,7 @@ import { findSessionBrief, syncSessionChecklist, type SessionBrief } from "./ses
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
 import { specGateRefusal } from "./spec.ts"
 import { blockedByCycle, listTasks, loadTask, parseSeamsInput, seamsEmpty, upsertTask, type Seams } from "./tasks.ts"
+import { ticketGateRefusal } from "./tickets.ts"
 
 const NOTHING_TO_DECIDE = /nothing to decide/i
 
@@ -161,6 +162,13 @@ export async function openTask(
       throw new Error(`blockedBy would cycle: ${task} depends on ${blockedBy.join(", ")}.`)
     }
   }
+  if (options.spec && briefKey) {
+    const brief = await findSessionBrief(store, briefKey)
+    if (brief) {
+      const refusal = await ticketGateRefusal(store, brief, title, blockedBy)
+      if (refusal) throw new Error(refusal)
+    }
+  }
   await upsertTask(
     store,
     task,
@@ -195,7 +203,7 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. Optional seams sit beside Done when. Optional kind bug marks a defect.${cfg?.bugLoop ? " With features.bugLoop on, [impl/*] for a bug refuses until task_verify records fail or task_bug_loop records a Done when command." : ""} When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records.${grillGate ? " With features.grill on, refuses until that brief is confirmed or skipped with brief_grill." : ""}${specGate ? " With features.spec on, a second task on that brief refuses until spec_write has written a spec with at least one seam." : ""} Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. Optional seams sit beside Done when. Optional kind bug marks a defect.${cfg?.bugLoop ? " With features.bugLoop on, [impl/*] for a bug refuses until task_verify records fail or task_bug_loop records a Done when command." : ""} When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records.${grillGate ? " With features.grill on, refuses until that brief is confirmed or skipped with brief_grill." : ""}${specGate ? " With features.spec on, a second task on that brief refuses until spec_write has written a spec with at least one seam, and until ticket_approve has accepted a draft whose title and blockedBy match this open. The first task of a session may open without a draft." : ""} Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {

@@ -121,7 +121,7 @@ D1: <question>. <answer>. <yyyy-mm-dd>.
 <!-- chief:tasks:end -->
 
 Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. The checklist between the markers is generated from task records (Done when / AC live on \`tasks/<id>.md\`); edit Goal / Scope, \`## Decisions\`, and other hand-written sections outside the markers only. Record each settled decision with \`brief_decide\`. Call \`brief_grill\` to mark the grill \`confirmed\` or \`skipped\`.
-Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. When \`features.grill\` is on, \`task_open\` waits until \`brief_grill\` marks this brief \`confirmed\` or \`skipped\`. When \`features.spec\` is on and the session will have more than one task, \`spec_write\` records the spec and this brief gains \`Spec: <path>\` before the second \`task_open\`. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
+Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. When \`features.grill\` is on, \`task_open\` waits until \`brief_grill\` marks this brief \`confirmed\` or \`skipped\`. When \`features.spec\` is on and the session will have more than one task, \`spec_write\` records the spec and this brief gains \`Spec: <path>\` before the second \`task_open\`. \`ticket_draft\` stores the proposed split under \`## Tickets\`. \`ticket_approve\` marks that list accepted. A later \`task_open\` must match the approved title and edges. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
 `
 
 /** Delimiters for the generated checklist. Hand-written brief content outside this block is preserved. */
@@ -905,7 +905,7 @@ async function openBriefForWrite(store: Store, sessionID: string) {
   return brief
 }
 
-async function replaceBriefBody(store: Store, session: string, body: string) {
+export async function replaceBriefBody(store: Store, session: string, body: string) {
   const path = sessionBriefPath(store, session)
   const existing = await readFile(path, "utf8")
   const parsed = parseFrontMatter(existing)
