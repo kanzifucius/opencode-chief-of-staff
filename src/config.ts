@@ -3,6 +3,13 @@ import { fileURLToPath } from "node:url"
 import path from "node:path"
 import { KEY_FLAT_DEFAULTS, KEY_FLAT_FIELDS } from "./keys.ts"
 import { parseStrictActual, parseStrictTiers, type StrictActual, type StrictTiers } from "./model-cert.ts"
+import {
+  assertProfileConfig,
+  parseProfileOrder,
+  parseProfiles,
+  parseRouting,
+  type ProfileMap,
+} from "./profiles.ts"
 import type { WorktreeBackend } from "./worktrunk.ts"
 
 export const PACKAGE = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")) as { name: string; version: string; repository: { url: string } }
@@ -130,6 +137,14 @@ export const DEFAULTS = {
   // Route time already fails closed once every entry in that tier's list is missing.
   // Default refuse: opt out with "off" for the older soft behaviour.
   strictTiers: "refuse" as StrictTiers,
+  // "tiers" keeps label-to-tier routing. "profile" pins scout, worker and reviewer models from models.profiles.
+  routing: "tiers" as "tiers" | "profile",
+  // Starting profile when models.routing is "profile". The person sets this; the chief does not switch it per task.
+  profile: "balanced",
+  // Order used after a failed verify. The next implement or escalate moves one step along this list.
+  profileOrder: ["economy", "balanced", "careful"] as string[],
+  // Named combinations of chief, scout, worker and reviewer models. Empty until profile routing is configured.
+  profiles: {} as ProfileMap,
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
   // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
@@ -246,6 +261,10 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     liveCapture: "liveCapture",
     strictActual: "strictActual",
     strictTiers: "strictTiers",
+    routing: "routing",
+    profile: "profile",
+    profileOrder: "profileOrder",
+    profiles: "profiles",
   },
   agents: {
     map: "delegate",
@@ -379,7 +398,7 @@ const FLAT_TO_GROUPED: Record<string, string> = {
 
 const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
 // New flags accept the grouped name only. A top-level key is ignored.
-const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "spec"])
+const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "spec", "routing", "profile", "profileOrder", "profiles"])
 
 // One warning per deprecated / ignored key per process (startup).
 const emittedDeprecations = new Set<string>()
@@ -512,7 +531,7 @@ export function resolveConfig(
     (given.delegate as Config["delegate"] | undefined) ?? DEFAULTS.delegate,
     prCreator,
   )
-  return {
+  const cfg: Config = {
     ...DEFAULTS,
     ...given,
     tiers: { ...DEFAULTS.tiers, ...(given.tiers ?? {}) },
@@ -581,7 +600,13 @@ export function resolveConfig(
     liveCapture: boolFlag(given.liveCapture, DEFAULTS.liveCapture),
     strictActual: parseStrictActual(given.strictActual, DEFAULTS.strictActual),
     strictTiers: parseStrictTiers(given.strictTiers, DEFAULTS.strictTiers),
+    routing: parseRouting(given.routing, DEFAULTS.routing, warn),
+    profile: typeof given.profile === "string" && given.profile.trim() ? given.profile.trim() : DEFAULTS.profile,
+    profileOrder: parseProfileOrder(given.profileOrder, DEFAULTS.profileOrder),
+    profiles: parseProfiles(given.profiles),
   }
+  assertProfileConfig(cfg)
+  return cfg
 }
 
 // Default `[pr]` → pr-creator when the built-in agent is on; an explicit user map entry wins.

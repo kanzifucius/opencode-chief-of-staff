@@ -73,7 +73,7 @@ export function statusTool(cfg: Config, store: Store) {
           continue
         }
         const facts = await factsFor(store, record, base, cfg.statusBase)
-        const status = await statusFrom(store, facts, before)
+        const status = await statusFrom(store, facts, before, cfg.routing === "profile")
         await upsertTask(store, task, {
           status,
           repo: facts.repo,

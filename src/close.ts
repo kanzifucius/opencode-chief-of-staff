@@ -132,28 +132,33 @@ async function removeWorktreeIfSafe(
   return unbind(cfg, store, id)
 }
 
-function gateClose(task: TaskFile | undefined, id: string, force: boolean, reviewAxes: boolean) {
+function gateClose(task: TaskFile | undefined, id: string, force: boolean, reviewAxes: boolean, profileRouting: boolean) {
   if (!task) throw new Error(`No task record for ${id}. Nothing to close.`)
   if (!force && task.status !== "done")
     throw new Error(
       `${id} is ${task.status}, not done. Finish the work (or pass force to abandon), then call task_close. Close does not delete before the task is done.`,
     )
-  if (task.complexity?.level === "high" && !reviewComplete(task)) {
+  const needsReview = profileRouting || task.complexity?.level === "high"
+  if (needsReview && !reviewComplete(task)) {
     const axes = reviewAxes ? pendingAxes(task) : []
     const send = reviewAxes
       ? axes.map((axis) => `[review/${axis}] ${id}`).join(" and ")
       : `[review] ${id}`
+    const why = profileRouting ? "profile routing requires a finished review" : "is rated high and its review has not finished"
     throw new Error(
-      `${id} is rated high and its review has not finished. Send ${send}, then call task_close. Close does not delete while review is open.`,
+      `${id} ${why}. Send ${send}, then call task_close. Close does not delete while review is open.`,
     )
   }
   if (task.findings === "pending")
     throw new Error(
       `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
     )
-  if (!force && verifyRequired(task) && task.verify !== "pass")
+  const needsVerify = profileRouting || verifyRequired(task)
+  if (!force && needsVerify && task.verify !== "pass")
     throw new Error(
-      `${id} is high or high-stakes and Done when: has not passed. Call task_verify ${id} (it must pass), then call task_close. Close does not delete on an unverified Done when.`,
+      profileRouting
+        ? `${id} needs a passing task_verify before close. Call task_verify ${id} (it must pass), then call task_close. Close does not delete on an unverified Done when.`
+        : `${id} is high or high-stakes and Done when: has not passed. Call task_verify ${id} (it must pass), then call task_close. Close does not delete on an unverified Done when.`,
     )
 }
 
@@ -227,13 +232,13 @@ async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: st
 
 // Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams" | "frontier">,
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams" | "frontier" | "routing">,
   store: Store,
   input: CloseInput,
 ): Promise<CloseResult> {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
   const task = await loadTask(store, input.task)
-  gateClose(task, input.task, Boolean(input.force), Boolean(cfg.reviewAxes))
+  gateClose(task, input.task, Boolean(input.force), Boolean(cfg.reviewAxes), cfg.routing === "profile")
   if (!input.force && cfg.seams && task?.complexity?.level === "high") {
     const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
     if (!/^Red:\s*\S/m.test(report)) {

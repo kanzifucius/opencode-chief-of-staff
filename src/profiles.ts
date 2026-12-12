@@ -1,0 +1,136 @@
+import type { Config } from "./config.ts"
+import type { TaskFile } from "./tasks.ts"
+
+export const PROFILE_ROLES = ["chief", "scout", "worker", "reviewer"] as const
+export type ProfileRole = (typeof PROFILE_ROLES)[number]
+export type RoleProfile = Record<ProfileRole, string>
+export type ProfileMap = Record<string, RoleProfile>
+
+type Listed = { providerID: string; id: string; modelID?: string; variants: readonly { id: string }[] }
+
+const REF = /^[^/\s]+\/[^/\s#]+(?:#[^/\s#]+)?$/
+
+export function parseRouting(raw: unknown, fallback: Config["routing"], warn: (message: string) => void): Config["routing"] {
+  if (raw === undefined || raw === null || raw === "") return fallback
+  const text = String(raw).trim()
+  if (text === "tiers" || text === "profile") return text
+  warn(`opencode-chief-of-staff: models.routing must be "tiers" or "profile", not "${text}". Using "tiers".`)
+  return "tiers"
+}
+
+export function parseProfiles(raw: unknown): ProfileMap {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {}
+  const out: ProfileMap = {}
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue
+    const row = value as Record<string, unknown>
+    const profile = {} as RoleProfile
+    let complete = true
+    for (const role of PROFILE_ROLES) {
+      const ref = typeof row[role] === "string" ? row[role].trim() : ""
+      if (!REF.test(ref)) complete = false
+      profile[role] = ref
+    }
+    if (complete) out[name] = profile
+  }
+  return out
+}
+
+export function parseProfileOrder(raw: unknown, fallback: readonly string[]): string[] {
+  if (!Array.isArray(raw)) return [...fallback]
+  return raw.map((item) => String(item).trim()).filter(Boolean)
+}
+
+export function assertProfileConfig(cfg: Pick<Config, "routing" | "profile" | "profileOrder" | "profiles">) {
+  if (cfg.routing !== "profile") return
+  if (!cfg.profileOrder.length) throw new Error("models.profileOrder is empty. Name at least one profile.")
+  for (const name of cfg.profileOrder) {
+    if (!cfg.profiles[name])
+      throw new Error(`models.profileOrder names "${name}", which is missing from models.profiles or is incomplete.`)
+  }
+  if (!cfg.profiles[cfg.profile])
+    throw new Error(`models.profile "${cfg.profile}" is missing from models.profiles or is incomplete.`)
+}
+
+export function profileProviders(cfg: Pick<Config, "routing" | "profileOrder" | "profiles">) {
+  const providers = new Set<string>()
+  if (cfg.routing !== "profile") return providers
+  for (const name of cfg.profileOrder) {
+    const profile = cfg.profiles[name]
+    if (!profile) continue
+    for (const role of PROFILE_ROLES) {
+      const provider = profile[role].split("/")[0]
+      if (provider) providers.add(provider)
+    }
+  }
+  return providers
+}
+
+export function missingProfileModels(
+  cfg: Pick<Config, "routing" | "profileOrder" | "profiles">,
+  listed: readonly Listed[],
+) {
+  const missing: string[] = []
+  if (cfg.routing !== "profile") return missing
+  for (const name of cfg.profileOrder) {
+    const profile = cfg.profiles[name]
+    if (!profile) continue
+    for (const role of PROFILE_ROLES) {
+      const ref = profile[role]
+      const [id] = ref.split("#")
+      if (!findListed(listed, id)) missing.push(`${name}.${role} (${ref})`)
+    }
+  }
+  return missing
+}
+
+export function roleForLabel(label: string): ProfileRole | undefined {
+  if (label === "lookup" || label === "size" || label === "map" || label === "gather" || label === "gather/deep")
+    return "scout"
+  if (label === "impl" || label.startsWith("impl/") || label === "escalate") return "worker"
+  if (label === "review" || label.startsWith("review/")) return "reviewer"
+  return undefined
+}
+
+export function nextProfile(
+  cfg: Pick<Config, "profile" | "profileOrder" | "profiles">,
+  recorded: Pick<TaskFile, "routeProfile" | "verify" | "profileAdvanced"> | undefined,
+  advance: boolean,
+) {
+  const stored = recorded?.routeProfile && cfg.profiles[recorded.routeProfile] ? recorded.routeProfile : cfg.profile
+  // A failed verify advances once. Later implement calls stay on that profile until the next verify.
+  if (!advance || recorded?.verify !== "fail" || recorded.profileAdvanced) return stored
+  const index = cfg.profileOrder.indexOf(stored)
+  if (index < 0 || index >= cfg.profileOrder.length - 1)
+    throw new Error(
+      `Verify failed on the last profile "${stored}". Ask the user before sending another implement or escalate.`,
+    )
+  return cfg.profileOrder[index + 1]!
+}
+
+export function resolveProfileModel(listed: readonly Listed[], ref: string) {
+  const [id, variant] = ref.split("#")
+  const found = findListed(listed, id)
+  if (!found) {
+    const ids = listed.map((model) => `${model.providerID}/${model.id}`).sort()
+    const shown = ids.slice(0, 12).join(", ") || "none listed"
+    throw new Error(`Profile model "${ref}" is not in the model list (looked up "${ref}"; available: ${shown}).`)
+  }
+  if (variant !== undefined && !(found.variants ?? []).some((item) => item.id === variant)) {
+    const have = (found.variants ?? []).map((item) => item.id)
+    throw new Error(
+      `Profile model "${id}" has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}.`,
+    )
+  }
+  const base = `${found.providerID}/${found.id}`
+  return variant ? `${base}#${variant}` : base
+}
+
+function findListed(listed: readonly Listed[], providerSlashId: string) {
+  const byPicker = listed.find((model) => `${model.providerID}/${model.id}` === providerSlashId)
+  if (byPicker) return byPicker
+  return listed.find((model) => {
+    const underlying = model.modelID && String(model.modelID).trim()
+    return Boolean(underlying) && `${model.providerID}/${underlying}` === providerSlashId
+  })
+}

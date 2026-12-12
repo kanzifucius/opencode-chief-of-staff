@@ -55,6 +55,10 @@ export type TaskFile = {
   modelMatch?: ModelMatch
   agent?: string
   corrected?: string
+  /** Profile name used for the last profile-routed implement, escalate or review. */
+  routeProfile?: string
+  /** True after a failed verify has already moved the next implement or escalate to the next profile. */
+  profileAdvanced?: boolean
   // Finding check after review: pending until confirmed, not-reproduced, or none (approve / no repair).
   findings?: Findings
   // Mechanical Done when: run via task_verify.
@@ -217,6 +221,8 @@ function parse(task: string, text: string): TaskFile {
     modelMatch: meta.model_match && isModelMatch(meta.model_match) ? meta.model_match : undefined,
     agent: meta.agent || undefined,
     corrected: meta.corrected || undefined,
+    routeProfile: meta.route_profile || undefined,
+    profileAdvanced: meta.profile_advanced === "true" ? true : undefined,
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,
@@ -360,6 +366,8 @@ function render(file: TaskFile) {
     ...(file.modelMatch ? [`model_match: ${file.modelMatch}`] : []),
     ...(file.agent ? [`agent: ${file.agent}`] : []),
     ...(file.corrected ? [`corrected: ${file.corrected}`] : []),
+    ...(file.routeProfile ? [`route_profile: ${file.routeProfile}`] : []),
+    ...(file.profileAdvanced ? [`profile_advanced: true`] : []),
     ...(file.findings ? [`findings: ${file.findings}`] : []),
     ...(file.verify ? [`verify: ${file.verify}`] : []),
     ...(file.verifyDetail ? [`verify_detail: ${file.verifyDetail}`] : []),
@@ -532,14 +540,20 @@ export async function factsFor(store: Store, record: Worktree, override?: string
 }
 
 // A high task stays in review until the task record says the review finished.
-function openReview(current: TaskFile | undefined) {
-  return current?.complexity?.level === "high" && !reviewComplete(current)
+function openReview(current: TaskFile | undefined, requireReview = false) {
+  return (requireReview || current?.complexity?.level === "high") && !reviewComplete(current)
 }
 
 // Status when a child finishes. `reviewNow` is a review that just finished in the task's worktree.
-export function statusAfterRun(current: TaskFile | undefined, claimed: string | undefined, label: string, reviewNow: boolean): TaskStatus {
+export function statusAfterRun(
+  current: TaskFile | undefined,
+  claimed: string | undefined,
+  label: string,
+  reviewNow: boolean,
+  requireReview = false,
+): TaskStatus {
   const reviewed = reviewNow || reviewComplete(current)
-  const high = current?.complexity?.level === "high"
+  const high = requireReview || current?.complexity?.level === "high"
   if (claimed === "blocked") return "blocked"
   if (claimed === "needs-decision") return "needs-decision"
   if (claimed === "done") return high && !reviewed ? "in-review" : "done"
@@ -548,16 +562,21 @@ export function statusAfterRun(current: TaskFile | undefined, claimed: string | 
 }
 
 // Maps git facts and the optional report into a status. The report's first status line wins when present.
-export async function statusFrom(store: Store, facts: GitFacts, current?: TaskFile): Promise<TaskStatus> {
+export async function statusFrom(
+  store: Store,
+  facts: GitFacts,
+  current?: TaskFile,
+  requireReview = false,
+): Promise<TaskStatus> {
   if (!facts.exists) return "queued"
   const report = await readFile(store.file("reports", `${facts.task}.md`), "utf8").catch(() => "")
   const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(report)?.[1]?.toLowerCase()
   if (claimed === "blocked") return "blocked"
   if (claimed === "needs-decision") return "needs-decision"
   // A high task is not done until its review has finished. That fact is on the task, not in a log.
-  if (claimed === "done" && !facts.dirty) return openReview(current) ? "in-review" : "done"
+  if (claimed === "done" && !facts.dirty) return openReview(current, requireReview) ? "in-review" : "done"
   if (current?.status === "in-review") return "in-review"
-  if (!facts.dirty && facts.ahead === 0 && claimed === "done") return openReview(current) ? "in-review" : "done"
+  if (!facts.dirty && facts.ahead === 0 && claimed === "done") return openReview(current, requireReview) ? "in-review" : "done"
   if (facts.dirty || facts.ahead > 0 || current?.status === "running") return "running"
   return current?.status === "done" ? "done" : "queued"
 }

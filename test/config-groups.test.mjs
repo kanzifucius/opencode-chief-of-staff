@@ -155,6 +155,43 @@ test("ambiguous top-level names: non-objects stay flat, objects are groups", () 
   )
 })
 
+test("models.routing profile flattens and stays grouped only", () => {
+  resetConfigDeprecationWarnings()
+  const warnings = []
+  const warn = (message) => warnings.push(message)
+  assert.equal(resolveConfig({}, { warn }).routing, "tiers")
+  const profiles = {
+    economy: {
+      chief: "github-copilot/tier-mid",
+      scout: "github-copilot/tier-cheap",
+      worker: "github-copilot/tier-mid",
+      reviewer: "github-copilot/tier-strong",
+    },
+    balanced: {
+      chief: "github-copilot/tier-strong",
+      scout: "github-copilot/tier-cheap",
+      worker: "github-copilot/tier-mid",
+      reviewer: "github-copilot/tier-strong",
+    },
+    careful: {
+      chief: "github-copilot/tier-strong",
+      scout: "github-copilot/tier-mid",
+      worker: "github-copilot/tier-strong",
+      reviewer: "github-copilot/tier-strong",
+    },
+  }
+  const cfg = resolveConfig(
+    { models: { routing: "profile", profile: "economy", profileOrder: ["economy", "balanced", "careful"], profiles } },
+    { warn },
+  )
+  assert.equal(cfg.routing, "profile")
+  assert.equal(cfg.profile, "economy")
+  assert.deepEqual(cfg.profileOrder, ["economy", "balanced", "careful"])
+  assert.equal(cfg.profiles.economy.worker, "github-copilot/tier-mid")
+  const flat = resolveConfig({ routing: "profile" }, { warn })
+  assert.equal(flat.routing, "tiers")
+})
+
 test("agents.prCreator seeds the default [pr] map unless map.pr is set", () => {
   resetConfigDeprecationWarnings()
   const on = resolveConfig({ agents: { prCreator: true } })

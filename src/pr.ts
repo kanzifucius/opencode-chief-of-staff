@@ -203,7 +203,7 @@ export function refuseDefaultBranch(branch: string, extra: readonly string[] = [
   }
 }
 
-async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
+async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean, profileRouting: boolean) {
   if (task.prototypeOf && !task.prototypeImplements) {
     throw new Error(
       `${task.task} is a throwaway prototype for ${task.prototypeOf}. Do not open a pull request unless the chief records that the verdict is the implementation. Call task_prototype with implements true.`,
@@ -214,15 +214,21 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
       `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a draft anyway.`,
     )
   }
-  if (task.complexity?.level === "high" && !reviewComplete(task) && !force) {
+  const needsReview = profileRouting || task.complexity?.level === "high"
+  if (needsReview && !reviewComplete(task) && !force) {
     const send = reviewAxes ? `[review/standards] ${task.task} and [review/spec] ${task.task}` : `[review] ${task.task}`
     throw new Error(
-      `${task.task} is rated high and its review has not finished. Send ${send}, then call task_pr.`,
+      profileRouting
+        ? `${task.task} needs a finished review before task_pr. Send ${send}, then call task_pr.`
+        : `${task.task} is rated high and its review has not finished. Send ${send}, then call task_pr.`,
     )
   }
-  if (!force && verifyRequired(task) && task.verify !== "pass") {
+  const needsVerify = profileRouting || verifyRequired(task)
+  if (!force && needsVerify && task.verify !== "pass") {
     throw new Error(
-      `${task.task} is high or high-stakes and Done when: has not passed. Call task_verify ${task.task} first, or pass force.`,
+      profileRouting
+        ? `${task.task} needs a passing task_verify before task_pr. Call task_verify ${task.task} first, or pass force.`
+        : `${task.task} is high or high-stakes and Done when: has not passed. Call task_verify ${task.task} first, or pass force.`,
     )
   }
   if (task.status !== "done" && task.status !== "in-review" && !force) {
@@ -233,7 +239,7 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
 }
 
 export async function runTaskPr(
-  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase" | "reviewAxes">,
+  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase" | "reviewAxes" | "routing">,
   store: Store,
   input: PrInput,
   options: PrOptions = {},
@@ -248,7 +254,7 @@ export async function runTaskPr(
 
   const task = await loadTask(store, input.task)
   if (!task) throw new Error(`No task record for ${input.task}. Call task_open first.`)
-  await gatePr(task, force, Boolean(cfg.reviewAxes))
+  await gatePr(task, force, Boolean(cfg.reviewAxes), cfg.routing === "profile")
 
   const tree = await store.load<Worktree>("worktrees", input.task)
   if (!tree) throw new Error(`No worktree for ${input.task}. Call task_worktree first.`)

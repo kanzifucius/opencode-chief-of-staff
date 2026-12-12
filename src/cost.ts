@@ -124,10 +124,15 @@ export function budgetBlocks(opts: {
   description: string | undefined
   spend: TaskSpend | undefined
   budgetUsd: number
+  profileRouting?: boolean
 }): string | undefined {
   const limit = opts.budgetUsd
   if (!(limit > 0)) return undefined
-  if (opts.label !== "impl/high" && opts.label !== "escalate") return undefined
+  const label = opts.label ?? ""
+  const expensive = opts.profileRouting
+    ? label === "impl" || label.startsWith("impl/") || label === "escalate"
+    : label === "impl/high" || label === "escalate"
+  if (!expensive) return undefined
   const spent = opts.spend?.cost ?? 0
   if (spent <= limit) return undefined
   if (/\bbudget-ok\b/i.test(opts.description ?? "")) return undefined
