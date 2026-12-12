@@ -150,7 +150,9 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   )
   if (cfg.briefs)
     steps.push(
-      "Session close. When the chat is finished and checklist tasks are closed, call `brief_close` or `/chief-close-brief` to archive the session brief (status closed; file kept on disk). `brief_resume` no longer offers it as open. It refuses while checklist tasks are still open unless force. It does not auto-fold when the last task closes.",
+      cfg.closeRetro
+        ? "Session close. When the chat is finished and checklist tasks are closed, look for friction in the session: a retry, a blocked step, a scout that could not find a file, or a review that missed a mechanical mistake. Propose one environment change: a check for a mechanical mistake, or a standards rule for a judgement call. A navigation pointer or an area note is also allowed. Call `brief_retro` with that proposal, or with none and a reason. Do not edit AGENTS.md or add a lint rule yourself. The user accepts or rejects the proposal; accepting is a later task, and `brief_retro` does not open it. Then call `brief_close` or `/chief-close-brief` to archive the session brief (status closed; file kept on disk). `brief_resume` no longer offers it as open. Close refuses while checklist tasks are still open, and while the Retro line is missing, unless force. Force archives and reports that the retro was skipped. It does not auto-fold when the last task closes."
+        : "Session close. When the chat is finished and checklist tasks are closed, call `brief_close` or `/chief-close-brief` to archive the session brief (status closed; file kept on disk). `brief_resume` no longer offers it as open. It refuses while checklist tasks are still open unless force. It does not auto-fold when the last task closes.",
     )
   if (cfg.status) steps.push(`Refresh status with \`task_status\` when you need a board view; it updates \`${state}/tasks/\` from git. Closed tasks are gone from the board.`)
 

@@ -290,6 +290,7 @@ async function host(fx, options, models) {
     briefEnsure: call("brief_ensure"),
     briefResume: call("brief_resume"),
     briefClose: call("brief_close"),
+    briefRetro: call("brief_retro"),
     briefMigrate: call("brief_migrate"),
     briefDecide: call("brief_decide"),
     briefGrill: call("brief_grill"),

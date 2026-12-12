@@ -22,6 +22,7 @@ import { specWriteTool } from "./spec.ts"
 import { prototypeTool } from "./prototype.ts"
 import {
   briefCloseTool,
+  briefRetroTool,
   briefDecideTool,
   briefEnsureTool,
   briefGrillTool,
@@ -258,7 +259,7 @@ export default Plugin.define({
           const result = await askForm(sessionID, form)
           if (result.kind === "cancelled") return "cancel"
           return closeBriefOf(result.answer as { brief?: unknown; force?: unknown })
-        })
+        }, cfg.closeRetro)
         editor.add(init)
         editor.add(close)
         editor.add(closeBrief)
@@ -354,7 +355,8 @@ export default Plugin.define({
         if (cfg.briefs) {
           add(briefEnsureTool(store))
           add(briefResumeTool(store))
-          add(briefCloseTool(store))
+          add(briefCloseTool(store, cfg.closeRetro))
+          add(briefRetroTool(store))
           add(briefMigrateTool(store))
           add(briefDecideTool(store))
           add(briefGrillTool(store))

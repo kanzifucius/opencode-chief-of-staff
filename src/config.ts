@@ -165,6 +165,7 @@ export const DEFAULTS = {
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
   // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
   closeWikiLine: true,
+  closeRetro: false,
   // Hard line budget for wiki/maps/<repo>.md written by repo_map after scout "[map] <repo>".
   mapMaxLines: 300,
   // The reply cap written into each child's prompt, and the line budget the context hook
@@ -286,6 +287,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
   },
   close: {
     wikiLine: "closeWikiLine",
+    retro: "closeRetro",
   },
   context: {
     replyLines: "replyLines",
@@ -373,7 +375,7 @@ const FLAT_TO_GROUPED: Record<string, string> = {
 
 const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
 // New flags accept the grouped name only. A top-level key is ignored.
-const GROUPED_ONLY = new Set(["frontier", "grill", "spec"])
+const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "spec"])
 
 // One warning per deprecated / ignored key per process (startup).
 const emittedDeprecations = new Set<string>()
@@ -534,6 +536,7 @@ export function resolveConfig(
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),
     closeWikiLine: boolFlag(given.closeWikiLine, DEFAULTS.closeWikiLine),
+    closeRetro: boolFlag(given.closeRetro, DEFAULTS.closeRetro),
     lowNeedsSize: boolFlag(given.lowNeedsSize, DEFAULTS.lowNeedsSize),
     discoverAgents: boolFlag(given.discoverAgents, DEFAULTS.discoverAgents),
     sidebar: boolFlag(given.sidebar, DEFAULTS.sidebar),
