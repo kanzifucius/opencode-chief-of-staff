@@ -169,6 +169,49 @@ Chief scratch that must survive.
   assert.equal(task?.doneWhen, "`npm test`")
 })
 
+test("checklist regeneration leaves ## Decisions in place", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Keep decisions", session: "ses_keep" })
+  await h.briefDecide({
+    session: "ses_keep",
+    question: "Which store holds invoices",
+    answer: "SQLite",
+    date: "2026-12-12",
+  })
+  await h.open({
+    title: "After decision",
+    task: "after-decision",
+    session: "ses_keep",
+    doneWhen: "`npm test`",
+    ac: "WHEN opened, the checklist SHALL keep decisions.",
+  })
+  const store = openStore(h.home, h.stateDir)
+  await syncSessionChecklist(store, "ses_keep")
+  const text = await readFile(h.state("sessions/ses_keep.md"), "utf8")
+  assert.match(text, /^## Decisions$/m)
+  assert.match(text, /^D1: Which store holds invoices\. SQLite\. 2026-12-12\.$/m)
+  assert.match(text, /- \[ \] `after-decision` — After decision/)
+})
+
+test("twenty-task checklist sync stays within the current budget", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Budget", session: "ses_budget" })
+  for (let i = 1; i <= 20; i++) {
+    await h.open({
+      title: `Budget ${i}`,
+      task: `budget-${String(i).padStart(2, "0")}`,
+      session: "ses_budget",
+      doneWhen: "`npm test`",
+      ac: "WHEN done, the system SHALL pass.",
+    })
+  }
+  const store = openStore(h.home, h.stateDir)
+  const start = performance.now()
+  await syncSessionChecklist(store, "ses_budget")
+  const elapsed = performance.now() - start
+  assert.ok(elapsed < 200, `20-task sync took ${elapsed.toFixed(1)}ms`)
+})
+
 test("applyTasksBlock preserves content outside the generated markers", () => {
   const body = `# Sprint
 Goal: g
