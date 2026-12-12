@@ -18,6 +18,7 @@ import {
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { mapTool } from "./maps.ts"
 import { openTool, seamsTool } from "./open.ts"
+import { prototypeTool } from "./prototype.ts"
 import {
   briefCloseTool,
   briefDecideTool,
@@ -333,6 +334,7 @@ export default Plugin.define({
         const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
         add(openTool(store, cfg))
         add(seamsTool(store))
+        add(prototypeTool(store))
         if (cfg.briefs) {
           add(briefEnsureTool(store))
           add(briefResumeTool(store))

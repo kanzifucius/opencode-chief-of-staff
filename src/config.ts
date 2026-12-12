@@ -67,6 +67,8 @@ export const DEFAULTS = {
   reviewAxes: false,
   // When true, a high [impl] needs seams on the task, and high close needs a Red: line in the report.
   seams: false,
+  // When true, an open design choice refuses [impl/*] until task_prototype records a verdict.
+  prototype: false,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -223,6 +225,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     chiefSelfImpl: "chiefSelfImpl",
     reviewAxes: "reviewAxes",
     seams: "seams",
+    prototype: "prototype",
     registerAgents: "agents",
   },
   models: {
@@ -515,6 +518,7 @@ export function resolveConfig(
     chiefSelfImpl: boolFlag(given.chiefSelfImpl, DEFAULTS.chiefSelfImpl),
     reviewAxes: boolFlag(given.reviewAxes, DEFAULTS.reviewAxes),
     seams: boolFlag(given.seams, DEFAULTS.seams),
+    prototype: boolFlag(given.prototype, DEFAULTS.prototype),
     continuation: boolFlag(given.continuation, DEFAULTS.continuation),
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),
