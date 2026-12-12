@@ -61,6 +61,7 @@ export const DEFAULTS = {
   // When complexity is low and stakes are low, the chief skips the worker and implements in the worktree itself.
   // Requires features.complexity. Lifts the chief's blanket product-edit deny; the router refuses [impl/*] for those tasks.
   chiefSelfImpl: true,
+  reviewAxes: false,
   // When true, a high [impl] needs seams on the task, and high close needs a Red: line in the report.
   seams: false,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
@@ -216,6 +217,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     continuationRetries: "continuationRetries",
     installDeps: "installDeps",
     chiefSelfImpl: "chiefSelfImpl",
+    reviewAxes: "reviewAxes",
     seams: "seams",
     registerAgents: "agents",
   },
@@ -504,6 +506,7 @@ export function resolveConfig(
     narrate: boolFlag(given.narrate, DEFAULTS.narrate),
     installDeps: boolFlag(given.installDeps, DEFAULTS.installDeps),
     chiefSelfImpl: boolFlag(given.chiefSelfImpl, DEFAULTS.chiefSelfImpl),
+    reviewAxes: boolFlag(given.reviewAxes, DEFAULTS.reviewAxes),
     seams: boolFlag(given.seams, DEFAULTS.seams),
     continuation: boolFlag(given.continuation, DEFAULTS.continuation),
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),

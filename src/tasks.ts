@@ -4,6 +4,7 @@ import { spendOf, type TaskSpend } from "./cost.ts"
 import type { ModelMatch } from "./model-cert.ts"
 import { isInstallStatus, type InstallStatus } from "./install.ts"
 import type { Rating, Size } from "./sizing.ts"
+import { reviewComplete } from "./review.ts"
 import { exists, git, type Store } from "./state.ts"
 import type { Worktree } from "./worktrees.ts"
 
@@ -37,6 +38,8 @@ export type TaskFile = {
   label?: string
   // Set when a high task's review has finished in its worktree.
   review?: "finished"
+  reviewStandards?: "finished"
+  reviewSpec?: "finished"
   size?: Size
   complexity?: Rating
   stakes?: Stakes
@@ -190,6 +193,8 @@ function parse(task: string, text: string): TaskFile {
     blockedBy: parseBlockedBy(meta.blocked_by),
     label: meta.label || undefined,
     review: meta.review === "finished" ? "finished" : undefined,
+    reviewStandards: meta.review_standards === "finished" ? "finished" : undefined,
+    reviewSpec: meta.review_spec === "finished" ? "finished" : undefined,
     size: readJson<Size>(meta.size),
     complexity: readJson<Rating>(meta.complexity),
     stakes: meta.stakes && isStakes(meta.stakes) ? meta.stakes : undefined,
@@ -308,6 +313,8 @@ function render(file: TaskFile) {
     ...(file.blockedBy?.length ? [`blocked_by: ${JSON.stringify(file.blockedBy)}`] : []),
     ...(file.label ? [`label: ${file.label}`] : []),
     ...(file.review ? [`review: ${file.review}`] : []),
+    ...(file.reviewStandards ? [`review_standards: ${file.reviewStandards}`] : []),
+    ...(file.reviewSpec ? [`review_spec: ${file.reviewSpec}`] : []),
     ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
     ...(file.complexity ? [`complexity: ${JSON.stringify(file.complexity)}`] : []),
     ...(file.stakes ? [`stakes: ${file.stakes}`] : []),
@@ -485,17 +492,17 @@ export async function factsFor(store: Store, record: Worktree, override?: string
 
 // A high task stays in review until the task record says the review finished.
 function openReview(current: TaskFile | undefined) {
-  return current?.complexity?.level === "high" && current.review !== "finished"
+  return current?.complexity?.level === "high" && !reviewComplete(current)
 }
 
 // Status when a child finishes. `reviewNow` is a review that just finished in the task's worktree.
 export function statusAfterRun(current: TaskFile | undefined, claimed: string | undefined, label: string, reviewNow: boolean): TaskStatus {
-  const reviewed = reviewNow || current?.review === "finished"
+  const reviewed = reviewNow || reviewComplete(current)
   const high = current?.complexity?.level === "high"
   if (claimed === "blocked") return "blocked"
   if (claimed === "needs-decision") return "needs-decision"
   if (claimed === "done") return high && !reviewed ? "in-review" : "done"
-  if (label === "review" || current?.status === "in-review") return "in-review"
+  if (label === "review" || label.startsWith("review/") || current?.status === "in-review") return "in-review"
   return "running"
 }
 

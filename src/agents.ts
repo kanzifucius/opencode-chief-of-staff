@@ -104,10 +104,19 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       `Send worker ${cfg.complexity ? "the `[impl/...]` label the rating gives" : "`[impl/low]`, `[impl/normal]` or `[impl/high]`"}.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " Its session is moved into the worktree for you." : ""}`,
     )
   }
-  steps.push(`Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session. A high task is not done until that review has finished.`)
-  steps.push(
-    "Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).",
-  )
+  if (cfg.reviewAxes) {
+    steps.push(
+      "Send reviewer `[review/standards] <id>` and `[review/spec] <id>` after every `[impl/high]`, each as a new session. Do not send `[review]`. A high task is not done until both axes have finished. The two reports stay separate. Do not merge or rerank findings across the axes.",
+    )
+    steps.push(
+      "Confirm findings. After both axes finish, findings on the task are pending. Read \`${state}/reports/<id>-standards.md\` and \`${state}/reports/<id>-spec.md\` before \`task_findings\`. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and a citation (file:line plus the standard name, or the AC sentence), not-reproduced, or none when both axes had nothing to repair. Optional `axis` names which report the finding came from.",
+    )
+  } else {
+    steps.push(`Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session. A high task is not done until that review has finished.`)
+    steps.push(
+      "Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).",
+    )
+  }
   if (cfg.worktrees) steps.push("When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.")
   const closeWiki =
     cfg.closeWikiLine !== false
@@ -151,7 +160,7 @@ Start each delegation's \`description\` with one label, then the task id: \`[imp
 | --- | --- |
 | \`[lookup]\`, \`[size]\`, \`[map]\`, \`[gather]\`, \`[gather/deep]\` | scout |
 | \`[impl/low]\`, \`[impl/normal]\`, \`[impl/high]\` | worker |
-| \`[review]\` | reviewer |
+| \`[review]\` | reviewer |${cfg.reviewAxes ? "\n| `[review/standards]`, `[review/spec]` | reviewer |" : ""}
 | \`[escalate]\` | follow-up to an existing worker or scout session |
 ${customBlock}
 For an implementation task, in this order:
@@ -211,7 +220,14 @@ function workerPrompt(cfg: Config) {
 function reviewerPrompt(cfg: Config) {
   const lines = ["Review the task's change against its brief. You change nothing."]
   if (cfg.worktrees) lines.push("Your session starts inside the task's worktree, which your prompt names.")
-  lines.push("Read the brief, read the diff of the worktree's branch against its base, and run the brief's checks.")
+  if (cfg.reviewAxes) {
+    lines.push(
+      "The label picks one axis. `[review/standards]` checks documented standards and the smell list in the prompt. `[review/spec]` checks Goal, Scope, Done when, AC, and seams when they are recorded. Keep the axes separate. Cite a standard file and rule, or quote the spec line.",
+    )
+    lines.push("Write the axis report named in the prompt. If you cannot write it, the plugin saves your reply there.")
+  } else {
+    lines.push("Read the brief, read the diff of the worktree's branch against its base, and run the brief's checks.")
+  }
   if (cfg.seams)
     lines.push("When seams are recorded, check that new tests sit on those seams and do not assert private helpers.")
   lines.push(`Reply in at most ${cfg.replyLines} lines: verdict (approve or changes-needed), then findings, most serious first, each with file and line.`)

@@ -9,6 +9,7 @@ import {
   resolveTaskBrief,
   syncSessionChecklist,
 } from "./sessions.ts"
+import { pendingAxes, reviewComplete } from "./review.ts"
 import { exists, git, isTaskId, type Store } from "./state.ts"
 import { listTasks, loadTask, type TaskFile } from "./tasks.ts"
 import { verifyRequired } from "./verify.ts"
@@ -131,16 +132,21 @@ async function removeWorktreeIfSafe(
   return unbind(cfg, store, id)
 }
 
-function gateClose(task: TaskFile | undefined, id: string, force: boolean) {
+function gateClose(task: TaskFile | undefined, id: string, force: boolean, reviewAxes: boolean) {
   if (!task) throw new Error(`No task record for ${id}. Nothing to close.`)
   if (!force && task.status !== "done")
     throw new Error(
       `${id} is ${task.status}, not done. Finish the work (or pass force to abandon), then call task_close. Close does not delete before the task is done.`,
     )
-  if (task.complexity?.level === "high" && task.review !== "finished")
+  if (task.complexity?.level === "high" && !reviewComplete(task)) {
+    const axes = reviewAxes ? pendingAxes(task) : []
+    const send = reviewAxes
+      ? axes.map((axis) => `[review/${axis}] ${id}`).join(" and ")
+      : `[review] ${id}`
     throw new Error(
-      `${id} is rated high and its review has not finished. Send [review] ${id}, then call task_close. Close does not delete while review is open.`,
+      `${id} is rated high and its review has not finished. Send ${send}, then call task_close. Close does not delete while review is open.`,
     )
+  }
   if (task.findings === "pending")
     throw new Error(
       `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
@@ -156,6 +162,8 @@ async function deleteArtefacts(store: Store, task: string) {
   for (const [kind, name] of [
     ["briefs", `${task}.md`],
     ["reports", `${task}.md`],
+    ["reports", `${task}-standards.md`],
+    ["reports", `${task}-spec.md`],
     ["tasks", `${task}.md`],
     ["worktrees", `${task}.json`],
   ] as const) {
@@ -219,13 +227,13 @@ async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: st
 
 // Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "seams">,
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams">,
   store: Store,
   input: CloseInput,
 ): Promise<CloseResult> {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
   const task = await loadTask(store, input.task)
-  gateClose(task, input.task, Boolean(input.force))
+  gateClose(task, input.task, Boolean(input.force), Boolean(cfg.reviewAxes))
   if (!input.force && cfg.seams && task?.complexity?.level === "high") {
     const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
     if (!/^Red:\s*\S/m.test(report)) {

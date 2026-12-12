@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "./config.ts"
 import { exists, isTaskId, type Store } from "./state.ts"
+import { axisCitationOk, reviewComplete, type ReviewAxis } from "./review.ts"
 import { isFindings, isStakes, loadTask, upsertTask, type Findings, type Stakes } from "./tasks.ts"
 
 export type Size = {
@@ -234,11 +235,12 @@ export const findingsLine = (findings: Findings, citations?: string) =>
   `Findings: ${findings}${citations ? ` (${citations})` : ""}`
 
 // Records confirmation of a reviewer or scout finding before escalate or repair.
-export function findingsTool(_cfg: Config, store: Store) {
+export function findingsTool(cfg: Config, store: Store) {
   return {
     name: "task_findings",
-    description:
-      "Record whether review or scout findings were confirmed. After a review finishes, findings are pending. Call with confirmed (and file:line citations), not-reproduced, or none (approve / nothing to repair) before [escalate] or a follow-up [impl/*].",
+    description: cfg.reviewAxes
+      ? "Record whether review findings were confirmed. After both review axes finish, findings are pending. Call with confirmed and a citation (file:line plus the standard name, or the AC sentence), not-reproduced, or none when both axes had nothing to repair. Optional axis names standards or spec. Read the axis reports before calling."
+      : "Record whether review or scout findings were confirmed. After a review finishes, findings are pending. Call with confirmed (and file:line citations), not-reproduced, or none (approve / nothing to repair) before [escalate] or a follow-up [impl/*].",
     input: {
       type: "object",
       properties: {
@@ -252,21 +254,40 @@ export function findingsTool(_cfg: Config, store: Store) {
           type: "string",
           description: "Required when confirmed: file:line references that were re-read or cheap-checked",
         },
+        axis: {
+          type: "string",
+          enum: ["standards", "spec"],
+          description: "Optional review axis when features.reviewAxes is on.",
+        },
       },
       required: ["task", "findings"],
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
-      const input = raw as { task: string; findings: string; citations?: string }
+      const input = raw as { task: string; findings: string; citations?: string; axis?: string }
       const task = checked(input.task)
       if (!isFindings(input.findings) || input.findings === "pending")
         throw new Error(`Findings must be "confirmed", "not-reproduced" or "none", not "${input.findings}".`)
       const findings: Findings = input.findings
       const citations = input.citations?.trim()
+      const axis = input.axis === "standards" || input.axis === "spec" ? (input.axis as ReviewAxis) : undefined
+      if (input.axis && !axis) throw new Error(`axis must be "standards" or "spec", not "${input.axis}".`)
       if (findings === "confirmed" && !citations)
         throw new Error(`Confirmed findings need citations (file:line). Re-read the cited paths or run a cheap check, then call again.`)
+      if (cfg.reviewAxes && findings === "confirmed" && citations && !axisCitationOk(citations, axis))
+        throw new Error(
+          `Confirmed findings need a citation: file:line plus the standard name, or the AC sentence. Re-read the axis report, then call again.`,
+        )
       const before = await loadTask(store, task)
+      if (
+        cfg.reviewAxes &&
+        !reviewComplete(before) &&
+        (before?.findings === "pending" || before?.reviewStandards || before?.reviewSpec || before?.complexity?.level === "high")
+      )
+        throw new Error(
+          `Review axes for ${task} are still open. Finish [review/standards] and [review/spec], then call task_findings.`,
+        )
       const same = before?.findings === findings
       if (!same) await upsertTask(store, task, { findings })
       const next =
@@ -275,7 +296,8 @@ export function findingsTool(_cfg: Config, store: Store) {
           : findings === "not-reproduced"
             ? `Not reproduced. Do not escalate or repair from those findings.`
             : `No findings to repair. You may close the review path for ${task}.`
-      return { content: `${findingsLine(findings, citations)}\n${next}\n${same ? "Already recorded" : "Recorded"}.` }
+      const axisNote = axis ? ` Axis: ${axis}.` : ""
+      return { content: `${findingsLine(findings, citations)}${axisNote}\n${next}\n${same ? "Already recorded" : "Recorded"}.` }
     },
   }
 }

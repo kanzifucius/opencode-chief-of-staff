@@ -30,6 +30,7 @@ import {
   resolveTaskBrief,
   type CloseBriefChoice,
 } from "./sessions.ts"
+import { axisReportName, isReviewLabel, lastAssistantText, reviewAxisOf } from "./review.ts"
 import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
@@ -304,7 +305,11 @@ export default Plugin.define({
               task: found.task,
               label: found.label ?? "",
               worktree: found.worktree,
-              report: found.label?.startsWith("impl") ? store.file("reports", `${found.task}.md`) : undefined,
+              report: found.label?.startsWith("impl")
+                ? store.file("reports", `${found.task}.md`)
+                : reviewAxisOf(found.label)
+                  ? store.file("reports", axisReportName(found.task, reviewAxisOf(found.label)!))
+                  : undefined,
             }
           : undefined
         jobs.set(sessionID, job)
@@ -406,7 +411,7 @@ export default Plugin.define({
           activity.set(job.call, lines)
         }
         await upsertTask(store, job.task, {
-          status: job.label === "review" ? "in-review" : "running",
+          status: isReviewLabel(job.label) ? "in-review" : "running",
           label: job.label,
           worktree: job.worktree,
           session: event.sessionID,
@@ -472,6 +477,15 @@ export default Plugin.define({
         // not the run. A mismatch is this run's directory differing from the worktree on the task.
         const homeWatching = Boolean(atHome && stored && here !== stored && !job.moveError)
         const mismatch = Boolean(stored) && here !== stored
+        const axisEarly = reviewAxisOf(job.label)
+        if (axisEarly && cfg.reviewAxes && job.report && !(await exists(job.report))) {
+          const messages = await ctx.session.context?.({ sessionID: event.sessionID }).catch(() => undefined)
+          const reply = lastAssistantText(messages)
+          if (reply) {
+            await mkdir(store.file("reports"), { recursive: true })
+            await writeFile(job.report, reply.endsWith("\n") ? reply : `${reply}\n`)
+          }
+        }
         const report = job.report ? await exists(job.report) : undefined
         if (activity && job.call && activity.has(job.call)) {
           const warn = !homeWatching && mismatch && stored
@@ -483,7 +497,12 @@ export default Plugin.define({
         }
         let status = task?.status
         if (!homeWatching) {
-          const finishingReview = job.label === "review" && !mismatch
+          const axis = reviewAxisOf(job.label)
+          const axisDone = Boolean(axis && cfg.reviewAxes && !mismatch)
+          const standardsDone = axis === "standards" ? axisDone || task?.reviewStandards === "finished" : task?.reviewStandards === "finished"
+          const specDone = axis === "spec" ? axisDone || task?.reviewSpec === "finished" : task?.reviewSpec === "finished"
+          const finishingReview =
+            (job.label === "review" && !mismatch) || (axisDone && Boolean(standardsDone) && Boolean(specDone))
           const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
           const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()
           status = statusAfterRun(task, claimed, job.label, finishingReview)
@@ -530,7 +549,9 @@ export default Plugin.define({
             status,
             session: event.sessionID,
             ...(stored ? { worktree: stored } : {}),
-            ...(finishingReview
+            ...(axis === "standards" && axisDone ? { reviewStandards: "finished" as const } : {}),
+            ...(axis === "spec" && axisDone ? { reviewSpec: "finished" as const } : {}),
+            ...(finishingReview && (job.label === "review" || axisDone)
               ? { review: "finished" as const, findings: "pending" as const }
               : {}),
             ...(spend ? { spend } : {}),

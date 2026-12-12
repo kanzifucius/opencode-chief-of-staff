@@ -16,7 +16,7 @@ export type ContinuationDecision =
 // A review waiting on a fresh [review] child is not open work for an impl session.
 export function openForContinuation(status: TaskStatus | undefined, label: string | undefined): boolean {
   if (!status || !OPEN_FOR_CONTINUATION.has(status)) return false
-  if (status === "in-review") return label === "review"
+  if (status === "in-review") return label === "review" || Boolean(label?.startsWith("review/"))
   return true
 }
 
