@@ -62,6 +62,8 @@ export const DEFAULTS = {
   // Requires features.complexity. Lifts the chief's blanket product-edit deny; the router refuses [impl/*] for those tasks.
   chiefSelfImpl: true,
   reviewAxes: false,
+  // When true, a high [impl] needs seams on the task, and high close needs a Red: line in the report.
+  seams: false,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -216,6 +218,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     installDeps: "installDeps",
     chiefSelfImpl: "chiefSelfImpl",
     reviewAxes: "reviewAxes",
+    seams: "seams",
     registerAgents: "agents",
   },
   models: {
@@ -504,6 +507,7 @@ export function resolveConfig(
     installDeps: boolFlag(given.installDeps, DEFAULTS.installDeps),
     chiefSelfImpl: boolFlag(given.chiefSelfImpl, DEFAULTS.chiefSelfImpl),
     reviewAxes: boolFlag(given.reviewAxes, DEFAULTS.reviewAxes),
+    seams: boolFlag(given.seams, DEFAULTS.seams),
     continuation: boolFlag(given.continuation, DEFAULTS.continuation),
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),

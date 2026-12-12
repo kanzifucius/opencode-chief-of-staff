@@ -40,7 +40,6 @@ export type TaskFile = {
   review?: "finished"
   reviewStandards?: "finished"
   reviewSpec?: "finished"
-  seams?: string
   size?: Size
   complexity?: Rating
   stakes?: Stakes
@@ -61,6 +60,8 @@ export type TaskFile = {
   // Mechanical Done when: run via task_verify.
   verify?: "pass" | "fail"
   verifyDetail?: string
+  // Test seams beside Done when. A string is stored as written. A list is named boundaries.
+  seams?: Seams
   // Cumulative child-session spend from the host (tokens + USD). Updated on idle / after a run finishes.
   spend?: TaskSpend
   // Dependency install after task_worktree when installDeps is on: pass, fail, or skipped (no command).
@@ -92,6 +93,79 @@ export const isStakes = (value: string): value is Stakes => (STAKES as readonly 
 export const isFindings = (value: string): value is Findings => (FINDINGS as readonly string[]).includes(value)
 const isModelMatch = (value: string): value is ModelMatch => (MODEL_MATCHES as readonly string[]).includes(value)
 
+export type NamedSeam = { name: string; catches: string; misses: string }
+export type Seams = string | NamedSeam[]
+
+export function seamsEmpty(seams: Seams | undefined): boolean {
+  if (seams === undefined) return true
+  if (typeof seams === "string") return seams.trim() === ""
+  return seams.length === 0
+}
+
+export function formatSeams(seams: Seams | undefined): string | undefined {
+  if (seamsEmpty(seams) || seams === undefined) return undefined
+  if (typeof seams === "string") return seams.trim()
+  return seams
+    .map((seam) => {
+      const bits = [seam.name]
+      if (seam.catches) bits.push(`catches: ${seam.catches}`)
+      if (seam.misses) bits.push(`misses: ${seam.misses}`)
+      return bits.join("; ")
+    })
+    .join(" | ")
+}
+
+function namedSeam(raw: unknown): NamedSeam | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const item = raw as { name?: unknown; catches?: unknown; misses?: unknown }
+  const name = String(item.name ?? "").trim()
+  if (!name) return undefined
+  return {
+    name,
+    catches: String(item.catches ?? "").trim(),
+    misses: String(item.misses ?? "").trim(),
+  }
+}
+
+export function parseStoredSeams(raw: string | undefined): Seams | undefined {
+  const text = raw?.trim()
+  if (!text) return undefined
+  if (text.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(text) as unknown
+      if (!Array.isArray(parsed)) return text
+      const seams = parsed.map(namedSeam).filter((seam): seam is NamedSeam => seam !== undefined)
+      return seams.length ? seams : undefined
+    } catch {
+      return text
+    }
+  }
+  return text
+}
+
+export function parseSeamsInput(raw: unknown): Seams | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (typeof raw === "string") {
+    const text = raw.trim()
+    if (!text) return undefined
+    if (/\r|\n/.test(text)) throw new Error("seams must be one line, or a list of { name, catches, misses }.")
+    return text
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error("seams must be a short string, or a list of { name, catches, misses }.")
+  }
+  const seams = raw.map((item, index) => {
+    const seam = namedSeam(item)
+    if (!seam) throw new Error(`seams[${index}] needs a name.`)
+    return seam
+  })
+  return seams.length ? seams : undefined
+}
+
+export function renderSeams(seams: Seams): string {
+  return typeof seams === "string" ? seams : JSON.stringify(seams)
+}
+
 function parse(task: string, text: string): TaskFile {
   const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text)
   const meta: Record<string, string> = {}
@@ -121,7 +195,6 @@ function parse(task: string, text: string): TaskFile {
     review: meta.review === "finished" ? "finished" : undefined,
     reviewStandards: meta.review_standards === "finished" ? "finished" : undefined,
     reviewSpec: meta.review_spec === "finished" ? "finished" : undefined,
-    seams: meta.seams || undefined,
     size: readJson<Size>(meta.size),
     complexity: readJson<Rating>(meta.complexity),
     stakes: meta.stakes && isStakes(meta.stakes) ? meta.stakes : undefined,
@@ -135,6 +208,7 @@ function parse(task: string, text: string): TaskFile {
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,
+    seams: parseStoredSeams(meta.seams),
     spend: readSpend(meta),
     install: meta.install && isInstallStatus(meta.install) ? meta.install : undefined,
     installCommand: meta.install_command || undefined,
@@ -241,7 +315,6 @@ function render(file: TaskFile) {
     ...(file.review ? [`review: ${file.review}`] : []),
     ...(file.reviewStandards ? [`review_standards: ${file.reviewStandards}`] : []),
     ...(file.reviewSpec ? [`review_spec: ${file.reviewSpec}`] : []),
-    ...(file.seams ? [`seams: ${file.seams}`] : []),
     ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
     ...(file.complexity ? [`complexity: ${JSON.stringify(file.complexity)}`] : []),
     ...(file.stakes ? [`stakes: ${file.stakes}`] : []),
@@ -255,6 +328,7 @@ function render(file: TaskFile) {
     ...(file.findings ? [`findings: ${file.findings}`] : []),
     ...(file.verify ? [`verify: ${file.verify}`] : []),
     ...(file.verifyDetail ? [`verify_detail: ${file.verifyDetail}`] : []),
+    ...(file.seams && !seamsEmpty(file.seams) ? [`seams: ${renderSeams(file.seams)}`] : []),
     ...(file.spend ? [`spend: ${JSON.stringify(file.spend)}`] : []),
     ...(file.spend ? [`cost: ${file.spend.cost}`] : []),
     ...(file.spend ? [`tokens: ${JSON.stringify(file.spend.tokens)}`] : []),
@@ -330,6 +404,7 @@ function checklistFieldsChanged(before: TaskFile | undefined, next: TaskFile) {
     before.doneWhen !== next.doneWhen ||
     before.ac !== next.ac ||
     (before.blockedBy ?? []).join("\0") !== (next.blockedBy ?? []).join("\0") ||
+    formatSeams(before.seams) !== formatSeams(next.seams) ||
     before.briefSession !== next.briefSession
   )
 }

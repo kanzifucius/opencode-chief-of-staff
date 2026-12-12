@@ -1,7 +1,7 @@
 import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
 import { findSessionBrief, syncSessionChecklist } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"
-import { blockedByCycle, listTasks, loadTask, upsertTask } from "./tasks.ts"
+import { blockedByCycle, listTasks, loadTask, parseSeamsInput, seamsEmpty, upsertTask, type Seams } from "./tasks.ts"
 
 export type OpenInput = {
   // Human title stored on the task record and shown on the board / task_status.
@@ -17,6 +17,8 @@ export type OpenInput = {
   ac: string
   // Optional task ids that must be done before this task is on the ready frontier.
   blockedBy?: unknown
+  // Optional test seams. A short string is stored as written.
+  seams?: Seams
 }
 
 function readBlockedBy(raw: unknown): string[] | undefined {
@@ -130,6 +132,7 @@ export async function openTask(store: Store, input: OpenInput): Promise<OpenResu
       doneWhen,
       ac,
       ...(blockedBy ? { blockedBy } : {}),
+      ...(input.seams && !seamsEmpty(input.seams) ? { seams: input.seams } : {}),
     },
     { skipChecklistSync: true },
   )
@@ -150,7 +153,7 @@ export function openTool(store: Store) {
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. Optional seams sit beside Done when. When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records. Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
     input: {
       type: "object",
       properties: {
@@ -186,6 +189,10 @@ export function openTool(store: Store) {
           description:
             "Optional task ids that must be done before this task is ready. Stored as blocked_by. Unknown ids, another session brief, and cycles are refused. Does not change status.",
         },
+        seams: {
+          description:
+            "Optional test seams beside Done when. A short string, or a list of { name, catches, misses }. High work needs seams when features.seams is on.",
+        },
       },
       required: ["title", "doneWhen", "ac"],
       additionalProperties: false,
@@ -203,8 +210,39 @@ export function openTool(store: Store) {
         doneWhen: input.doneWhen !== undefined ? String(input.doneWhen) : "",
         ac: input.ac !== undefined ? String(input.ac) : "",
         blockedBy: input.blockedBy,
+        seams: parseSeamsInput((input as { seams?: unknown }).seams),
       })
       return { content: formatOpen(result, store.stateDir) }
+    },
+  }
+}
+
+export function seamsTool(store: Store) {
+  return {
+    name: "task_seams",
+    description:
+      `Record test seams on an open task at ${store.stateDir}/tasks/<id>.md. Pass a short string, or a list of { name, catches, misses }. Use this after task_open when a high task still has no seams. Regenerates the session checklist when the task is bound.`,
+    input: {
+      type: "object",
+      properties: {
+        task: { type: "string", description: "Task id, for example billing-fix-invoice" },
+        seams: {
+          description: "A short string stored as written, or a list of { name, catches, misses }.",
+        },
+      },
+      required: ["task", "seams"],
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown) => {
+      const input = raw as { task?: unknown; seams?: unknown }
+      const task = String(input.task ?? "").trim()
+      const existing = await loadTask(store, task)
+      if (!existing) throw new Error(`No task record for ${task}. Call task_open first.`)
+      const seams = parseSeamsInput(input.seams)
+      if (!seams || seamsEmpty(seams)) throw new Error("task_seams needs at least one seam.")
+      await upsertTask(store, task, { seams })
+      return { content: `Recorded seams for ${task}.` }
     },
   }
 }

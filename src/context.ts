@@ -54,6 +54,7 @@ export type HandoffNoteInput = {
   taskId?: string
   source?: "session" | "legacy"
   ac?: string
+  seams?: string
 }
 
 // A short system note for a bound child: brief path plus heading excerpts when present.
@@ -79,6 +80,7 @@ export function handoffNote(
     if (headings.doneWhen) lines.push(`Done when: ${headings.doneWhen}`)
   }
   if (input.ac) lines.push(`AC: ${input.ac}`)
+  if (input.seams) lines.push(`Seams: ${input.seams}`)
   lines.push(
     `Reply in at most ${input.replyLines} lines. Longer assistant text and oversized tool results in this request are trimmed.`,
   )
@@ -175,9 +177,10 @@ export function applyContextHandoff(
     taskId?: string
     source?: "session" | "legacy"
     ac?: string
+    seams?: string
   },
 ) {
-  const { cfg, bound, label, briefPath, briefText, taskId, source, ac } = input
+  const { cfg, bound, label, briefPath, briefText, taskId, source, ac, seams } = input
   const readOnly = isReadOnlyLabel(label, event.agent)
   if (readOnly) stripWriteTools(event.tools)
   // Brief injection and reply/tool trimming are for sessions this plugin bound to a task.
@@ -190,6 +193,7 @@ export function applyContextHandoff(
       taskId,
       source,
       ac,
+      seams,
     })
     event.system.push({ type: "text", text: note })
   }

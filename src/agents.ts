@@ -63,7 +63,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     )
   }
   steps.push(
-    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` Always pass \`doneWhen\` (a runnable check, for example \`npm test\`) and \`ac\` on \`task_open\` so they are stored on the task record — do not open a task and fill those later. From a chief session with a session brief, it sets \`brief_session\` on \`${state}/tasks/<id>.md\` and regenerates the brief's ## Tasks checklist from task records.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Optional \`blockedBy\` lists task ids that must finish first; they are stored and shown, and a cycle, an unknown id, or a blocker on another brief is refused. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.`,
+    `Name. Call \`task_open\` with a short title (and optional \`workItem\` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example \`billing-fix-invoice\` or \`ope-10-readable-names\`.${cfg.briefs ? ` Always pass \`doneWhen\` (a runnable check, for example \`npm test\`) and \`ac\` on \`task_open\` so they are stored on the task record — do not open a task and fill those later. From a chief session with a session brief, it sets \`brief_session\` on \`${state}/tasks/<id>.md\` and regenerates the brief's ## Tasks checklist from task records.` : ""} Use that id for the worktree and every later tool.${cfg.briefs ? ` Do not write new \`${state}/briefs/<id>.md\` files; call \`brief_migrate\` once if open legacy briefs remain.` : ""} Pass \`task\` only when you must choose the id yourself. Optional \`blockedBy\` lists task ids that must finish first; they are stored and shown, and a cycle, an unknown id, or a blocker on another brief is refused. Do not rename an id once files exist. Opaque ids such as \`T-12\` remain valid.${cfg.seams ? " Pass `seams` on `task_open`, or call `task_seams` later, with the public boundary a new test observes. Prefer one existing seam. A high task needs seams before `[impl/high]`." : ""}`,
   )
   if (cfg.areas)
     steps.push(`Orient. Read only the area file for this task's area (via \`repo_index\` or the path in AGENTS.md under \`${cfg.areaRoot}/\`). Area files use YAML front matter (\`repos:\` list) plus free prose. Do not read every repo's docs.`)
@@ -123,7 +123,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       ? `It folds Done when and a short outcome into one line under \`${cfg.wikiPath}/closed-tasks.md\`, removes the worktree when safe, then deletes`
       : "With `closeWikiLine` off it skips the wiki line, removes the worktree when safe, then deletes"
   steps.push(
-    "Verify. For high or high-stakes tasks, call `task_verify` so that task's Done when: commands (from the task record / generated checklist, or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).",
+    `Verify. For high or high-stakes tasks, call \`task_verify\` so that task's Done when: commands (from the task record / generated checklist, or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).${cfg.seams ? " When a high task closes, the report must include a `Red:` line naming the command that failed before the fix." : ""}`,
   )
   if (cfg.prCreator) {
     steps.push(
@@ -208,6 +208,8 @@ function workerPrompt(cfg: Config) {
   if (cfg.worktrees)
     lines.push("Your session starts inside the task's worktree, which your prompt names. Work only there. If your working directory is not that worktree, stop and say so.")
   lines.push("Run the task's checks before you reply, and commit your work on the worktree's branch.")
+  if (cfg.seams)
+    lines.push("On a high task, write one failing test at a recorded seam, run it, then change product code, then run Done when. Name the red command and the green command in the report, with a Red: line.")
   if (cfg.push === "deny") lines.push("Never push.")
   else if (cfg.push === "ask") lines.push("A push asks the user for approval before it runs.")
   if (cfg.briefs)
@@ -226,6 +228,8 @@ function reviewerPrompt(cfg: Config) {
   } else {
     lines.push("Read the brief, read the diff of the worktree's branch against its base, and run the brief's checks.")
   }
+  if (cfg.seams)
+    lines.push("When seams are recorded, check that new tests sit on those seams and do not assert private helpers.")
   lines.push(`Reply in at most ${cfg.replyLines} lines: verdict (approve or changes-needed), then findings, most serious first, each with file and line.`)
   return lines.join(" ")
 }
