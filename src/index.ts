@@ -18,6 +18,7 @@ import {
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { mapTool } from "./maps.ts"
 import { openTool, seamsTool } from "./open.ts"
+import { specWriteTool } from "./spec.ts"
 import {
   briefCloseTool,
   briefDecideTool,
@@ -340,6 +341,7 @@ export default Plugin.define({
           add(briefMigrateTool(store))
           add(briefDecideTool(store))
           add(briefGrillTool(store))
+          if (cfg.spec) add(specWriteTool(store, cfg))
         }
         if (cfg.sizing) add(sizeTool(cfg, store))
         if (cfg.complexity) add(complexityTool(cfg, store))

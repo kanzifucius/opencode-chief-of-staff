@@ -52,6 +52,8 @@ export type SessionBrief = {
   // Grill mark written by brief_grill. Absent on briefs written before this field existed.
   grill?: GrillMark
   grillReason?: string
+  // Spec path written by spec_write. Absent until a spec is written.
+  spec?: string
   decisions: BriefDecision[]
   tasks: SessionTaskEntry[]
   body: string
@@ -119,7 +121,7 @@ D1: <question>. <answer>. <yyyy-mm-dd>.
 <!-- chief:tasks:end -->
 
 Prefer checklist tasks over \`## Phases\` on legacy per-task briefs. The checklist between the markers is generated from task records (Done when / AC live on \`tasks/<id>.md\`); edit Goal / Scope, \`## Decisions\`, and other hand-written sections outside the markers only. Record each settled decision with \`brief_decide\`. Call \`brief_grill\` to mark the grill \`confirmed\` or \`skipped\`.
-Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. When \`features.grill\` is on, \`task_open\` waits until \`brief_grill\` marks this brief \`confirmed\` or \`skipped\`. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
+Call \`brief_ensure\` (optional \`slug\`) once, then \`task_open\` to append tasks. When \`features.grill\` is on, \`task_open\` waits until \`brief_grill\` marks this brief \`confirmed\` or \`skipped\`. When \`features.spec\` is on and the session will have more than one task, \`spec_write\` records the spec and this brief gains \`Spec: <path>\` before the second \`task_open\`. A new chief chat resumes the same brief with \`brief_resume\` (or \`brief_ensure\` with the same slug) so the transcript can reset without losing the checklist.
 `
 
 /** Delimiters for the generated checklist. Hand-written brief content outside this block is preserved. */
@@ -356,6 +358,7 @@ export function parseSessionBrief(session: string, text: string): SessionBrief {
     doneWhen: headingValue(body, "Done when"),
     grill,
     grillReason,
+    spec: headingValue(body, "Spec"),
     decisions: decisionsOf(parsedBody),
     tasks: tasksOf(body),
     body: parsedBody,
@@ -372,6 +375,7 @@ function renderBody(brief: SessionBrief) {
     ...(brief.doneWhen !== undefined && brief.doneWhen !== ""
       ? [headingLine("Done when", brief.doneWhen)]
       : []),
+    ...(brief.spec ? [headingLine("Spec", brief.spec)] : []),
     "",
     "## Decisions",
     ...brief.decisions.map(renderDecisionLine),
@@ -421,7 +425,7 @@ export async function listSessionBriefs(store: Store): Promise<SessionBrief[]> {
   const names = await readdir(store.file("sessions")).catch(() => [] as string[])
   const briefs: SessionBrief[] = []
   for (const name of names) {
-    if (!name.endsWith(".md") || name.startsWith("_")) continue
+    if (!name.endsWith(".md") || name.startsWith("_") || name.endsWith(".spec.md")) continue
     const key = name.slice(0, -3)
     const brief = await loadSessionBrief(store, key)
     if (brief) briefs.push(brief)
@@ -494,6 +498,7 @@ function applyBriefHeadings(body: string, brief: SessionBrief) {
   if (brief.doneWhen !== undefined && brief.doneWhen !== "") {
     next = applyHeadingLine(next, "Done when", brief.doneWhen)
   }
+  if (brief.spec) next = applyHeadingLine(next, "Spec", brief.spec)
   // Keep the # title heading in sync with front matter title.
   if (brief.title && /^#\s+/m.test(next)) {
     next = next.replace(/^#\s+.+$/m, `# ${brief.title}`)

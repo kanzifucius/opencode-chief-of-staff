@@ -67,6 +67,9 @@ export const DEFAULTS = {
   reviewAxes: false,
   // When true, a high [impl] needs seams on the task, and high close needs a Red: line in the report.
   seams: false,
+  // When true, a second task on a session brief needs a spec file with at least one seam.
+  // Off by default. Needs features.briefs. Set only with features.spec.
+  spec: false,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -223,6 +226,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
     chiefSelfImpl: "chiefSelfImpl",
     reviewAxes: "reviewAxes",
     seams: "seams",
+    spec: "spec",
     registerAgents: "agents",
   },
   models: {
@@ -402,8 +406,8 @@ export function flattenOptions(
     // an object is the nested group; a non-object is the legacy flat value.
     if (GROUP_NAMES.has(key) && isPlainObject(value)) continue
     // Unknown top-level keys (other than groups) are ignored quietly — same as before.
-    // New switches are grouped only. A flat `grill` is not a legacy alias.
-    if (key === "grill") continue
+    // New switches are grouped only. Flat `grill` and `spec` are not legacy aliases.
+    if (key === "grill" || key === "spec") continue
     if (!(key in DEFAULTS) && !(key in FLAT_TO_GROUPED)) continue
     out[key] = value
     fromFlat.add(key)
@@ -515,6 +519,7 @@ export function resolveConfig(
     chiefSelfImpl: boolFlag(given.chiefSelfImpl, DEFAULTS.chiefSelfImpl),
     reviewAxes: boolFlag(given.reviewAxes, DEFAULTS.reviewAxes),
     seams: boolFlag(given.seams, DEFAULTS.seams),
+    spec: boolFlag(given.spec, DEFAULTS.spec),
     continuation: boolFlag(given.continuation, DEFAULTS.continuation),
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),
