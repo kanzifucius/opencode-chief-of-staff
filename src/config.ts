@@ -158,6 +158,7 @@ export const DEFAULTS = {
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
   // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
   closeWikiLine: true,
+  closeRetro: false,
   // Hard line budget for wiki/maps/<repo>.md written by repo_map after scout "[map] <repo>".
   mapMaxLines: 300,
   // The reply cap written into each child's prompt, and the line budget the context hook
@@ -276,6 +277,7 @@ const GROUP_FIELDS: Record<string, Record<string, keyof Config>> = {
   },
   close: {
     wikiLine: "closeWikiLine",
+    retro: "closeRetro",
   },
   context: {
     replyLines: "replyLines",
@@ -403,7 +405,7 @@ export function flattenOptions(
     if (GROUP_NAMES.has(key) && isPlainObject(value)) continue
     // Unknown top-level keys (other than groups) are ignored quietly — same as before.
     // New switches are grouped only. A flat `grill` is not a legacy alias.
-    if (key === "grill") continue
+    if (key === "grill" || key === "closeRetro") continue
     if (!(key in DEFAULTS) && !(key in FLAT_TO_GROUPED)) continue
     out[key] = value
     fromFlat.add(key)
@@ -519,6 +521,7 @@ export function resolveConfig(
     prDraft: boolFlag(given.prDraft, DEFAULTS.prDraft),
     prCloses: boolFlag(given.prCloses, DEFAULTS.prCloses),
     closeWikiLine: boolFlag(given.closeWikiLine, DEFAULTS.closeWikiLine),
+    closeRetro: boolFlag(given.closeRetro, DEFAULTS.closeRetro),
     lowNeedsSize: boolFlag(given.lowNeedsSize, DEFAULTS.lowNeedsSize),
     discoverAgents: boolFlag(given.discoverAgents, DEFAULTS.discoverAgents),
     sidebar: boolFlag(given.sidebar, DEFAULTS.sidebar),
