@@ -93,6 +93,8 @@ export async function runVerify(
   const failed = results.find((item) => item.code !== 0)
   await upsertTask(store, task, {
     verify: status,
+    // A new verify result is unread by the router until the next implement or escalate advances once.
+    profileAdvanced: false,
     verifyDetail: JSON.stringify({
       status,
       at: runAt,

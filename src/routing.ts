@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto"
 import { briefGaps, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
 import { builtinAgentIds, DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { budgetBlocks } from "./cost.ts"
+import { compareModels, listedModelIndex } from "./model-cert.ts"
+import { nextProfile, resolveProfileModel, roleForLabel } from "./profiles.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "./maps.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
 import {
@@ -280,7 +282,8 @@ function labelHelp(cfg: Config, allow: readonly string[]) {
   const mapped = [...parseDelegate(cfg.delegate).keys()].map((key) => `[${key}]`)
   const pass = allow.length ? " [agent/<name>]" : ""
   const axes = cfg.reviewAxes ? " [review/standards] [review/spec]" : ""
-  return `${[...Object.keys(ROUTES).map((k) => `[${k}]`), ...mapped].join(" ")}${axes}${pass}`
+  const impl = cfg.routing === "profile" ? " [impl]" : ""
+  return `${[...Object.keys(ROUTES).map((k) => `[${k}]`), ...mapped].join(" ")}${impl}${axes}${pass}`
 }
 
 export function makeRouter(
@@ -291,11 +294,13 @@ export function makeRouter(
   activity?: Map<string, string[]>,
   warnings: readonly string[] = [],
   customs: RouterCustoms = { allow: [] },
+  sessionModel?: (sessionID: string) => Promise<string | undefined>,
 ) {
   const strong = new Map<string, number>()
   const delegates = parseDelegate(cfg.delegate)
   const allow = new Set([...cfg.allowAgents, ...customs.allow])
   let told = false
+  let chiefUnread = false
 
   const pick = async (tier: string) => {
     const listed = await models()
@@ -347,7 +352,9 @@ export function makeRouter(
         throw reject(
           `features.reviewAxes is on. Send [review/standards] ${task || "<id>"} and [review/spec] ${task || "<id>"} instead of [review].`,
         )
-      const builtin = label !== undefined && (label in ROUTES || Boolean(axis && cfg.reviewAxes))
+      const builtin =
+        label !== undefined &&
+        (label in ROUTES || Boolean(axis && cfg.reviewAxes) || (cfg.routing === "profile" && label === "impl"))
       if (label === undefined || (label === "escalate" && !followUp) || (!builtin && !mapped && !pass))
         throw reject(`Start the description with one class label: ${labelHelp(cfg, [...allow])}. [escalate] needs a sessionID.`)
       if (pass && !allow.has(pass[1]))
@@ -436,7 +443,11 @@ export function makeRouter(
             `Navigation maps (read first for orientation only; not evidence): ${maps.map((m) => m.rel).join(", ")}. Use them to choose where to look, then read the task paths above for findings.`,
           )
       }
-      if (kind === "impl" && cfg.complexity) {
+      if (kind === "impl" && cfg.routing === "profile" && label !== "impl") {
+        relabel("impl")
+        applyMapped(delegates.get(label!), true)
+      }
+      if (kind === "impl" && cfg.complexity && cfg.routing !== "profile") {
         if (!rated) throw reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
         if (recorded?.stakes !== "low" && recorded?.stakes !== "high")
           throw reject(`No stakes recorded for ${task}. Call task_stakes with low or high.`)
@@ -492,6 +503,7 @@ export function makeRouter(
         description: input.description,
         spend: recorded?.spend,
         budgetUsd: cfg.taskBudgetUsd,
+        profileRouting: cfg.routing === "profile",
       })
       if (overBudget) throw reject(overBudget)
       // Strict model certification: refuse further routed work when the last run mismatched.
@@ -639,13 +651,18 @@ export function makeRouter(
       }
       // Stakes is a third axis: high stakes must not stay on the cheap implement tier even when complexity is low.
       // Custom work with an explicit cheap tier is treated like implement for this raise.
-      if ((kind === "impl" || (work && kind !== "review")) && recorded?.stakes === "high" && tier === "cheap") {
+      if (
+        cfg.routing !== "profile" &&
+        (kind === "impl" || (work && kind !== "review")) &&
+        recorded?.stakes === "high" &&
+        tier === "cheap"
+      ) {
         raised = `cheap -> mid (high stakes)`
         tier = "mid"
       }
       // Optional review tier: prefer a configured independent stack when any of those models are live.
       let independence = ""
-      if (kind === "review" && (cfg.tiers.review?.length ?? 0) > 0) {
+      if (cfg.routing !== "profile" && kind === "review" && (cfg.tiers.review?.length ?? 0) > 0) {
         const listed = await models()
         const live = cfg.tiers.review.some((ref) => {
           const [id, variant] = ref.split("#")
@@ -657,6 +674,7 @@ export function makeRouter(
         else independence = "Review tier has no live models; using strong (independence unverified)"
       }
       let pickedModel: string | undefined
+      let profileUsed = ""
       // User-defined routes: tag narration and the child title with mapped / pass-through + resolved id.
       const routeKind: "mapped" | "pass-through" | undefined = pass ? "pass-through" : mapped ? "mapped" : undefined
       if (!followUp && routeKind) input.description = titleWithAgent(input.description, input.agent, routeKind)
@@ -680,6 +698,62 @@ export function makeRouter(
         pickedModel = pickerRef(found, variant)
         input.model = pickedModel
         if (!followUp) input.description = titleWithModel(input.description, pickedModel)
+      } else if (cfg.routing === "profile" && !pass) {
+        const advance = kind === "impl" || label === "escalate"
+        const before = recorded?.routeProfile && cfg.profiles[recorded.routeProfile] ? recorded.routeProfile : cfg.profile
+        let profileName: string
+        try {
+          profileName = nextProfile(cfg, recorded, advance)
+        } catch (error) {
+          throw reject(error instanceof Error ? error.message : String(error))
+        }
+        profileUsed = profileName
+        const advanced = advance && recorded?.verify === "fail" && !recorded.profileAdvanced && profileName !== before
+        if (sessionModel && event.sessionID) {
+          const actual = await sessionModel(event.sessionID)
+          if (actual) {
+            const listed = listedModelIndex(await models())
+            const chief = cfg.profiles[profileName]?.chief
+            if (chief && compareModels(chief, actual, listed) === "mismatch")
+              throw reject(
+                `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, or change models.profile.`,
+              )
+          } else if (!chiefUnread) {
+            chiefUnread = true
+            console.warn(
+              "opencode-chief-of-staff: the chief session model is not available, so the profile chief model was not checked.",
+            )
+          }
+        }
+        const role = roleForLabel(label ?? "")
+        const profile = cfg.profiles[profileName]
+        if (role && profile) {
+          const last = cfg.profileOrder[cfg.profileOrder.length - 1]
+          if (
+            cfg.maxStrongPerSession > 0 &&
+            profileName === last &&
+            (kind === "impl" || label === "escalate")
+          ) {
+            const used = strong.get(event.sessionID) ?? 0
+            if (used >= cfg.maxStrongPerSession)
+              throw reject(`Profile limit of ${cfg.maxStrongPerSession} reached for this session. Ask the user before using it again.`)
+            strong.set(event.sessionID, used + 1)
+          }
+          pickedModel = resolveProfileModel(await models(), profile[role])
+          input.model = pickedModel
+          tier = role
+          if (!followUp) input.description = titleWithModel(input.description, pickedModel)
+          if (role === "reviewer") {
+            const worker = resolveProfileModel(await models(), profile.worker)
+            if (worker.split("#")[0] === pickedModel.split("#")[0])
+              independence = "Reviewer model matches the worker model (independence unverified)"
+          }
+          if (task && (kind === "impl" || kind === "review" || label === "escalate"))
+            await upsertTask(store, task, {
+              routeProfile: profileName,
+              ...(advanced ? { profileAdvanced: true } : {}),
+            })
+        }
       } else if (tier) {
         if (tier === "strong" && cfg.maxStrongPerSession > 0) {
           const used = strong.get(event.sessionID) ?? 0
@@ -720,9 +794,11 @@ export function makeRouter(
       }
       const via = pinnedModel && pickedModel
         ? `on pinned model (${pickedModel})`
-        : pickedModel && tier
-          ? `on ${tier} (${pickedModel})`
-          : "on its agent model"
+        : cfg.routing === "profile" && pickedModel
+          ? `on profile ${profileUsed || cfg.profile} (${pickedModel})`
+          : pickedModel && tier
+            ? `on ${tier} (${pickedModel})`
+            : "on its agent model"
       const agentTag = routeKind ? ` (${routeKind})` : ""
       remember(activity, event.id, `Routed [${label}]${namedTask} via ${input.agent}${agentTag} ${via}.${correctedNote}`)
     } else {

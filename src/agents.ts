@@ -90,13 +90,14 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   steps.push(
     "Scout evidence. Treat a scout path as real only when the reply shows a grep-verified hit (or an equivalent search) for that path — not a guessed or map-only path. If a path is not grep-verified, send scout `[lookup]` again before sizing, rating, or implementing from it.",
   )
-  if (cfg.complexity)
+  if (cfg.complexity && cfg.routing !== "profile")
     steps.push(`Rate. Call \`task_complexity\` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from ${cfg.sizing ? "the size on the task record and " : ""}what you have read. If you cannot answer, send scout \`[lookup]\` first.${cfg.prototype ? " When `features.prototype` is on and `design_choice` is true, settle the choice in the grill and call `task_complexity` again with `design_choice: false`, or open a separate prototype task and call `task_prototype` with the verdict and the question it settled. `[impl/*]` is refused until that verdict is on the product task. A prototype branch is not opened as a pull request unless you record that the verdict is the implementation. The product task quotes the verdict and does not cherry-pick the prototype wholesale." : ""}`)
-  steps.push(
-    cfg.complexity
-      ? "Stakes. Call `task_stakes` with low or high before `[impl/*]`. The router refuses an implement route until stakes are recorded. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work."
-      : "Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.",
-  )
+  if (cfg.routing !== "profile")
+    steps.push(
+      cfg.complexity
+        ? "Stakes. Call `task_stakes` with low or high before `[impl/*]`. The router refuses an implement route until stakes are recorded. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work."
+        : "Stakes. Call `task_stakes` with low or high. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.",
+    )
   if (cfg.bugLoop) {
     steps.push(
       "Bug loop. Before `[impl/*]` on a `kind: bug` task, call `task_verify` and let Done when fail, or run one Done when command yourself and call `task_bug_loop` with that command. The command must be one of the Done when commands. `[impl/*]` is refused until that fail is on the task. `task_verify` does not mark the task done.",
@@ -115,7 +116,11 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       `Brief. Fill Goal / Scope on the session brief (outside the generated ## Tasks markers). Per-task Done when / AC live on the task from \`task_open\` (\`doneWhen\` and \`ac\`); amend the task record if the checks change — the checklist is regenerated from tasks. Do not write new \`${state}/briefs/<id>.md\` files. Dual-read still accepts a legacy brief for unbound tasks until they are migrated or closed. The worker and the reviewer see only the session Goal/Scope plus that task's slice — not sibling tasks.`,
     )
   }
-  if (cfg.chiefSelfImpl && cfg.complexity) {
+  if (cfg.routing === "profile") {
+    steps.push(
+      `Send worker \`[impl] <id>\`. The worker model comes from the active profile. Do not choose a model, and do not choose the profile.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " Its session is moved into the worktree for you." : ""} After a failed \`task_verify\`, the next \`[impl]\` or \`[escalate]\` uses the next profile. A follow-up with no label keeps the child model. If the last profile has already failed, ask the user.`,
+    )
+  } else if (cfg.chiefSelfImpl && cfg.complexity) {
     steps.push(
       `Self-impl or send worker. When complexity is low and stakes are low, skip the worker: implement in the worktree yourself (read and edit product code only then), write the report under \`${state}/reports/<id>.md\` when briefs are on, then verify/close as usual. The router refuses \`[impl/*]\` for those simple tasks. Otherwise send worker the \`[impl/...]\` label the rating gives.${cfg.briefs ? " If the brief has `## Phases` with more than one open item, name one phase: `[impl/…] <id> phase N` or `phase <name>`." : ""}${cfg.worktrees ? " A worker session is moved into the worktree for you." : ""}`,
     )
@@ -131,13 +136,19 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   }
   if (cfg.reviewAxes) {
     steps.push(
-      "Send reviewer `[review/standards] <id>` and `[review/spec] <id>` after every `[impl/high]`, each as a new session. Do not send `[review]`. A high task is not done until both axes have finished. The two reports stay separate. Do not merge or rerank findings across the axes.",
+      cfg.routing === "profile"
+        ? "Send reviewer `[review/standards] <id>` and `[review/spec] <id>` after every implement, each as a new session. Do not send `[review]`. A task is not done until both axes have finished and `task_verify` has passed. The two reports stay separate. Do not merge or rerank findings across the axes."
+        : "Send reviewer `[review/standards] <id>` and `[review/spec] <id>` after every `[impl/high]`, each as a new session. Do not send `[review]`. A high task is not done until both axes have finished. The two reports stay separate. Do not merge or rerank findings across the axes.",
     )
     steps.push(
       "Confirm findings. After both axes finish, findings on the task are pending. Read \`${state}/reports/<id>-standards.md\` and \`${state}/reports/<id>-spec.md\` before \`task_findings\`. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and a citation (file:line plus the standard name, or the AC sentence), not-reproduced, or none when both axes had nothing to repair. Optional `axis` names which report the finding came from.",
     )
   } else {
-    steps.push(`Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session. A high task is not done until that review has finished.`)
+    steps.push(
+      cfg.routing === "profile"
+        ? "Send reviewer `[review] <id>` after every implement, always as a new session. A task is not done until that review has finished and `task_verify` has passed."
+        : `Send reviewer \`[review] <id>\` after every \`[impl/high]\`, always as a new session. A high task is not done until that review has finished.`,
+    )
     steps.push(
       "Confirm findings. After a review finishes, findings on the task are pending. Before `[escalate]` or a repair `[impl/*]`, send scout `[lookup]` to re-read each cited path (or run a cheap check), then call `task_findings` with confirmed and file:line citations, not-reproduced, or none (approve / nothing to repair).",
     )
@@ -148,7 +159,9 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
       ? `It folds Done when and a short outcome into one line under \`${cfg.wikiPath}/closed-tasks.md\`, removes the worktree when safe, then deletes`
       : "With `closeWikiLine` off it skips the wiki line, removes the worktree when safe, then deletes"
   steps.push(
-    `Verify. For high or high-stakes tasks, call \`task_verify\` so that task's Done when: commands (from the task record / generated checklist, or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).${cfg.seams ? " When a high task closes, the report must include a `Red:` line naming the command that failed before the fix." : ""}`,
+    cfg.routing === "profile"
+      ? `Verify. After every implement, call \`task_verify\` so that task's Done when: commands (from the task record / generated checklist, or legacy brief) run in the worktree. Close and \`task_pr\` refuse every task until verify passes (unless force). A failed verify moves the next \`[impl]\` or \`[escalate]\` to the next profile.${cfg.seams ? " When a task closes, the report must include a \`Red:\` line naming the command that failed before the fix." : ""}`
+      : `Verify. For high or high-stakes tasks, call \`task_verify\` so that task's Done when: commands (from the task record / generated checklist, or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).${cfg.seams ? " When a high task closes, the report must include a \`Red:\` line naming the command that failed before the fix." : ""}`,
   )
   if (cfg.prCreator) {
     steps.push(
@@ -174,19 +187,19 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   const mapHint = parseDelegate(cfg.delegate).size
     ? ` Mapped labels send the configured agent; set \`work: true\` on a mutating agent so it moves into the task worktree.`
     : ""
-  const role = cfg.chiefSelfImpl && cfg.complexity
+  const role = cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity
     ? `You coordinate by default. When a task is simple — complexity low and stakes low — skip the worker and implement it yourself in the worktree (read and edit product code only then). Otherwise you triage, delegate, track status and report; send scout \`[lookup]\` for a fact, and do not edit product code on non-simple work.`
     : `You coordinate; you do not implement. You triage, delegate, track status and report. You never edit product code, and you do not read source, diffs or logs yourself: send scout \`[lookup]\` for a fact.`
   const sections = [
     role,
     `## Delegating
 
-Start each delegation's \`description\` with one label, then the task id: \`[impl/normal] billing-fix-invoice short title\`. Built-in labels pick a tier model; never pass \`model\`.${passHint}${mapHint}
+Start each delegation's \`description\` with one label, then the task id: \`${cfg.routing === "profile" ? "[impl]" : "[impl/normal]"} billing-fix-invoice short title\`. ${cfg.routing === "profile" ? "The active profile picks the scout, worker and reviewer models" : "Built-in labels pick a tier model"}; never pass \`model\`.${passHint}${mapHint}
 
 | Label | Agent |
 | --- | --- |
 | \`[lookup]\`, \`[size]\`, \`[map]\`, \`[gather]\`, \`[gather/deep]\` | scout |
-| \`[impl/low]\`, \`[impl/normal]\`, \`[impl/high]\` | worker |
+| ${cfg.routing === "profile" ? "`[impl]`, and the older `[impl/low]`, `[impl/normal]`, `[impl/high]` labels" : "`[impl/low]`, `[impl/normal]`, `[impl/high]`"} | worker |
 | \`[review]\` | reviewer |${cfg.reviewAxes ? "\n| `[review/standards]`, `[review/spec]` | reviewer |" : ""}
 | \`[escalate]\` | follow-up to an existing worker or scout session |
 ${customBlock}

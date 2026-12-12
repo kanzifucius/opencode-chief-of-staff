@@ -13,6 +13,7 @@ import {
   formatModelRef,
   listedModelIndex,
   pickActualModel,
+  sessionModelFrom,
   type ListedModel,
 } from "./model-cert.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
@@ -36,6 +37,7 @@ import {
   type CloseBriefChoice,
 } from "./sessions.ts"
 import { axisReportName, isReviewLabel, lastAssistantText, reviewAxisOf } from "./review.ts"
+import { missingProfileModels, profileProviders } from "./profiles.ts"
 import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, REF, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
 import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
@@ -126,8 +128,24 @@ export default Plugin.define({
             `Tier providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${[...new Set(listed.map((model: { providerID?: string }) => model.providerID).filter(Boolean))].sort().join(", ") || "none"}).`,
           ]
         }
+        const profileReady =
+          cfg.routing !== "profile" ||
+          [...profileProviders(cfg)].some((provider) => listed.some((model: { providerID?: string }) => model.providerID === provider))
+        const missingProfiles = cfg.routing === "profile" ? missingProfileModels(cfg, listed) : []
         if (
           cfg.strictTiers === "refuse" &&
+          cfg.routing === "profile" &&
+          listed.length > 0 &&
+          profileReady &&
+          missingProfiles.length > 0
+        ) {
+          throw new Error(
+            `models.strictTiers is refuse and these profile models are not live: ${missingProfiles.join(", ")}. Fix models.profiles, or set models.strictTiers to off.`,
+          )
+        }
+        if (
+          cfg.strictTiers === "refuse" &&
+          cfg.routing !== "profile" &&
           listed.length > 0 &&
           providersReady &&
           checked.emptyRequiredTiers.length > 0
@@ -449,7 +467,19 @@ export default Plugin.define({
     }
 
     const route = store && atHome
-      ? makeRouter(cfg, store, async () => (await ctx.model.list()).data, pending, activity, [...modelNotes, ...agentNotes], { allow: custom.allow })
+      ? makeRouter(
+          cfg,
+          store,
+          async () => (await ctx.model.list()).data,
+          pending,
+          activity,
+          [...modelNotes, ...agentNotes],
+          { allow: custom.allow },
+          async (sessionID) => {
+            const info = await ctx.session.get({ sessionID }).catch(() => undefined)
+            return sessionModelFrom(info)
+          },
+        )
       : undefined
 
     await ctx.tool.hook("execute.before", async (event) => {
@@ -552,7 +582,7 @@ export default Plugin.define({
             (job.label === "review" && !mismatch) || (axisDone && Boolean(standardsDone) && Boolean(specDone))
           const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
           const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()
-          status = statusAfterRun(task, claimed, job.label, finishingReview)
+          status = statusAfterRun(task, claimed, job.label, finishingReview, cfg.routing === "profile")
           // Host session cost (Session.Info.cost / tokens). Skip quietly when the host does not expose it.
           const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
           const sessionSpend = sessionSpendFrom(info)
