@@ -173,6 +173,8 @@ async function boot(directory, options, world) {
     },
     session: {
       hook: async (name, cb) => {
+        if (world.liveHookFails && (name === "experimental.model.resolve" || name === "model.request"))
+          throw new Error("live capture hook refused")
         const prev = hooks[name]
         hooks[name] = prev
           ? async (event) => {
@@ -251,6 +253,7 @@ async function host(fx, options, models) {
     omitSessionUpdate: false,
     omitPermissionHook: false,
     permissionHookFails: false,
+    liveHookFails: options?.liveHookFails === true,
     defaultAgent: undefined,
     formAnswer: undefined,
     formCancel: false,
@@ -263,6 +266,7 @@ async function host(fx, options, models) {
     sessionModels: _sessionModels,
     sessionMessages: _sessionMessages,
     modelMeta: _modelMeta,
+    liveHookFails: _liveHookFails,
     ...pluginOptions
   } = options ?? {}
   const stateDir = await resolveStateDir(fx.home, { stateDir: pluginOptions.stateDir ?? "" })

@@ -118,8 +118,9 @@ export const DEFAULTS = {
   } as Record<string, string[]>,
   // Strong-tier delegations allowed per chief session. 0 means unlimited.
   maxStrongPerSession: 0,
-  // When true, record the model from experimental.model.resolve / model.request on bound children.
-  liveCapture: false,
+  // When true (default), record the model from experimental.model.resolve / model.request on bound children.
+  // Missing or silent hooks fall back to assistant messages and the session selection. Set false to skip the hooks.
+  liveCapture: true,
   // How to react when requested vs actual model diverge after alias normalisation.
   // "off" records only; "flag" marks needs-decision; "refuse" also blocks further routed work on that task.
   // Default refuse: opt out with "flag" or "off" for the older soft behaviour.

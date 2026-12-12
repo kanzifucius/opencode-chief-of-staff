@@ -562,7 +562,7 @@ export default Plugin.define({
           if (activity && job.call && activity.has(job.call) && spend)
             activity.get(job.call)!.push(`Spend for ${job.task}: ${formatSpend(spend)}.`)
 
-          // Certify requested vs actual model (session selection, assistant messages, optional live capture).
+          // Certify requested vs actual model (live capture, then assistant messages, then session selection).
           let listed: ListedModel[] = []
           try {
             listed = ((await ctx.model.list()).data ?? []) as ListedModel[]
@@ -698,7 +698,8 @@ export default Plugin.define({
         })
       })
 
-    // Optional live capture: remember the model OpenCode resolves for a bound child's primary request.
+    // Live capture: remember the model OpenCode resolves for a bound child's primary request.
+    // Default on. A missing hook warns once and leaves certification on messages and the session model.
     if (store && cfg.liveCapture) {
       const capture = async (event: {
         sessionID: string
@@ -711,8 +712,29 @@ export default Plugin.define({
         const ref = formatModelRef(event.model)
         if (ref) liveModels.set(event.sessionID, ref)
       }
-      await ctx.session.hook("experimental.model.resolve", capture)
-      await ctx.session.hook("model.request", capture)
+      const hook = ctx.session.hook
+      let warned = false
+      for (const name of ["experimental.model.resolve", "model.request"] as const) {
+        if (typeof hook !== "function") {
+          if (!warned) {
+            console.warn(
+              "opencode-chief-of-staff: live model capture hooks are missing, so certification uses assistant messages and the session model.",
+            )
+            warned = true
+          }
+          break
+        }
+        try {
+          await hook(name, capture)
+        } catch (error) {
+          if (!warned) {
+            console.warn(
+              `opencode-chief-of-staff: could not register live model capture (${error instanceof Error ? error.message : String(error)}), so certification uses assistant messages and the session model.`,
+            )
+            warned = true
+          }
+        }
+      }
     }
   },
 })

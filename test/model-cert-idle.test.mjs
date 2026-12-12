@@ -21,6 +21,11 @@ test("models.strictActual and models.strictTiers default to refuse", () => {
   assert.equal(cfg.strictTiers, "refuse")
 })
 
+test("models.liveCapture defaults on so refuse certifies from model.resolve", () => {
+  assert.equal(resolveConfig({}).liveCapture, true)
+  assert.equal(resolveConfig({ models: { liveCapture: false } }).liveCapture, false)
+})
+
 test("idle records actual model, resolved alias and match on the task", async () => {
   const h = await fullHost({
     sizing: false,
@@ -57,19 +62,21 @@ test("idle prefers assistant message model over session selection", async () => 
   assert.match(record, /^model_match: mismatch$/m)
 })
 
-test("liveCapture stores experimental.model.resolve over session model", async () => {
+test("default liveCapture registers model.resolve and certifies from it", async () => {
   const h = await fullHost({
     sizing: false,
     complexity: false,
     continuation: false,
-    liveCapture: true,
   })
+  assert.equal(resolveConfig({}).liveCapture, true)
   await h.brief("T-3")
   await h.worktree({ task: "T-3", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-3 live"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-cheap" }
   // Bound children run in the worktree instance; capture and idle there share the live map.
   const there = await h.boot(path.join(h.home, "repos/app.wt/T-3"))
+  assert.equal(typeof there.hooks["experimental.model.resolve"], "function")
+  assert.equal(typeof there.hooks["model.request"], "function")
   await there.hooks["experimental.model.resolve"]({
     sessionID: child,
     agent: "worker",
@@ -80,6 +87,65 @@ test("liveCapture stores experimental.model.resolve over session model", async (
   const record = await h.taskFile("T-3")
   assert.match(record, new RegExp(`model_actual: ${PROVIDER}/claude-opus-5.5#high`))
   assert.match(record, /^model_match: mismatch$/m)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-3 again"), /Model mismatch for T-3/)
+})
+
+test("liveCapture off skips model.resolve and still certifies from the session model", async () => {
+  const h = await fullHost({
+    sizing: false,
+    complexity: false,
+    continuation: false,
+    liveCapture: false,
+  })
+  await h.brief("T-3b")
+  await h.worktree({ task: "T-3b", repo: "app" })
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-3b off"))
+  h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-cheap" }
+  const there = await h.boot(path.join(h.home, "repos/app.wt/T-3b"))
+  assert.equal(there.hooks["experimental.model.resolve"], undefined)
+  await h.idle(there, child)
+  const record = await h.taskFile("T-3b")
+  assert.match(record, new RegExp(`model_actual: ${PROVIDER}/tier-cheap`))
+  assert.match(record, /^model_match: match$/m)
+})
+
+test("a missing live capture hook still certifies from the session model", async () => {
+  const h = await fullHost({
+    sizing: false,
+    complexity: false,
+    continuation: false,
+    liveHookFails: true,
+  })
+  await h.brief("T-3c")
+  await h.worktree({ task: "T-3c", repo: "app" })
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-3c missing-hook"))
+  h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-cheap" }
+  const there = await h.boot(path.join(h.home, "repos/app.wt/T-3c"))
+  assert.equal(there.hooks["experimental.model.resolve"], undefined)
+  await h.idle(there, child)
+  const record = await h.taskFile("T-3c")
+  assert.match(record, new RegExp(`model_actual: ${PROVIDER}/tier-cheap`))
+  assert.match(record, /^model_match: match$/m)
+  await h.delegate("worker", "[impl/low] T-3c again")
+})
+
+test("a live capture hook that never fires falls back without a false refusal", async () => {
+  const h = await fullHost({
+    sizing: false,
+    complexity: false,
+    continuation: false,
+  })
+  await h.brief("T-3d")
+  await h.worktree({ task: "T-3d", repo: "app" })
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-3d silent"))
+  h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-cheap" }
+  const there = await h.boot(path.join(h.home, "repos/app.wt/T-3d"))
+  assert.equal(typeof there.hooks["experimental.model.resolve"], "function")
+  await h.idle(there, child)
+  const record = await h.taskFile("T-3d")
+  assert.match(record, new RegExp(`model_actual: ${PROVIDER}/tier-cheap`))
+  assert.match(record, /^model_match: match$/m)
+  await h.delegate("worker", "[impl/low] T-3d again")
 })
 
 test("strictActual flag marks needs-decision on mismatch", async () => {
