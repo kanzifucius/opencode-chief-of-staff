@@ -65,6 +65,7 @@ test("a compound script is listed as unclassified and not offered as a command",
   assert.deepEqual(found.commands.test, [])
   assert.equal(found.unclassified.length, 1)
   assert.match(found.unclassified[0], /node --test && npm run lint/)
+  assert.deepEqual(found.unclassifiedCommands, ["npm test"])
 })
 
 test("pnpm workspace prefixes member scripts with the package filter", async () => {

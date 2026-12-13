@@ -19,6 +19,7 @@ export type ProjectDetection = {
   commands: CommandSet
   install: string[]
   unclassified: string[]
+  unclassifiedCommands: string[]
   skippedClones: string[]
   capped: boolean
   elapsedMs: number
@@ -66,6 +67,7 @@ type Found = {
   commands: CommandSet
   install: string[]
   unclassified: string[]
+  unclassifiedCommands: string[]
   conflicts: string[]
   unreadable: string[]
   seenPackages: Set<string>
@@ -78,6 +80,7 @@ function emptyFound(): Found {
     commands: { build: [], test: [], lint: [] },
     install: [],
     unclassified: [],
+    unclassifiedCommands: [],
     conflicts: [],
     unreadable: [],
     seenPackages: new Set(),
@@ -247,8 +250,12 @@ async function inspectNode(dir: string, found: Found, opts: { workspaceMember: b
     const body = scripts[script]
     if (typeof body !== "string" || !body.trim()) continue
     noteScript(found, `${path.join(dir, "package.json")} scripts.${script}`, body)
-    if (SHELL_META.test(body)) continue
-    commands[script].push(opts.workspaceMember ? workspaceRunner(manager, name, script) : npmFamily(manager, script))
+    const command = opts.workspaceMember ? workspaceRunner(manager, name, script) : npmFamily(manager, script)
+    if (SHELL_META.test(body)) {
+      found.unclassifiedCommands.push(command)
+      continue
+    }
+    commands[script].push(command)
   }
   addCommands(found.commands, commands)
   if (opts.workspaceMember) return
@@ -566,6 +573,7 @@ function finish(found: Found, skippedClones: string[], capped: boolean, elapsedM
       commands: { build: [], test: [], lint: [] },
       install: unique(found.install),
       unclassified: unique(found.unclassified),
+      unclassifiedCommands: unique(found.unclassifiedCommands),
       skippedClones,
       capped,
       elapsedMs,
@@ -580,6 +588,7 @@ function finish(found: Found, skippedClones: string[], capped: boolean, elapsedM
       commands: { build: [], test: [], lint: [] },
       install: [],
       unclassified: [],
+      unclassifiedCommands: [],
       skippedClones,
       capped,
       elapsedMs,
@@ -593,6 +602,7 @@ function finish(found: Found, skippedClones: string[], capped: boolean, elapsedM
     commands,
     install: unique(found.install),
     unclassified: unique(found.unclassified),
+    unclassifiedCommands: unique(found.unclassifiedCommands),
     skippedClones,
     capped,
     elapsedMs,
