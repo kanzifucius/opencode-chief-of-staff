@@ -1,9 +1,10 @@
 import type { Config } from "./config.ts"
 import type { TaskFile } from "./tasks.ts"
 
-export const PROFILE_ROLES = ["chief", "scout", "worker", "reviewer"] as const
+export const PROFILE_ROLES = ["chief", "scout", "worker", "reviewer", "prCreator"] as const
+export const REQUIRED_PROFILE_ROLES = ["chief", "scout", "worker", "reviewer"] as const
 export type ProfileRole = (typeof PROFILE_ROLES)[number]
-export type RoleProfile = Record<ProfileRole, string>
+export type RoleProfile = Record<(typeof REQUIRED_PROFILE_ROLES)[number], string> & { prCreator?: string }
 export type ProfileMap = Record<string, RoleProfile>
 
 type Listed = { providerID: string; id: string; modelID?: string; variants: readonly { id: string }[] }
@@ -12,25 +13,35 @@ const REF = /^[^/\s]+\/[^/\s#]+(?:#[^/\s#]+)?$/
 
 // Built-in profiles use the four github-copilot tier aliases the install expects.
 // One model per role: profile routing does not walk the tier fallback lists.
+// prCreator is optional on a user profile. Omitted means the profile worker model.
 export const DEFAULT_PROFILES: ProfileMap = {
   economy: {
     chief: "github-copilot/tier-mid",
     scout: "github-copilot/tier-cheap",
     worker: "github-copilot/tier-mid",
     reviewer: "github-copilot/tier-strong",
+    prCreator: "github-copilot/tier-mid",
   },
   balanced: {
     chief: "github-copilot/tier-strong",
     scout: "github-copilot/tier-cheap",
     worker: "github-copilot/tier-mid",
     reviewer: "github-copilot/tier-strong#high",
+    prCreator: "github-copilot/tier-mid",
   },
   careful: {
     chief: "github-copilot/tier-strong#high",
     scout: "github-copilot/tier-mid",
     worker: "github-copilot/tier-strong#high",
     reviewer: "github-copilot/tier-strong",
+    prCreator: "github-copilot/tier-strong#high",
   },
+}
+
+/** Model ref for a role. prCreator falls back to the worker model when the profile omits it. */
+export function profileModelRef(profile: RoleProfile, role: ProfileRole) {
+  if (role === "prCreator") return profile.prCreator?.trim() || profile.worker
+  return profile[role]
 }
 
 export function parseRouting(raw: unknown, fallback: Config["routing"], warn: (message: string) => void): Config["routing"] {
@@ -49,10 +60,15 @@ export function parseProfiles(raw: unknown): ProfileMap {
     const row = value as Record<string, unknown>
     const profile = {} as RoleProfile
     let complete = true
-    for (const role of PROFILE_ROLES) {
+    for (const role of REQUIRED_PROFILE_ROLES) {
       const ref = typeof row[role] === "string" ? row[role].trim() : ""
       if (!REF.test(ref)) complete = false
       profile[role] = ref
+    }
+    if (row.prCreator !== undefined && row.prCreator !== null && row.prCreator !== "") {
+      const ref = typeof row.prCreator === "string" ? row.prCreator.trim() : ""
+      if (!REF.test(ref)) complete = false
+      else profile.prCreator = ref
     }
     if (complete) out[name] = profile
   }
@@ -82,7 +98,7 @@ export function profileProviders(cfg: Pick<Config, "routing" | "profileOrder" | 
     const profile = cfg.profiles[name]
     if (!profile) continue
     for (const role of PROFILE_ROLES) {
-      const provider = profile[role].split("/")[0]
+      const provider = profileModelRef(profile, role).split("/")[0]
       if (provider) providers.add(provider)
     }
   }
@@ -99,7 +115,7 @@ export function missingProfileModels(
     const profile = cfg.profiles[name]
     if (!profile) continue
     for (const role of PROFILE_ROLES) {
-      const ref = profile[role]
+      const ref = profileModelRef(profile, role)
       const [id] = ref.split("#")
       if (!findListed(listed, id)) missing.push(`${name}.${role} (${ref})`)
     }
@@ -112,6 +128,7 @@ export function roleForLabel(label: string): ProfileRole | undefined {
     return "scout"
   if (label === "impl" || label.startsWith("impl/") || label === "escalate") return "worker"
   if (label === "review" || label.startsWith("review/")) return "reviewer"
+  if (label === "pr") return "prCreator"
   return undefined
 }
 
