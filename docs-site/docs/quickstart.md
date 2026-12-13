@@ -69,7 +69,7 @@ At startup the plugin checks those names against the live model list. With `mode
 ## First run
 
 1. **Open the home repo.** Start OpenCode in the home repo. Pick the `chief` agent.
-2. **Initialise.** Run `/chief-init`. It creates `.chief/` (or keeps legacy `state/` if that folder already exists), the wiki at `paths.wiki` (default `wiki/`), and gitignore entries for the state folder and `repos/`. It then asks whether `default_agent`, `AGENTS.md`, and the agent files go in this repo or in the OpenCode user config. Confirming keeps this repo.
+2. **Initialise.** Run `/chief-init`. It creates `.chief/` (or keeps legacy `state/` if that folder already exists), the wiki at `paths.wiki` (default `wiki/`), and gitignore entries for the state folder and `repos/`. It then asks whether `default_agent`, `AGENTS.md`, and the agent files go in this repo or in the OpenCode user config. Confirming keeps this repo. Init also detects the project type and asks whether to accept the proposed permissions for chief, scout, worker, reviewer, and `pr-creator`. Keeping the current rules is the default. See [project type detection](guides/project-detection.md) and [role-permission confirmation](guides/role-permissions.md).
 3. **Fill area files.** Put YAML front matter under `areas/*.md` with `repos:` entries (`name`, `path`, optional `clone`, `branch`, `notes`, `settings`). Clone product repos under `repos/`, or leave `features.cloneMissing` on (default) so `task_worktree` clones from the recorded URL only.
 4. **Start a session.** Ask the chief for the work. It calls `brief_ensure`, opens tasks with `task_open`, and delegates with labelled `subagent` calls.
 
