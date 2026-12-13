@@ -1,0 +1,195 @@
+---
+title: "Configuration"
+description: "Grouped plugin options, defaults, and short examples."
+keywords: ["config", "options", "features", "models", "paths"]
+---
+
+Defaults live in `src/config.ts`. Prefer the grouped public shape. Flat keys still work for one release and emit one deprecation warning each at startup. When both flat and grouped set the same field, the grouped value wins. The internal config object stays flat.
+
+New flags accept the grouped name only. A top-level `grill`, `frontier`, `spec`, `closeRetro`, `routing`, `profile`, `profileOrder`, or `profiles` key is ignored.
+
+Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `agents`, `sidebar`): a non-object value is the flat flag; an object is the nested group.
+
+## Features
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `features.sizing`, `features.complexity`, `features.briefs`, `features.worktrees`, `features.tasks`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
+| `features.registerAgents` | `true` | Register the built-in agents. |
+| `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
+| `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
+| `features.chiefSelfImpl` | `true` | In tier routing, low complexity and low stakes skip the worker. Needs `features.complexity`. No effect in profile routing. |
+| `features.grill` | `false` | Chief-session `task_open` refuses until the grill is confirmed or skipped. Needs `features.briefs`. |
+| `features.spec` | `false` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. |
+| `features.seams` | `false` | High implement needs seams. High close needs a `Red:` line. |
+| `features.reviewAxes` | `false` | Refuse `[review]`. Send `[review/standards]` and `[review/spec]`. |
+| `features.prototype` | `false` | Open design choice refuses implement until `task_prototype`. |
+| `features.frontier` | `false` | Implement, review, and chief product edits wait on open `blockedBy`. |
+| `features.bugLoop` | `false` | A `kind: bug` task refuses implement until Done when has failed once. |
+
+```jsonc
+"features": {
+  "grill": true,
+  "spec": true,
+  "seams": true,
+  "bugLoop": true
+}
+```
+
+## Models
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `models.routing` | `"profile"` | `"profile"` uses `models.profiles`. `"tiers"` keeps the label table and is the opt-in. Grouped name only. Any other value warns and stays `"profile"`. |
+| `models.profile` | `"balanced"` | Starting profile when routing is `"profile"`. |
+| `models.profileOrder` | `economy`, `balanced`, `careful` | Order used after a failed verify. |
+| `models.profiles` | built-in `economy`, `balanced`, `careful` | Map of profile name to `chief`, `scout`, `worker`, and `reviewer`. Omitted profiles use the built-in alias set. An explicit incomplete map refuses setup. |
+| `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered preferences for tier routing. |
+| `models.maxStrongPerSession` | `0` | Strong-tier delegations per chief session. `0` means unlimited. |
+| `models.liveCapture` | `true` | Record the model from the resolve and request hooks. |
+| `models.strictActual` | `"refuse"` | Mismatch marks `needs-decision` and blocks further routed work. `"flag"` marks only. `"off"` records only. |
+| `models.strictTiers` | `"refuse"` | Startup abort when a required tier, or a required profile model, is missing and the live list is ready. `"off"` warns only. |
+
+```jsonc
+"models": {
+  "routing": "profile",
+  "profile": "balanced",
+  "strictTiers": "refuse",
+  "strictActual": "refuse",
+  "maxStrongPerSession": 0
+}
+```
+
+See [Model routing](../guides/model-routing.md) for full profile and tier examples.
+
+## Agents
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `agents.map` | `{}` | Class label to agent id, or `{ agent, work?, tier?, model? }`. Default `[pr]` maps to `pr-creator` when `agents.prCreator` is on. |
+| `agents.allow` | `[]` | Allowlist for `[agent/<name>]`. |
+| `agents.discover` | `true` | Eligible user agents join that allowlist. |
+| `agents.prCreator` | `true` | Register `pr-creator` and the default `[pr]` map. |
+
+```jsonc
+"agents": {
+  "map": {
+    "pr": { "agent": "pr", "work": true, "model": "openai/gpt-5.3-codex" }
+  },
+  "allow": ["docs"],
+  "discover": true
+}
+```
+
+An agent file with the same name as a registered agent is applied on top of it. To use files only, set `features.registerAgents` to false and copy `examples/agents/*.md` into `.opencode/agents/`.
+
+## Git and pull requests
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `git.push` | `"deny"` | `"deny"` refuses `git push` from agent shells. `"ask"` prompts. `"allow"` lets it through. Does not control `task_pr`. |
+| `git.statusBase` | `"main"` | Fallback branch `task_status` compares with when the task has no stored base. |
+| `git.worktrees` | `"git"` | `"git"` or `"worktrunk"`. Worktrunk needs `wt` on `PATH`, or `git.worktrunk`. It does not fall back to git. |
+| `git.worktrunk` | `""` (means `wt`) | Path or command for the Worktrunk binary. |
+| `pr.push` | `"ask"` | How `task_pr` may push. Independent of `git.push`. |
+| `pr.draft` | `true` | Create a draft unless the caller passes `ready`. |
+| `pr.closes` | `false` | Allow a `Closes` line in the default PR body. |
+
+```jsonc
+"git": { "push": "deny", "worktrees": "git" },
+"pr": { "push": "ask", "draft": true }
+```
+
+## Budget, paths, thresholds, verify, close, context
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `budget.taskUsd` | `0` | Soft per-task USD budget. `0` means off. In tier routing, `[impl/high]` and `[escalate]` refuse after the limit unless the description includes `budget-ok`. In profile routing, implement labels and `[escalate]` refuse the same way. |
+| `paths.home` | detected | The home repo. |
+| `paths.stateDir` | `""` (auto) | Working-state folder. Empty keeps `state/` if it exists, otherwise `.chief`. |
+| `paths.wiki` | `"wiki"` | Wiki directory. |
+| `paths.areas` | `"areas"` | Area files. |
+| `paths.repos` | `"repos"` | Clone folders. A list is allowed. |
+| `paths.worktree` | `"{repo}.wt/{task}"` | New worktree path relative to the clone root. |
+| `paths.branch` | `"task/{task}"` | Branch when `paths.branchTemplate` is empty. |
+| `paths.branchTemplate` | `""` | For example `"feat/{wi}-{task}"`. |
+| `sizing.lightMaxTokens` | `30000` | Above this a task is heavy. |
+| `sizing.deepMinRepos` | `3` | Repo count that sends gather to `[gather/deep]`. In profile routing that label still uses the scout model. |
+| `sizing.lowNeedsSize` | `true` | `false` lets a low-rated task skip the size record. |
+| `complexity.highMinDirs` | `3` | Directories from which a change is rated high. |
+| `complexity.lowMaxFiles` | `2` | Files up to which a change is rated low. |
+| `verify.timeoutMs` | `120000` | Per-command timeout for `task_verify`. |
+| `close.wikiLine` | `true` | Fold Done when and a short outcome into `closed-tasks.md`. |
+| `close.retro` | `false` | `brief_close` refuses until `brief_retro` writes a `Retro:` line. |
+| `context.replyLines` | `10` | Reply cap in child prompts and context trimming. |
+| `context.mapMaxLines` | `300` | Line budget for `repo_map`. |
+
+## Sidebar and keys
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `sidebar.enabled` | `true` | Session sidebar on `sidebar.content`. |
+| `sidebar.footerStatus` | `true` | Append the chief status strip to `home.footer.status`. |
+| `sidebar.sessionOnly` | `true` | Prefer tasks bound to the active chief session brief. |
+| `sidebar.sections` | `[]` | Optional allowlist: `brief`, `tasks`, `agents`, `trees`, `spend`, `attention`. Empty means all. |
+| `keys.board` | `"ctrl+shift+b"` | Open the kanban board. |
+| `keys.sidebarUp` / `keys.sidebarDown` | `"up,k"` / `"down,j"` | Sidebar cursor. |
+| `keys.sidebarOpen` | `"enter,return"` | Open the task slice. |
+| `keys.sidebarBoard` | `"b"` | Open the board from the sidebar. |
+| `keys.sidebarJump` | `"g"` | Jump to the child session. |
+| `keys.sidebarRefresh` | `"r"` | Refresh the sidebar. |
+| `keys.boardLeft` / `keys.boardRight` | `"left,h"` / `"right,l"` | Board columns. |
+| `keys.boardUp` / `keys.boardDown` | `"up,k"` / `"down,j"` | Board cards. |
+| `keys.boardOpen` | `"enter,return"` | Open the task slice. |
+| `keys.boardInstall` | `"i"` | Run the install prompt. |
+| `keys.boardDismiss` | `"escape"` | Dismiss the dialog. |
+
+Set a bind to `"none"` or `""` to disable it. Sidebar binds apply only while the sidebar is focused. Board binds apply only in the kanban dialog.
+
+## Routing alone
+
+```jsonc
+{
+  "plugins": [{
+    "package": "/path/to/opencode-chief-of-staff",
+    "options": {
+      "features": {
+        "sizing": false,
+        "complexity": false,
+        "briefs": false,
+        "worktrees": false,
+        "registerAgents": false,
+        "tasks": false,
+        "status": false,
+        "init": false,
+        "areas": false,
+        "cloneMissing": false,
+        "narrate": false,
+        "continuation": false
+      },
+      "git": { "push": "allow" }
+    }
+  }]
+}
+```
+
+Labels then pick the model and nothing else is checked.
+
+## Flat to grouped
+
+| Flat (legacy) | Grouped |
+| --- | --- |
+| `agents` (bool) | `features.registerAgents` |
+| `sizing` / `complexity` / `briefs` / … | `features.<same>` |
+| `delegate` | `agents.map` |
+| `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
+| `tiers` / `maxStrongPerSession` / `liveCapture` / `strictActual` / `strictTiers` | `models.*` |
+| `push` / `statusBase` / `worktreeBackend` / `worktrunkCommand` | `git.push` / `git.statusBase` / `git.worktrees` / `git.worktrunk` |
+| `prPush` / `prDraft` / `prCloses` | `pr.push` / `pr.draft` / `pr.closes` |
+| `taskBudgetUsd` | `budget.taskUsd` |
+| `wikiPath` / `areaRoot` / `subRepoRoot` / … | `paths.wiki` / `paths.areas` / `paths.repos` / … |
+| `closeWikiLine` | `close.wikiLine` |
+| `sidebar` / `sidebarFooterStatus` | `sidebar.enabled` / `sidebar.footerStatus` |
+| `keyBoard` / `keySidebarOpen` | `keys.board` / `keys.sidebarOpen` |
+
+Earlier releases defaulted `models.strictTiers` and `models.strictActual` to `"off"`. To restore that soft behaviour, set both to `"off"`.

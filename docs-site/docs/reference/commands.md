@@ -1,0 +1,35 @@
+---
+title: "Commands"
+description: "Slash commands, the task board, and the session sidebar."
+keywords: ["chief-init", "chief-close", "chief-board", "sidebar"]
+---
+
+Server commands register only when `features.init` is on. They register before agent transforms, so a later throw cannot leave `/chief-init` unregistered.
+
+| Command | What it does |
+| --- | --- |
+| `/chief-init` | Creates the home-repo skeleton, including brief templates, and adds the state folder and `repos/` to `.gitignore` without removing user lines. Asks whether `default_agent`, `AGENTS.md`, and the agent files go in this repo or in the OpenCode user config. Re-run modes: `skip` (default), `merge`, `overwrite`. `overwrite` replaces agent files and templates after a `.bak` copy. It never touches wiki, areas, or briefs. A re-run with no mode keeps `skip` and reports what exists. |
+| `/chief-close` | Same gates as `task_close`. Pass a task id, optional outcome, and `force`. Without an argument, a pick list of remaining task files asks. If none remain, it says so. |
+| `/chief-close-brief` | Same behaviour as `brief_close`. Pass a slug, optional `force`. Without an argument, a pick list of open briefs asks. |
+| `/chief` | Dispatcher. `/chief close`, `/chief close-brief`, and `/chief init` match the hyphenated commands. An unknown subcommand gets an explicit reply listing the valid forms. |
+| `/chief-board` | TUI slash command. Aliases `/chief-tasks` and `/board`. Opens the kanban task panel. Registered by the `./tui` plugin, not the server plugin. |
+
+Prompt args skip the pick lists. Every exit path still replies, including cancel and timeout.
+
+The TUI install prompt asks the same local-or-global question as `/chief-init`. It cannot switch the live default agent, so a new session picks up `chief`.
+
+## Task panel
+
+Open the board with `/chief-board`, `keys.board` (default `ctrl+shift+b`), or the command palette entry **Chief of staff tasks** (`chief.board`).
+
+The first screen is a kanban board: Queued, Running, Blocked, Decide, Review, Done. Cards show title, load, complexity, stakes, branch, ahead, blocker ids, and flags for a finished review, pending findings, an open pull request, or a pushed branch without a PR. A task waiting on a blocker stays in Queued. The Blocked column is worker-reported `status: blocked`.
+
+Enter opens the task slice (Goal, Scope, Done when, AC). `i` runs the install prompt. When the TUI knows the active chief session and tasks are bound, the board filters to that session.
+
+The palette also has **Chief of staff status** (`chief.status`): a short strip of open, decide, blocked, and active counts.
+
+## Sidebar
+
+With `sidebar.enabled` on, the plugin appends a session sidebar: brief title and Goal, checklist, active agents, worktrees, spend, and attention. Shortcuts are scoped to the sidebar so they do not steal Enter from the prompt. With `sidebar.footerStatus` on, the same strip appends to the home footer.
+
+The panel and sidebar only read the working-state folder. They do not route, and they do not write briefs or the task record. After `task_close`, closed tasks no longer appear.

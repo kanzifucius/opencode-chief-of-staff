@@ -1,0 +1,71 @@
+---
+title: "Troubleshooting"
+description: "Common refusals, setup failures, and short answers."
+keywords: ["faq", "troubleshooting", "refuse", "setup"]
+---
+
+If a delegation is rejected, do what the error says. Routing refusals have no `force` escape.
+
+## Setup
+
+**The plugin does not load.** `models.strictTiers` is `"refuse"` by default. In tier routing, setup aborts when a required tier has no live model, the live list is non-empty, and a configured tier provider is present. In profile routing, setup aborts when any role model of a profile in `models.profileOrder` is missing under the same conditions. An empty or still-loading list stays a warning. Fix the model names, or set `models.strictTiers` to `"off"`.
+
+**Profile routing refuses setup immediately.** An omitted `models.profiles` uses the built-in profiles. If you set `models.profiles`, `models.profile` and every name in `profileOrder` must be complete profiles with all four roles. The built-in profiles need the four `github-copilot/tier-*` aliases.
+
+**Area files are flagged.** Old loose pointer-line files are not converted. Startup warns. Rewrite the file with YAML front matter (`repos:`) plus prose.
+
+**Worktrees sit outside the home repo.** Install the plugin globally. OpenCode walks up from the session directory, so a plugin defined only in the home repo is not found from a sibling directory. The plugin records the home path in the worktree git dir.
+
+## Routing
+
+**Unknown label.** Start the description with one class label from the [model routing](../guides/model-routing.md) table, then the task id.
+
+**`[escalate]` refused.** Pass the existing `sessionID`. A review cannot reuse a session.
+
+**Light task refuses gather.** Call `task_size` again only if the paths were wrong. A light task does not gather.
+
+**High task waits on seams or a prototype.** Call `task_seams`, or settle the design choice and call `task_prototype`. Those gates are off by default.
+
+**Bug implement refused.** Call `task_verify`, or run one Done when command and call `task_bug_loop`.
+
+**Spend exceeds the budget.** Ask the user, then include `budget-ok` in the description.
+
+**Model mismatch.** `models.strictActual` at `"refuse"` blocks further routed work. Fix the route, or set the flag to `"flag"` or `"off"`.
+
+**Last profile already failed.** Ask the user before another implement or escalate.
+
+**Chief model mismatch.** Switch the session model to the profile chief model, or change `models.profile`.
+
+## Open, review, close
+
+**`task_open` refused for grill or spec.** Call `brief_grill`, then `spec_write` and `ticket_approve` when those flags are on. A first task on a brief is not spec-gated.
+
+**Findings pending.** Call `task_findings` before escalate, repair, or close.
+
+**Close refused on a dirty worktree.** Commit, merge, or drop the branch. Force does not skip worktree safety.
+
+**`task_pr` refused on a prototype branch.** Record that the verdict is the implementation, or open the product task instead.
+
+**`brief_close` refused.** Close or force the remaining checklist tasks. When `close.retro` is on, call `brief_retro` first. Force still archives and reports that the retro was skipped.
+
+## FAQ
+
+**Does this work on OpenCode V1?** No. V1 has a different plugin API.
+
+**Is the package on npm?** Not yet. Install from git or a local path.
+
+**Can workers push?** Not by default. `git.push` is `"deny"`. `task_pr` uses `pr.push`, default `"ask"`. The push guard matches command text. It is not a security boundary. Use branch protection for that.
+
+**Does the plugin trust the facts it is given?** Yes. A chief that lists the wrong files gets the wrong size. Complexity and stakes are recorded assertions. The router does not re-read the rubric.
+
+**One task, one repository.** A change across two repos is two tasks.
+
+**Clone URLs.** They come only from area files. The tool never takes a URL from the caller.
+
+**Routing alone.** Turn the other features off. See [Configuration](configuration.md).
+
+## Limits
+
+- The reply cap is written into each child's prompt. For a bound session, the context hook also trims prior assistant text over `context.replyLines`.
+- `task_worktree` fetches `origin` and starts from `origin/<default branch>` unless you pass `base`. If the fetch fails, the worktree is not created.
+- The board and sidebar need a live OpenCode TUI. Stub-host tests cover the model, not the Solid dialog rendering.

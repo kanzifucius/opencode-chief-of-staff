@@ -1,0 +1,158 @@
+---
+title: "Architecture"
+description: "How the server and TUI plugins, store, routing, gates, and close fit together."
+keywords: ["architecture", "mermaid", "store", "routing", "gates", "close"]
+---
+
+OpenCode loads two halves of this package.
+
+- **Server plugin** — `src/index.ts`. Agents, tools, slash commands, and session or tool hooks.
+- **TUI plugin** — `src/tui.ts`. Board, sidebar, footer strip, and keybinds. It reads the same store. It does not route or write briefs.
+
+Routing is always on. Every other part is a feature flag on the flattened config.
+
+## Components
+
+``` mermaid
+flowchart TB
+  OC[OpenCode V2 host]
+  OC --> Server["src/index.ts server plugin"]
+  OC --> TUI["src/tui.ts TUI plugin"]
+  Server --> Home["findHome and resolveStateDir"]
+  Home --> Store["openStore"]
+  Server --> Cfg["resolveConfig"]
+  Cfg --> Agents["chief, scout, worker, reviewer, pr-creator"]
+  Cfg --> Tools["plugin tools"]
+  Cfg --> Cmds["/chief-init, /chief-close, /chief-close-brief, /chief"]
+  Server --> Hooks["execute.before, session.prompt, idle, context"]
+  TUI --> Store
+  Store --> Files["home / stateDir"]
+```
+
+A session moved into a sub-repo worktree gets a second plugin instance whose directory is the worktree. Both instances register agents and guards. Only the instance whose directory is the home repo registers tools, routes `subagent` calls, and runs the chief write gate.
+
+## State and storage
+
+Working state lives under `<stateDir>/` in the home repo. Default is `.chief/`. If `paths.stateDir` is unset and a legacy `state/` folder already exists, that folder is kept. There is no rename migration.
+
+``` mermaid
+erDiagram
+  SessionBrief ||--o{ TaskFile : brief_session
+  SessionBrief ||--o| SessionSpec : spec.md
+  TaskFile ||--o| Worktree : worktrees/id.json
+  TaskFile ||--o| Report : reports/id.md
+  TaskFile ||--o{ AxisReport : reports/id-axis.md
+  TaskFile }o--o{ TaskFile : blockedBy
+```
+
+| Path | What it holds |
+| --- | --- |
+| `<stateDir>/tasks/<id>.md` | Task record |
+| `<stateDir>/sessions/<key>.md` | Session brief and generated checklist |
+| `<stateDir>/sessions/<key>.spec.md` | Spec written by `spec_write` |
+| `<stateDir>/sessions/_template.md` | Written by `/chief-init` |
+| `<stateDir>/briefs/<id>.md` | Legacy per-task brief, dual-read only |
+| `<stateDir>/reports/<id>.md` | Worker report |
+| `<stateDir>/reports/<id>-standards.md` and `<id>-spec.md` | Review-axis reports |
+| `<stateDir>/worktrees/<id>.json` | Worktree record |
+
+Committed, outside the state folder: `paths.wiki/closed-tasks.md`, `paths.wiki/maps/<repo>.md`, and `paths.areas/*.md`.
+
+Tasks are the checklist source of truth. The block between `<!-- chief:tasks:begin -->` and `<!-- chief:tasks:end -->` is regenerated from task records.
+
+In memory only: pending jobs keyed by `Ref:`, bound jobs by child session, continuation steers, and live models when `models.liveCapture` is on.
+
+## Chief, scout, worker, reviewer
+
+``` mermaid
+sequenceDiagram
+  participant User
+  participant Chief
+  participant Scout
+  participant Worker
+  participant Reviewer
+  User->>Chief: start as chief
+  Chief->>Chief: brief_ensure, task_open, task_size
+  opt heavy task
+    Chief->>Scout: [gather] or [gather/deep]
+    Scout-->>Chief: paths, findings, ruled out
+  end
+  Chief->>Chief: task_worktree
+  Chief->>Worker: [impl] id
+  Note over Worker: moved into the worktree
+  Worker-->>Chief: short reply plus report
+  Chief->>Reviewer: [review] id, fresh session
+  Reviewer-->>Chief: verdict and findings
+  Chief->>Chief: task_findings, task_verify, task_pr, task_close
+```
+
+Gather children are not moved. They read across repos and reply to the chief.
+
+## Routing
+
+``` mermaid
+flowchart TD
+  Call["Chief subagent call"] --> Home{"Home instance?"}
+  Home -->|no| Skip["Worktree instance does not route"]
+  Home -->|yes| Drop["Delete caller model"]
+  Drop --> Label{"New call or follow-up with a label?"}
+  Label -->|follow-up, no label| Keep["Keep child model"]
+  Label -->|yes| Parse["Parse class label and task id"]
+  Parse --> Gates["Label, frontier, size, gather, seams, prototype, bug loop, findings, install, budget, mismatch"]
+  Gates -->|refuse| Refuse["Throw. Named next action. No force."]
+  Gates -->|pass| Mode{"models.routing"}
+  Mode -->|profile| Profile["Role model from the active profile"]
+  Mode -->|tiers| Tiers["First live model in the tier list"]
+  Profile --> Record["Write model and route onto the task"]
+  Tiers --> Record
+  Record --> Child["Child starts. Ref binds the job."]
+```
+
+A mapped `agents.map` pin still wins and still fails closed when that model is missing. Pass-through `[agent/<name>]` leaves the agent model alone.
+
+## Gates
+
+A routing refusal has no `force` escape. `force` appears on `task_close`, `/chief-close`, `brief_close`, `/chief-close-brief`, and `task_pr`. Those tools run after the child has already been routed. Force never means skip everything. Dirty or unmerged worktrees stay refused. A throwaway prototype still cannot open a pull request.
+
+``` mermaid
+flowchart TD
+  Open[task_open] --> Grill{features.grill?}
+  Grill -->|on, unmarked| R1[Refuse: brief_grill]
+  Grill -->|ok| Spec{second task and features.spec?}
+  Spec -->|missing spec or tickets| R2[Refuse: spec_write or ticket_approve]
+  Spec -->|ok| Run[Size, worktree, implement]
+  Run --> ImplGate{implement gates}
+  ImplGate -->|blocker, seams, prototype, bug, size, brief| R3[Refuse]
+  ImplGate -->|ok| Review[Review and findings]
+  Review --> Close[task_close]
+  Close --> Dirty{dirty or unmerged?}
+  Dirty -->|yes| R4[Refuse]
+  Dirty -->|no| Done[Delete per-task state]
+```
+
+See [Troubleshooting](../reference/troubleshooting.md) for the next action each common refusal names.
+
+## Close
+
+``` mermaid
+stateDiagram-v2
+  [*] --> Gated: task_close
+  Gated --> Refuse: status, review, findings, verify, or worktree
+  Gated --> Wiki: gates passed
+  Wiki --> Checklist: check off session checklist
+  Checklist --> Delete: delete legacy brief, reports, task, worktree json
+  Delete --> [*]
+  [*] --> Retro: brief_close
+  Retro --> Archive: status closed, file kept
+  Archive --> [*]
+```
+
+In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
+
+`brief_close` sets `status: closed` and keeps the file. Open checklist tasks refuse unless `force`. When `close.retro` is on, a missing `Retro:` line also refuses unless `force`. Task close does not require a retro. Closing the last task does not archive the brief.
+
+## The session move
+
+When a task has a worktree, each new implement and review child is moved into it before the first model request. After a successful move, session permission rules deny edits under the home checkout and allow the worktree, when the host exposes `session.update`. A child bound to a worktree that is still elsewhere can call only `opencode_session_move`. In the home repo, `opencode_worktree_create` is refused: from there it would make a worktree of the home repo.
+
+When stakes are high, shell and edit escalate from allow to ask, if the host exposes `permission.hook("evaluate")`. Missing hooks fail soft.
