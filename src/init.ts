@@ -414,7 +414,7 @@ export function formatInit(result: InitResult) {
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
     result.modeGuidance ? INIT_MODE_HELP : undefined,
-    `Next: call brief_ensure for this chief session (pattern in ${stateDir}/sessions/_template.md), then task_open. Do not write new ${stateDir}/briefs/<id>.md files; call brief_migrate if open legacy briefs remain. Fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four tier aliases. The default agent is chief.`,
+    `Next: call brief_ensure for this chief session (pattern in ${stateDir}/sessions/_template.md), then task_open. Do not write new ${stateDir}/briefs/<id>.md files; call brief_migrate if open legacy briefs remain. Fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four github-copilot tier aliases. Profile routing is the default, on the balanced profile: start the chief session on github-copilot/tier-strong. Set models.routing to "tiers" to keep the label table. The default agent is chief.`,
   ].filter(Boolean).join("\n")
 }
 

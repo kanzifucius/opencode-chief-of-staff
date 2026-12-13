@@ -716,7 +716,7 @@ export function makeRouter(
             const chief = cfg.profiles[profileName]?.chief
             if (chief && compareModels(chief, actual, listed) === "mismatch")
               throw reject(
-                `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, or change models.profile.`,
+                `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, change models.profile, or set models.routing to "tiers".`,
               )
           } else if (!chiefUnread) {
             chiefUnread = true

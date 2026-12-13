@@ -36,7 +36,7 @@ async function boot(options, { omitPermissions = false } = {}) {
   try {
     await plugin.setup({
       location: { directory: home },
-      options,
+      options: { models: { routing: "tiers" }, ...options },
       model: { list: async () => ({ data: [] }) },
       agent: {
         list: async () => ({ data: [] }),
@@ -128,6 +128,19 @@ test("chief-init re-run reports already initialised and how to choose a mode", a
   assert.match(synthetics[1].text, /\/chief-init merge/)
   assert.match(synthetics[1].text, /\/chief-init overwrite/)
   assert.match(synthetics[1].text, /Re-run modes/)
+})
+
+test("formatInit says profile routing is the default and names the tiers opt-in", () => {
+  const text = formatInit({
+    created: ["wiki/index.md"],
+    updated: [],
+    skipped: [],
+    backedUp: [],
+    notes: [],
+  })
+  assert.match(text, /Profile routing is the default/)
+  assert.match(text, /models\.routing to "tiers"/)
+  assert.match(text, /github-copilot\/tier-strong/)
 })
 
 test("formatInit headline marks a full skip as already initialised", () => {

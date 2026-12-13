@@ -159,7 +159,8 @@ test("models.routing profile flattens and stays grouped only", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
   const warn = (message) => warnings.push(message)
-  assert.equal(resolveConfig({}, { warn }).routing, "tiers")
+  assert.equal(resolveConfig({}, { warn }).routing, "profile")
+  assert.equal(resolveConfig({}, { warn }).profiles.balanced.chief, "github-copilot/tier-strong")
   const profiles = {
     economy: {
       chief: "github-copilot/tier-mid",
@@ -188,8 +189,10 @@ test("models.routing profile flattens and stays grouped only", () => {
   assert.equal(cfg.profile, "economy")
   assert.deepEqual(cfg.profileOrder, ["economy", "balanced", "careful"])
   assert.equal(cfg.profiles.economy.worker, "github-copilot/tier-mid")
-  const flat = resolveConfig({ routing: "profile" }, { warn })
-  assert.equal(flat.routing, "tiers")
+  const flat = resolveConfig({ routing: "tiers" }, { warn })
+  assert.equal(flat.routing, "profile")
+  const tiers = resolveConfig({ models: { routing: "tiers" } }, { warn })
+  assert.equal(tiers.routing, "tiers")
 })
 
 test("agents.prCreator seeds the default [pr] map unless map.pr is set", () => {

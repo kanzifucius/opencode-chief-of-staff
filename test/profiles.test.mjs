@@ -44,14 +44,42 @@ async function ready(h, task, paths) {
   await h.size({ task, paths })
 }
 
-test("default routing stays on tiers and a low rating still uses the cheap tier", async () => {
-  assert.equal(resolveConfig({}).routing, "tiers")
+test("default routing is profile and a config with no models block uses the built-in worker", async () => {
+  const cfg = resolveConfig({})
+  assert.equal(cfg.routing, "profile")
+  assert.equal(cfg.profile, "balanced")
+  assert.equal(cfg.profiles.balanced.worker, `${PROVIDER}/tier-mid`)
+  assert.equal(cfg.profiles.balanced.chief, `${PROVIDER}/tier-strong`)
+  const h = await host({ useDefaultRouting: true, chiefSelfImpl: false })
+  await h.size({ task: "T-1", paths: h.small })
+  const sent = await h.delegate("worker", "[impl/low] T-1 x")
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
+  assert.match(sent.description, /^\[impl\] T-1/)
+})
+
+test("models.routing tiers stays the label table, and a low rating still uses the cheap tier", async () => {
   const h = await host({ chiefSelfImpl: false })
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
+})
+
+test("default profile routing refuses setup when a tier alias is missing", async () => {
+  await assert.rejects(
+    host({ useDefaultRouting: true }, ["tier-cheap", "tier-mid"]),
+    /models\.strictTiers is refuse.*models\.routing to "tiers"/,
+  )
+})
+
+test("default profile chief mismatch names the session model and the tiers opt-in", async () => {
+  const h = await host({ useDefaultRouting: true })
+  h.world.sessionModels.chief = { providerID: PROVIDER, id: "tier-cheap" }
+  await assert.rejects(
+    h.delegate("scout", "[lookup] T-1 x"),
+    /Chief model mismatch.*tier-strong.*models\.routing to "tiers"/,
+  )
 })
 
 test("profile routing refuses setup when a role model is missing", async () => {

@@ -5,6 +5,9 @@
     {
       "package": "/path/to/opencode-chief-of-staff",
       "options": {
+        // Profile routing is the default and uses the four aliases below.
+        // Start the chief session on github-copilot/tier-strong.
+        // Set models.routing to "tiers" to keep the label table.
         // Every part is on by default. Switch one off with false.
         // "sizing": false,
         // "complexity": false,
