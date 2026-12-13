@@ -14,6 +14,12 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Area files are flagged.** Old loose pointer-line files are not converted. Startup warns. Rewrite the file with YAML front matter (`repos:`) plus prose.
 
+**Init did not change permissions.** A non-interactive run keeps the current rules unless you pass `--permissions accept`, `--permissions strict`, or `--yes`. `--no-ask` without one of those permission values writes nothing. `skip` does not rewrite permission rules on agent files that already exist. An existing `permissions` object with no `source` is left alone. A warning that `permissions.source` must be `detected`, `strict`, or `kept` means the plugin ignored the block and kept the built-in rules.
+
+**Worker cannot run the project tests.** Detection grants a command only after you accept the proposal. Strict and ambiguous detections grant no project commands. An unclassified script is an ask, not an allow. See [project type detection](../guides/project-detection.md).
+
+**`pr-creator` still cannot `git push`.** The accepted proposal allows `git push *`, and it denies force-push and pushes to the status base, `main`, and `master`. When `git.push` is `deny`, the plugin appends `deny` for `git push *` after that list, and the later rule wins. `task_pr` uses `pr.push`, not the agent shell.
+
 **Worktrees sit outside the home repo.** Install the plugin globally. OpenCode walks up from the session directory, so a plugin defined only in the home repo is not found from a sibling directory. The plugin records the home path in the worktree git dir.
 
 ## Routing
