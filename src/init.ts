@@ -3,6 +3,23 @@ import os from "node:os"
 import path from "node:path"
 import { agentFile, agentSpecs } from "./agents.ts"
 import { stateDirOf, type Config } from "./config.ts"
+import {
+  PERMISSION_FORM,
+  agentText,
+  detectForInit,
+  modeKeepsPermissions,
+  parseInitRequest,
+  permissionChoiceOf,
+  permissionDiff,
+  permissionsBlock,
+  proposalText,
+  ruleLines,
+  specsFromRoles,
+  strictDetection,
+  writePermissionsConfig,
+  type PermissionChoice,
+} from "./init-permissions.ts"
+import { rolePermissions } from "./role-permissions.ts"
 import { SESSION_BRIEF_TEMPLATE } from "./sessions.ts"
 import { exists, type Store } from "./state.ts"
 
@@ -562,24 +579,82 @@ async function ensureLocalAgents(dir: string, home: string | undefined, label: s
 
 // chief.md, scout.md, worker.md and reviewer.md.
 // skip: leave existing files. merge: add missing frontmatter fields. overwrite: replace after .bak.
-async function writeAgentDefinitions(folder: string, cfg: Config, result: InitResult) {
+function permissionsOf(text: string) {
+  const lines = text.split(/\r?\n/)
+  const found: string[] = []
+  let inPermissions = false
+  for (const line of lines) {
+    if (/^permissions:\s*$/.test(line)) {
+      inPermissions = true
+      continue
+    }
+    if (inPermissions) {
+      if (/^\s+- /.test(line)) found.push(line.trim())
+      else inPermissions = false
+    }
+  }
+  return found
+}
+
+function replacePromptKeepingPermissions(existing: string, wanted: string) {
+  const kept = permissionsOf(existing)
+  if (!kept.length) return wanted
+  const lines = wanted.split(/\r?\n/)
+  const out: string[] = []
+  let skipping = false
+  let replaced = false
+  for (const line of lines) {
+    if (/^permissions:\s*$/.test(line)) {
+      out.push("permissions:")
+      for (const rule of kept) out.push(`  ${rule}`)
+      skipping = true
+      replaced = true
+      continue
+    }
+    if (skipping) {
+      if (/^\s+- /.test(line)) continue
+      skipping = false
+    }
+    out.push(line)
+  }
+  if (!replaced) return wanted
+  return out.join("\n")
+}
+
+async function writeAgentDefinitions(
+  folder: string,
+  cfg: Config,
+  result: InitResult,
+  specs = agentSpecs(cfg),
+  choice: PermissionChoice | undefined = undefined,
+) {
   await mkdir(folder, { recursive: true })
   const mode = result.mode
-  for (const spec of agentSpecs(cfg)) {
+  const keepExisting = modeKeepsPermissions(mode, choice)
+  for (const spec of specs) {
     const file = path.join(folder, `${spec.id}.md`)
-    const wanted = agentFile(spec)
+    const wanted = agentText(spec)
     if (!(await exists(file))) {
       await writeFile(file, wanted)
       result.created.push(file)
       continue
     }
     if (mode === "overwrite") {
-      await backupThenWrite(file, wanted, result, file)
+      const existing = await readFile(file, "utf8")
+      const next = permissionsOf(existing).length ? replacePromptKeepingPermissions(existing, wanted) : wanted
+      if (permissionsOf(existing).length && permissionsOf(existing).join("\n") !== permissionsOf(wanted).join("\n"))
+        result.notes.push(`Left the permissions block in ${path.basename(file)} unchanged.`)
+      await backupThenWrite(file, next, result, file)
       result.notes.push(`Overwrote ${path.basename(file)} (previous copy at ${path.basename(file)}.bak).`)
       continue
     }
     if (mode === "merge") {
       const existing = await readFile(file, "utf8")
+      if (permissionsOf(existing).length) {
+        result.skipped.push(file)
+        result.notes.push(`Left the existing permissions block in ${path.basename(file)}. Merge does not rewrite it.`)
+        continue
+      }
       const merged = mergeAgentFrontmatter(existing, wanted)
       if (merged.changed) {
         await writeFile(file, merged.text.endsWith("\n") ? merged.text : `${merged.text}\n`)
@@ -590,6 +665,78 @@ async function writeAgentDefinitions(folder: string, cfg: Config, result: InitRe
     }
     result.skipped.push(file)
   }
+}
+
+async function applyPermissions(
+  here: string,
+  home: string | undefined,
+  configDir: string,
+  agentsDir: string,
+  cfg: Config,
+  result: InitResult,
+  mode: InitMode,
+  sessionID: string,
+  opts?: {
+    permissions?: PermissionChoice
+    askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">
+  },
+) {
+  const detection = await detectForInit(here, home, cfg)
+  const proposed = rolePermissions(detection, cfg)
+  result.notes.push(proposalText(detection, proposed))
+  result.notes.push(`Detection read ${here}.`)
+  let choice = opts?.permissions
+  if (!choice && opts?.askPermissions) {
+    try {
+      const answered = await opts.askPermissions(sessionID)
+      choice = answered === "cancel" ? "keep" : answered
+      if (answered === "cancel") result.notes.push("The permission form was cancelled. Permission rules were left unchanged.")
+    } catch (error) {
+      choice = "keep"
+      result.notes.push(`Could not ask about permissions (${error instanceof Error ? error.message : String(error)}). Permission rules were left unchanged.`)
+    }
+  }
+  if (!choice) {
+    choice = "keep"
+    result.notes.push("Permissions were not written because this run was non-interactive. Pass --permissions accept, --permissions strict, or --yes.")
+  }
+  const writeNew = choice === "accept" || choice === "strict"
+  const detectionForWrite = choice === "strict" ? strictDetection(detection) : detection
+  const roles = rolePermissions(detectionForWrite, cfg)
+  const specs = writeNew ? specsFromRoles(agentSpecs(cfg), roles) : agentSpecs(cfg)
+  if (writeNew && mode === "skip") {
+    result.notes.push("Mode skip prints the proposal and does not change permission rules on files that already exist.")
+  }
+  for (const spec of specs) {
+    const file = path.join(agentsDir, `${spec.id}.md`)
+    if (!(await exists(file))) continue
+    const existing = permissionsOf(await readFile(file, "utf8"))
+    const diff = permissionDiff(existing, ruleLines(spec.permissions))
+    if (diff.length) result.notes.push(`Permission diff for ${spec.id}:\n${diff.join("\n")}`)
+  }
+  const effectiveChoice = writeNew && mode !== "skip" ? choice : writeNew && mode === "skip" ? choice : "keep"
+  await writeAgentDefinitions(agentsDir, cfg, result, specs, effectiveChoice)
+  if (!writeNew) return
+  const configFile = await configPath(configDir)
+  if (!configFile) {
+    result.notes.push("No OpenCode config file was found, so the permissions block was not written.")
+    return
+  }
+  const written = await writePermissionsConfig(
+    configFile,
+    permissionsBlock(detectionForWrite, roles, choice === "strict" ? "strict" : "detected"),
+    true,
+  )
+  if (written.kept) result.notes.push(`Left the existing permissions object in ${path.basename(configFile)} unchanged.`)
+  else if (written.changed) result.updated.push(`${path.basename(configFile)} (permissions)`)
+}
+
+async function configPath(dir: string) {
+  for (const rel of [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"]) {
+    const file = path.join(dir, rel)
+    if (await exists(file)) return file
+  }
+  return undefined
 }
 
 async function activate(setDefault: () => Promise<void>, result: InitResult) {
@@ -610,7 +757,12 @@ export async function initAt(
   ask: (sessionID: string) => Promise<ScopeChoice>,
   sessionID: string,
   mode: InitMode = "skip",
-  opts?: { modeExplicit?: boolean },
+  opts?: {
+    modeExplicit?: boolean
+    permissions?: PermissionChoice
+    askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">
+    configDir?: string
+  },
 ): Promise<InitResult> {
   const stateDir = store?.stateDir || stateDirOf(cfg ?? { stateDir: "" })
   const ready = store
@@ -636,7 +788,7 @@ export async function initAt(
       if (home && home === here) await writeHomeAgents(here, cfg, ready.sampleArea, result)
       else await ensureLocalAgents(here, home, home ? shown(home, path.join(here, "AGENTS.md")) : "AGENTS.md", result, stateDir)
       await setDefaultAgentFile(here, home, result)
-      if (cfg) await writeAgentDefinitions(agentsDir, cfg, result)
+      if (cfg) await applyPermissions(here, home, here, agentsDir, cfg, result, mode, sessionID, opts)
       else result.notes.push(`Could not write agent definitions in ${agentsDir}: the plugin config was missing.`)
       const where = home ? shown(home, agentsDir) : agentsDir
       result.notes.push(`Installed locally in this repo. default_agent and AGENTS.md are in this repo, and agent definitions are in ${where}.`)
@@ -648,7 +800,7 @@ export async function initAt(
       const agentsDir = path.join(dir, "agents")
       await ensureLocalAgents(dir, home, path.join(dir, "AGENTS.md"), result, stateDir)
       await setDefaultAgentFile(dir, home, result, ["opencode.jsonc", "opencode.json"])
-      if (cfg) await writeAgentDefinitions(agentsDir, cfg, result)
+      if (cfg) await applyPermissions(here, home, dir, agentsDir, cfg, result, mode, sessionID, opts)
       else result.notes.push(`Could not write agent definitions in ${agentsDir}: the plugin config was missing.`)
       result.notes.push(`Installed globally in ${dir}. default_agent and AGENTS.md are in that directory, and agent definitions are in ${agentsDir}.`)
       await activate(setDefault, result)
@@ -672,6 +824,7 @@ export function initCommand(
   setDefault: () => Promise<void>,
   ask: (sessionID: string) => Promise<ScopeChoice>,
   cfg?: Config,
+  askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   const stateDir = stateDirOf(cfg ?? { stateDir: "" })
@@ -687,14 +840,30 @@ export function initCommand(
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const delivery = input.delivery
       try {
-        const parsed = parseInitMode(input.prompt?.text)
+        const parsed = parseInitRequest(input.prompt?.text)
         if (parsed.error) {
           await say(input.sessionID, parsed.error, delivery)
           return
         }
+        if (parsed.dryRun) {
+          const detection = await detectForInit(here, store?.home, cfg)
+          const body = cfg ? proposalText(detection, rolePermissions(detection, cfg)) : detection.reason
+          await say(input.sessionID, `Dry run. Nothing was written.\n${body}`, delivery)
+          return
+        }
+        if (parsed.noAsk && !parsed.permissions) {
+          await say(input.sessionID, "chief-init --no-ask needs --permissions accept, strict, or keep. Nothing was written.", delivery)
+          return
+        }
         const mode = parsed.mode ?? "skip"
-        const result = await initAt(here, store, cfg, setDefault, ask, input.sessionID, mode, {
-          modeExplicit: parsed.mode !== undefined,
+        const scopeAsk = parsed.scope
+          ? async () => parsed.scope as ScopeChoice
+          : ask
+        const interactive = Boolean(process.stdin.isTTY) && !parsed.noAsk && !parsed.permissions
+        const result = await initAt(here, store, cfg, setDefault, scopeAsk, input.sessionID, mode, {
+          modeExplicit: parsed.modeExplicit,
+          permissions: parsed.permissions,
+          askPermissions: interactive ? askPermissions : undefined,
         })
         await say(input.sessionID, formatInit(result), delivery)
       } catch (error) {

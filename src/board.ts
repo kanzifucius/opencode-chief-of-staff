@@ -598,5 +598,20 @@ export async function installFromPrompt(here: string, cfg: Config, dialog: Board
   const stateDir = found.home ? await resolveStateDir(found.home, cfg) : undefined
   const store = found.home && stateDir ? openStore(found.home, stateDir) : undefined
   const resolved = stateDir ? { ...cfg, stateDir } : cfg
-  return initAt(here, store, resolved, setDefault, () => askScope(dialog), "tui")
+  return initAt(here, store, resolved, setDefault, () => askScope(dialog), "tui", "skip", {
+    askPermissions: async () => {
+      const choice = await dialog.select({
+        title: "Write the proposed agent permissions?",
+        current: "keep",
+        options: [
+          { title: "Accept the proposal", value: "accept" },
+          { title: "Accept the strict default", value: "strict" },
+          { title: "Keep current permissions", value: "keep" },
+        ],
+      })
+      if (choice === undefined) return "cancel"
+      if (choice === "accept" || choice === "strict" || choice === "keep") return choice
+      return "keep"
+    },
+  })
 }
