@@ -5,6 +5,7 @@ import { KEY_FLAT_DEFAULTS, KEY_FLAT_FIELDS } from "./keys.ts"
 import { parseStrictActual, parseStrictTiers, type StrictActual, type StrictTiers } from "./model-cert.ts"
 import {
   assertProfileConfig,
+  DEFAULT_PROFILES,
   parseProfileOrder,
   parseProfiles,
   parseRouting,
@@ -137,14 +138,14 @@ export const DEFAULTS = {
   // Route time already fails closed once every entry in that tier's list is missing.
   // Default refuse: opt out with "off" for the older soft behaviour.
   strictTiers: "refuse" as StrictTiers,
-  // "tiers" keeps label-to-tier routing. "profile" pins scout, worker and reviewer models from models.profiles.
-  routing: "tiers" as "tiers" | "profile",
+  // "profile" pins scout, worker and reviewer models from models.profiles. "tiers" is the explicit opt-in to the label table.
+  routing: "profile" as "tiers" | "profile",
   // Starting profile when models.routing is "profile". The person sets this; the chief does not switch it per task.
   profile: "balanced",
   // Order used after a failed verify. The next implement or escalate moves one step along this list.
   profileOrder: ["economy", "balanced", "careful"] as string[],
-  // Named combinations of chief, scout, worker and reviewer models. Empty until profile routing is configured.
-  profiles: {} as ProfileMap,
+  // Named combinations of chief, scout, worker and reviewer models. Used when models.profiles is omitted.
+  profiles: DEFAULT_PROFILES,
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
   // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
@@ -531,6 +532,8 @@ export function resolveConfig(
     (given.delegate as Config["delegate"] | undefined) ?? DEFAULTS.delegate,
     prCreator,
   )
+  const parsedProfiles = parseProfiles(given.profiles)
+  const profiles = given.profiles === undefined || given.profiles === null ? DEFAULTS.profiles : parsedProfiles
   const cfg: Config = {
     ...DEFAULTS,
     ...given,
@@ -603,7 +606,7 @@ export function resolveConfig(
     routing: parseRouting(given.routing, DEFAULTS.routing, warn),
     profile: typeof given.profile === "string" && given.profile.trim() ? given.profile.trim() : DEFAULTS.profile,
     profileOrder: parseProfileOrder(given.profileOrder, DEFAULTS.profileOrder),
-    profiles: parseProfiles(given.profiles),
+    profiles,
   }
   assertProfileConfig(cfg)
   return cfg

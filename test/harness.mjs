@@ -267,10 +267,21 @@ async function host(fx, options, models) {
     sessionMessages: _sessionMessages,
     modelMeta: _modelMeta,
     liveHookFails: _liveHookFails,
+    useDefaultRouting: _useDefaultRouting,
     ...pluginOptions
   } = options ?? {}
-  const stateDir = await resolveStateDir(fx.home, { stateDir: pluginOptions.stateDir ?? "" })
-  const at = await boot(fx.home, pluginOptions, world)
+  // Existing tests document the label table. Pin them to models.routing "tiers" unless the
+  // test sets routing itself or asks for the new default with useDefaultRouting.
+  const configuredModels = pluginOptions.models
+  const routed =
+    options?.useDefaultRouting === true || (configuredModels && typeof configuredModels === "object" && configuredModels.routing)
+      ? pluginOptions
+      : {
+          ...pluginOptions,
+          models: { ...(configuredModels && typeof configuredModels === "object" ? configuredModels : {}), routing: "tiers" },
+        }
+  const stateDir = await resolveStateDir(fx.home, { stateDir: routed.stateDir ?? "" })
+  const at = await boot(fx.home, routed, world)
   const call = (name) => async (input) => {
     const tool = at.tools[name]
     if (!tool) throw new Error(`No tool ${name}`)
@@ -307,7 +318,7 @@ async function host(fx, options, models) {
     map: call("repo_map"),
     worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"), close: call("task_close"),
     status: call("task_status"), index: call("repo_index"),
-    boot: (directory) => boot(directory, options, world),
+    boot: (directory) => boot(directory, routed, world),
     use,
     runCommand: async (name, sessionID = "chief", promptText = "") => {
       const command = at.commands[name]

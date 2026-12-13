@@ -106,7 +106,7 @@ home/                      the home repo; start OpenCode here, with the chief ag
 
 1. Run `/chief-init` once in the home repo, and again in a sub-repo if you open that repo on its own. It adds `.chief/` (including `.chief/briefs/_template.md` and `.chief/sessions/_template.md`) for new installs, the wiki at `wikiPath` (default `wiki/`), and gitignore entries for the state folder and `repos/`. Existing installs that already have a `state/` folder keep using it when `stateDir` is unset; there is no migration or rename. It then asks where to put `default_agent`, `AGENTS.md` and the agent files. Confirm, or leave the answer as local, and this repo gets `opencode.jsonc`, `AGENTS.md`, and `.opencode/agents/chief.md`, `scout.md`, `worker.md` and `reviewer.md`. Choose the OpenCode user config and the same files are written under `~/.config/opencode/` (or `$XDG_CONFIG_HOME/opencode`), with the agent files in `agents/` rather than `.opencode/agents/`. It adds an `areas/` sample only when that folder has no area files yet. Set `wikiPath` (for example `docs/wiki`) when the wiki already lives somewhere else. A later run defaults to `skip` (create only what is missing). Pass `/chief-init merge` to add missing sections, keys, lines and agent frontmatter without touching user edits, or `/chief-init overwrite` to refresh agent files and templates after a `.bak` copy (never wiki, areas or briefs). With no mode on a re-run, it keeps `skip` and reports what exists plus how to choose.
 2. Fill in each area file under `areas/` with YAML front matter listing repos (`name`, `path`, `clone`, optional `branch`, `notes`, and `settings` such as `branchTemplate`), and free prose below for people. An old loose pointer-line file is left for the chief to rewrite (see [Areas](#areas-progressive-disclosure)); the plugin does not convert it.
-3. Define the four model tiers (`cheap`, `wide`, `mid`, `strong` — `wide` is a real tier, used by `[gather]`). The defaults expect these **picker aliases** under the `github-copilot` provider; point each at a model you have. The live model list is matched on `provider/id` (the alias key below), not only on the underlying `modelID`. You may also put a real `provider/modelID` in `models.tiers`; the router still sends the picker id OpenCode lists. Optional `#variant` selects a variant the listed model actually exposes (for example `github-copilot/tier-mid#medium`). A missing variant is skipped at route time; the plugin does not fall back to the base model.
+3. Define the four **picker aliases** under the `github-copilot` provider and point each at a model you have. Profile routing is the default and uses those aliases. Start the chief session on `github-copilot/tier-strong`, the balanced chief model. The live model list is matched on `provider/id` (the alias key below), not only on the underlying `modelID`. Optional `#variant` selects a variant the listed model actually exposes. A missing profile model or variant refuses the route; the plugin does not fall back to a tier list. Set `models.routing` to `"tiers"` to keep the label table. That mode also uses the aliases below, and `models.tiers` may name a real `provider/modelID`.
 
 ```jsonc
 {
@@ -122,22 +122,35 @@ home/                      the home repo; start OpenCode here, with the chief ag
   },
   "plugins": [{
     "package": "opencode-chief-of-staff",
+    "options": {}
+    // Profile routing is the default. The built-in profiles use the four aliases above.
+    // Start the chief session on github-copilot/tier-strong.
+  }]
+}
+```
+
+To keep the label table, set the routing explicitly:
+
+```jsonc
+{
+  "plugins": [{
+    "package": "opencode-chief-of-staff",
     "options": {
       "models": {
+        "routing": "tiers",
         "tiers": {
           "cheap":  ["github-copilot/tier-cheap"],
           "wide":   ["github-copilot/tier-wide"],
           "mid":    ["github-copilot/tier-mid#medium"],
           "strong": ["github-copilot/tier-strong"]
         }
-        // Soft behaviour (previous defaults): "strictTiers": "off", "strictActual": "off"
       }
     }
   }]
 }
 ```
 
-At startup the plugin checks those names against `model.list()`. Each warning says what was looked up and samples the live list. By default `models.strictTiers` is `"refuse"`: setup **aborts** when a required tier (`cheap` / `wide` / `mid` / `strong`) has no live model. It does **not** refuse when the live list is empty, when none of the tier providers appear yet (providers still loading), or when only the optional `review` tier is empty. Route time walks each tier list and uses the first live entry; it fails closed when every entry for that tier is missing. Set `models.strictTiers` to `"off"` to keep the older warn-only startup. `models.strictActual` also defaults to `"refuse"` (alias-normalised via `Model.Info.modelID`; comparison stays `unknown` when the live list is empty so aliases cannot false-positive).
+At startup the plugin checks those names against `model.list()`. Each warning says what was looked up and samples the live list. By default `models.strictTiers` is `"refuse"`: setup **aborts** when a built-in profile model is missing and a profile provider is already in the live list. It does **not** refuse when the live list is empty, or when none of the profile providers appear yet. There is no fallback to `models.tiers`. With `models.routing` set to `"tiers"`, the same refuse aborts when a required tier (`cheap` / `wide` / `mid` / `strong`) has no live model, except an empty list, a list with none of the tier providers yet, or an empty optional `review` tier. Route time then walks each tier list and uses the first live entry. Set `models.strictTiers` to `"off"` to warn instead of aborting. `models.strictActual` also defaults to `"refuse"` (alias-normalised via `Model.Info.modelID`; comparison stays `unknown` when the live list is empty so aliases cannot false-positive).
 
 4. Clone each sub-repo under `repos/` (or let `task_worktree` clone from a pointer when `cloneMissing` is on).
 5. Start OpenCode in the home repo and pick the `chief` agent.
@@ -211,7 +224,7 @@ The first word after the label is the task id, except `[map]`, where it is the r
 | `[review/standards]`, `[review/spec]` | strong, or `models.tiers.review` when set | reviewer, only when `features.reviewAxes` is on |
 | `[escalate]` | strong | follow-up to an existing session (remap with `agents.map.escalate` + `tier` if you want another tier) |
 
-That table is the default, `models.routing: "tiers"`. Set `models.routing` to `"profile"` to pin models by role instead. The person names the starting profile in `models.profile`. Every scout label uses that profile's scout model, every implement label uses its worker model, and review uses its reviewer model. `[impl/low]`, `[impl/normal]` and `[impl/high]` stay valid and are rewritten to `[impl]`. Size still decides whether a heavy task gathers. Complexity and stakes no longer choose the model. After `task_verify` records `fail`, the next `[impl]` or `[escalate]` uses the next name in `models.profileOrder`. A later implement stays on that profile until the next verify. A follow-up with no label keeps the child model. After the last profile has failed, the next implement or escalate is refused and the chief is told to ask the user. Close and `task_pr` then require a finished review and a passing verify on every task.
+That table is used only when `models.routing` is `"tiers"`. The default is `"profile"`. A config with no `models` block uses the built-in `economy`, `balanced` and `careful` profiles. The person names the starting profile in `models.profile` (default `"balanced"`). Every scout label uses that profile's scout model, every implement label uses its worker model, and review uses its reviewer model. `[impl/low]`, `[impl/normal]` and `[impl/high]` stay valid and are rewritten to `[impl]`. Size still decides whether a heavy task gathers. Complexity and stakes no longer choose the model. After `task_verify` records `fail`, the next `[impl]` or `[escalate]` uses the next name in `models.profileOrder`. A later implement stays on that profile until the next verify. A follow-up with no label keeps the child model. After the last profile has failed, the next implement or escalate is refused and the chief is told to ask the user. Close and `task_pr` then require a finished review and a passing verify on every task. A known chief session model that differs from the active profile's chief model refuses the route.
 
 ### Tools
 
@@ -323,10 +336,10 @@ Defaults are in `src/config.ts`. Prefer the **grouped** public shape below. Flat
 | `models.liveCapture` | `true` | Record the model from `experimental.model.resolve` / `model.request` on bound children. That capture is preferred over assistant messages and the session selection when certifying. Set `false` to skip those hooks. If the host rejects a hook, the plugin warns once and certifies from messages and the session model. A hook that never fires uses the same fallback. Missing capture is not a mismatch. |
 | `models.strictActual` | `"refuse"` | After each child idle, compare requested vs actual model (with alias normalisation via `Model.Info.modelID`). `"refuse"` (default) marks `needs-decision` and blocks further routed work on that task until the mismatch is cleared; `"flag"` marks only; `"off"` records only. Comparison is `unknown` (not a mismatch) when the live list is empty, so picker aliases cannot false-positive against underlying ids. |
 | `models.strictTiers` | `"refuse"` | Startup when a **required** tier (`cheap` / `wide` / `mid` / `strong`) has **no** live models: `"refuse"` (default) aborts plugin setup; `"off"` warns only. Does not refuse when the live list is empty, when none of the configured tier providers appear yet, or when only optional `review` is empty. Single-entry tiers already fail at route time if that entry is missing. When `models.routing` is `"profile"`, the same refuse aborts setup if any role model of a profile in `models.profileOrder` is absent and a profile provider is already in the live list. |
-| `models.routing` | `"tiers"` | `"tiers"` keeps the label table above. `"profile"` uses `models.profiles`. Grouped name only. Any other value warns and stays `"tiers"`. |
+| `models.routing` | `"profile"` | `"profile"` uses `models.profiles`. `"tiers"` keeps the label table above and is the explicit opt-in. Grouped name only. Any other value warns and stays `"profile"`. |
 | `models.profile` | `"balanced"` | Starting profile when routing is `"profile"`. The chief cannot switch this per task. |
 | `models.profileOrder` | `economy`, `balanced`, `careful` | Order used after a failed verify. |
-| `models.profiles` | `{}` | Map of profile name to `chief`, `scout`, `worker` and `reviewer` model refs (`provider/id` or `provider/id#variant`). Required when routing is `"profile"`. A missing model or variant refuses the route. The plugin does not set the chief session model; a known session model that differs from the active profile's chief model refuses the route. A missing session model warns once and the route continues. |
+| `models.profiles` | built-in `economy`, `balanced`, `careful` | Map of profile name to `chief`, `scout`, `worker` and `reviewer` model refs (`provider/id` or `provider/id#variant`). Omitted profiles use the built-in alias set. A missing model or variant refuses the route. The plugin does not set the chief session model; a known session model that differs from the active profile's chief model refuses the route. A missing session model warns once and the route continues. Set `models.routing` to `"tiers"` to leave profile routing. |
 
 On child idle the plugin writes `model_actual`, `model_resolved` and `model_match` (`match` / `mismatch` / `unknown`) onto the task record beside the requested `model`. The board, sidebar and `task_status` show the certified model (resolved or actual) and a `model!` / `!` marker on mismatch.
 

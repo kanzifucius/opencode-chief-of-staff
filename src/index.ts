@@ -115,47 +115,66 @@ export default Plugin.define({
     if (atHome) {
       try {
         const listed = (await ctx.model.list()).data
-        const checked = modelWarnings(cfg, listed)
-        modelNotes = checked.warnings
-        // Refuse only when the live list is non-empty, at least one configured tier provider is
-        // present (so we are not looking at an unrelated partial load), and a *required* tier
-        // (cheap/wide/mid/strong — not optional review) has no live model.
-        // An empty list, or a list with none of the tier providers, stays a warning.
-        const providersReady = tierProvidersPresent(cfg, listed)
-        if (!providersReady && listed.length > 0) {
-          modelNotes = [
-            ...modelNotes,
-            `Tier providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${[...new Set(listed.map((model: { providerID?: string }) => model.providerID).filter(Boolean))].sort().join(", ") || "none"}).`,
-          ]
-        }
-        const profileReady =
-          cfg.routing !== "profile" ||
-          [...profileProviders(cfg)].some((provider) => listed.some((model: { providerID?: string }) => model.providerID === provider))
-        const missingProfiles = cfg.routing === "profile" ? missingProfileModels(cfg, listed) : []
-        if (
-          cfg.strictTiers === "refuse" &&
-          cfg.routing === "profile" &&
-          listed.length > 0 &&
-          profileReady &&
-          missingProfiles.length > 0
-        ) {
-          throw new Error(
-            `models.strictTiers is refuse and these profile models are not live: ${missingProfiles.join(", ")}. Fix models.profiles, or set models.strictTiers to off.`,
+        const listedProviders =
+          [...new Set(listed.map((model: { providerID?: string }) => model.providerID).filter(Boolean))].sort().join(", ") ||
+          "none"
+        if (cfg.routing === "profile") {
+          // Profile routing does not walk models.tiers. Warn or refuse on the profile models themselves.
+          // An empty list, or a list with none of the profile providers, stays a warning.
+          const profileReady = [...profileProviders(cfg)].some((provider) =>
+            listed.some((model: { providerID?: string }) => model.providerID === provider),
           )
-        }
-        if (
-          cfg.strictTiers === "refuse" &&
-          cfg.routing !== "profile" &&
-          listed.length > 0 &&
-          providersReady &&
-          checked.emptyRequiredTiers.length > 0
-        ) {
-          const detail = checked.emptyRequiredTiers
-            .map((tier) => `"${tier}" (${(cfg.tiers[tier] ?? []).join(", ") || "no entries"})`)
-            .join("; ")
-          throw new Error(
-            `models.strictTiers is refuse and these tiers have no live models: ${detail}. Fix models.tiers / provider aliases, or set models.strictTiers to off.`,
-          )
+          const missingProfiles = missingProfileModels(cfg, listed)
+          if (!listed.length) {
+            modelNotes = [
+              "Could not validate profile models: the live model list is empty. Profile routing is the default; set models.routing to \"tiers\" to use the label table.",
+            ]
+          } else if (!profileReady) {
+            modelNotes = [
+              `Profile providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${listedProviders}). Define the github-copilot tier aliases, or set models.routing to "tiers".`,
+            ]
+          } else if (missingProfiles.length) {
+            modelNotes = [
+              `These profile models are not live: ${missingProfiles.join(", ")}. Define the github-copilot tier aliases, change models.profiles, or set models.routing to "tiers".`,
+            ]
+          }
+          if (
+            cfg.strictTiers === "refuse" &&
+            listed.length > 0 &&
+            profileReady &&
+            missingProfiles.length > 0
+          ) {
+            throw new Error(
+              `models.strictTiers is refuse and these profile models are not live: ${missingProfiles.join(", ")}. Define the github-copilot tier aliases, change models.profiles, or set models.routing to "tiers". Set models.strictTiers to off to warn instead.`,
+            )
+          }
+        } else {
+          const checked = modelWarnings(cfg, listed)
+          modelNotes = checked.warnings
+          // Refuse only when the live list is non-empty, at least one configured tier provider is
+          // present (so we are not looking at an unrelated partial load), and a *required* tier
+          // (cheap/wide/mid/strong — not optional review) has no live model.
+          // An empty list, or a list with none of the tier providers, stays a warning.
+          const providersReady = tierProvidersPresent(cfg, listed)
+          if (!providersReady && listed.length > 0) {
+            modelNotes = [
+              ...modelNotes,
+              `Tier providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${listedProviders}).`,
+            ]
+          }
+          if (
+            cfg.strictTiers === "refuse" &&
+            listed.length > 0 &&
+            providersReady &&
+            checked.emptyRequiredTiers.length > 0
+          ) {
+            const detail = checked.emptyRequiredTiers
+              .map((tier) => `"${tier}" (${(cfg.tiers[tier] ?? []).join(", ") || "no entries"})`)
+              .join("; ")
+            throw new Error(
+              `models.strictTiers is refuse and these tiers have no live models: ${detail}. Fix models.tiers / provider aliases, or set models.strictTiers to off.`,
+            )
+          }
         }
       } catch (error) {
         if (cfg.strictTiers === "refuse" && error instanceof Error && error.message.includes("models.strictTiers is refuse"))

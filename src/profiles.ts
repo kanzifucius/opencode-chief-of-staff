@@ -10,12 +10,35 @@ type Listed = { providerID: string; id: string; modelID?: string; variants: read
 
 const REF = /^[^/\s]+\/[^/\s#]+(?:#[^/\s#]+)?$/
 
+// Built-in profiles use the four github-copilot tier aliases the install expects.
+// One model per role: profile routing does not walk the tier fallback lists.
+export const DEFAULT_PROFILES: ProfileMap = {
+  economy: {
+    chief: "github-copilot/tier-mid",
+    scout: "github-copilot/tier-cheap",
+    worker: "github-copilot/tier-mid",
+    reviewer: "github-copilot/tier-strong",
+  },
+  balanced: {
+    chief: "github-copilot/tier-strong",
+    scout: "github-copilot/tier-cheap",
+    worker: "github-copilot/tier-mid",
+    reviewer: "github-copilot/tier-strong#high",
+  },
+  careful: {
+    chief: "github-copilot/tier-strong#high",
+    scout: "github-copilot/tier-mid",
+    worker: "github-copilot/tier-strong#high",
+    reviewer: "github-copilot/tier-strong",
+  },
+}
+
 export function parseRouting(raw: unknown, fallback: Config["routing"], warn: (message: string) => void): Config["routing"] {
   if (raw === undefined || raw === null || raw === "") return fallback
   const text = String(raw).trim()
   if (text === "tiers" || text === "profile") return text
-  warn(`opencode-chief-of-staff: models.routing must be "tiers" or "profile", not "${text}". Using "tiers".`)
-  return "tiers"
+  warn(`opencode-chief-of-staff: models.routing must be "tiers" or "profile", not "${text}". Using "${fallback}".`)
+  return fallback
 }
 
 export function parseProfiles(raw: unknown): ProfileMap {
@@ -114,12 +137,14 @@ export function resolveProfileModel(listed: readonly Listed[], ref: string) {
   if (!found) {
     const ids = listed.map((model) => `${model.providerID}/${model.id}`).sort()
     const shown = ids.slice(0, 12).join(", ") || "none listed"
-    throw new Error(`Profile model "${ref}" is not in the model list (looked up "${ref}"; available: ${shown}).`)
+    throw new Error(
+      `Profile model "${ref}" is not in the model list (looked up "${ref}"; available: ${shown}). Define the github-copilot tier aliases, change models.profiles, or set models.routing to "tiers".`,
+    )
   }
   if (variant !== undefined && !(found.variants ?? []).some((item) => item.id === variant)) {
     const have = (found.variants ?? []).map((item) => item.id)
     throw new Error(
-      `Profile model "${id}" has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}.`,
+      `Profile model "${id}" has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}. Pick a variant the listed model exposes, change models.profiles, or set models.routing to "tiers".`,
     )
   }
   const base = `${found.providerID}/${found.id}`
