@@ -17,6 +17,7 @@ import {
   type ListedModel,
 } from "./model-cert.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
+import { PERMISSION_FORM, permissionChoiceOf } from "./init-permissions.ts"
 import { mapTool } from "./maps.ts"
 import { bugLoopTool } from "./bug.ts"
 import { openTool, seamsTool } from "./open.ts"
@@ -288,7 +289,14 @@ export default Plugin.define({
           })
           if (result.kind === "cancelled") return "cancel"
           return scopeOf(result.answer.scope)
-        }, cfg)
+        }, cfg, async (sessionID) => {
+          const result = await askForm(sessionID, {
+            title: PERMISSION_FORM.title,
+            fields: [PERMISSION_FORM.field],
+          })
+          if (result.kind === "cancelled") return "cancel"
+          return permissionChoiceOf(result.answer.permissions)
+        })
         const close = closeCommand(store, cfg, say, async (sessionID, form): Promise<CloseChoice> => {
           const result = await askForm(sessionID, form)
           if (result.kind === "cancelled") return "cancel"
