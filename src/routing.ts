@@ -3,7 +3,7 @@ import { briefGaps, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
 import { builtinAgentIds, DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { budgetBlocks } from "./cost.ts"
 import { compareModels, listedModelIndex } from "./model-cert.ts"
-import { nextProfile, resolveProfileModel, roleForLabel } from "./profiles.ts"
+import { nextProfile, profileModelRef, resolveProfileModel, roleForLabel } from "./profiles.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "./maps.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "./phases.ts"
 import {
@@ -739,7 +739,7 @@ export function makeRouter(
               throw reject(`Profile limit of ${cfg.maxStrongPerSession} reached for this session. Ask the user before using it again.`)
             strong.set(event.sessionID, used + 1)
           }
-          pickedModel = resolveProfileModel(await models(), profile[role])
+          pickedModel = resolveProfileModel(await models(), profileModelRef(profile, role))
           input.model = pickedModel
           tier = role
           if (!followUp) input.description = titleWithModel(input.description, pickedModel)

@@ -126,6 +126,65 @@ test("implement labels use the profile worker and rewrite to impl", async () => 
   assert.equal(bare.model, `${PROVIDER}/tier-mid`)
 })
 
+test("a profile without prCreator still parses and [pr] uses the worker model", async () => {
+  const cfg = resolveConfig({
+    models: {
+      routing: "profile",
+      profile: "balanced",
+      profileOrder: ["balanced"],
+      profiles: {
+        balanced: {
+          chief: `${PROVIDER}/tier-strong`,
+          scout: `${PROVIDER}/tier-cheap`,
+          worker: `${PROVIDER}/tier-mid`,
+          reviewer: `${PROVIDER}/tier-strong`,
+        },
+      },
+    },
+  })
+  assert.equal(cfg.profiles.balanced.prCreator, undefined)
+  assert.equal(cfg.profiles.balanced.worker, `${PROVIDER}/tier-mid`)
+  const h = await host({
+    models: {
+      routing: "profile",
+      profile: "balanced",
+      profileOrder: ["balanced"],
+      profiles: {
+        balanced: {
+          chief: `${PROVIDER}/tier-strong`,
+          scout: `${PROVIDER}/tier-cheap`,
+          worker: `${PROVIDER}/tier-wide`,
+          reviewer: `${PROVIDER}/tier-strong`,
+        },
+      },
+    },
+    prCreator: true,
+  })
+  const sent = await h.delegate("pr-creator", "[pr] T-1 open the pull request")
+  assert.equal(sent.agent, "pr-creator")
+  assert.equal(sent.model, `${PROVIDER}/tier-wide`)
+})
+
+test("an explicit prCreator model is used for [pr]", async () => {
+  const h = await profileHost({
+    models: {
+      ...profileModels,
+      profiles: {
+        ...profiles,
+        balanced: { ...profiles.balanced, prCreator: `${PROVIDER}/tier-strong` },
+      },
+    },
+  })
+  const sent = await h.delegate("pr-creator", "[pr] T-1 open the pull request")
+  assert.equal(sent.model, `${PROVIDER}/tier-strong`)
+})
+
+test("built-in profiles name prCreator", () => {
+  const cfg = resolveConfig({})
+  assert.equal(cfg.profiles.balanced.prCreator, `${PROVIDER}/tier-mid`)
+  assert.equal(cfg.profiles.careful.prCreator, `${PROVIDER}/tier-strong#high`)
+})
+
 test("review uses the profile reviewer model", async () => {
   const h = await profileHost()
   await ready(h, "T-1", h.small)

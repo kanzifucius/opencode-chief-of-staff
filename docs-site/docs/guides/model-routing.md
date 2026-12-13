@@ -14,7 +14,7 @@ Profile routing is the default. Set `models.routing` to `"tiers"` if you want th
 
 The person names the starting profile in `models.profile` (default name `"balanced"`). The chief cannot switch the profile per task.
 
-Each profile names four models: `chief`, `scout`, `worker`, and `reviewer`. Refs are `provider/id` or `provider/id#variant`. A missing model or variant refuses the route. Profile routing does not drop `#variant` and send the base model.
+Each profile names four required models: `chief`, `scout`, `worker`, and `reviewer`. `prCreator` is optional. An omitted `prCreator` uses that profile's worker model. Refs are `provider/id` or `provider/id#variant`. A missing model or variant refuses the route. Profile routing does not drop `#variant` and send the base model.
 
 | Label | Role model |
 | --- | --- |
@@ -48,19 +48,22 @@ Every task needs a finished review and a passing `task_verify` before `task_clos
       "chief": "github-copilot/tier-mid",
       "scout": "github-copilot/tier-cheap",
       "worker": "github-copilot/tier-mid",
-      "reviewer": "github-copilot/tier-strong"
+      "reviewer": "github-copilot/tier-strong",
+      "prCreator": "github-copilot/tier-mid"
     },
     "balanced": {
       "chief": "github-copilot/tier-strong",
       "scout": "github-copilot/tier-cheap",
       "worker": "github-copilot/tier-mid",
-      "reviewer": "github-copilot/tier-strong#high"
+      "reviewer": "github-copilot/tier-strong#high",
+      "prCreator": "github-copilot/tier-mid"
     },
     "careful": {
       "chief": "github-copilot/tier-strong#high",
       "scout": "github-copilot/tier-mid",
       "worker": "github-copilot/tier-strong#high",
-      "reviewer": "github-copilot/tier-strong"
+      "reviewer": "github-copilot/tier-strong",
+      "prCreator": "github-copilot/tier-strong#high"
     }
   }
 }

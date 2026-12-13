@@ -43,7 +43,7 @@ Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `age
 | `models.routing` | `"profile"` | `"profile"` uses `models.profiles`. `"tiers"` keeps the label table and is the opt-in. Grouped name only. Any other value warns and stays `"profile"`. |
 | `models.profile` | `"balanced"` | Starting profile when routing is `"profile"`. |
 | `models.profileOrder` | `economy`, `balanced`, `careful` | Order used after a failed verify. |
-| `models.profiles` | built-in `economy`, `balanced`, `careful` | Map of profile name to `chief`, `scout`, `worker`, and `reviewer`. Omitted profiles use the built-in alias set. An explicit incomplete map refuses setup. |
+| `models.profiles` | built-in `economy`, `balanced`, `careful` | Map of profile name to required `chief`, `scout`, `worker`, and `reviewer`, plus optional `prCreator`. An omitted `prCreator` uses that profile's worker model. Omitted profiles use the built-in alias set. An explicit incomplete map refuses setup. |
 | `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered preferences for tier routing. |
 | `models.maxStrongPerSession` | `0` | Strong-tier delegations per chief session. `0` means unlimited. |
 | `models.liveCapture` | `true` | Record the model from the resolve and request hooks. |
