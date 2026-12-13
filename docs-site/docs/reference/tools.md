@@ -1,0 +1,55 @@
+---
+title: "Tools"
+description: "Every plugin tool, what it does, and when it is registered."
+keywords: ["tools", "task_open", "brief_ensure", "task_close"]
+---
+
+Tools register only on the home-repo plugin instance. `task_seams`, `task_prototype`, and `task_bug_loop` stay registered when their flags are off. The matching gates fire only when the flag is on.
+
+When `features.narrate` is on, each tool updates the row title while it runs.
+
+## Always registered at home
+
+| Tool | What it does |
+| --- | --- |
+| `task_open` | Opens a task and allocates a stable readable id from `title`. Optional `workItem` prefix and explicit `task`. Requires runnable `doneWhen` and non-empty `ac`. Optional `blockedBy`, `seams`, and `kind: bug`. With a chief session and a session brief, sets `brief_session` and regenerates the checklist. Unknown blocker ids, a blocker on another brief, and a cycle are refused. Without a session id, keeps the legacy open path. When `features.grill` is on, a chief-session open refuses until the brief is confirmed or skipped. When `features.spec` is on, a second task refuses until the spec exists with a Testing decisions seam and the ticket draft is approved. |
+| `task_seams` | Records test seams on an open task. Pass a short string, or a list of `{ name, catches, misses }`. Regenerates the checklist when the task is bound. |
+| `task_prototype` | Records a prototype verdict and the question it settled. Optional `prototypeTask` marks the throwaway branch. `implements: true` on that prototype task records that the verdict is the implementation, which `task_pr` requires before it will open a pull request for that branch. |
+| `task_bug_loop` | Records that one Done when command already failed. The command must be one of that task's Done when commands. Writes `bug_loop`. Does not mark the task done. |
+| `task_stakes` | Records `low` or `high`. In tier routing with complexity on, `[impl/*]` is refused until this is set. High stakes raise cheap implement work to mid. |
+| `task_findings` | Records `confirmed` (with citations), `not-reproduced`, or `none`. Required after a review before `[escalate]` or a repair implement. With `features.reviewAxes` on, both axes must finish first. A confirmed finding then needs `file:line` plus the standard name, or the AC sentence. Optional `axis` is `standards` or `spec`. |
+| `task_verify` | Runs this task's Done when commands in the worktree and records `pass` or `fail`. Timeout is `verify.timeoutMs`. A fail on a `kind: bug` task also stores the failing command as `bug_loop`. Verify does not mark the task done. In profile routing a later implement or escalate can move to the next profile after a fail. |
+| `task_pr` | Opens a draft pull request. Refuses a throwaway prototype unless the chief recorded that the verdict is the implementation, even with `force`. Also refuses dirty trees, default-branch push, force-push, pending findings, unfinished required review, and a missing required verify pass unless `force`. Pushes via `pr.push`, then `gh pr create`. `dryRun` writes the body and skips the remote. If `gh` is missing after a successful push, writes the body under `<stateDir>/reports/<id>-pr.md`. |
+| `repo_map` | Writes a compact sub-repo map to `paths.wiki/maps/<repo>.md`. Refuses over `context.mapMaxLines`. Used after scout `[map] <repo>`. |
+| `task_close` | Closes a finished task. Removes the worktree when safe, checks the session checklist off, then deletes the legacy brief, report, task record, and worktree state. Writes a wiki line when `close.wikiLine` is on. Refuses if not done (unless `force`), if a required review is unfinished, if findings are pending, if required verify has not passed, or if the worktree is dirty or unmerged. A reopen needs a new task id. |
+
+## Briefs (`features.briefs`)
+
+| Tool | What it does |
+| --- | --- |
+| `brief_ensure` | Creates or loads a session brief for the current chief session. Idempotent for that chat. Optional `title` and durable `slug`. The same slug from a later chat attaches instead of starting fresh. |
+| `brief_resume` | Attaches the current chief session to an existing open brief. Pass `slug` to pick one. Omit to attach to the latest open brief. Creates nothing. |
+| `brief_close` | Archives the session brief in place. File kept. Refuses while checklist tasks are still open unless `force`. When `close.retro` is on, also refuses until `brief_retro` has written a `Retro:` line. `force` archives and reports that the retro was skipped. |
+| `brief_retro` | Records `Retro: <one proposal>` or `Retro: none. <reason>` outside the generated task markers. Does not edit `AGENTS.md`, add a lint rule, or open a task. Registered whenever briefs are on, including when `close.retro` is off. |
+| `brief_migrate` | Ensures the session brief, links open tasks that still use `briefs/<id>.md`, copies Goal and Scope onto the session brief and Done when onto the task, then regenerates the checklist. Leaves legacy files unless `cleanup` is true. |
+| `brief_decide` | Appends `D<n>: <question>. <answer>. <date>.` under `## Decisions`, outside the generated task markers. |
+| `brief_grill` | Writes `grill: confirmed` or `grill: skipped` plus a one-line reason. Confirmed is refused when `## Decisions` is empty unless the reason says there was nothing to decide. Skipped requires a reason. |
+
+## Spec and tickets (`features.briefs` and `features.spec`)
+
+| Tool | What it does |
+| --- | --- |
+| `spec_write` | Writes `<stateDir>/sessions/<key>.spec.md` with Problem, Solution, Implementation decisions, Testing decisions, and Out of scope. Quotes decisions and seams already on the brief. Does not read the repo and does not run git. Writes `Spec: <path>` on the brief. Refuses when `features.grill` is also on and the grill is not confirmed or skipped. |
+| `ticket_draft` | Stores a proposed ticket list on the session brief. Does not open tasks. A new draft is unapproved until `ticket_approve`. Same grill refusal as `spec_write`. |
+| `ticket_approve` | Marks the last ticket draft approved. Does not open tasks. Refuses when there is no draft. |
+
+## Size, complexity, worktrees, status, areas
+
+| Tool | Flag | What it does |
+| --- | --- | --- |
+| `task_size` | `features.sizing` | Records files, repositories, bytes, and approximate tokens. More than `sizing.lightMaxTokens` is heavy. `sizing.deepMinRepos` or more repositories sends gathering to `[gather/deep]`. |
+| `task_complexity` | `features.complexity` | Records the rating. High: cause unknown, design choice open, or `complexity.highMinDirs` directories. Low: none of those and at most `complexity.lowMaxFiles` files. Otherwise normal. Calling it again with `design_choice: false` clears the prototype gate. |
+| `task_worktree` | `features.worktrees` | Creates the worktree, or adopts an existing one, and records it. One task per worktree. Fetches `origin` and branches from its default branch. With areas and `cloneMissing`, clones a missing repo from the area-file URL only. Per-repo `settings.branchTemplate` overrides the plugin template. With `installDeps` on, installs dependencies and records pass or fail. |
+| `task_worktree_remove` | `features.worktrees` | Removes a worktree it created, via the same backend. Refuses uncommitted changes. Deletes the branch only if it is merged. |
+| `task_status` | `features.status` | Refreshes each task from git and from its report. Writes the task files and prints id, title, status, and agent. A full refresh prints `Ready:` with open tasks whose blockers are done or closed. Groups by area when area files exist. |
+| `repo_index` | `features.areas` | Lists areas, lists an area's repos, or resolves one repo by name. Does not clone. Includes a reformat instruction when an area file is still in the old loose format. |

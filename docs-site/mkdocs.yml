@@ -1,0 +1,68 @@
+site_name: opencode-chief-of-staff
+site_description: OpenCode V2 plugin for the chief of staff pattern.
+site_url: https://kanzifucius.github.io/opencode-chief-of-staff/
+repo_url: https://github.com/kanzifucius/opencode-chief-of-staff
+repo_name: kanzifucius/opencode-chief-of-staff
+edit_uri: edit/main/docs-site/docs/
+
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+
+nav:
+  - What this plugin is: index.md
+  - Quick start: quickstart.md
+  - Guides:
+      - How a task flows: guides/how-a-task-flows.md
+      - Architecture: guides/architecture.md
+      - Model routing: guides/model-routing.md
+  - Reference:
+      - Configuration: reference/configuration.md
+      - Tools: reference/tools.md
+      - Commands: reference/commands.md
+      - Troubleshooting: reference/troubleshooting.md
