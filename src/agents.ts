@@ -366,7 +366,17 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
       prompt: prCreatorPrompt(cfg),
     })
   }
-  return specs
+  const stored = cfg.permissions?.roles
+  if (!stored) return specs
+  return specs.map((spec) => {
+    const rules = stored[spec.id as keyof typeof stored]
+    if (!rules) return spec
+    const permissions = [...rules]
+    const push = noPush(cfg)
+    if (push.length && !permissions.some((rule) => rule.action === "shell" && rule.resource === "git push *" && rule.effect === "deny"))
+      permissions.push(...push)
+    return { ...spec, permissions }
+  })
 }
 
 // The same agent as a file, for anyone who would rather install files than let the plugin register them.
