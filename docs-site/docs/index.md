@@ -24,7 +24,7 @@ Without the plugin, the pattern lives in prompts. Prompts get skipped. With the 
 
 | Agent | Job |
 | --- | --- |
-| `chief` | Triage, delegate, track status, report. Implements only simple work when tier routing and `features.chiefSelfImpl` are both on. |
+| `chief` | Triage, delegate, track status, report. Never edits product code. |
 | `scout` | Finds and reads. Replies to the chief. Does not change product code. |
 | `worker` | Implements one task in one worktree. |
 | `reviewer` | Reviews the change against the brief. Read-only. |

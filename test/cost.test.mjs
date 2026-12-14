@@ -32,6 +32,13 @@ test("sessionSpendFrom reads Session.Info cost and tokens", () => {
   assert.equal(sessionSpendFrom(undefined), undefined)
 })
 
+test("partial host observations preserve omitted counters and accept explicit zero", () => {
+  const prior = { cost: 2, tokens: tokens(10, 5) }
+  assert.equal(sessionSpendFrom({ cost: null }, prior), undefined)
+  assert.deepEqual(sessionSpendFrom(0, prior), { ...prior, cost: 0 })
+  assert.deepEqual(sessionSpendFrom({ data: { tokens: { output: 8 } } }, prior), { cost: 2, tokens: tokens(10, 8) })
+})
+
 test("upsertSessionSpend replaces a session and sums across children", () => {
   const first = upsertSessionSpend(undefined, "a", { cost: 0.01, tokens: tokens(10, 5) })
   assert.equal(first.cost, 0.01)

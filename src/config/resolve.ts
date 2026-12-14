@@ -9,7 +9,6 @@ import {
   DEFAULT_PROFILES,
   parseProfileOrder,
   parseProfiles,
-  parseRouting,
   type ProfileMap,
 } from "../routing/profiles.ts"
 import type { WorktreeBackend } from "../store/worktrunk.ts"
@@ -79,13 +78,11 @@ export const DEFAULTS = {
   // After task_worktree succeeds, run a dependency install in the worktree before the first [impl/*].
   // Off by default: installs need network and can be long. Prefer per-repo settings.install; else lockfile detection.
   installDeps: false,
-  // Leftover. Profile routing ignores this key. The chief never edits product code.
-  chiefSelfImpl: true,
   // When true, [review] is refused and the chief sends [review/standards] and [review/spec].
   // On by default. An explicit false still wins.
   reviewAxes: true,
-  // When true, a high [impl] needs seams on the task, and high close needs a Red: line in the report.
-  // On by default. An explicit false still wins. The implement refusal is in tier routing.
+  // When true, high close needs a Red: line in the report. Implement does not wait for seams.
+  // On by default. An explicit false still wins.
   seams: true,
   // When true, a second task on a session brief needs a spec file with at least one seam.
   // On by default. Needs features.briefs. An explicit false still wins.
@@ -93,7 +90,7 @@ export const DEFAULTS = {
   // When true, an open design choice refuses [impl/*] until task_prototype records a verdict.
   // On by default. An explicit false still wins.
   prototype: true,
-  // When true, [impl/*], [review], and chief self-impl refuse while a blockedBy id is still open.
+  // When true, [impl/*] and [review] refuse while a blockedBy id is still open.
   // On by default. An explicit false still wins.
   frontier: true,
   // When true, a task opened with kind: bug refuses [impl/*] until Done when has failed once.
@@ -105,40 +102,7 @@ export const DEFAULTS = {
   // How many idle steers to inject before marking needs-decision. 0 means mark on the first idle.
   continuationRetries: 2,
 
-  // Leftover tier lists. Profile routing does not walk them. Kept on the resolved config until the schema drop.
-  tiers: {
-    cheap: [
-      "github-copilot/tier-cheap",
-      "github-copilot/gpt-6-luna",
-      "github-copilot/gpt-5.6-luna",
-      "github-copilot/claude-haiku-4.5",
-      "github-copilot/tier-mid#low",
-    ],
-    wide: [
-      "github-copilot/tier-wide",
-      "github-copilot/gpt-5.6-luna",
-      "github-copilot/claude-haiku-5.5",
-      "github-copilot/gpt-6.1-terra",
-      "github-copilot/tier-mid",
-    ],
-    mid: [
-      "github-copilot/tier-mid",
-      "github-copilot/claude-sonnet-5",
-      "github-copilot/gpt-6.1-terra",
-      "github-copilot/gpt-5.3-codex",
-    ],
-    strong: [
-      "github-copilot/tier-strong#high",
-      "github-copilot/gpt-6.2-sol#high",
-      "github-copilot/gpt-6.1-sol#high",
-      "github-copilot/tier-mid#high",
-      "github-copilot/gpt-5.3-codex#high",
-    ],
-    // Optional preferred models for [review]. Empty keeps the strong tier.
-    // Point this at a different provider/family when you want an independent second look.
-    review: [] as string[],
-  } as Record<string, string[]>,
-  // Strong-tier delegations allowed per chief session. 0 means unlimited.
+  // Delegations counted against the last profile in profileOrder. 0 means unlimited.
   maxStrongPerSession: 0,
   // When true (default), record the model from experimental.model.resolve / model.request on bound children.
   // Missing or silent hooks fall back to assistant messages and the session selection. Set false to skip the hooks.
@@ -147,13 +111,10 @@ export const DEFAULTS = {
   // "off" records only; "flag" marks needs-decision; "refuse" also blocks further routed work on that task.
   // Default refuse: opt out with "flag" or "off" for the older soft behaviour.
   strictActual: "refuse" as StrictActual,
-  // Startup when a required tier (cheap/wide/mid/strong) has no live models: "off" warns; "refuse" aborts setup.
-  // Skips refuse when the live list is empty or none of the tier providers appear yet (still loading).
-  // Route time already fails closed once every entry in that tier's list is missing.
+  // Startup when a profile role model is missing: "off" warns; "refuse" aborts setup.
+  // Skips refuse when the live list is empty or none of the profile providers appear yet (still loading).
   // Default refuse: opt out with "off" for the older soft behaviour.
   strictTiers: "refuse" as StrictTiers,
-  // Always "profile". A leftover models.routing value warns once and is ignored.
-  routing: "profile" as "tiers" | "profile",
   // Starting profile. The person sets this; the chief does not switch it per task.
   profile: "balanced",
   // Order used after a failed verify. The next implement or escalate moves one step along this list.
@@ -163,12 +124,12 @@ export const DEFAULTS = {
   // Written by /chief-init after the person accepts. Absent keeps today's agentSpecs rules.
   permissions: undefined as StoredPermissions | undefined,
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
-  // further [impl/high] and [escalate] are refused unless the description includes budget-ok.
+  // further [impl], the rated implement aliases, and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
 
   // Context load. Heavy (more tokens than this): the chief sends a scout, which replies instead of writing a file.
   lightMaxTokens: 30_000,
-  // Deep (this many repos or more): that gathering runs on the mid tier.
+  // Deep (this many repos or more): that gathering uses [gather/deep]. The scout model stays the profile scout.
   deepMinRepos: 3,
   // Set to false to let a task rated low skip the size record.
   lowNeedsSize: true,
@@ -209,6 +170,7 @@ export const DEFAULTS = {
   // uses when trimming prior assistant text on a bound child's outgoing request.
   replyLines: 10,
   // Per-command timeout for task_verify (Done when: checks in the worktree).
+  completionRequirements: {} as import("../policy/completion.ts").Requirements,
   verifyTimeoutMs: 120_000,
   // Fallback branch task_status compares with when a task record has no stored base.
   statusBase: "main",
@@ -216,8 +178,8 @@ export const DEFAULTS = {
   areaRoot: "areas",
 
   // Stable bindings from a class label to a user agent id. Keys may include brackets (`[pr]` or `pr`).
-  // A string value is the agent id. An object may set `work` (move into the task worktree like impl/review),
-  // an optional `tier`, and an optional pinned `model` (when set, it beats tier and the agent model).
+  // A string value is the agent id. An object may set `work` (move into the task worktree like impl/review)
+  // and an optional pinned `model`. A leftover `tier` warns once and is ignored.
   delegate: {} as Record<string, string | DelegateOption>,
   // Explicit allowlist for the `[agent/<name>]` pass-through label. Empty means none unless discovery fills it.
   allowAgents: [] as string[],
@@ -254,7 +216,7 @@ const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-crea
 
 const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
 // New flags accept the grouped name only. A top-level key is ignored.
-const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "spec", "routing", "profile", "profileOrder", "profiles"])
+const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "spec", "profile", "profileOrder", "profiles"])
 
 // One warning per deprecated / ignored key per process (startup).
 const emittedDeprecations = new Set<string>()
@@ -374,29 +336,42 @@ function mapHasTier(delegate: unknown) {
   )
 }
 
-function warnLeftoverKeys(given: Record<string, unknown>, warn: (message: string) => void) {
-  if (given.routing !== undefined && given.routing !== null && given.routing !== "") {
+function leftoverValue(raw: Record<string, unknown>, group: string, nested: string, flat: string) {
+  const block = raw[group]
+  if (isPlainObject(block) && nested in block) return block[nested]
+  if (flat in raw) return raw[flat]
+  return undefined
+}
+
+function warnLeftoverKeys(raw: Record<string, unknown> | undefined, warn: (message: string) => void) {
+  const options = raw ?? {}
+  const routing = leftoverValue(options, "models", "routing", "routing")
+  if (routing !== undefined && routing !== null && routing !== "") {
     emitDeprecation(
       "leftover:models.routing",
-      'models.routing is leftover and is ignored. Profile routing is the only router.',
+      "models.routing is leftover and is ignored. Profile routing is the only router.",
       warn,
     )
   }
-  if (given.tiers !== undefined && given.tiers !== null) {
+  const tiers = leftoverValue(options, "models", "tiers", "tiers")
+  if (tiers !== undefined && tiers !== null) {
     emitDeprecation(
       "leftover:models.tiers",
       "models.tiers is leftover and is ignored. Profile routing is the only router.",
       warn,
     )
   }
-  if (given.chiefSelfImpl !== undefined && given.chiefSelfImpl !== null) {
+  const chiefSelfImpl = leftoverValue(options, "features", "chiefSelfImpl", "chiefSelfImpl")
+  if (chiefSelfImpl !== undefined && chiefSelfImpl !== null) {
     emitDeprecation(
       "leftover:features.chiefSelfImpl",
       "features.chiefSelfImpl is leftover and is ignored. The chief never edits product code.",
       warn,
     )
   }
-  if (mapHasTier(given.delegate)) {
+  const agents = options.agents
+  const map = isPlainObject(agents) ? agents.map : undefined
+  if (mapHasTier(map) || mapHasTier(options.delegate)) {
     emitDeprecation(
       "leftover:agents.map.tier",
       "agents.map tier is leftover and is ignored. A pin still wins. A map with no pin uses the profile role model for that label, or the agent model for a custom label.",
@@ -411,7 +386,7 @@ export function resolveConfig(
 ): Config {
   const warn = resolveOptions.warn ?? console.warn
   const given = flattenOptions(options, warn) as Partial<Config>
-  warnLeftoverKeys(given as Record<string, unknown>, warn)
+  warnLeftoverKeys(options, warn)
   const allowAgents = Array.isArray(given.allowAgents)
     ? [...new Set(given.allowAgents.map((id) => String(id).trim()).filter(Boolean))]
     : DEFAULTS.allowAgents
@@ -439,7 +414,6 @@ export function resolveConfig(
     ...DEFAULTS,
     ...given,
     ...coerced,
-    tiers: { ...DEFAULTS.tiers, ...(given.tiers ?? {}) },
     worktreeBackend: parseWorktreeBackend(given.worktreeBackend, DEFAULTS.worktreeBackend),
     subRepoRoot: subRepoRootOf(given.subRepoRoot),
     prCreator,
@@ -449,7 +423,6 @@ export function resolveConfig(
     sidebarSections,
     strictActual: parseStrictActual(given.strictActual, DEFAULTS.strictActual),
     strictTiers: parseStrictTiers(given.strictTiers, DEFAULTS.strictTiers),
-    routing: parseRouting(given.routing, DEFAULTS.routing),
     profile: typeof given.profile === "string" && given.profile.trim() ? given.profile.trim() : DEFAULTS.profile,
     profileOrder: parseProfileOrder(given.profileOrder, DEFAULTS.profileOrder),
     profiles,

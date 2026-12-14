@@ -1,4 +1,7 @@
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
+import { parseBriefId, parseSessionId, type BriefId, type SessionId } from "./identifiers.ts"
+import { readOptional } from "./optional.ts"
+import { copyFile, mkdir } from "node:fs/promises"
+import { writeAtomic } from "./atomic.ts"
 import { exists, type Store } from "./paths.ts"
 import {
   FLAT_LAYOUT_MESSAGE,
@@ -11,7 +14,7 @@ import { formatSeams, loadTask, type Seams, type TaskFile } from "./tasks.ts"
 import { stripDoneWhenPrefix } from "../policy/brief.ts"
 import { readTemplate } from "../templates.ts"
 
-// One durable session brief, stored under sessions/<key>.md.
+// One durable session brief, stored under sessions/<key>/brief.md.
 // The file key (`session`) is either a human slug (preferred for multi-chat work) or the first
 // OpenCode session id. Several OpenCode chief chats may attach via `sessions:`; task files still
 // point at the file key through brief_session. Tasks are the checklist source of truth: the
@@ -74,21 +77,13 @@ const GRILL_MARKS: readonly GrillMark[] = ["confirmed", "skipped"]
 export const isGrillMark = (value: string): value is GrillMark =>
   (GRILL_MARKS as readonly string[]).includes(value)
 
-// OpenCode session ids and human slugs share path-safety rules (typically ses_… or ope-sprint-14).
-export function isSessionId(id: string) {
-  const trimmed = id.trim()
-  return (
-    trimmed.length > 0 &&
-    trimmed.length < 200 &&
-    !trimmed.startsWith("_") &&
-    !/[\/\\\0]/.test(trimmed) &&
-    !trimmed.includes("..")
-  )
+export function isSessionId(id: string): id is SessionId {
+  return parseSessionId(id) !== undefined
 }
 
 // Human slug for a durable brief: lowercase letters, digits, and hyphens (e.g. ope-sprint-14).
-export function isBriefSlug(id: string) {
-  return /^[a-z][a-z0-9-]{0,80}$/.test(id.trim())
+export function isBriefSlug(id: string): id is BriefId {
+  return parseBriefId(id) !== undefined
 }
 
 function parseSessionsField(raw: string | undefined, fallback: string): string[] {
@@ -269,14 +264,8 @@ export function applyTasksBlock(
   const begin = body.indexOf(TASKS_BEGIN)
   const end = body.indexOf(TASKS_END)
   if (begin >= 0 && end > begin) {
-    // Expand to include a preceding ## Tasks heading when present.
-    let start = begin
-    const before = body.slice(0, begin)
-    const heading = /(^|\n)##\s+Tasks\s*\n$/i.exec(before)
-    if (heading) start = begin - heading[0].length + (heading[1] === "\n" ? 1 : 0)
-    const afterEnd = end + TASKS_END.length
-    const rest = body.slice(afterEnd).replace(/^\n*/, "\n")
-    return { body: `${body.slice(0, start)}${block}${rest}`.replace(/\n{3,}/g, "\n\n"), migrated: false }
+    const generated = block.slice(block.indexOf(TASKS_BEGIN), block.indexOf(TASKS_END))
+    return { body: body.slice(0, begin) + generated + body.slice(end), migrated: false }
   }
 
   const start = /^##\s+Tasks\s*$/im.exec(body)
@@ -408,7 +397,7 @@ export async function sessionBriefFile(store: Store, sessionID: string) {
 export async function loadSessionBrief(store: Store, sessionID: string) {
   if (!isSessionId(sessionID)) return undefined
   if (await flatLayoutPresent(store)) throw new Error(`${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
-  const text = await readFile(await sessionBriefFile(store, sessionID), "utf8").catch(() => undefined)
+  const text = await readOptional(await sessionBriefFile(store, sessionID))
   return text === undefined ? undefined : parseSessionBrief(sessionID, text)
 }
 
@@ -417,7 +406,7 @@ export async function listSessionBriefs(store: Store): Promise<SessionBrief[]> {
   const briefs: SessionBrief[] = []
   for (const folder of await listBriefFolders(store)) {
     const key = folder.split("/")[1] ?? ""
-    const text = await readFile(briefFile(store, folder), "utf8").catch(() => undefined)
+    const text = await readOptional(briefFile(store, folder))
     if (text !== undefined && isSessionId(key)) briefs.push(parseSessionBrief(key, text))
   }
   return briefs
@@ -499,7 +488,7 @@ function applyBriefHeadings(body: string, brief: SessionBrief) {
 export async function saveSessionBrief(
   store: Store,
   brief: SessionBrief,
-  options: SaveBriefOptions = {},
+  options: SaveBriefOptions & { checklistOnly?: boolean } = {},
 ) {
   await mkdir(store.file("sessions"), { recursive: true })
   const sessions =
@@ -507,7 +496,7 @@ export async function saveSessionBrief(
   const next = { ...brief, sessions, updated: new Date().toISOString() }
   const path = await sessionBriefFile(store, brief.session)
   await mkdir(store.file(...(await briefFolderOf(store, brief.session)).split("/")), { recursive: true })
-  const existing = await readFile(path, "utf8").catch(() => undefined)
+  const existing = await readOptional(path)
   let bodySource = next.body
   if (existing) {
     const { body: rawBody } = parseFrontMatter(existing)
@@ -515,7 +504,7 @@ export async function saveSessionBrief(
   }
   if (!bodySource.trim()) {
     bodySource = renderBody({ ...next, tasks: [] })
-  } else {
+  } else if (!options.checklistOnly) {
     bodySource = applyBriefHeadings(bodySource, next)
   }
   const applied = applyTasksBlock(bodySource, next.tasks)
@@ -532,7 +521,8 @@ export async function saveSessionBrief(
     body: applied.body,
     tasks: tasksOf(applied.body),
   }
-  await writeFile(path, `${renderFrontMatter(toWrite)}${applied.body.trimEnd()}\n`)
+  const body = options.checklistOnly ? applied.body : `${applied.body.trimEnd()}\n`
+  await writeAtomic(path, `${renderFrontMatter(toWrite)}${body}`)
   return toWrite
 }
 
@@ -607,7 +597,7 @@ export async function resolveTaskBrief(
     }
   }
   const legacyPath = await legacyBriefFile(store, taskId)
-  const text = await readFile(legacyPath, "utf8").catch(() => undefined)
+  const text = await readOptional(legacyPath)
   if (text === undefined) return undefined
   return { source: "legacy", path: legacyPath, text }
 }

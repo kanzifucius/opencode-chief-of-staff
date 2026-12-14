@@ -1,5 +1,8 @@
+import { parseTaskId, type TaskId } from "./identifiers.ts"
+import { listOptional, readOptional } from "./optional.ts"
 import { execFile } from "node:child_process"
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises"
+import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { promisify } from "node:util"
 import { repoRoots, type Config } from "../config/resolve.ts"
@@ -7,7 +10,7 @@ import { repoRoots, type Config } from "../config/resolve.ts"
 const run = promisify(execFile)
 
 export const exists = (p: string) => stat(p).then(() => true, () => false)
-export const isTaskId = (id: string) => /^[A-Za-z0-9][\w.-]*$/.test(id)
+export const isTaskId = (id: string): id is TaskId => parseTaskId(id) !== undefined
 // Cap for derived ids so branch names, worktree folders and wiki lines stay readable.
 export const TASK_ID_MAX = 48
 export const real = (p: string) => realpath(p).catch(() => path.resolve(p))
@@ -116,10 +119,10 @@ export function openStore(home: string, stateDir = ".chief") {
     stateDir: root,
     file,
     load<T>(kind: string, task: string) {
-      return readFile(file(kind, `${task}.json`), "utf8").then((text) => JSON.parse(text) as T, () => undefined)
+      return readOptional(file(kind, `${task}.json`)).then((text) => text === undefined ? undefined : JSON.parse(text) as T)
     },
     async all<T>(kind: string) {
-      const names = await readdir(file(kind)).catch(() => [] as string[])
+      const names = await listOptional(file(kind))
       const found = await Promise.all(names.filter((n) => n.endsWith(".json")).map((n) => readFile(file(kind, n), "utf8").then((text) => JSON.parse(text) as T)))
       return found
     },
@@ -128,7 +131,7 @@ export function openStore(home: string, stateDir = ".chief") {
     },
     async save(kind: string, task: string, value: unknown) {
       await mkdir(file(kind), { recursive: true })
-      await writeFile(file(kind, `${task}.json`), JSON.stringify(value, null, 2) + "\n")
+      await writeAtomic(file(kind, `${task}.json`), JSON.stringify(value, null, 2) + "\n")
     },
   }
 }
@@ -148,18 +151,18 @@ export async function takenTaskIds(store: Store) {
       else taken.add(name)
     }
   }
-  add(await readdir(store.file("index")).catch(() => [] as string[]))
+  add(await listOptional(store.file("index")).catch(() => [] as string[]))
   for (const root of ["sessions", "archive"] as const) {
-    const folders = await readdir(store.file(root)).catch(() => [] as string[])
+    const folders = await listOptional(store.file(root)).catch(() => [] as string[])
     for (const folder of folders) {
       if (folder.startsWith(".") || (root === "sessions" && folder.startsWith("_") && folder !== "_unbound")) continue
       for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
-        add(await readdir(store.file(root, folder, kind)).catch(() => [] as string[]))
+        add(await listOptional(store.file(root, folder, kind)).catch(() => [] as string[]))
       }
     }
   }
   for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
-    add(await readdir(store.file(kind)).catch(() => [] as string[]))
+    add(await listOptional(store.file(kind)).catch(() => [] as string[]))
   }
   return taken
 }

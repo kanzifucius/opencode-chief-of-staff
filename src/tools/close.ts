@@ -1,292 +1,11 @@
-import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
-import path from "node:path"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import type { FormDef, FormMultiselectField, FormStringField } from "./forms.ts"
-import {
-  entryFromTask,
-  findSessionBrief,
-  listSessionBriefs,
-  resolveTaskBrief,
-  syncSessionChecklist,
-} from "../store/sessions.ts"
-import { pendingAxes, reviewComplete } from "../policy/review.ts"
-import { exists, git, isTaskId, type Store } from "../store/paths.ts"
-import { legacyBriefPath, readIndex, removeIndex, reportPath, taskPath, worktreePath } from "../store/layout.ts"
-import { listTasks, loadTask, openBlockers, type TaskFile } from "../store/tasks.ts"
-import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
-import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
-
-export type CloseInput = {
-  task: string
-  // Short outcome folded into the wiki line. Optional; title / report can fill in.
-  outcome?: string
-  // Skip the status=done requirement (abandon). Review and findings gates, and worktree safety, still apply.
-  force?: boolean
-}
-
-export type CloseResult = {
-  task: string
-  wikiLine: string | undefined
-  wikiFile: string | undefined
-  deleted: string[]
-  notes: string[]
-}
-
-const CLOSED_HEADING = "# Closed tasks"
-
-function wikiDir(cfg: Pick<Config, "wikiPath">, home: string) {
-  const rel = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
-  return path.join(home, rel)
-}
-
-function doneWhenOf(brief: string) {
-  const match = /^Done when:[ \t]*(.+)$/im.exec(brief)
-  return match?.[1]?.trim() || undefined
-}
-
-function titleOf(brief: string, task: TaskFile | undefined) {
-  if (task?.title) return task.title.replace(new RegExp(`^${task.task}\\s+`), "").trim() || task.title
-  const heading = /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
-  if (!heading) return undefined
-  return heading.replace(new RegExp(`^${task?.task ?? ""}\\s+`), "").trim() || heading
-}
-
-function outcomeOf(report: string, given: string | undefined) {
-  const trimmed = given?.trim()
-  if (trimmed) return trimmed
-  const lines = report
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !/^#/.test(line) && !/^status\s*:/i.test(line))
-  return lines[0] || undefined
-}
-
-// One durable line: outcome and Done when, kept in the wiki after per-task files are deleted.
-export function foldLine(task: string, parts: { title?: string; outcome?: string; doneWhen?: string }) {
-  const label = parts.title && parts.title !== task ? `${task} ${parts.title}` : task
-  const outcome = parts.outcome?.replace(/\.+$/, "").trim() || undefined
-  const body = [outcome, parts.doneWhen ? `Done when: ${parts.doneWhen}` : undefined].filter(Boolean).join(". ")
-  return body ? `- ${label} — ${body}` : `- ${label}`
-}
-
-export async function foldIntoWiki(
-  cfg: Pick<Config, "wikiPath">,
-  store: Store,
-  line: string,
-): Promise<{ file: string; line: string }> {
-  const dir = wikiDir(cfg, store.home)
-  const file = path.join(dir, "closed-tasks.md")
-  await mkdir(dir, { recursive: true })
-  if (!(await exists(file))) {
-    await writeFile(file, `${CLOSED_HEADING}\n\n${line}\n`)
-  } else {
-    const text = await readFile(file, "utf8")
-    const prefix = text.trimEnd().length ? (text.endsWith("\n") ? "" : "\n") : `${CLOSED_HEADING}\n\n`
-    await appendFile(file, `${prefix}${line}\n`)
-  }
-  return { file, line }
-}
-
-// Refuses a dirty worktree or an unmerged branch before any delete. Adopted trees are only forgotten.
-// Removal goes through the same backend that created the worktree (git or Worktrunk); #47 orphan gate unchanged.
-async function removeWorktreeIfSafe(
-  cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand">,
-  store: Store,
-  taskFile: TaskFile,
-  id: string,
-) {
-  const record = await loadWorktree(store, id)
-  if (!record) {
-    // A lost worktrees/<id>.json must not leave a live tree behind after task files are deleted.
-    const orphan = taskFile.worktree?.trim()
-    if (orphan && (await exists(orphan))) {
-      throw new Error(
-        `${orphan} still exists but its worktree record is missing from the task folder. Recreate the worktree record (call task_worktree again, or remove the directory by hand), then call task_close again. Close does not leave an unrecorded worktree behind.`,
-      )
-    }
-    return [] as string[]
-  }
-  if (record.created) {
-    if (await exists(record.path)) {
-      const dirty = await git(record.path, "status", "--porcelain").catch(() => "x")
-      if (dirty)
-        throw new Error(
-          `${record.path} has uncommitted changes. Have them committed or discarded, then call task_close again. Close does not remove a dirty worktree.`,
-        )
-    }
-    const hasBranch = await git(record.clone, "rev-parse", "--verify", "--quiet", `refs/heads/${record.branch}`).then(
-      () => true,
-      () => false,
-    )
-    if (hasBranch && !(await branchLanded(record.clone, record.branch, record.base)))
-      throw new Error(
-        `Branch ${record.branch} is not merged. The task stays open until the branch is merged or dropped, then call task_close again. Close does not remove an unmerged worktree.`,
-      )
-  }
-  return unbind(cfg, store, id)
-}
-
-function gateClose(task: TaskFile | undefined, id: string, force: boolean, reviewAxes: boolean) {
-  if (!task) throw new Error(`No task record for ${id}. Nothing to close.`)
-  if (!force && task.status !== "done")
-    throw new Error(
-      `${id} is ${task.status}, not done. Finish the work (or pass force to abandon), then call task_close. Close does not delete before the task is done.`,
-    )
-  if (reviewRequired(task) && !reviewComplete(task)) {
-    const axes = reviewAxes ? pendingAxes(task) : []
-    const send = reviewAxes
-      ? axes.map((axis) => `[review/${axis}] ${id}`).join(" and ")
-      : `[review] ${id}`
-    throw new Error(
-      `${id} profile routing requires a finished review. Send ${send}, then call task_close. Close does not delete while review is open.`,
-    )
-  }
-  if (task.findings === "pending")
-    throw new Error(
-      `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
-    )
-  if (!force && finishVerifyRequired(task) && task.verify !== "pass")
-    throw new Error(
-      `${id} needs a passing task_verify before close. Call task_verify ${id} (it must pass), then call task_close. Close does not delete on an unverified Done when.`,
-    )
-}
-
-// Deletes the task's files in its folder, then its index entry last, so a crash leaves an entry that
-// points at nothing rather than files nothing can find.
-async function deleteArtefacts(store: Store, task: string) {
-  const deleted: string[] = []
-  const folder = await readIndex(store, task)
-  const files = [
-    await legacyBriefPath(store, task),
-    await reportPath(store, task),
-    await reportPath(store, task, "-standards"),
-    await reportPath(store, task, "-spec"),
-    await reportPath(store, task, "-pr"),
-    await taskPath(store, task),
-    await worktreePath(store, task),
-  ]
-  for (const file of files) {
-    if (await exists(file)) {
-      await rm(file, { force: true })
-      deleted.push(file.slice(store.home.length + 1))
-    }
-  }
-  if (folder) {
-    await removeIndex(store, task)
-    deleted.push(`${store.stateDir}/index/${task}`)
-  }
-  return deleted
-}
-
-function softCheckOffMiss(message: string) {
-  return /No session brief for /.test(message)
-}
-
-// Regenerate checklists with this task closed (ledger entry); leave the session brief until brief_close.
-// Bound brief_session first; then sweep every brief that still lists this task as open.
-// Never delete task artefacts while an open checklist entry remains (brief_close would stick).
-async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: string, notes: string[]) {
-  const closing = { ...entryFromTask(task, false), status: "done" as const }
-  const checked = new Set<string>()
-  if (task.briefSession) {
-    try {
-      const brief = await findSessionBrief(store, task.briefSession)
-      if (!brief) {
-        notes.push(
-          `bound session brief ${task.briefSession} was skipped (No session brief for ${task.briefSession}.)`,
-        )
-      } else {
-        await syncSessionChecklist(store, brief.session, { closing })
-        checked.add(brief.session)
-        notes.push(
-          `checked off ${id} on session brief ${brief.session} (session brief kept until brief_close)`,
-        )
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      if (!softCheckOffMiss(message)) throw error
-      notes.push(`bound session brief ${task.briefSession} was skipped (${message})`)
-    }
-  }
-
-  for (const brief of await listSessionBriefs(store)) {
-    if (checked.has(brief.session)) continue
-    if (!brief.tasks.some((entry) => entry.id === id && entry.open)) continue
-    await syncSessionChecklist(store, brief.session, { closing })
-    checked.add(brief.session)
-    notes.push(`checked off ${id} on session brief ${brief.session} (session brief kept until brief_close)`)
-  }
-
-  for (const brief of await listSessionBriefs(store)) {
-    const open = brief.tasks.find((entry) => entry.id === id && entry.open)
-    if (open) {
-      throw new Error(
-        `Session brief ${brief.session} still has open checklist task ${id}. Close could not check it off; refusing to delete task state.`,
-      )
-    }
-  }
-}
-
-// Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
-export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams" | "frontier">,
-  store: Store,
-  input: CloseInput,
-): Promise<CloseResult> {
-  if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
-  const task = await loadTask(store, input.task)
-  gateClose(task, input.task, Boolean(input.force), Boolean(cfg.reviewAxes))
-  if (!input.force && cfg.seams && task?.complexity?.level === "high") {
-    const report = await readFile(await reportPath(store, input.task), "utf8").catch(() => "")
-    if (!/^Red:\s*\S/m.test(report)) {
-      throw new Error(
-        `${input.task} is rated high and the report has no Red: line. Write the failing test command as Red: in the task report named in the delegation, then call task_close. Pass force to abandon.`,
-      )
-    }
-  }
-
-  const notes = await removeWorktreeIfSafe(cfg, store, task!, input.task)
-
-  let wikiFile: string | undefined
-  let wikiLine: string | undefined
-  if (cfg.closeWikiLine !== false) {
-    const resolved = await resolveTaskBrief(store, input.task, task?.briefSession)
-    const briefText = resolved?.text ?? (await readFile(await legacyBriefPath(store, input.task), "utf8").catch(() => ""))
-    const report = await readFile(await reportPath(store, input.task), "utf8").catch(() => "")
-    const doneWhen = doneWhenOf(briefText)
-    const outcome = outcomeOf(report, input.outcome)
-    const title = titleOf(briefText, task)
-    const line = foldLine(input.task, { title, outcome, doneWhen })
-    const useful = Boolean(doneWhen || outcome || title)
-    if (useful) {
-      const folded = await foldIntoWiki(cfg, store, line)
-      wikiFile = folded.file
-      wikiLine = folded.line
-      notes.push(`folded into ${path.relative(store.home, folded.file).split(path.sep).join("/")}`)
-    } else {
-      notes.push("nothing useful to fold into the wiki")
-    }
-  } else {
-    notes.push("closeWikiLine is off; skipped the wiki line")
-  }
-
-  if (task) await checkOffOpenChecklistEntries(store, task, input.task, notes)
-
-  const deleted = await deleteArtefacts(store, input.task)
-  if (cfg.frontier) {
-    const remaining = await listTasks(store)
-    const byId = new Map(remaining.map((file) => [file.task, file]))
-    const ready = remaining
-      .filter((file) => file.status !== "done" && file.blockedBy?.includes(input.task) && openBlockers(file.blockedBy, byId).length === 0)
-      .map((file) => file.task)
-    if (ready.length) notes.push(`Ready now: ${ready.join(", ")}. Do not start them until you send the next step.`)
-  }
-  notes.push(
-    "Reopen needs a new task id (or a fresh brief and worktree). Closed state is not resurrected.",
-  )
-  return { task: input.task, wikiLine, wikiFile, deleted, notes }
-}
+import { terminalStates } from "../store/history.ts"
+import { isTaskId, type Store } from "../store/paths.ts"
+import { listTasks } from "../store/tasks.ts"
+import { closeTask, type CloseInput, type CloseResult, type CloseOptions } from "../application/close.ts"
+export * from "../application/close.ts"
 
 function isWikiNote(note: string) {
   return (
@@ -343,7 +62,7 @@ function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "seam
   return renderTemplate("tools/close.md", { wiki, red })
 }
 
-export function closeTool(cfg: Config, store: Store) {
+export function closeTool(cfg: Config, store: Store, options: CloseOptions = {}) {
   return {
     name: "task_close",
     description: closeDescription(cfg),
@@ -351,6 +70,7 @@ export function closeTool(cfg: Config, store: Store) {
       type: "object",
       properties: {
         task: taskId,
+        terminal: { type: "string", enum: [...terminalStates], description: "Defaults to completed, or abandoned with force. Force cannot mark completion." },
         outcome: {
           type: "string",
           description: renderTemplate("tools/close-outcome.md"),
@@ -369,8 +89,9 @@ export function closeTool(cfg: Config, store: Store) {
       const result = await closeTask(cfg, store, {
         task: input.task,
         outcome: input.outcome,
+        terminal: input.terminal,
         force: input.force === true,
-      })
+      }, options)
       return { content: formatClose(result) }
     },
   }
@@ -525,6 +246,7 @@ export function closeCommand(
   say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
   ask: (sessionID: string, form: FormDef) => Promise<CloseChoice>,
   note: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void> = say,
+  options: CloseOptions = {},
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   const wikiBit =
@@ -536,7 +258,7 @@ export function closeCommand(
     description:
       `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, reports, task record and worktree state. `
       + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a multi-select form of open tasks asks. "
-      + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. No task archive; a reopen needs a new task id.",
+      + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. A merged recorded pull request counts as landed. Retry by task id after an interruption.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
@@ -549,7 +271,7 @@ export function closeCommand(
         if (fromPrompt) {
           try {
             await note(sessionID, `Closing ${fromPrompt.task}.`, delivery)
-            const result = await closeTask(cfg, store, fromPrompt)
+            const result = await closeTask(cfg, store, fromPrompt, options)
             await say(sessionID, formatClose(result), delivery)
           } catch (error) {
             await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
@@ -601,7 +323,7 @@ export function closeCommand(
         for (const [index, task] of choice.tasks.entries()) {
           try {
             if (choice.tasks.length > 1) await note(sessionID, `Closing ${task} (${index + 1} of ${choice.tasks.length}).`, delivery)
-            const result = await closeTask(cfg, store, { task, outcome, force: choice.force })
+            const result = await closeTask(cfg, store, { task, outcome, force: choice.force }, options)
             attempts.push({ task, ok: true, result })
           } catch (error) {
             attempts.push({

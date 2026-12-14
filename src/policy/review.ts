@@ -1,11 +1,12 @@
 import { access } from "node:fs/promises"
 import path from "node:path"
 import { git } from "../store/paths.ts"
-import type { TaskFile } from "../store/tasks.ts"
+import type { RunResult } from "../store/runs.ts"
+import type { ReviewVerdict } from "../store/task-types.ts"
 import { renderTemplate } from "../templates.ts"
 
-export const REVIEW_AXES = ["standards", "spec"] as const
-export type ReviewAxis = (typeof REVIEW_AXES)[number]
+import type { ReviewAxis } from "./finish.ts"
+export { REVIEW_AXES, pendingAxes, type ReviewAxis } from "./finish.ts"
 
 export const REVIEW_SMELLS = [
   "Mysterious Name: a name that does not say what it does or holds.",
@@ -45,15 +46,43 @@ export function axisReportName(task: string, axis: ReviewAxis) {
   return `${task}-${axis}.md`
 }
 
-export function reviewComplete(task: Pick<TaskFile, "review" | "reviewStandards" | "reviewSpec"> | undefined) {
-  if (!task) return false
-  if (task.review === "finished") return true
-  return task.reviewStandards === "finished" && task.reviewSpec === "finished"
+export { reviewComplete, reviewSettled } from "./finish.ts"
+
+
+// Plain issues predate the optional severity | category | location | description format.
+export function collectFindings(source: string, category: string, issues: string[]) {
+  return issues.map((issue, index): import("../store/task-types.ts").ReviewFinding => {
+    const fields = /^(mandatory|advisory)\s*\|([^|]+)\|([^|]+)\|(.+)$/.exec(issue)
+    const structured = fields && fields.every(value => value.trim()) ? fields : undefined
+    return {
+      id: `${source}:${index + 1}`,
+      severity: structured?.[1] === "advisory" ? "advisory" : "mandatory",
+      category: structured?.[2].trim() ?? category,
+      location: structured?.[3].trim() ?? issue.match(/[\w./-]+:\d+/)?.[0] ?? "unspecified",
+      description: structured?.[4].trim() ?? issue,
+      resolution: "open",
+    }
+  })
 }
 
-export function pendingAxes(task: Pick<TaskFile, "review" | "reviewStandards" | "reviewSpec"> | undefined) {
-  if (reviewComplete(task)) return [] as ReviewAxis[]
-  return REVIEW_AXES.filter((axis) => (axis === "standards" ? task?.reviewStandards : task?.reviewSpec) !== "finished")
+export function axisVerdict(axis: ReviewAxis, result?: RunResult, output?: string): ReviewVerdict {
+  if (result) {
+    if (result.status === "blocked") return "failed"
+    if (result.issues.length) return "changes-requested"
+    return result.status === "done" ? "passed" : "inconclusive"
+  }
+  const decisions = [...(output ?? "").matchAll(/^(verdict|standards|spec):[ \t]*(.*)$/gim)]
+  if (decisions.length !== 1) return "inconclusive"
+  const [, key, value] = decisions[0]
+  if (!["verdict", axis].includes(key.toLowerCase())) return "inconclusive"
+  // Legacy axis-prefixed recommendations can include a sentence after the decision.
+  const decision = key.toLowerCase() === "verdict" ? value : value.split(".", 1)[0]
+  switch (decision.trim().toLowerCase().replace(/\.$/, "")) {
+    case "approve": case "passed": return "passed"
+    case "failed": return "failed"
+    case "changes-requested": case "changes requested": return "changes-requested"
+    default: return "inconclusive"
+  }
 }
 
 export function axisCitationOk(citations: string, axis?: ReviewAxis) {
@@ -147,9 +176,9 @@ export function lastAssistantText(messages: unknown): string | undefined {
     const record = row as Record<string, unknown>
     const info = record.info && typeof record.info === "object" ? (record.info as Record<string, unknown>) : record
     const role = typeof info.role === "string" ? info.role : typeof info.type === "string" ? info.type : undefined
-    if (role && role !== "assistant") continue
+    if (role !== "assistant") return undefined
     const text = textOf(record.parts) || textOf(record.content) || textOf(info.content)
-    if (text) return text
+    return text
   }
   return undefined
 }
@@ -160,7 +189,7 @@ function textOf(value: unknown): string | undefined {
   const parts = value
     .map((part) => {
       if (typeof part === "string") return part
-      if (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string")
+      if (part && typeof part === "object" && (!("type" in part) || part.type === "text") && typeof (part as { text?: unknown }).text === "string")
         return (part as { text: string }).text
       return ""
     })

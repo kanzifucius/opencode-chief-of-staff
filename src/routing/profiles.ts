@@ -43,10 +43,6 @@ export function profileModelRef(profile: RoleProfile, role: ProfileRole) {
   return profile[role]
 }
 
-export function parseRouting(_raw: unknown, _fallback: Config["routing"]): Config["routing"] {
-  return "profile"
-}
-
 export function parseProfiles(raw: unknown): ProfileMap {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {}
   const out: ProfileMap = {}

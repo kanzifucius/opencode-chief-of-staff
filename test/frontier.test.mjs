@@ -58,7 +58,7 @@ test("flag on refuses implement until the blocker is done", async () => {
   assert.equal(sent.agent, "worker")
 })
 
-test("flag on treats a closed blocker as done and allows lookup while waiting", async () => {
+test("flag on refuses a missing blocker and allows lookup while waiting", async () => {
   const h = await fullHost({ session: SESSION, features: { frontier: true } })
   await readyBrief(h, "Frontier closed")
   await h.open({ session: SESSION, task: "front-base", title: "Base", doneWhen, ac })
@@ -68,8 +68,9 @@ test("flag on treats a closed blocker as done and allows lookup while waiting", 
   const lookup = await h.delegate("scout", "[lookup] front-wait x")
   assert.equal(lookup.agent, "scout")
   await rm(await h.located("tasks", "front-base.md"))
-  const sent = await h.delegate("worker", "[impl/normal] front-wait x")
-  assert.equal(sent.agent, "worker")
+  assert.match(await h.status({ task: "front-base" }), /missing.*legacy/i)
+  assert.match(await h.status({}), /front-base:missing/)
+  await assert.rejects(h.delegate("worker", "[impl/normal] front-wait x"), /missing.*legacy/i)
 })
 
 test("flag on refuses a chief product edit for the only waiting task", async () => {

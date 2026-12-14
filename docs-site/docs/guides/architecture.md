@@ -65,6 +65,10 @@ erDiagram
 | `<stateDir>/sessions/<key>/reports/<id>-pr.md` | Pull request body written by `task_pr` on `dryRun`, or when no host tool can create the request. `task_close` deletes it with the other per-task files. |
 | `<stateDir>/sessions/<key>/worktrees/<id>.json` | Worktree record |
 | `<stateDir>/profiles/<session-id>.json` | Session profile override from `/profile` |
+| `<stateDir>/history/` | Terminal task records written by `task_close` before cleanup |
+| `<stateDir>/closures/<id>.json` | Close journal so a retry can resume after an interruption |
+| `<stateDir>/runs/` and `<stateDir>/run-sessions/` | Delegated run records and the child-session index |
+| `<stateDir>/locks/<id>` | Per-task write lock |
 
 Committed, outside the state folder: `paths.wiki/closed-tasks.md`, `paths.wiki/decisions.md`, `paths.wiki/terms.md`, `paths.wiki/maps/<repo>.md`, and `paths.areas/*.md`. `brief_close` appends the last two from the session brief.
 
@@ -110,11 +114,8 @@ flowchart TD
   Label -->|yes| Parse["Parse class label and task id"]
   Parse --> Gates["Label, frontier, size, gather, seams, prototype, bug loop, findings, install, budget, mismatch"]
   Gates -->|refuse| Refuse["Throw. Named next action. No force."]
-  Gates -->|pass| Mode{"models.routing"}
-  Mode -->|profile| Profile["Role model from the active profile"]
-  Mode -->|tiers| Tiers["First live model in the tier list"]
+  Gates -->|pass| Profile["Role model from the active profile"]
   Profile --> Record["Write model and route onto the task"]
-  Tiers --> Record
   Record --> Child["Child starts. Ref binds the job."]
 ```
 
@@ -122,7 +123,7 @@ A mapped `agents.map` pin still wins and still fails closed when that model is m
 
 The home router is `src/routing/router.ts`. It calls label resolution in `src/routing/labels.ts`, the ordered gates in `src/routing/gates.ts`, hand-off notes in `src/routing/notes.ts`, and model selection in `src/routing/model.ts`.
 
-Tier and profile pickers look up a listed model in `src/routing/model-list.ts`. After a profile route, the task `tier` field stores the profile role (`scout`, `worker`, `reviewer`, or `prCreator`).
+The profile picker looks up a listed model in `src/routing/model-list.ts`. After a route, the task `tier` field stores the profile role (`scout`, `worker`, `reviewer`, or `prCreator`).
 
 Session briefs are split across `src/store/session-codec.ts`, `src/store/session-checklist.ts`, `src/store/session-tools.ts`, and `src/store/session-close.ts`. `src/store/sessions.ts` re-exports that surface. Importing it still registers checklist sync when a task is written.
 
@@ -132,7 +133,7 @@ Session briefs are split across `src/store/session-codec.ts`, `src/store/session
 
 Brief readiness (Goal, Scope, and a runnable `Done when:`) is decided in `src/policy/brief.ts`. The board shows those gaps. Routing and `task_open` refuse from the same check.
 
-A routing refusal has no `force` escape. `force` appears on `task_close`, `/chief-close`, `brief_close`, `/chief-close-brief`, and `task_pr`. Those tools run after the child has already been routed. Force never means skip everything. Dirty or unmerged worktrees stay refused. A squash merge counts as merged when the clean worktree's tree is already on the base. A throwaway prototype still cannot open a pull request.
+A routing refusal has no `force` escape. `force` appears on `task_close`, `/chief-close`, `brief_close`, `/chief-close-brief`, and `task_pr`. Those tools run after the child has already been routed. Force never means skip everything. Dirty or unmerged worktrees stay refused. A squash merge counts as merged when the clean worktree's tree is already on the base. When the task records a pull request, a merged request counts as landed even if the local tree has moved or the local branch is missing. An open request, a request closed without merging, or a failed lookup still refuses. A throwaway prototype still cannot open a pull request.
 
 ``` mermaid
 flowchart TD
@@ -167,7 +168,7 @@ stateDiagram-v2
   Archive --> [*]
 ```
 
-`src/policy/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `task_pr` uses those review, findings, and verify checks. A blocked `[pr]` report does not make a finished task blocked. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
+`src/policy/finish.ts` decides when review and verify are required. `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. `task_pr` uses those review, findings, and verify checks. A blocked `[pr]` report does not make a finished task blocked. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
 
 `brief_close` sets `status: closed`, keeps the brief, and moves `sessions/<key>/` to `archive/<key>/`. It removes `brief.md.bak` when that checklist backup exists. A store that still has the flat layout refuses task tools until `state_migrate` or `/chief-init` moves it. Open checklist tasks refuse unless `force`. `close.retro` is on by default, so a missing `Retro:` line also refuses unless `force`. Set `close.retro` to `false` to archive without that line. A refused close leaves the backup. Before the archive, it copies settled decisions and `## Terms` into the wiki. A second close leaves those lines unchanged. Task close does not require a retro. Closing the last task does not archive the brief. `task_close` deletes `reports/<id>-pr.md` with the other per-task files, and only after the worktree gates pass.
 

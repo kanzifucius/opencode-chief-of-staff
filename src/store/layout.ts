@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { exists, isTaskId, type Store } from "./paths.ts"
+import { listOptional } from "./optional.ts"
 
 // Folder layout for the state directory. Each session brief owns one folder:
 //   sessions/<key>/brief.md, spec.md, tasks/<id>.md, reports/<id>*.md, worktrees/<id>.json, briefs/<id>.md
@@ -67,7 +68,7 @@ export async function removeIndex(store: Store, task: string) {
 
 /** Every index entry: task id to folder. */
 export async function listIndex(store: Store): Promise<Map<string, string>> {
-  const names = await readdir(store.file("index")).catch(() => [] as string[])
+  const names = await listOptional(store.file("index"))
   const found = new Map<string, string>()
   for (const name of names) {
     if (!isTaskId(name)) continue
@@ -81,7 +82,7 @@ export async function listIndex(store: Store): Promise<Map<string, string>> {
 export async function listBriefFolders(store: Store): Promise<string[]> {
   const folders: string[] = []
   for (const root of ["sessions", "archive"] as const) {
-    const names = await readdir(store.file(root)).catch(() => [] as string[])
+    const names = await listOptional(store.file(root))
     for (const name of names.sort()) {
       if (name.startsWith("_") || name.startsWith(".")) continue
       const folder = `${root}/${name}`
@@ -169,7 +170,7 @@ export async function flatLayoutPresent(store: Store) {
   for (const kind of ["tasks", "reports", "worktrees", "briefs"] as const) {
     if (await exists(store.file(kind))) return true
   }
-  const names = await readdir(store.file("sessions")).catch(() => [] as string[])
+  const names = await listOptional(store.file("sessions"))
   for (const name of names) {
     if (name.startsWith("_") || !name.endsWith(".md") || name.endsWith(".spec.md")) continue
     return true

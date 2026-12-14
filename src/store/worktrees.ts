@@ -1,10 +1,13 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises"
+import { readOptional } from "./optional.ts"
+import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { ensureClone, loadAreas, type RepoPointer } from "../tools/areas.ts"
 import { branchName, repoRoots, type Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { installInWorktree, installLine, type InstallResult } from "./install.ts"
-import { covers, exists, git, inside, isTaskId, real, type Store } from "./paths.ts"
+import { covers, exists, git, inside, real, type Store } from "./paths.ts"
+import { parseWorktreeId } from "./identifiers.ts"
 import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
 import { folderPath, listTaskFolders, readIndex, worktreePath, UNBOUND_FOLDER } from "./layout.ts"
 import {
@@ -17,7 +20,7 @@ import {
 
 // Worktree records live in the task's folder: <folder>/worktrees/<task>.json.
 export async function loadWorktree(store: Store, task: string): Promise<Worktree | undefined> {
-  const text = await readFile(await worktreePath(store, task), "utf8").catch(() => undefined)
+  const text = await readOptional(await worktreePath(store, task))
   if (text === undefined) return undefined
   try {
     return JSON.parse(text) as Worktree
@@ -29,7 +32,7 @@ export async function loadWorktree(store: Store, task: string): Promise<Worktree
 export async function saveWorktree(store: Store, task: string, record: Worktree) {
   const folder = (await readIndex(store, task)) ?? UNBOUND_FOLDER
   await mkdir(folderPath(store, folder, "worktrees"), { recursive: true })
-  await writeFile(folderPath(store, folder, "worktrees", `${task}.json`), JSON.stringify(record, null, 2) + "\n")
+  await writeAtomic(folderPath(store, folder, "worktrees", `${task}.json`), JSON.stringify(record, null, 2) + "\n")
 }
 
 export async function removeWorktree(store: Store, task: string) {
@@ -41,7 +44,7 @@ export async function listWorktrees(store: Store): Promise<Worktree[]> {
   for (const folder of await listTaskFolders(store)) {
     for (const name of await readdir(folderPath(store, folder, "worktrees")).catch(() => [] as string[])) {
       if (!name.endsWith(".json")) continue
-      const text = await readFile(folderPath(store, folder, "worktrees", name), "utf8").catch(() => undefined)
+      const text = await readOptional(folderPath(store, folder, "worktrees", name))
       if (text === undefined) continue
       try {
         found.push(JSON.parse(text) as Worktree)
@@ -144,7 +147,8 @@ async function markHome(worktree: string, home: string) {
 
 // Creates the task's worktree with `git worktree add`, or adopts an existing one, and records it.
 export async function bind(cfg: Config, store: Store, input: Request) {
-  if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
+  const worktreeId = parseWorktreeId(input.task)
+  if (!worktreeId) throw new Error(`"${input.task}" is not a task id.`)
   const containers = await containerRoots(cfg, store.home)
   const root = containers[0]
   let cloned = false
@@ -282,17 +286,23 @@ export async function branchLanded(clone: string, branch: string, base?: string)
   return false
 }
 
-async function deleteLandedBranch(clone: string, branch: string, base?: string) {
-  if (!(await branchLanded(clone, branch, base))) return false
+async function deleteLandedBranch(clone: string, branch: string, base?: string, landed = false) {
+  if (!landed && !(await branchLanded(clone, branch, base))) return false
   const soft = await git(clone, "branch", "-d", branch).then(() => true, () => false)
   if (soft) return true
-  // Squash merge: ancestry still says unmerged, but the tree is already on the base.
+  // Squash merge, or a merged pull request whose local tip has moved: ancestry still says unmerged.
   return git(clone, "branch", "-D", branch).then(() => true, () => false)
 }
 
 // Removes a worktree task_worktree created; one it adopted is only forgotten.
 // Uses the backend recorded on the worktree (matching create), falling back to git for legacy records.
-export async function unbind(cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand">, store: Store, task: string) {
+export async function unbind(
+  cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand">,
+  store: Store,
+  task: string,
+  landed = false,
+  retainRecord = false,
+) {
   const record = await loadWorktree(store, task)
   if (!record) throw new Error(`No worktree recorded for ${task}.`)
   const notes: string[] = []
@@ -313,24 +323,24 @@ export async function unbind(cfg: Pick<Config, "worktreeBackend" | "worktrunkCom
           () => true,
           () => false,
         )
-        if (still && (await deleteLandedBranch(record.clone, record.branch, record.base)))
+        if (still && (await deleteLandedBranch(record.clone, record.branch, record.base, landed)))
           notes.push(`deleted the merged branch ${record.branch}`)
         else notes.push(branchNoteFromWt(record.branch, removed.branchOutcome))
       } else {
         await git(record.clone, "worktree", "remove", record.path)
         await git(record.clone, "worktree", "prune")
         notes.push(`removed ${record.path}`)
-        const deleted = await deleteLandedBranch(record.clone, record.branch, record.base)
+        const deleted = await deleteLandedBranch(record.clone, record.branch, record.base, landed)
         notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
       }
     } else {
       notes.push(`worktree path ${record.path} was already gone`)
       if (backendOf(record, cfg) === "git") await git(record.clone, "worktree", "prune").catch(() => undefined)
-      const deleted = await deleteLandedBranch(record.clone, record.branch, record.base)
+      const deleted = await deleteLandedBranch(record.clone, record.branch, record.base, landed)
       notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
     }
   }
-  await removeWorktree(store, task)
+  if (!retainRecord) await removeWorktree(store, task)
   return notes
 }
 
@@ -445,16 +455,20 @@ export function worktreeRemoveTool(cfg: Config, store: Store) {
     options: { codemode: false },
     execute: async (raw: unknown) => {
       const input = raw as { task: string }
-      const notes = await unbind(cfg, store, input.task)
+      const notes: string[] = []
+      const remove = async () => notes.push(...await unbind(cfg, store, input.task))
       if (cfg.tasks) {
-        const task = await loadTask(store, input.task)
-        const open = task?.complexity?.level === "high" && task.review !== "finished"
-        await upsertTask(store, input.task, {
-          status: open ? (task?.status ?? "in-review") : "done",
-          worktree: undefined,
-          branch: undefined,
+        // Validate the reviewed revision under the task lock before removing its checkout.
+        await upsertTask(store, input.task, async task => {
+          await remove()
+          const open = task?.reviewStale || (task?.complexity?.level === "high" && task.review !== "finished")
+          return {
+            status: open ? (task?.status ?? "in-review") : "done",
+            worktree: undefined,
+            branch: undefined,
+          }
         })
-      }
+      } else await remove()
       return { content: `${input.task}: ${notes.join("; ")}.` }
     },
   }
