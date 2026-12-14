@@ -14,7 +14,8 @@ registerHooks({
     return next(specifier, context)
   },
 })
-const { default: plugin, formatInit, initAt, initHome } = await import("../src/index.ts")
+const { default: plugin, formatInit, initAt, initHome, registeredToolNames } = await import("../src/index.ts")
+const { resolveConfig } = await import("../src/config/resolve.ts")
 const { resolveStateDir } = await import("../src/store/paths.ts")
 
 export const PROVIDER = "github-copilot"
@@ -298,7 +299,7 @@ async function host(fx, options, models) {
   }
   return {
     ...fx, world, at, state, stateDir, putState,
-    tools: at.tools, agents: at.agents, commands: at.commands, messages: at.messages,
+    tools: at.tools, toolNames: registeredToolNames(resolveConfig(routed)), agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
     seams: call("task_seams"),
     prototype: call("task_prototype"),
