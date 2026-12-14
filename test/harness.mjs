@@ -15,7 +15,7 @@ registerHooks({
   },
 })
 const { default: plugin, formatInit, initAt, initHome } = await import("../src/index.ts")
-const { resolveStateDir } = await import("../src/state.ts")
+const { resolveStateDir } = await import("../src/store/paths.ts")
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { detectProject } from "../src/project-detect.ts"
+import { detectProject } from "../src/detect/project.ts"
 
 async function tree() {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "project-detect-")))

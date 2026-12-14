@@ -10,11 +10,11 @@ import {
   CLOSE_NO_OPEN_TASKS_MESSAGE,
   CLOSE_NO_TASK_MESSAGE,
   parseCloseArgs,
-} from "../src/close.ts"
+} from "../src/tools/close.ts"
 import {
   CLOSE_BRIEF_NO_OPEN_MESSAGE,
   parseCloseBriefArgs,
-} from "../src/sessions.ts"
+} from "../src/store/sessions.ts"
 
 registerHooks({
   resolve(specifier, context, next) {

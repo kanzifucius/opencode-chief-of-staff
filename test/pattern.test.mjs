@@ -4,14 +4,14 @@ import assert from "node:assert/strict"
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
-import { taskRows } from "../src/board.ts"
+import { taskRows } from "../src/tui/board.ts"
 import {
   applyWorktreeLock,
   escalateHighStakes,
   installHighStakesHook,
   worktreeLockRules,
-} from "../src/lockdown.ts"
-import { openStore } from "../src/state.ts"
+} from "../src/agents/lockdown.ts"
+import { openStore } from "../src/store/paths.ts"
 import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)

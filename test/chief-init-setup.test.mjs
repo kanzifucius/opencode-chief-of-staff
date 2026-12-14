@@ -7,7 +7,7 @@ import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { formatInit, INIT_MODE_HELP, parseInitMode } from "../src/init.ts"
+import { formatInit, INIT_MODE_HELP, parseInitMode } from "../src/init/command.ts"
 
 registerHooks({
   resolve(specifier, context, next) {

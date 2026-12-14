@@ -5,13 +5,13 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { promisify } from "node:util"
 import { test } from "node:test"
-import { resolveConfig } from "../src/config.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
 import {
   assertWorktrunk,
   missingWorktrunkMessage,
   setWorktrunkRunner,
   worktrunkCommandOf,
-} from "../src/worktrunk.ts"
+} from "../src/store/worktrunk.ts"
 import { fullHost, git } from "./harness.mjs"
 
 const run = promisify(execFile)

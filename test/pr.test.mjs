@@ -10,9 +10,9 @@ import {
   refuseDefaultBranch,
   runTaskPr,
   scaffoldPrBody,
-} from "../src/pr.ts"
-import { openStore } from "../src/state.ts"
-import { upsertTask } from "../src/tasks.ts"
+} from "../src/tools/pr.ts"
+import { openStore } from "../src/store/paths.ts"
+import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
 function git(cwd, ...args) {

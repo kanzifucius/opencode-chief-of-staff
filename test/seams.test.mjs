@@ -2,9 +2,9 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
-import { openStore } from "../src/state.ts"
-import { loadSessionBrief } from "../src/sessions.ts"
-import { upsertTask } from "../src/tasks.ts"
+import { openStore } from "../src/store/paths.ts"
+import { loadSessionBrief } from "../src/store/sessions.ts"
+import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost, routingHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }

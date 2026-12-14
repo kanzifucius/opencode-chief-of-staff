@@ -4,10 +4,10 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { resolveConfig, stateDirOf } from "../src/config.ts"
-import { initHome } from "../src/init.ts"
-import { openStore, resolveStateDir } from "../src/state.ts"
-import { agentSpecs } from "../src/agents.ts"
+import { resolveConfig, stateDirOf } from "../src/config/resolve.ts"
+import { initHome } from "../src/init/command.ts"
+import { openStore, resolveStateDir } from "../src/store/paths.ts"
+import { agentSpecs } from "../src/agents/prompts.ts"
 
 const exists = (p) => readFile(p).then(() => true, () => false)
 

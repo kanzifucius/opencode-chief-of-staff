@@ -1,7 +1,7 @@
 // Optional ## Phases parsing and the implement gate when more than one item is open.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { openPhases, phaseRefIn, phasesOf, resolvePhase } from "../src/phases.ts"
+import { openPhases, phaseRefIn, phasesOf, resolvePhase } from "../src/policy/phases.ts"
 import { fullHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }

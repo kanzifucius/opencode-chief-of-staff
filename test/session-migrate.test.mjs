@@ -2,9 +2,9 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
-import { openStore } from "../src/state.ts"
-import { loadSessionBrief } from "../src/sessions.ts"
-import { loadTask as loadTaskFile } from "../src/tasks.ts"
+import { openStore } from "../src/store/paths.ts"
+import { loadSessionBrief } from "../src/store/sessions.ts"
+import { loadTask as loadTaskFile } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
 test("brief_migrate links open legacy briefs and leaves files unless cleanup", async () => {

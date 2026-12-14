@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { resolveConfig } from "../src/config.ts"
-import { initHome } from "../src/init.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
+import { initHome } from "../src/init/command.ts"
 import {
   ensureSessionBrief,
   isBriefSlug,
@@ -14,8 +14,8 @@ import {
   parseSessionBrief,
   tasksOf,
   decisionsOf,
-} from "../src/sessions.ts"
-import { openStore, resolveStateDir } from "../src/state.ts"
+} from "../src/store/sessions.ts"
+import { openStore, resolveStateDir } from "../src/store/paths.ts"
 import { fullHost } from "./harness.mjs"
 
 test("isSessionId rejects empty and path-unsafe ids", () => {

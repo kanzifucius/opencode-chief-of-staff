@@ -10,7 +10,7 @@ import {
   stripWriteTools,
   trimLines,
   WRITE_TOOLS,
-} from "../src/context.ts"
+} from "../src/policy/context.ts"
 import { fullHost, routingHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }

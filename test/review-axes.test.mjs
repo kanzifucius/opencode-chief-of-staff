@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { access, readFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
-import { openStore } from "../src/state.ts"
-import { upsertTask } from "../src/tasks.ts"
+import { openStore } from "../src/store/paths.ts"
+import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost, PROVIDER } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: true }
@@ -130,7 +130,7 @@ test("a high task whose single review already finished stays finished", async ()
 })
 
 test("features.reviewAxes defaults off and grouped config turns it on", async () => {
-  const { resolveConfig } = await import("../src/config.ts")
+  const { resolveConfig } = await import("../src/config/resolve.ts")
   assert.equal(resolveConfig({}).reviewAxes, false)
   assert.equal(resolveConfig({ features: { reviewAxes: true } }).reviewAxes, true)
 })

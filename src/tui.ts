@@ -8,23 +8,23 @@ import {
   taskRows,
   type BoardDialog,
   type TaskRow,
-} from "./board.ts"
-import { installFromPrompt } from "./tui-init.ts"
-import { PACKAGE, resolveConfig, type Config, type SidebarSection } from "./config.ts"
-import { formatInit } from "./init.ts"
-import { KEY_COMMANDS, KEY_DEFAULTS, bindOf } from "./keys.ts"
-import { findSessionBrief, resolveTaskBrief } from "./sessions.ts"
-import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./sidebar.ts"
-import { findHome, openStore, resolveStateDir, type Store } from "./state.ts"
+} from "./tui/board.ts"
+import { installFromPrompt } from "./tui/init-prompt.ts"
+import { PACKAGE, resolveConfig, type Config, type SidebarSection } from "./config/resolve.ts"
+import { formatInit } from "./init/command.ts"
+import { KEY_COMMANDS, KEY_DEFAULTS, bindOf } from "./config/keys.ts"
+import { findSessionBrief, resolveTaskBrief } from "./store/sessions.ts"
+import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./tui/sidebar.ts"
+import { findHome, openStore, resolveStateDir, type Store } from "./store/paths.ts"
 
 async function boardRender() {
   // Loaded only when the board opens so Node stub-host tests can import this file without JSX.
-  const { createBoardRender } = await import("./board-view.tsx")
+  const { createBoardRender } = await import("./tui/board-view.tsx")
   return createBoardRender
 }
 
 async function sidebarUi() {
-  return import("./sidebar-view.tsx")
+  return import("./tui/sidebar-view.tsx")
 }
 
 // Default global board shortcut (override with keys.board / keyBoard).

@@ -4,7 +4,7 @@ description: "Grouped plugin options, defaults, and short examples."
 keywords: ["config", "options", "features", "models", "paths"]
 ---
 
-Defaults live in `src/config.ts`. Prefer the grouped public shape. Flat keys still work for one release and emit one deprecation warning each at startup. When both flat and grouped set the same field, the grouped value wins. The internal config object stays flat.
+Defaults live in `src/config/resolve.ts`. Prefer the grouped public shape. Flat keys still work for one release and emit one deprecation warning each at startup. When both flat and grouped set the same field, the grouped value wins. The internal config object stays flat.
 
 New flags accept the grouped name only. A top-level `grill`, `frontier`, `spec`, `closeRetro`, `routing`, `profile`, `profileOrder`, or `profiles` key is ignored.
 

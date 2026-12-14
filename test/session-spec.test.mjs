@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { readFile, writeFile } from "node:fs/promises"
 import { test } from "node:test"
-import { resolveConfig } from "../src/config.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
 import { fullHost } from "./harness.mjs"
 
 const OPEN = {
@@ -145,6 +145,6 @@ test("legacy task_open with no session stays open when features.spec is on", asy
 })
 
 test("spec_write does not shell out", async () => {
-  const source = await readFile(new URL("../src/spec.ts", import.meta.url), "utf8")
+  const source = await readFile(new URL("../src/tools/spec.ts", import.meta.url), "utf8")
   assert.doesNotMatch(source, /child_process|execFile|spawn\(/)
 })

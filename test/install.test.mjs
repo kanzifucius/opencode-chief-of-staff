@@ -5,7 +5,7 @@ import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { detectInstallCommand, installInWorktree, installLine } from "../src/install.ts"
+import { detectInstallCommand, installInWorktree, installLine } from "../src/store/install.ts"
 import { fullHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }

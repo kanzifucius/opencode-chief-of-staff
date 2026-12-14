@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { access, readFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
-import { parseDelegate, resetConfigDeprecationWarnings, resolveConfig } from "../src/config.ts"
+import { parseDelegate, resetConfigDeprecationWarnings, resolveConfig } from "../src/config/resolve.ts"
 import { PROVIDER, routingHost as host } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
@@ -170,7 +170,7 @@ test("follow-ups keep or change the child's model", async () => {
 })
 
 test("a new child's description carries the routed model for the session title", async () => {
-  const { titleWithModel } = await import("../src/routing.ts")
+  const { titleWithModel } = await import("../src/routing/router.ts")
   assert.equal(titleWithModel("[review] T-1", `${PROVIDER}/tier-strong#high`), `[review] T-1 · ${PROVIDER}/tier-strong#high`)
   assert.equal(titleWithModel(`[review] T-1 · ${PROVIDER}/tier-strong#high`, `${PROVIDER}/tier-strong#high`), `[review] T-1 · ${PROVIDER}/tier-strong#high`)
   const h = await host()
@@ -404,8 +404,8 @@ test("pending findings block escalate and repair until confirmed", async () => {
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
-  const { upsertTask } = await import("../src/tasks.ts")
-  const { openStore } = await import("../src/state.ts")
+  const { upsertTask } = await import("../src/store/tasks.ts")
+  const { openStore } = await import("../src/store/paths.ts")
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", { findings: "pending", review: "finished" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 repair"), /Findings for T-1 are unconfirmed/)
@@ -504,7 +504,7 @@ test("a successful built-in route records the dispatched agent", async () => {
 })
 
 test("startup warns when a mapped or allowlisted agent is missing from the agent list", async () => {
-  const { agentWarnings } = await import("../src/routing.ts")
+  const { agentWarnings } = await import("../src/routing/router.ts")
   const unit = agentWarnings(
     { delegate: { "[pr]": { agent: "pr", work: true }, "impl/high": "senior-worker" }, allowAgents: ["docs", "pr"] },
     [{ id: "pr" }, { id: "worker" }],
@@ -593,7 +593,7 @@ test("agents.map model is parsed from the grouped options shape", () => {
 })
 
 test("narration and title tag mapped and pass-through agents", async () => {
-  const { titleWithAgent } = await import("../src/routing.ts")
+  const { titleWithAgent } = await import("../src/routing/router.ts")
   assert.equal(titleWithAgent("[pr] T-1", "pr", "mapped"), "[pr] T-1 · pr (mapped)")
   assert.equal(titleWithAgent("[pr] T-1 · pr (mapped)", "pr", "mapped"), "[pr] T-1 · pr (mapped)")
   assert.equal(titleWithAgent("[agent/docs] T-1", "docs", "pass-through"), "[agent/docs] T-1 · docs (pass-through)")
@@ -627,7 +627,7 @@ test("narration and title tag mapped and pass-through agents", async () => {
 })
 
 test("modelWarnings reports looked-up refs, available models, and empty tiers", async () => {
-  const { modelWarnings } = await import("../src/routing.ts")
+  const { modelWarnings } = await import("../src/routing/router.ts")
   const listed = [
     { providerID: PROVIDER, id: "tier-cheap", variants: [] },
     { providerID: PROVIDER, id: "tier-mid", modelID: "claude-sonnet-5.5", variants: [{ id: "medium" }] },

@@ -9,8 +9,8 @@ import {
   boardHints,
   keyLabel,
   sidebarHints,
-} from "../src/keys.ts"
-import { resetConfigDeprecationWarnings, resolveConfig } from "../src/config.ts"
+} from "../src/config/keys.ts"
+import { resetConfigDeprecationWarnings, resolveConfig } from "../src/config/resolve.ts"
 import plugin, { TASK_PANEL_KEY } from "../src/tui.ts"
 
 test("default board shortcut stays ctrl+shift+b and matches TASK_PANEL_KEY", () => {
@@ -105,8 +105,8 @@ test("TUI board bind follows keys.board and can be disabled", () => {
 })
 
 test("sidebar keymap layer is target-scoped; board layer uses dialog priority", async () => {
-  const { sidebarKeyLayer, boardKeyLayer } = await import("../src/keymaps.ts")
-  const { DIALOG_KEY_PRIORITY } = await import("../src/keys.ts")
+  const { sidebarKeyLayer, boardKeyLayer } = await import("../src/tui/keymaps.ts")
+  const { DIALOG_KEY_PRIORITY } = await import("../src/config/keys.ts")
   const target = { id: "sidebar-root" }
   const noop = () => {}
   const sidebar = sidebarKeyLayer(

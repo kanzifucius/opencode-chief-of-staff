@@ -23,10 +23,10 @@ import {
   taskRows,
   taskSliceScreen,
   visibleColumns,
-} from "../src/board.ts"
-import { askScope, installFromPrompt } from "../src/tui-init.ts"
-import { openStore } from "../src/state.ts"
-import { resolveConfig } from "../src/config.ts"
+} from "../src/tui/board.ts"
+import { askScope, installFromPrompt } from "../src/tui/init-prompt.ts"
+import { openStore } from "../src/store/paths.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
 import plugin, { TASK_PANEL_KEY } from "../src/tui.ts"
 
 const exists = (p) => readFile(p).then(() => true, () => false)
@@ -293,7 +293,7 @@ test("kanban columns group by status and window on narrow widths", () => {
 })
 
 test("needsPr flags done tasks with commits and no PR url", async () => {
-  const { needsPr } = await import("../src/board.ts")
+  const { needsPr } = await import("../src/tui/board.ts")
   assert.equal(needsPr({ status: "done", ahead: "2", prUrl: undefined }), true)
   assert.equal(needsPr({ status: "done", ahead: "2", prUrl: "https://example/pr/1" }), false)
   assert.equal(needsPr({ status: "running", ahead: "2" }), false)

@@ -6,10 +6,10 @@ keywords: ["architecture", "mermaid", "store", "routing", "gates", "close"]
 
 OpenCode loads two halves of this package.
 
-- **Server plugin** — `src/index.ts`. Agents, tools, and slash commands. Prompt, tool, idle, and context hooks live in `src/hook-prompt.ts`, `src/hook-before.ts`, `src/hook-idle.ts`, and `src/hook-context.ts`.
-- **TUI plugin** — `src/tui.ts`. Board, sidebar, footer strip, and keybinds. It reads the same store. It does not route or write briefs. The palette install prompt is `src/tui-init.ts`, which calls `initAt`.
+- **Server plugin** — `src/index.ts`. Agents, tools, and slash commands. Prompt, tool, idle, and context hooks live in `src/hooks/prompt.ts`, `src/hooks/before.ts`, `src/hooks/idle.ts`, and `src/hooks/context.ts`.
+- **TUI plugin** — `src/tui.ts`. Board, sidebar, footer strip, and keybinds. It reads the same store. It does not route or write briefs. The palette install prompt is `src/tui/init-prompt.ts`, which calls `initAt`.
 
-Routing is always on. Every other part is a feature flag on the flattened config. Group maps and the boolean and path coercion lists come from `src/config-schema.ts`.
+Routing is always on. Every other part is a feature flag on the flattened config. Group maps and the boolean and path coercion lists come from `src/config/schema.ts`.
 
 ## Components
 
@@ -111,17 +111,17 @@ flowchart TD
 
 A mapped `agents.map` pin still wins and still fails closed when that model is missing. Pass-through `[agent/<name>]` leaves the agent model alone.
 
-The home router is `src/routing.ts`. It calls label resolution in `src/route-label.ts`, the ordered gates in `src/route-gates.ts`, hand-off notes in `src/route-notes.ts`, and model selection in `src/route-model.ts`.
+The home router is `src/routing/router.ts`. It calls label resolution in `src/routing/labels.ts`, the ordered gates in `src/routing/gates.ts`, hand-off notes in `src/routing/notes.ts`, and model selection in `src/routing/model.ts`.
 
-Tier and profile pickers look up a listed model in `src/model-list.ts`. After a profile route, the task `tier` field stores the profile role (`scout`, `worker`, `reviewer`, or `prCreator`).
+Tier and profile pickers look up a listed model in `src/routing/model-list.ts`. After a profile route, the task `tier` field stores the profile role (`scout`, `worker`, `reviewer`, or `prCreator`).
 
-Session briefs are split across `src/session-codec.ts`, `src/session-checklist.ts`, `src/session-tools.ts`, and `src/session-close.ts`. `src/sessions.ts` re-exports that surface. Importing it still registers checklist sync when a task is written.
+Session briefs are split across `src/store/session-codec.ts`, `src/store/session-checklist.ts`, `src/store/session-tools.ts`, and `src/store/session-close.ts`. `src/store/sessions.ts` re-exports that surface. Importing it still registers checklist sync when a task is written.
 
-`/chief-init` keeps the command in `src/init.ts`. The home skeleton is `src/init-skeleton.ts`. Agent files and the permission write are `src/init-agents.ts`.
+`/chief-init` keeps the command in `src/init/command.ts`. The home skeleton is `src/init/skeleton.ts`. Agent files and the permission write are `src/init/agents.ts`.
 
 ## Gates
 
-Brief readiness (Goal, Scope, and a runnable `Done when:`) is decided in `src/brief.ts`. The board shows those gaps. Routing and `task_open` refuse from the same check.
+Brief readiness (Goal, Scope, and a runnable `Done when:`) is decided in `src/policy/brief.ts`. The board shows those gaps. Routing and `task_open` refuse from the same check.
 
 A routing refusal has no `force` escape. `force` appears on `task_close`, `/chief-close`, `brief_close`, `/chief-close-brief`, and `task_pr`. Those tools run after the child has already been routed. Force never means skip everything. Dirty or unmerged worktrees stay refused. A throwaway prototype still cannot open a pull request.
 
@@ -158,7 +158,7 @@ stateDiagram-v2
   Archive --> [*]
 ```
 
-`src/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
+`src/policy/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
 
 `brief_close` sets `status: closed` and keeps the file. Open checklist tasks refuse unless `force`. When `close.retro` is on, a missing `Retro:` line also refuses unless `force`. Task close does not require a retro. Closing the last task does not archive the brief.
 

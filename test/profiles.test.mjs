@@ -1,9 +1,9 @@
 // Opt-in profile routing: one scout, worker and reviewer model from a named profile.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { resolveConfig } from "../src/config.ts"
-import { openStore } from "../src/state.ts"
-import { loadTask, upsertTask } from "../src/tasks.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
+import { openStore } from "../src/store/paths.ts"
+import { loadTask, upsertTask } from "../src/store/tasks.ts"
 import { PROVIDER, fullHost, routingHost as host } from "./harness.mjs"
 
 const profiles = {

@@ -3,9 +3,9 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { taskRows } from "../src/board.ts"
-import { resolveConfig } from "../src/config.ts"
-import { ensureSessionBrief, appendSessionTask, saveSessionBrief, loadSessionBrief } from "../src/sessions.ts"
+import { taskRows } from "../src/tui/board.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
+import { ensureSessionBrief, appendSessionTask, saveSessionBrief, loadSessionBrief } from "../src/store/sessions.ts"
 import {
   buildSidebarModel,
   footerStatusLine,
@@ -13,8 +13,8 @@ import {
   routeKindOf,
   statusGlyph,
   sumOpenSpend,
-} from "../src/sidebar.ts"
-import { openStore } from "../src/state.ts"
+} from "../src/tui/sidebar.ts"
+import { openStore } from "../src/store/paths.ts"
 import plugin from "../src/tui.ts"
 
 test("routeKindOf distinguishes mapped, pass-through and built-in labels", () => {

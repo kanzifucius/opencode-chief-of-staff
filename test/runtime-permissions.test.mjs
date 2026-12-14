@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { agentSpecs } from "../src/agents.ts"
-import { resolveConfig } from "../src/config.ts"
+import { agentSpecs } from "../src/agents/prompts.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
 
 const warnings = []
 const warn = (message) => warnings.push(message)

@@ -9,9 +9,9 @@ import {
   TASKS_BEGIN,
   TASKS_END,
   tasksOf,
-} from "../src/sessions.ts"
-import { openStore } from "../src/state.ts"
-import { loadTask, upsertTask } from "../src/tasks.ts"
+} from "../src/store/sessions.ts"
+import { openStore } from "../src/store/paths.ts"
+import { loadTask, upsertTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
 test("task_open stores doneWhen on the task and regenerates a marked checklist", async () => {

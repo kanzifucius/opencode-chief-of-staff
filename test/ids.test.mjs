@@ -3,8 +3,8 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
-import { boardLabel, taskRows } from "../src/board.ts"
-import { deriveTaskId, isTaskId, openStore, slugify, TASK_ID_MAX } from "../src/state.ts"
+import { boardLabel, taskRows } from "../src/tui/board.ts"
+import { deriveTaskId, isTaskId, openStore, slugify, TASK_ID_MAX } from "../src/store/paths.ts"
 import { fullHost } from "./harness.mjs"
 
 test("slugify lowercases and hyphenates", () => {

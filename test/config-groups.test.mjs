@@ -5,7 +5,7 @@ import {
   parseDelegate,
   resetConfigDeprecationWarnings,
   resolveConfig,
-} from "../src/config.ts"
+} from "../src/config/resolve.ts"
 
 test("features.frontier defaults off and has no flat alias", () => {
   resetConfigDeprecationWarnings()

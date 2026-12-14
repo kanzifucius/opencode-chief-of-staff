@@ -6,7 +6,7 @@ keywords: ["detect", "markers", "ecosystems", "chief-init", "strict"]
 
 `/chief-init` walks the home repo before it proposes agent permissions. Detection only reads files. It does not install packages, and it does not write the permission block by itself. [Role-permission confirmation](role-permissions.md) is the step that asks whether to keep the proposal.
 
-Detection is in `src/project-detect.ts`. Init calls it from `src/init-permissions.ts`.
+Detection is in `src/detect/project.ts`. Init calls it from `src/init/permissions-write.ts`.
 
 ## What the walk covers
 
