@@ -93,6 +93,23 @@ test("delegate and discovery add per-id allows and chief table rows", async () =
   assert.match(h.agents.chief.system, /`\[agent\/docs\]`/)
   assert.match(h.agents.chief.system, /Writes release notes/)
   assert.match(h.agents.chief.system, /work: true/)
+  assert.match(h.agents.chief.system, /allowAgents|agents\.allow/)
+  assert.match(h.agents.chief.system, /discoverAgents|agents\.discover/)
+  assert.match(h.agents.chief.system, /delegate|agents\.map/)
+})
+
+test("configured delegate labels sit in the chief label table", async () => {
+  const h = await fullHost({
+    agents: { map: { "[azdo]": "azdo" }, discover: false },
+    listedAgents: [{ id: "azdo", mode: "subagent", description: "Azure DevOps pull requests" }],
+  })
+  const table = h.agents.chief.system.split("## Delegating")[1]?.split("For an implementation task")[0] ?? ""
+  assert.match(table, /\| `\[azdo\]` \| azdo/)
+  assert.match(h.agents.chief.system, /defined in OpenCode, outside this plugin/)
+  assert.match(h.agents.chief.system, /allowAgents/)
+  assert.match(h.agents.chief.system, /discoverAgents/)
+  assert.match(h.agents.chief.system, /delegate/)
+  assert.match(h.agents.chief.system, /"work"\?: boolean/)
 })
 
 test("each part can be switched off", async () => {

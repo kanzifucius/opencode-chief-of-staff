@@ -44,6 +44,10 @@ export function labelHelp(cfg: Config, allow: readonly string[]) {
   return `${[...Object.keys(ROUTES).map((k) => `[${k}]`), ...mapped].join(" ")}${impl}${axes}${pass}`
 }
 
+function unknownLabelMessage(cfg: Config, allow: readonly string[]) {
+  return `Start the description with one class label: ${labelHelp(cfg, allow)}. [escalate] needs a sessionID. For a user agent, map a class label under delegate (agents.map), add the id to allowAgents (agents.allow), or enable discoverAgents (agents.discover).`
+}
+
 export function parseRouteLabel(description: string | undefined, sessionID: string | undefined) {
   const match = /^\[([a-z][a-z0-9/-]*)\](?:\s+([A-Za-z0-9][\w.-]*))?/.exec(description ?? "")
   return {
@@ -74,8 +78,7 @@ export function resolveRouteLabel(
   const pass = label ? /^agent\/([a-z][\w-]*)$/.exec(label) : null
   let mapped: DelegateEntry | undefined = label ? delegates.get(label) : undefined
   const axis = reviewAxisOf(label)
-  if (axis && !cfg.reviewAxes)
-    throw reject(`Start the description with one class label: ${labelHelp(cfg, [...allow])}. [escalate] needs a sessionID.`)
+  if (axis && !cfg.reviewAxes) throw reject(unknownLabelMessage(cfg, [...allow]))
   if (cfg.reviewAxes && label === "review")
     throw reject(
       `features.reviewAxes is on. Send [review/standards] ${task || "<id>"} and [review/spec] ${task || "<id>"} instead of [review].`,
@@ -84,7 +87,7 @@ export function resolveRouteLabel(
     label !== undefined &&
     (label in ROUTES || Boolean(axis && cfg.reviewAxes) || (cfg.routing === "profile" && label === "impl"))
   if (label === undefined || (label === "escalate" && !followUp) || (!builtin && !mapped && !pass))
-    throw reject(`Start the description with one class label: ${labelHelp(cfg, [...allow])}. [escalate] needs a sessionID.`)
+    throw reject(unknownLabelMessage(cfg, [...allow]))
   if (pass && !allow.has(pass[1]))
     throw reject(`Agent "${pass[1]}" is not allowlisted. Add it to allowAgents, enable discoverAgents, or map it under delegate.`)
 

@@ -80,7 +80,10 @@ export type ModelChoice = {
   tier: string | undefined
   routeKind: "mapped" | "pass-through" | undefined
   chiefUnread: boolean
+  chiefMismatch: string
 }
+
+const READ_ONLY_CHIEF_LABELS = new Set(["lookup", "size", "map"])
 
 export async function selectRouteModel(
   cfg: Config,
@@ -130,6 +133,7 @@ export async function selectRouteModel(
   }
   let pickedModel: string | undefined
   let profileUsed = ""
+  let chiefMismatch = ""
   const routeKind: "mapped" | "pass-through" | undefined = pass ? "pass-through" : mapped ? "mapped" : undefined
   if (!followUp && routeKind) input.description = titleWithAgent(input.description, input.agent, routeKind)
   if (pinnedModel) {
@@ -169,10 +173,15 @@ export async function selectRouteModel(
       if (actual) {
         const listed = listedModelIndex(await models())
         const chief = cfg.profiles[profileName]?.chief
-        if (chief && compareModels(chief, actual, listed) === "mismatch")
-          throw reject(
-                `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, run /profile to pick another profile, or set models.routing to "tiers".`,
-          )
+        if (chief && compareModels(chief, actual, listed) === "mismatch") {
+          const message = `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, run /profile to pick another profile, or set models.routing to "tiers".`
+          if (label && READ_ONLY_CHIEF_LABELS.has(label)) {
+            chiefMismatch = message
+            console.warn(`opencode-chief-of-staff: ${message}`)
+          } else {
+            throw reject(message)
+          }
+        }
       } else if (!chiefUnread) {
         chiefUnread = true
         console.warn(
@@ -221,5 +230,5 @@ export async function selectRouteModel(
     input.model = picked.model
     if (!followUp) input.description = titleWithModel(input.description, picked.model)
   }
-  return { pickedModel, profileUsed, independence, raised, tier, routeKind, chiefUnread }
+  return { pickedModel, profileUsed, independence, raised, tier, routeKind, chiefUnread, chiefMismatch }
 }

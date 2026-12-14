@@ -131,7 +131,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   if (cfg.status) steps.push(renderTemplate("prompts/chief/status.md", { state }))
 
   const extras = customRows(cfg, custom)
-  const customBlock = extras.length ? `\n${extras.join("\n")}\n` : ""
+  const customBlock = extras.length ? `${extras.join("\n")}\n` : ""
   const passHint = extras.some((row) => row.includes("[agent/")) ? renderTemplate("prompts/chief/pass-hint.md") : ""
   const mapHint = parseDelegate(cfg.delegate).size ? renderTemplate("prompts/chief/map-hint.md") : ""
   const role = cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity ? renderTemplate("prompts/chief/role-self.md") : renderTemplate("prompts/chief/role.md")

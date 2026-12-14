@@ -70,21 +70,34 @@ See [Model routing](../guides/model-routing.md) for full profile and tier exampl
 
 ## Agents
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `agents.map` | `{}` | Class label to agent id, or `{ agent, work?, tier?, model? }`. Default `[pr]` maps to `pr-creator` when `agents.prCreator` is on. |
-| `agents.allow` | `[]` | Allowlist for `[agent/<name>]`. |
-| `agents.discover` | `true` | Eligible user agents join that allowlist. |
-| `agents.prCreator` | `true` | Register `pr-creator` and the default `[pr]` map. |
+Prefer grouped keys. Flat aliases still work for one release.
+
+| Option | Flat alias | Default | Schema |
+| --- | --- | --- | --- |
+| `agents.map` | `delegate` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "tier"?: "cheap" \| "wide" \| "mid" \| "strong" \| "review", "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. An unknown `tier` is dropped, so the agent model wins. A non-empty `model` pins that model and fails closed if it is missing. Default `[pr]` maps to `pr-creator` when `agents.prCreator` is on. |
+| `agents.allow` | `allowAgents` | `[]` | Array of agent id strings. Those ids may run under `[agent/<name>]`. |
+| `agents.discover` | `discoverAgents` | `true` | Boolean. When true, eligible user agents (`mode` `subagent` or `all`, not hidden, not built-in) join the pass-through allowlist and the chief label table. |
+| `agents.prCreator` | `prCreator` | `true` | Register `pr-creator` and the default `[pr]` map. |
+
+`azdo` in the examples is an agent defined in OpenCode, outside this plugin. The map only routes to that existing id. A mapped label such as `[azdo]` is accepted once that key is in `agents.map`. Without a map entry, an unknown label is refused. The error names `allowAgents`, `discoverAgents`, and `delegate`.
 
 ```jsonc
 "agents": {
   "map": {
+    "[azdo]": "azdo",
     "pr": { "agent": "pr", "work": true, "model": "openai/gpt-5.3-codex" }
   },
   "allow": ["docs"],
   "discover": true
 }
+```
+
+The same settings with the flat aliases:
+
+```jsonc
+"delegate": { "[azdo]": "azdo" },
+"allowAgents": ["docs"],
+"discoverAgents": true
 ```
 
 An agent file with the same name as a registered agent is applied on top of it. To use files only, set `features.registerAgents` to false and copy `examples/agents/*.md` into `.opencode/agents/`.

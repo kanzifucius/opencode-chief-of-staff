@@ -243,6 +243,7 @@ export function makeRouter(
         route.corrected && `Corrected ${route.corrected}.`,
         choice.raised && `Raised ${choice.raised}.`,
         choice.independence && `${choice.independence}.`,
+        choice.chiefMismatch,
       ].filter(Boolean)
       const correctedNote = noteParts.length ? ` ${noteParts.join(" ")}` : ""
       const routeNote = [route.corrected, choice.raised, choice.independence].filter(Boolean).join("; ")

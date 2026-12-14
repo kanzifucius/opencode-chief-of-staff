@@ -26,7 +26,7 @@ Size still decides whether a heavy task gathers. A light task still refuses gath
 
 If the reviewer model is the same listed model as the worker, narration says independence is unverified. The route still runs.
 
-The plugin checks the chief session model against the chief model of the profile this route uses. That profile is the session profile from `/profile`, or `models.profile` when the session has no override, unless the task already recorded a later route profile. A known mismatch refuses the route. The refusal tells you to switch the session model or run `/profile`. A missing session model warns once and the route continues.
+The plugin checks the chief session model against the chief model of the profile this route uses. That profile is the session profile from `/profile`, or `models.profile` when the session has no override, unless the task already recorded a later route profile. A known mismatch on `[lookup]`, `[size]`, or `[map]` warns and the route continues. A known mismatch on any other label refuses the route. The message tells you to switch the session model or run `/profile`. The plugin does not switch the profile to match the session model. The person chose the profile. Changing it would also change the scout, worker, and reviewer models. A missing session model warns once and the route continues.
 
 ### Failed verify
 
@@ -113,9 +113,9 @@ Default tier lists name `github-copilot/tier-cheap`, `tier-wide`, `tier-mid`, an
 
 ## Pins and pass-through
 
-`agents.map` can remap a label to another agent and optionally pin `model` or `tier`. Model precedence: pinned `model` (fail-closed) → `tier` → OpenCode agent model. In profile mode a pin still beats the profile model.
+`agents.map` (flat alias `delegate`) can remap a label to another agent and optionally pin `model` or `tier`. Keys may include brackets. A string value is the agent id. An object may set `work`, `tier`, and `model`. Model precedence: pinned `model` (fail-closed), then `tier`, then the OpenCode agent model. In profile mode a pin still beats the profile model. A mapped custom label such as `[azdo]` is a valid class label. `azdo` is an agent defined in OpenCode, outside this plugin. The map routes to that existing id. Configured map entries appear in the chief label table.
 
-`[agent/<name>]` is accepted only when the name is in `agents.allow` or discovery (`agents.discover`, default on) added it. Pass-through uses the agent's own model.
+`[agent/<name>]` is accepted only when the name is in `agents.allow` (flat alias `allowAgents`) or discovery (`agents.discover`, flat alias `discoverAgents`, default on) added it. Pass-through uses the agent's own model. An unknown label error names `allowAgents`, `discoverAgents`, and `delegate`.
 
 ## Certification
 

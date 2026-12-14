@@ -112,7 +112,7 @@ flowchart TD
   Record --> Child["Child starts. Ref binds the job."]
 ```
 
-A mapped `agents.map` pin still wins and still fails closed when that model is missing. Pass-through `[agent/<name>]` leaves the agent model alone.
+A mapped `agents.map` pin still wins and still fails closed when that model is missing. A mapped custom label such as `[azdo]` is a class label. Pass-through `[agent/<name>]` leaves the agent model alone. Profile routing warns, and does not refuse, when the chief session model disagrees with the profile chief on `[lookup]`, `[size]`, or `[map]`.
 
 The home router is `src/routing/router.ts`. It calls label resolution in `src/routing/labels.ts`, the ordered gates in `src/routing/gates.ts`, hand-off notes in `src/routing/notes.ts`, and model selection in `src/routing/model.ts`.
 

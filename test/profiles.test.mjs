@@ -73,13 +73,26 @@ test("default profile routing refuses setup when a tier alias is missing", async
   )
 })
 
-test("default profile chief mismatch names the session model and the tiers opt-in", async () => {
+test("default profile chief mismatch warns on a read-only lookup and still names the session model", async () => {
   const h = await host({ useDefaultRouting: true })
   h.world.sessionModels.chief = { providerID: PROVIDER, id: "tier-cheap" }
-  await assert.rejects(
-    h.delegate("scout", "[lookup] T-1 x"),
-    /Chief model mismatch.*tier-strong.*run \/profile.*models\.routing to "tiers"/,
-  )
+  const heard = []
+  const original = console.warn
+  console.warn = (...args) => {
+    heard.push(args.map(String).join(" "))
+  }
+  try {
+    const sent = await h.delegate("scout", "[lookup] T-1 x")
+    assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
+    assert.match(heard.join("\n"), /Chief model mismatch.*tier-strong.*run \/profile.*models\.routing to "tiers"/)
+    await h.size({ task: "T-1", paths: h.small })
+    await assert.rejects(
+      h.delegate("worker", "[impl] T-1 x"),
+      /Chief model mismatch.*tier-strong.*run \/profile.*models\.routing to "tiers"/,
+    )
+  } finally {
+    console.warn = original
+  }
 })
 
 test("profile routing refuses setup when a role model is missing", async () => {
@@ -211,10 +224,20 @@ test("pass-through leaves the agent model unset", async () => {
   assert.equal(sent.model, undefined)
 })
 
-test("a known chief model mismatch refuses and a missing session model does not", async () => {
+test("a known chief model mismatch warns on read-only labels and still refuses implement", async () => {
   const h = await profileHost()
   h.world.sessionModels.chief = { providerID: PROVIDER, id: "tier-cheap" }
-  await assert.rejects(h.delegate("scout", "[lookup] T-1 x"), /Chief model mismatch/)
+  const lookup = await h.delegate("scout", "[lookup] T-1 x")
+  assert.equal(lookup.model, `${PROVIDER}/tier-cheap`)
+  const size = await h.delegate("scout", "[size] T-1 what does it need")
+  assert.equal(size.model, `${PROVIDER}/tier-cheap`)
+  const mapped = await h.delegate("scout", "[map] app")
+  assert.equal(mapped.model, `${PROVIDER}/tier-cheap`)
+  const after = { tool: "subagent", id: "c1", status: "completed", result: { content: "ok", metadata: {} } }
+  await h.at.hooks["execute.after"](after)
+  assert.match(String(after.result.content), /Chief model mismatch/)
+  await h.size({ task: "T-1", paths: h.small })
+  await assert.rejects(h.delegate("worker", "[impl] T-1 x"), /Chief model mismatch/)
   const open = await profileHost()
   const sent = await open.delegate("scout", "[lookup] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
