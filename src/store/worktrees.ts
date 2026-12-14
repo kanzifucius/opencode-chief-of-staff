@@ -258,6 +258,7 @@ export async function unbind(
   store: Store,
   task: string,
   landed = false,
+  retainRecord = false,
 ) {
   const record = await store.load<Worktree>("worktrees", task)
   if (!record) throw new Error(`No worktree recorded for ${task}.`)
@@ -296,7 +297,7 @@ export async function unbind(
       notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
     }
   }
-  await store.remove("worktrees", task)
+  if (!retainRecord) await store.remove("worktrees", task)
   return notes
 }
 

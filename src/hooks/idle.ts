@@ -1,4 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { readOptional } from "../store/optional.ts"
+import type { Plugin } from "@opencode/plugin"
+import { mkdir, writeFile } from "node:fs/promises"
 import type { Config } from "../config/resolve.ts"
 import { decideContinuation, exhaustReport } from "../policy/continuation.ts"
 import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "../store/cost.ts"
@@ -14,7 +16,7 @@ import { exists, fromHome, type Store } from "../store/paths.ts"
 import { isPrLabel, loadTask, reportClaim, statusAfterRun, upsertTask, type PrStatus } from "../store/tasks.ts"
 
 export type IdleHost = {
-  ctx: any
+  ctx: Pick<Plugin.Context, "session" | "model">
   cfg: Config
   store: Store
   here: string
@@ -28,7 +30,7 @@ export type IdleHost = {
 // When a child finishes, record where it actually ran and whether it left its report.
 export async function registerIdleHook(host: IdleHost) {
   const { ctx, cfg, store, here, atHome, activity, continuationSteers, liveModels, jobOf } = host
-      await ctx.session.hook("experimental.idle", async (event: any) => {
+      await ctx.session.hook("experimental.idle", async (event) => {
         const job = await jobOf(event.sessionID)
         if (!job) return
         const task = await loadTask(store, job.task)
@@ -57,28 +59,14 @@ export async function registerIdleHook(host: IdleHost) {
         }
         let status = task?.status
         if (!homeWatching) {
-          const axis = reviewAxisOf(job.label)
-          const axisDone = Boolean(axis && cfg.reviewAxes && !mismatch)
-          const standardsDone = axis === "standards" ? axisDone || task?.reviewStandards === "finished" : task?.reviewStandards === "finished"
-          const specDone = axis === "spec" ? axisDone || task?.reviewSpec === "finished" : task?.reviewSpec === "finished"
-          const finishingReview =
-            (job.label === "review" && !mismatch) || (axisDone && Boolean(standardsDone) && Boolean(specDone))
-          const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
+          const text = await readOptional(store.file("reports", `${job.task}.md`)) ?? ""
           const claimed = reportClaim(text)
-          status = statusAfterRun(task, claimed, job.label, finishingReview, true)
           const prStatus: PrStatus | undefined =
             isPrLabel(job.label) && (claimed === "done" || claimed === "blocked" || claimed === "needs-decision")
               ? claimed
               : undefined
           // Host session cost (Session.Info.cost / tokens). Skip quietly when the host does not expose it.
           const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
-          const sessionSpend = sessionSpendFrom(info)
-          const spend = sessionSpend
-            ? upsertSessionSpend(task?.spend, event.sessionID, sessionSpend)
-            : undefined
-          if (activity && job.call && activity.has(job.call) && spend)
-            activity.get(job.call)!.push(`Spend for ${job.task}: ${formatSpend(spend)}.`)
-
           // Certify requested vs actual model (live capture, then assistant messages, then session selection).
           let listed: ListedModel[] = []
           try {
@@ -92,47 +80,69 @@ export async function registerIdleHook(host: IdleHost) {
             messages,
             sessionInfo: info,
           })
-          const cert = certifyModel({
-            requested: task?.model,
-            actual,
-            listed: listedModelIndex(listed),
-          })
-          liveModels.delete(event.sessionID)
-          if (activity && job.call && activity.has(job.call) && (cert.actual || cert.match !== "unknown")) {
-            const via = cert.resolved && cert.resolved !== cert.actual ? ` (resolved ${cert.resolved})` : ""
-            activity.get(job.call)!.push(
-              cert.match === "mismatch"
-                ? `Model mismatch for ${job.task}: requested ${cert.requested ?? "(none)"}, actual ${cert.actual ?? "(unknown)"}${via}.`
-                : `Model for ${job.task}: ${cert.actual ?? "(unknown)"}${via} (${cert.match}).`,
-            )
-          }
-          const strictFlag =
-            cert.match === "mismatch" && (cfg.strictActual === "flag" || cfg.strictActual === "refuse")
-          if (strictFlag) status = "needs-decision"
-          await upsertTask(store, job.task, {
-            status,
-            ...(prStatus ? { prStatus } : {}),
-            session: event.sessionID,
-            ...(stored ? { worktree: stored } : {}),
-            ...(axis === "standards" && axisDone ? { reviewStandards: "finished" as const } : {}),
-            ...(axis === "spec" && axisDone ? { reviewSpec: "finished" as const } : {}),
-            ...(finishingReview && (job.label === "review" || axisDone)
-              ? { review: "finished" as const, findings: "pending" as const }
-              : {}),
-            ...(spend ? { spend } : {}),
-            ...(cert.actual ? { modelActual: cert.actual } : {}),
-            ...(cert.resolved ? { modelResolved: cert.resolved } : {}),
-            modelMatch: cert.match,
-            ...(strictFlag
-              ? {
-                  corrected: [
-                    task?.corrected,
-                    `model mismatch: requested ${cert.requested ?? "(none)"}, actual ${cert.actual ?? "(unknown)"}`,
-                  ]
-                    .filter(Boolean)
-                    .join("; "),
-                }
-              : {}),
+          await upsertTask(store, job.task, (task) => {
+            const sessionSpend = sessionSpendFrom(info, task?.spend?.sessions[event.sessionID])
+            const spend = sessionSpend ? upsertSessionSpend(task?.spend, event.sessionID, sessionSpend) : undefined
+            const stored = task?.worktree ?? job.worktree
+            const mismatch = Boolean(stored) && here !== stored
+            const axis = reviewAxisOf(job.label)
+            const axisDone = Boolean(axis && cfg.reviewAxes && !mismatch)
+            const previous = axis === "standards" ? task?.reviewStandardsSession : task?.reviewSpecSession
+            if (axisDone && previous === event.sessionID) {
+              status = task?.status
+              liveModels.delete(event.sessionID)
+              return spend ? { spend } : {}
+            }
+            const standardsDone = axis === "standards" ? axisDone || task?.reviewStandards === "finished" : task?.reviewStandards === "finished"
+            const specDone = axis === "spec" ? axisDone || task?.reviewSpec === "finished" : task?.reviewSpec === "finished"
+            const finishingReview =
+              (job.label === "review" && !mismatch) || (axisDone && Boolean(standardsDone) && Boolean(specDone))
+            status = statusAfterRun(task, claimed, job.label, finishingReview, true)
+            if (activity && job.call && activity.has(job.call) && spend)
+              activity.get(job.call)!.push(`Spend for ${job.task}: ${formatSpend(spend)}.`)
+
+            const cert = certifyModel({
+              requested: task?.model,
+              actual,
+              listed: listedModelIndex(listed),
+            })
+            liveModels.delete(event.sessionID)
+            if (activity && job.call && activity.has(job.call) && (cert.actual || cert.match !== "unknown")) {
+              const via = cert.resolved && cert.resolved !== cert.actual ? ` (resolved ${cert.resolved})` : ""
+              activity.get(job.call)!.push(
+                cert.match === "mismatch"
+                  ? `Model mismatch for ${job.task}: requested ${cert.requested ?? "(none)"}, actual ${cert.actual ?? "(unknown)"}${via}.`
+                  : `Model for ${job.task}: ${cert.actual ?? "(unknown)"}${via} (${cert.match}).`,
+              )
+            }
+            const strictFlag =
+              cert.match === "mismatch" && (cfg.strictActual === "flag" || cfg.strictActual === "refuse")
+            if (strictFlag) status = "needs-decision"
+            return {
+              status,
+              ...(prStatus ? { prStatus } : {}),
+              session: event.sessionID,
+              ...(stored ? { worktree: stored } : {}),
+              ...(axis === "standards" && axisDone ? { reviewStandards: "finished" as const, reviewStandardsSession: event.sessionID } : {}),
+              ...(axis === "spec" && axisDone ? { reviewSpec: "finished" as const, reviewSpecSession: event.sessionID } : {}),
+              ...(finishingReview && (job.label === "review" || axisDone)
+                ? { review: "finished" as const, findings: "pending" as const }
+                : {}),
+              ...(spend ? { spend } : {}),
+              ...(cert.actual ? { modelActual: cert.actual } : {}),
+              ...(cert.resolved ? { modelResolved: cert.resolved } : {}),
+              modelMatch: cert.match,
+              ...(strictFlag
+                ? {
+                    corrected: [
+                      task?.corrected,
+                      `model mismatch: requested ${cert.requested ?? "(none)"}, actual ${cert.actual ?? "(unknown)"}`,
+                    ]
+                      .filter(Boolean)
+                      .join("; "),
+                  }
+                : {}),
+            }
           })
         }
 
@@ -158,8 +168,8 @@ export async function registerIdleHook(host: IdleHost) {
           case "exhaust": {
             continuationSteers.delete(event.sessionID)
             const reportPath = store.file("reports", `${job.task}.md`)
-            const existing = await readFile(reportPath, "utf8").catch(() => "")
-            if (!/\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.test(existing)) {
+            const existing = await readOptional(reportPath) ?? ""
+            if (!reportClaim(existing)) {
               await mkdir(store.file("reports"), { recursive: true })
               await writeFile(reportPath, exhaustReport(job.task, status!, cfg.continuationRetries))
             }

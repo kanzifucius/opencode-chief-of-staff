@@ -2,7 +2,7 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { findSessionBrief, replaceBriefBody, saveSessionBrief, type SessionBrief } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
-import { listTasks, type TaskFile } from "../store/tasks.ts"
+import { dependencyIndex, listTasks, type TaskFile } from "../store/tasks.ts"
 
 // Proposed tickets live on the session brief, outside the generated checklist.
 // ticket_draft writes the list. ticket_approve marks it accepted. Neither tool opens a task.
@@ -29,7 +29,15 @@ function oneLine(value: string) {
   return value.replace(/\s+/g, " ").trim()
 }
 
-function boundToBrief(task: TaskFile, brief: SessionBrief) {
+type Blocker = Pick<TaskFile, "task" | "title" | "briefSession">
+
+async function eligibleBlockers(store: Store, brief: SessionBrief, files: TaskFile[]) {
+  const deps = await dependencyIndex(store, files)
+  return [...deps.entries].filter(task => boundToBrief(task, brief) &&
+    (task.state === "pending" || task.state === "completed"))
+}
+
+function boundToBrief(task: Blocker, brief: SessionBrief) {
   if (!task.briefSession) return false
   return (
     task.briefSession === brief.session ||
@@ -190,7 +198,7 @@ export async function writeTicketDraft(
   const brief = await requireBrief(store, sessionID, "ticket_draft", cfg)
   const tickets = readTickets(rawTickets)
   const titles = new Set(tickets.map((ticket) => ticket.title))
-  const open = (await listTasks(store)).filter((task) => boundToBrief(task, brief))
+  const open = await eligibleBlockers(store, brief, await listTasks(store))
   const openIds = new Set(open.map((task) => task.task))
   const openTitles = new Set(open.map((task) => task.title))
   for (const ticket of tickets) {
@@ -234,7 +242,7 @@ function sameIds(left: string[], right: string[]) {
   return a.every((id, index) => id === b[index])
 }
 
-function resolveBlocker(blocker: string, tasks: TaskFile[]) {
+function resolveBlocker(blocker: string, tasks: Blocker[]) {
   const byId = tasks.find((task) => task.task === blocker)
   if (byId) return byId.task
   const matches = tasks.filter((task) => task.title === blocker)
@@ -251,8 +259,9 @@ export async function ticketGateRefusal(
   title: string,
   blockedBy: string[] | undefined,
 ): Promise<string | undefined> {
-  const tasks = (await listTasks(store)).filter((task) => boundToBrief(task, brief))
-  if (tasks.length === 0) return undefined
+  const files = await listTasks(store)
+  if (!files.some(task => boundToBrief(task, brief))) return undefined
+  const tasks = await eligibleBlockers(store, brief, files)
   const list = parseTicketList(brief.body)
   if (!list.approved || list.tickets.length === 0) {
     return `Session brief ${brief.session} has no approved ticket draft. Call ticket_draft, quiz the breakdown, then ticket_approve before opening another task.`

@@ -1,4 +1,7 @@
-import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { withFileLock, writeAtomic } from "../store/atomic.ts"
+import { readOptional } from "../store/optional.ts"
+import { archiveTask, taskGeneration, terminalStates, type TerminalState } from "../store/history.ts"
+import { mkdir, rm } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
@@ -12,7 +15,7 @@ import {
 } from "../store/sessions.ts"
 import { pendingAxes, reviewComplete } from "../policy/review.ts"
 import { exists, git, isTaskId, type Store } from "../store/paths.ts"
-import { listTasks, loadTask, openBlockers, type TaskFile } from "../store/tasks.ts"
+import { listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
 import { branchLanded, unbind, type Worktree } from "../store/worktrees.ts"
 import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "./pr-state.ts"
@@ -21,6 +24,7 @@ export type CloseInput = {
   task: string
   // Short outcome folded into the wiki line. Optional; title / report can fill in.
   outcome?: string
+  terminal?: TerminalState
   // Skip the status=done requirement (abandon). Review and findings gates, and worktree safety, still apply.
   force?: boolean
 }
@@ -78,17 +82,18 @@ export async function foldIntoWiki(
   cfg: Pick<Config, "wikiPath">,
   store: Store,
   line: string,
+  generation?: string,
 ): Promise<{ file: string; line: string }> {
   const dir = wikiDir(cfg, store.home)
   const file = path.join(dir, "closed-tasks.md")
   await mkdir(dir, { recursive: true })
-  if (!(await exists(file))) {
-    await writeFile(file, `${CLOSED_HEADING}\n\n${line}\n`)
-  } else {
-    const text = await readFile(file, "utf8")
+  await withFileLock(`${file}.lock`, "wiki", async () => {
+    const text = await readOptional(file) ?? ""
+    const marker = generation ? ` <!-- chief:close:${generation} -->` : ""
+    if (marker && text.includes(marker)) return
     const prefix = text.trimEnd().length ? (text.endsWith("\n") ? "" : "\n") : `${CLOSED_HEADING}\n\n`
-    await appendFile(file, `${prefix}${line}\n`)
-  }
+    await writeAtomic(file, `${text}${prefix}${line}${marker}\n`)
+  })
   return { file, line }
 }
 
@@ -121,6 +126,7 @@ async function removeWorktreeIfSafe(
   taskFile: TaskFile,
   id: string,
   lookupPr: PrLookup,
+  archive: (commit?: string) => Promise<void>,
 ) {
   const record = await store.load<Worktree>("worktrees", id)
   if (!record) {
@@ -131,6 +137,7 @@ async function removeWorktreeIfSafe(
         `${orphan} still exists but ${store.stateDir}/worktrees/${id}.json is missing. Recreate the worktree record (call task_worktree again, or remove the directory by hand), then call task_close again. Close does not leave an unrecorded worktree behind.`,
       )
     }
+    await archive()
     return [] as string[]
   }
   let prLanded = false
@@ -164,7 +171,9 @@ async function removeWorktreeIfSafe(
       prLanded = true
     }
   }
-  const notes = await unbind(cfg, store, id, prLanded)
+  const commit = await git(record.path, "rev-parse", "HEAD").catch(() => undefined)
+  await archive(commit)
+  const notes = await unbind(cfg, store, id, prLanded, true)
   if (prLanded) notes.unshift(`${recordedPrLabel(taskFile.prUrl, taskFile.prNumber)} is merged, so the branch counts as landed`)
   return notes
 }
@@ -202,8 +211,8 @@ async function deleteArtefacts(store: Store, task: string) {
     ["reports", `${task}-standards.md`],
     ["reports", `${task}-spec.md`],
     ["reports", `${task}-pr.md`],
-    ["tasks", `${task}.md`],
     ["worktrees", `${task}.json`],
+    ["tasks", `${task}.md`],
   ] as const) {
     const file = store.file(kind, name)
     if (await exists(file)) {
@@ -263,7 +272,18 @@ async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: st
   }
 }
 
-// Explicit close: gates, safe worktree remove, optional wiki line, then delete brief/report/task/worktree state. No archive.
+type Closure = {
+  binding?: Worktree
+  key: string
+  terminal: TerminalState
+  force: boolean
+  outcome?: string
+  commit?: string
+  wikiPath: string
+  stage: "validated" | "archive" | "worktree" | "wiki" | "checklist" | "cleanup"
+  result: CloseResult
+}
+
 export async function closeTask(
   cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams" | "frontier">,
   store: Store,
@@ -271,10 +291,24 @@ export async function closeTask(
   options: CloseOptions = {},
 ): Promise<CloseResult> {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
+  return withTaskLock(store, input.task, () => closeLocked(cfg, store, input, options))
+}
+
+async function closeLocked(cfg: Parameters<typeof closeTask>[0], store: Store, input: CloseInput, options: CloseOptions) {
   const task = await loadTask(store, input.task)
-  gateClose(task, input.task, Boolean(input.force), Boolean(cfg.reviewAxes))
-  if (!input.force && cfg.seams && task?.complexity?.level === "high") {
-    const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+  const id = input.task
+  const generation = task && await taskGeneration(store, id)
+  let journal = await store.load<Closure>("closures", id)
+  if (generation && journal?.key !== generation.key) journal = undefined
+  // The active file is always deleted last. Never repeat cleanup against a reused ID.
+  if (!task && journal && (journal.stage === "checklist" || journal.stage === "cleanup")) {
+    if (journal.stage !== "cleanup") await store.save("closures", id, { ...journal, stage: "cleanup" })
+    return journal.result
+  }
+  if (journal) input = { task: id, force: journal.force, terminal: journal.terminal, outcome: journal.outcome }
+  gateClose(task, id, Boolean(input.force), Boolean(cfg.reviewAxes))
+  if (journal?.stage !== "checklist" && !input.force && cfg.seams && task?.complexity?.level === "high") {
+    const report = await readOptional(store.file("reports", `${input.task}.md`)) ?? ""
     if (!/^Red:\s*\S/m.test(report)) {
       throw new Error(
         `${input.task} is rated high and the report has no Red: line. Write the failing test command as Red: in ${store.stateDir}/reports/${input.task}.md, then call task_close. Pass force to abandon.`,
@@ -282,46 +316,79 @@ export async function closeTask(
     }
   }
 
-  const notes = await removeWorktreeIfSafe(cfg, store, task!, input.task, options.lookupPr ?? lookupPrMerge)
-
-  let wikiFile: string | undefined
-  let wikiLine: string | undefined
-  if (cfg.closeWikiLine !== false) {
-    const resolved = await resolveTaskBrief(store, input.task, task?.briefSession)
-    const briefText = resolved?.text ?? (await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => ""))
-    const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
-    const doneWhen = doneWhenOf(briefText)
-    const outcome = outcomeOf(report, input.outcome)
-    const title = titleOf(briefText, task)
-    const line = foldLine(input.task, { title, outcome, doneWhen })
-    const useful = Boolean(doneWhen || outcome || title)
-    if (useful) {
-      const folded = await foldIntoWiki(cfg, store, line)
-      wikiFile = folded.file
-      wikiLine = folded.line
-      notes.push(`folded into ${path.relative(store.home, folded.file).split(path.sep).join("/")}`)
-    } else {
-      notes.push("nothing useful to fold into the wiki")
-    }
-  } else {
-    notes.push("closeWikiLine is off; skipped the wiki line")
+  const terminal = input.terminal ?? (input.force ? "abandoned" : "completed")
+  if (!terminalStates.includes(terminal) || (input.force && terminal === "completed"))
+    throw new Error("Use completed without force, or cancelled, abandoned or superseded.")
+  const result: CloseResult = journal?.result ?? { task: id, notes: [], deleted: [], wikiFile: undefined, wikiLine: undefined }
+  const { notes } = result
+  const state: Closure = journal ?? {
+    binding: await store.load<Worktree>("worktrees", id),
+    key: generation!.key, terminal, force: Boolean(input.force), outcome: input.outcome,
+    wikiPath: cfg.wikiPath, stage: "validated", result,
   }
-
-  if (task) await checkOffOpenChecklistEntries(store, task, input.task, notes)
-
-  const deleted = await deleteArtefacts(store, input.task)
-  if (cfg.frontier) {
+  async function checkpoint(stage: Closure["stage"]) {
+    state.stage = stage
+    await store.save("closures", id, state)
+  }
+  if (state.stage === "validated" || state.stage === "archive") {
+    if (journal && JSON.stringify(await store.load("worktrees", id)) !== JSON.stringify(state.binding))
+      throw new Error(`Worktree binding changed during close for ${id}. Check the worktree before retrying.`)
+    const removed = await removeWorktreeIfSafe(cfg, store, task!, id, options.lookupPr ?? lookupPrMerge, async commit => {
+      if (!journal) {
+        state.commit = commit
+        if (cfg.closeWikiLine !== false) {
+          const resolved = await resolveTaskBrief(store, id, task?.briefSession)
+          const brief = resolved?.text ?? (await readOptional(store.file("briefs", `${id}.md`)) ?? "")
+          const report = await readOptional(store.file("reports", `${id}.md`)) ?? ""
+          const doneWhen = doneWhenOf(brief)
+          const outcome = outcomeOf(report, input.outcome)
+          const title = titleOf(brief, task)
+          if (doneWhen || outcome || title) result.wikiLine = foldLine(id, { title, outcome, doneWhen })
+          else notes.push("nothing useful to fold into the wiki")
+        } else notes.push("closeWikiLine is off; skipped the wiki line")
+        await checkpoint("validated")
+      }
+      if (state.stage === "validated") {
+        await archiveTask(store, task!, terminal, state.outcome, state.commit)
+        await checkpoint("archive")
+      }
+    })
+    notes.push(...removed)
+    await checkpoint("worktree")
+  }
+  if (state.stage === "worktree") {
+    if (result.wikiLine) {
+      const folded = await foldIntoWiki(state, store, result.wikiLine, state.key)
+      result.wikiFile = folded.file
+      notes.push(`folded into ${path.relative(store.home, folded.file).split(path.sep).join("/")}`)
+    }
+    await checkpoint("wiki")
+  }
+  if (state.stage === "wiki") {
+    await checkOffOpenChecklistEntries(store, task!, id, notes)
+    await checkpoint("checklist")
+  }
+  const current = await store.load<Worktree>("worktrees", id)
+  if (current && JSON.stringify(current) !== JSON.stringify(state.binding))
+    throw new Error(`Worktree binding changed during close for ${id}. Check the worktree before retrying.`)
+  const tree = state.binding?.path ?? task?.worktree
+  if (tree && state.binding?.created !== false && await exists(tree))
+    throw new Error(`${tree} still exists. Check the worktree before retrying task_close.`)
+  result.deleted = await deleteArtefacts(store, id)
+  if (cfg.frontier && terminal === "completed") {
     const remaining = await listTasks(store)
-    const byId = new Map(remaining.map((file) => [file.task, file]))
+    const deps = await dependencyIndex(store, remaining)
     const ready = remaining
-      .filter((file) => file.status !== "done" && file.blockedBy?.includes(input.task) && openBlockers(file.blockedBy, byId).length === 0)
+      .filter((file) => file.status !== "done" && file.briefSession === task?.briefSession &&
+        file.blockedBy?.includes(input.task) && deps.ready(file))
       .map((file) => file.task)
     if (ready.length) notes.push(`Ready now: ${ready.join(", ")}. Do not start them until you send the next step.`)
   }
   notes.push(
     "Reopen needs a new task id (or a fresh brief and worktree). Closed state is not resurrected.",
   )
-  return { task: input.task, wikiLine, wikiFile, deleted, notes }
+  await checkpoint("cleanup")
+  return result
 }
 
 function isWikiNote(note: string) {
@@ -387,6 +454,7 @@ export function closeTool(cfg: Config, store: Store, options: CloseOptions = {})
       type: "object",
       properties: {
         task: taskId,
+        terminal: { type: "string", enum: [...terminalStates], description: "Defaults to completed, or abandoned with force. Force cannot mark completion." },
         outcome: {
           type: "string",
           description: renderTemplate("tools/close-outcome.md"),
@@ -405,6 +473,7 @@ export function closeTool(cfg: Config, store: Store, options: CloseOptions = {})
       const result = await closeTask(cfg, store, {
         task: input.task,
         outcome: input.outcome,
+        terminal: input.terminal,
         force: input.force === true,
       }, options)
       return { content: formatClose(result) }
@@ -573,7 +642,7 @@ export function closeCommand(
     description:
       `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, reports, task record and worktree state. `
       + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a multi-select form of open tasks asks. "
-      + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. A merged recorded pull request counts as landed. No task archive; a reopen needs a new task id.",
+      + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. A merged recorded pull request counts as landed. Retry by task id after an interruption.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input

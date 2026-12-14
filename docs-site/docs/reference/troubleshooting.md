@@ -4,6 +4,12 @@ description: "Common refusals, setup failures, and short answers."
 keywords: ["faq", "troubleshooting", "refuse", "setup"]
 ---
 
+## A state file or directory cannot be read
+
+Task and session saves need write access to the containing directory. Each save renames a complete temporary file over the record, so readers see either the previous version or the new one. This does not serialise competing edits.
+
+Only missing optional records count as absent. If a read or directory listing fails, check the reported path and its permissions. Task and session directories must be directories, and each Markdown record must be a file.
+
 If a delegation is rejected, do what the error says. Routing refusals have no `force` escape.
 
 ## Setup
@@ -59,6 +65,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 **`task_verify` says the command ran no checks.** The command exited 0 and reported that it skipped the suite. Change Done when to a command that actually runs the checks, then call `task_verify` again. A skipped suite is not a pass.
 
 **Findings pending.** Call `task_findings` before escalate, repair, or close.
+Repeated idle notifications from the same review axis session preserve your decision. A fresh review session can reopen findings.
 
 **Close refused on a dirty worktree.** Commit, merge, or drop the branch. Force does not skip worktree safety.
 
@@ -67,6 +74,8 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 **`task_pr` refused on a prototype branch.** Record that the verdict is the implementation, or open the product task instead.
 
 **`task_pr` refused after `pr-creator` said blocked.** Check review, findings, and verify. A `[pr]` report that says blocked sets `pr_status`, not implementation `status`. Call `task_pr` again without `force` once those gates pass.
+
+**Report status ignored?** Write `status: done`, `status: blocked` or `status: needs-decision` on its own line. The last valid declaration wins, regardless of case. Quoted, indented code, fenced code and inline examples do not count. Without a declaration the report makes no status claim.
 
 **`task_pr` refused because the task is `needs-decision`.** A finished review reads the last status line in the implement report and does not write `needs-decision` back. If the refusal remains, replace that status line with `status: done`, call `task_status`, then call `task_pr` again. Ask the user before you pass `force`.
 
@@ -82,6 +91,10 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Does the plugin trust the facts it is given?** Yes. A chief that lists the wrong files gets the wrong size. Complexity and stakes are recorded assertions. The router does not re-read the rubric.
 
+**Concurrent task opens.** When several `task_open` calls derive the same ID, each gets a distinct ID (for example, `shared`, `shared-2`). If you supply the same explicit ID twice, only one call succeeds. A failed write before publication leaves the ID available for retry.
+
+**Timed out waiting for task lock.** Writers wait up to three seconds for the same task. Retry the operation. If a process stopped abruptly, stop all writers sharing the store before removing the empty `tasks/<task>.md.lock` directory named in the error.
+
 **One task, one repository.** A change across two repos is two tasks.
 
 **Clone URLs.** They come only from area files. The tool never takes a URL from the caller.
@@ -93,3 +106,6 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 - The reply cap is written into each child's prompt. For a bound session, the context hook also trims prior assistant text over `context.replyLines`.
 - `task_worktree` fetches `origin` and starts from `origin/<default branch>` unless you pass `base`. If the fetch fails, the worktree is not created.
 - The board and sidebar need a live OpenCode TUI. Stub-host tests cover the model, not the Solid dialog rendering.
+## Interrupted task closure
+
+Retry `task_close` with the same task ID, even if the task has disappeared from the board. After validation, `.chief/closures/<id>.json` records the original outcome and progress through archive, worktree removal, wiki, checklist and cleanup. Keep this file and the hidden wiki comments: they prevent duplicate entries on retry. A newly created task with the same ID starts a separate closure. Resolve any worktree refusal before retrying. If a crashed process left a lock directory, confirm no writer is running before removing the specific empty lock directory named in the timeout.

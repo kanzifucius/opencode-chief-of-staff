@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises"
+import { readOptional } from "../store/optional.ts"
 import path from "node:path"
 import { KEY_FLAT_DEFAULTS, bindOf } from "../config/keys.ts"
 import {
@@ -10,7 +10,7 @@ import {
 } from "../store/sessions.ts"
 import { fromHome, type Store } from "../store/paths.ts"
 import type { TaskSpend } from "../store/cost.ts"
-import { factsFor, listTasks, openBlockers, titleFromBrief, type Findings, type TaskStatus } from "../store/tasks.ts"
+import { factsFor, listTasks, dependencyIndex, titleFromBrief, type Findings, type TaskStatus } from "../store/tasks.ts"
 import type { Worktree } from "../store/worktrees.ts"
 import { briefGaps } from "../policy/brief.ts"
 
@@ -51,7 +51,8 @@ export type TaskRow = {
   prDraft?: boolean
   branchPushed?: boolean
   blockedBy?: string[]
-  // True when every named blocker is done or closed. A task with no blockers is ready.
+  dependencies?: string[]
+  // True when every named blocker is done or completed. A task with no blockers is ready.
   ready?: boolean
 }
 
@@ -134,7 +135,7 @@ function shortLevel(level: "low" | "normal" | "high" | undefined) {
 // Does not write the task, the brief, or a log. Closed tasks are absent: task_close deletes their files.
 export async function taskRows(store: Store): Promise<TaskRow[]> {
   const files = await listTasks(store)
-  const byId = new Map(files.map((file) => [file.task, file]))
+  const deps = await dependencyIndex(store, files)
   const trees = await store.all<Worktree>("worktrees")
   const ids = new Set<string>([...files.map((file) => file.task), ...trees.map((tree) => tree.task)])
   const rows: TaskRow[] = []
@@ -179,7 +180,8 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       prDraft: file?.prDraft,
       branchPushed: file?.branchPushed,
       blockedBy: file?.blockedBy,
-      ready: openBlockers(file?.blockedBy, byId).length === 0,
+      ready: deps.ready(file),
+      dependencies: deps.describe(file).map(({ id, state }) => `${id} (${state})`),
     })
   }
   return rows
@@ -319,7 +321,7 @@ export function cardLines(row: TaskRow) {
   lines.push(`${load} ${complexity}`, stakes, row.branch === "-" ? "-" : row.branch, ahead)
   if (row.blockedBy?.length) {
     const waiting = row.ready === false ? "waiting" : "ready"
-    lines.push(`${waiting} · blocked by ${row.blockedBy.join(", ")}`)
+    lines.push(`${waiting} · blocked by ${(row.dependencies ?? row.blockedBy).join(", ")}`)
   }
   return lines
 }
@@ -532,7 +534,7 @@ export async function presentBoard(
       }),
     })
     if (options.showSessionBrief !== false && sessionBrief) {
-      const raw = await readFile(sessionBriefPath(store, sessionBrief.session), "utf8").catch(() => undefined)
+      const raw = await readOptional(sessionBriefPath(store, sessionBrief.session))
       await dialog.alert({
         title: sessionBrief.title,
         message: sessionBriefScreen(sessionBrief.title, raw),

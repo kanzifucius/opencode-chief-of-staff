@@ -134,3 +134,34 @@ test("a done blocker leaves the dependent ready, and a task with no blockedBy st
   assert.equal(rows.find((item) => item.task === "done-b").ready, true)
   assert.equal(rows.find((item) => item.task === "done-a").blockedBy, undefined)
 })
+
+
+test("history, reused IDs and forced close agree across open, status and board", async () => {
+  const h = await fullHost({ features: { frontier: true, worktrees: false } })
+  const store = openStore(h.home, h.stateDir)
+  const { upsertTask } = await import("../src/store/tasks.ts")
+  const { closeTask } = await import("../src/tools/close.ts")
+  const session = "ses_history"
+  await readyBrief(h, session)
+  const base = { briefSession: session, verify: "pass", review: "finished", title: "Base" }
+  const cfg = { frontier: true, closeWikiLine: false }
+  await upsertTask(store, "base", { ...base, status: "done" })
+  await closeTask(cfg, store, { task: "base" })
+  assert.match(await h.status({ task: "base" }), /completed/)
+  const input = { title: "Next", session, doneWhen, ac, blockedBy: ["base"] }
+  await h.open({ ...input, task: "next" })
+  const row = async () => (await taskRows(store)).find(r => r.task === "next")
+  assert.equal((await row()).ready, true)
+  assert.match(await h.status({}), /Ready: next/)
+  for (const terminal of [undefined, "cancelled", "superseded"]) {
+    await upsertTask(store, "base", { ...base, status: "queued" })
+    assert.equal((await row()).ready, false)
+    const result = await closeTask(cfg, store, { task: "base", force: true, terminal })
+    assert.doesNotMatch(result.notes.join(" "), /Ready now/)
+    const state = terminal ?? "abandoned"
+    assert.equal((await row()).ready, false)
+    assert.match(cardLines(await row()).join(" "), new RegExp(state))
+    assert.match(await h.status({}), new RegExp(`base:${state}`))
+    await assert.rejects(h.open({ ...input, task: "another" }), new RegExp(state))
+  }
+})

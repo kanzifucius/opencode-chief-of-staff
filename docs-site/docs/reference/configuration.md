@@ -23,7 +23,7 @@ Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `age
 | `features.seams` | `true` | High close needs a `Red:` line. Implement does not wait for seams. |
 | `features.reviewAxes` | `true` | Refuse `[review]`. Send `[review/standards]` and `[review/spec]`. |
 | `features.prototype` | `true` | Open design choice refuses implement until `task_prototype`. Settling the choice and calling `task_complexity` with `design_choice: false` clears the gate. |
-| `features.frontier` | `true` | Implement and review wait on open `blockedBy`. A task with no open blocker proceeds. |
+| `features.frontier` | `true` | Implement and review wait until every `blockedBy` task is done or archived as completed. |
 | `features.bugLoop` | `true` | A `kind: bug` task refuses implement until Done when has failed once. A task that is not a bug proceeds. |
 
 Those workflow flags are on when the key is omitted. An explicit `false` wins.
@@ -50,7 +50,7 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 3. Size, optional map, gather if heavy.
 4. If a design choice is still open, settle it or call `task_prototype`.
 5. Worktree. A `kind: bug` task must fail Done when once before implement.
-6. Implement a ready task. An open `blockedBy` waits. Implement does not wait for seams.
+6. Implement a ready task. An unsatisfied dependency waits. Implement does not wait for seams.
 7. `[review/standards]` and `[review/spec]`, then `task_findings`.
 8. `task_verify`, then `task_pr`.
 9. `task_close`. High close needs a `Red:` line.

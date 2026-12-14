@@ -1,4 +1,6 @@
-import { readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { listOptional, readOptional } from "./optional.ts"
+import { readFile, rm } from "node:fs/promises"
+import { writeAtomic } from "./atomic.ts"
 import { briefHeadings } from "../policy/context.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
@@ -302,7 +304,7 @@ export async function replaceBriefBody(store: Store, session: string, body: stri
   const existing = await readFile(path, "utf8")
   const parsed = parseFrontMatter(existing)
   const header = existing.slice(0, existing.length - parsed.body.length)
-  await writeFile(path, `${header}${body.trimEnd()}\n`)
+  await writeAtomic(path, `${header}${body.trimEnd()}\n`)
 }
 
 export type DecideResult = {
@@ -530,7 +532,7 @@ export async function migrateLegacyBriefs(
   const skipped: string[] = []
   const removedLegacy: string[] = []
 
-  const names = await readdir(store.file("briefs")).catch(() => [] as string[])
+  const names = await listOptional(store.file("briefs"))
   const legacyIds = names
     .filter((name) => name.endsWith(".md") && !name.startsWith("_"))
     .map((name) => name.slice(0, -3))
@@ -564,7 +566,7 @@ export async function migrateLegacyBriefs(
     }
 
     const legacyPath = store.file("briefs", `${id}.md`)
-    const text = await readFile(legacyPath, "utf8").catch(() => undefined)
+    const text = await readOptional(legacyPath)
     if (text === undefined) {
       skipped.push(`${id} (missing file)`)
       continue

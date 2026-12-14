@@ -72,6 +72,8 @@ That example is the built-in profile set. Point each alias at a model you have. 
 
 If `models.profiles` is omitted, the built-in `economy`, `balanced`, and `careful` profiles are used. If you set `models.profiles`, `models.profile` and every name in `profileOrder` must be complete profiles. `models.profile`, `models.profileOrder`, and `models.profiles` are grouped only. A top-level `profile`, `profileOrder`, or `profiles` key is ignored.
 
+Each child session contributes its latest cumulative cost and token counts to the task. Repeated idle notifications replace reported totals, even after a review finishes. Missing counters retain their previous values.
+
 When `budget.taskUsd` is greater than 0, profile-mode `[impl]`, `[impl/*]`, and `[escalate]` refuse after the limit unless the description contains `budget-ok`. The budget is the task spend. It does not change when `/profile` switches the session. When `models.maxStrongPerSession` is greater than 0, profile mode counts `[impl]` and `[escalate]` only while the task is on the last profile in `profileOrder`. That check uses the profile the route selected, which starts from the session profile.
 
 `[escalate]` without `sessionID` is refused. `[review]` with a `sessionID` is refused. Review always starts a fresh session.

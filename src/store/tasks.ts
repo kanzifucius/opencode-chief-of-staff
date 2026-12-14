@@ -1,4 +1,7 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { listTaskHistory, type TerminalState } from "./history.ts"
+import { listOptional, readOptional } from "./optional.ts"
+import { mkdir } from "node:fs/promises"
+import { withFileLock, writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { spendOf, type TaskSpend } from "./cost.ts"
 import type { ModelMatch } from "../config/model-cert.ts"
@@ -42,6 +45,8 @@ export type TaskFile = {
   // Set when a high task's review has finished in its worktree.
   review?: "finished"
   reviewStandards?: "finished"
+  reviewStandardsSession?: string
+  reviewSpecSession?: string
   reviewSpec?: "finished"
   size?: Size
   complexity?: Rating
@@ -217,6 +222,8 @@ function parse(task: string, text: string): TaskFile {
     label: meta.label || undefined,
     review: meta.review === "finished" ? "finished" : undefined,
     reviewStandards: meta.review_standards === "finished" ? "finished" : undefined,
+    reviewStandardsSession: meta.review_standards_session,
+    reviewSpecSession: meta.review_spec_session,
     reviewSpec: meta.review_spec === "finished" ? "finished" : undefined,
     size: readJson<Size>(meta.size),
     complexity: readJson<Rating>(meta.complexity),
@@ -291,14 +298,35 @@ export function parseBlockedBy(raw: string | undefined): string[] | undefined {
   return ids.length ? ids : undefined
 }
 
-/** A blocker is done when its task file is gone (closed) or its status is `done`. */
-export function blockerIsDone(id: string, byId: ReadonlyMap<string, TaskFile>) {
-  const file = byId.get(id)
-  return !file || file.status === "done"
+type Dependency = Pick<TaskFile, "task" | "briefSession" | "title"> & {
+  state: TerminalState | "pending"
 }
 
-export function openBlockers(blockedBy: readonly string[] | undefined, byId: ReadonlyMap<string, TaskFile>) {
-  return (blockedBy ?? []).filter((id) => !blockerIsDone(id, byId))
+export const missingAdvice = "A legacy close may have no history. Verify the outcome before correcting the edge or restoring the record."
+
+// Edges belong to a brief. Active IDs shadow earlier generations on that brief;
+// history is newest first. Never infer completion from absence.
+export async function dependencyIndex(store: Store, files: readonly TaskFile[]) {
+  const entries = new Map<string, Dependency>()
+  const key = (id: string, brief = "") => `${brief}\0${id}`
+  for (const file of files) {
+    entries.set(key(file.task, file.briefSession), { ...file, state: file.status === "done" ? "completed" : "pending" })
+  }
+  for (const record of await listTaskHistory(store)) {
+    const k = key(record.task, record.briefSession)
+    if (!entries.has(k)) entries.set(k, { ...record, state: record.terminal })
+  }
+  function get(id: string, brief?: string) {
+    return entries.get(key(id, brief))
+  }
+  function describe(file?: TaskFile) {
+    return (file?.blockedBy ?? []).map(id => ({ id, state: get(id, file?.briefSession)?.state ?? "missing" }))
+  }
+  function ready(file?: TaskFile) {
+    return describe(file).every(edge => edge.state === "completed")
+  }
+  return { get, describe, ready, entries: entries.values(),
+    readyIds: () => files.filter(file => file.status !== "done" && ready(file)).map(file => file.task) }
 }
 
 /** True when `task` blocked by `blockedBy` can reach itself through existing edges. */
@@ -322,28 +350,24 @@ export function blockedByCycle(task: string, blockedBy: readonly string[], files
   return visit(task)
 }
 
-export function readyTaskIds(files: readonly TaskFile[]) {
-  const byId = new Map(files.map((file) => [file.task, file]))
-  return files
-    .filter((file) => file.status !== "done" && openBlockers(file.blockedBy, byId).length === 0)
-    .map((file) => file.task)
-}
-
 /** Refusal text when `task` still has an open blocker. Undefined when the task is ready or missing. */
 export async function frontierRefusal(store: Store, task: string) {
   const files = await listTasks(store)
   const file = files.find((item) => item.task === task)
   if (!file) return undefined
   const byId = new Map(files.map((item) => [item.task, item]))
-  const open = openBlockers(file.blockedBy, byId)
+  const deps = await dependencyIndex(store, files)
+  const open = deps.describe(file).filter(edge => edge.state !== "completed")
   if (!open.length) return undefined
-  const ready = readyTaskIds(files).filter((id) => {
+  const ready = deps.readyIds().filter((id) => {
     const other = byId.get(id)
     if (!file.briefSession) return !other?.briefSession
     return other?.briefSession === file.briefSession
   })
   const readyText = ready.length ? ready.join(", ") : "none"
-  return `${task} is waiting on ${open.join(", ")}. Ready: ${readyText}. Start only a ready task.`
+  const reasons = open.map(({ id, state }) => state === "pending" ? id : `${id} (${state})`)
+  const advice = open.some(edge => edge.state === "missing") ? ` ${missingAdvice}` : ""
+  return `${task} is waiting on ${reasons.join(", ")}. Ready: ${readyText}. Start only a ready task.${advice}`
 }
 
 function render(file: TaskFile) {
@@ -363,6 +387,8 @@ function render(file: TaskFile) {
     ...(file.label ? [`label: ${file.label}`] : []),
     ...(file.review ? [`review: ${file.review}`] : []),
     ...(file.reviewStandards ? [`review_standards: ${file.reviewStandards}`] : []),
+    ...(file.reviewStandardsSession ? [`review_standards_session: ${file.reviewStandardsSession}`] : []),
+    ...(file.reviewSpecSession ? [`review_spec_session: ${file.reviewSpecSession}`] : []),
     ...(file.reviewSpec ? [`review_spec: ${file.reviewSpec}`] : []),
     ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
     ...(file.complexity ? [`complexity: ${JSON.stringify(file.complexity)}`] : []),
@@ -410,7 +436,7 @@ function render(file: TaskFile) {
 }
 
 export async function loadTask(store: Store, task: string) {
-  const text = await readFile(store.file("tasks", `${task}.md`), "utf8").catch(() => undefined)
+  const text = await readOptional(store.file("tasks", `${task}.md`))
   return text === undefined ? undefined : parse(task, text)
 }
 
@@ -420,7 +446,7 @@ export async function taskForSession(store: Store, sessionID: string) {
 }
 
 export async function listTasks(store: Store) {
-  const names = await readdir(store.file("tasks")).catch(() => [] as string[])
+  const names = await listOptional(store.file("tasks"))
   const files = await Promise.all(
     names.filter((n) => n.endsWith(".md")).map((n) => loadTask(store, n.slice(0, -3))),
   )
@@ -446,10 +472,19 @@ export function onTaskWrite(hook: TaskWriteHook) {
   writeHooks.push(hook)
 }
 
-export async function saveTask(store: Store, file: TaskFile) {
+export async function withTaskLock<T>(store: Store, task: string, write: () => Promise<T>) {
   await mkdir(store.file("tasks"), { recursive: true })
+  const lock = store.file("tasks", `${task}.md.lock`)
+  return withFileLock(lock, "task", write)
+}
+
+export async function saveTask(store: Store, file: TaskFile) {
+  return withTaskLock(store, file.task, () => persistTask(store, file))
+}
+
+async function persistTask(store: Store, file: TaskFile) {
   const next = { ...file, updated: new Date().toISOString() }
-  await writeFile(store.file("tasks", `${file.task}.md`), render(next))
+  await writeAtomic(store.file("tasks", `${file.task}.md`), render(next))
   return next
 }
 
@@ -467,28 +502,34 @@ function checklistFieldsChanged(before: TaskFile | undefined, next: TaskFile) {
   )
 }
 
-// Creates or updates the task file. Empty fields are left as they are.
+type TaskPatch = Partial<Omit<TaskFile, "task" | "updated">>
+
+// Derive dependent fields under the lock. Hooks can write this same task again.
 export async function upsertTask(
   store: Store,
   task: string,
-  patch: Partial<Omit<TaskFile, "task" | "body" | "updated">> & { body?: string; title?: string },
+  change: TaskPatch | ((current: TaskFile | undefined) => TaskPatch | Promise<TaskPatch>),
   options: TaskWriteOptions = {},
 ) {
-  const existing = await loadTask(store, task)
-  const before = existing ?? {
-    task, status: "queued" as TaskStatus, updated: new Date().toISOString(), body: `# ${task}\n`,
-  }
-  const title = patch.title ?? before.title
-  let body = patch.body ?? before.body
-  if (title && !/^#\s+/m.test(body)) body = `# ${title}\n\n${body}`
-  else if (title) body = body.replace(/^#\s+.+$/m, `# ${title}`)
-  const next = await saveTask(store, {
-    ...before,
-    ...patch,
-    task,
-    title,
-    body,
-    status: patch.status ?? before.status,
+  const { existing, next } = await withTaskLock(store, task, async () => {
+    const existing = await loadTask(store, task)
+    const patch = typeof change === "function" ? await change(existing) : change
+    const before = existing ?? {
+      task, status: "queued" as TaskStatus, updated: new Date().toISOString(), body: `# ${task}\n`,
+    }
+    const title = patch.title ?? before.title
+    let body = patch.body ?? before.body
+    if (title && !/^#\s+/m.test(body)) body = `# ${title}\n\n${body}`
+    else if (title) body = body.replace(/^#\s+.+$/m, `# ${title}`)
+    const next = await persistTask(store, {
+      ...before,
+      ...patch,
+      task,
+      title,
+      body,
+      status: patch.status ?? before.status,
+    })
+    return { existing, next }
   })
   if (!options.skipChecklistSync && checklistFieldsChanged(existing, next)) {
     for (const hook of writeHooks) await hook(store, next, existing, options)
@@ -497,7 +538,7 @@ export async function upsertTask(
 }
 
 export async function titleFromBrief(store: Store, task: string) {
-  const brief = await readFile(store.file("briefs", `${task}.md`), "utf8").catch(() => "")
+  const brief = await readOptional(store.file("briefs", `${task}.md`)) ?? ""
   return /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
 }
 
@@ -559,8 +600,19 @@ export function isPrLabel(label: string | undefined) {
 
 export function reportClaim(text: string) {
   let claimed: string | undefined
-  for (const match of text.matchAll(/\bstatus\s*:\s*(done|blocked|needs-decision)\b/gi)) {
-    claimed = match[1]?.toLowerCase()
+  let fence: string | undefined
+  for (const line of text.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (fence) {
+      if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = undefined
+      continue
+    }
+    if (marker) {
+      fence = marker[1]
+      continue
+    }
+    const match = /^ {0,3}status\s*:\s*(done|blocked|needs-decision)\s*$/i.exec(line)
+    if (match) claimed = match[1]?.toLowerCase()
   }
   return claimed
 }
@@ -591,7 +643,7 @@ export async function statusFrom(
   requireReview = false,
 ): Promise<TaskStatus> {
   if (!facts.exists) return "queued"
-  const report = await readFile(store.file("reports", `${facts.task}.md`), "utf8").catch(() => "")
+  const report = await readOptional(store.file("reports", `${facts.task}.md`)) ?? ""
   const claimed = reportClaim(report)
   if (isPrLabel(current?.label) && (current?.status === "done" || current?.status === "in-review")) return current.status
   if (claimed === "blocked") return "blocked"

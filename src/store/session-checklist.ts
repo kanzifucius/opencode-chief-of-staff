@@ -1,7 +1,9 @@
+import { withFileLock } from "./atomic.ts"
 import type { Store } from "./paths.ts"
 import { listTasks, loadTask, onTaskWrite, upsertTask, type TaskFile } from "./tasks.ts"
 import {
   applyTasksBlock,
+  sessionBriefPath,
   entryFromTask,
   findSessionBrief,
   loadSessionBrief,
@@ -39,12 +41,29 @@ export async function syncSessionChecklist(
       await upsertTask(
         store,
         task.task,
-        { ...(doneWhen ? { doneWhen } : {}), ...(ac ? { ac } : {}) },
+        (latest) => ({
+          ...(!latest?.doneWhen && prior.doneWhen ? { doneWhen: prior.doneWhen } : {}),
+          ...(!latest?.ac && prior.ac ? { ac: prior.ac } : {}),
+        }),
         { skipChecklistSync: true },
       )
     }
   }
 
+  // Legacy upserts take task locks. Finish them before acquiring the canonical brief lock.
+  const lock = `${sessionBriefPath(store, brief.session)}.lock`
+  return withFileLock(lock, "brief", async () => {
+    const current = await loadSessionBrief(store, brief.session)
+    if (!current) return undefined
+    return regenerate(store, current, options)
+  })
+}
+
+async function regenerate(
+  store: Store,
+  brief: SessionBrief,
+  options: SaveBriefOptions & { closing?: SessionTaskEntry },
+) {
   const closing = options.closing
   const closingId = closing?.id
   const refreshed = await listTasks(store)
@@ -85,7 +104,8 @@ export async function syncSessionChecklist(
     return byClosed.get(id) ?? { id, title: id, open: false, status: "done" }
   })
 
-  return saveSessionBrief(store, { ...brief, tasks }, { backupIfMigrating: options.backupIfMigrating !== false })
+  if (applyTasksBlock(brief.body, tasks).body === brief.body) return brief
+  return saveSessionBrief(store, { ...brief, tasks }, { checklistOnly: true, backupIfMigrating: options.backupIfMigrating !== false })
 }
 
 // Append is now a sync from task records. Prefer task_open (writes the task, then syncs).

@@ -1,5 +1,7 @@
+import { listOptional, readOptional } from "./optional.ts"
 import { execFile } from "node:child_process"
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises"
+import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { promisify } from "node:util"
 import { repoRoots, type Config } from "../config/resolve.ts"
@@ -116,10 +118,10 @@ export function openStore(home: string, stateDir = ".chief") {
     stateDir: root,
     file,
     load<T>(kind: string, task: string) {
-      return readFile(file(kind, `${task}.json`), "utf8").then((text) => JSON.parse(text) as T, () => undefined)
+      return readOptional(file(kind, `${task}.json`)).then((text) => text === undefined ? undefined : JSON.parse(text) as T)
     },
     async all<T>(kind: string) {
-      const names = await readdir(file(kind)).catch(() => [] as string[])
+      const names = await listOptional(file(kind))
       const found = await Promise.all(names.filter((n) => n.endsWith(".json")).map((n) => readFile(file(kind, n), "utf8").then((text) => JSON.parse(text) as T)))
       return found
     },
@@ -128,7 +130,7 @@ export function openStore(home: string, stateDir = ".chief") {
     },
     async save(kind: string, task: string, value: unknown) {
       await mkdir(file(kind), { recursive: true })
-      await writeFile(file(kind, `${task}.json`), JSON.stringify(value, null, 2) + "\n")
+      await writeAtomic(file(kind, `${task}.json`), JSON.stringify(value, null, 2) + "\n")
     },
   }
 }
@@ -137,7 +139,7 @@ export function openStore(home: string, stateDir = ".chief") {
 export async function takenTaskIds(store: Store) {
   const taken = new Set<string>()
   for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
-    const names = await readdir(store.file(kind)).catch(() => [] as string[])
+    const names = await listOptional(store.file(kind))
     for (const name of names) {
       if (name.startsWith("_")) continue
       if (name.endsWith(".md")) taken.add(name.slice(0, -3))

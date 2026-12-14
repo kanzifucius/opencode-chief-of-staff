@@ -10,7 +10,15 @@ Every plugin tool, including `task_verify` and `task_pr`, is a direct tool. Agen
 
 When `features.narrate` is on, each tool updates the row title while it runs.
 
+## Task history
+
+After safety checks and before cleanup, `task_close` saves a record under `<stateDir>/history/` even when wiki lines are off. `terminal` defaults to `completed`, or `abandoned` with `force`. You can specify `cancelled`, `abandoned` or `superseded`; unfinished work still requires `force`, which cannot record completion. `outcome` remains free text.
+
+Use `listTaskHistory(store, optionalTaskId)` from `src/store/history.ts` for newest-first records, including reused IDs. Records include the task file revision (SHA-256), closure time and available session, review, spend and worktree commit details. History stays off the active board. If cleanup fails, the active task can still appear; retrying the same unchanged file preserves the first record.
+
 ## Always registered
+
+When several workers update tasks on the same brief, checklist regeneration runs one writer at a time. Each writer rereads the brief and task records. Keep manual notes outside the generated checklist markers.
 
 | Tool | What it does |
 | --- | --- |
@@ -53,5 +61,11 @@ When `features.narrate` is on, each tool updates the row title while it runs.
 | `task_complexity` | `features.complexity` | Records the rating. High: cause unknown, design choice open, or `complexity.highMinDirs` directories. Low: none of those and at most `complexity.lowMaxFiles` files. Otherwise normal. Calling it again with `design_choice: false` clears the prototype gate. |
 | `task_worktree` | `features.worktrees` | Creates the worktree, or adopts an existing one, and records it. One task per worktree. Fetches `origin` and branches from its default branch. With areas and `cloneMissing`, clones a missing repo from the area-file URL only. Per-repo `settings.branchTemplate` overrides the plugin template. With `installDeps` on, installs dependencies and records pass or fail. |
 | `task_worktree_remove` | `features.worktrees` | Removes a worktree it created, via the same backend. Refuses uncommitted changes. Deletes the branch only if it is merged. |
-| `task_status` | `features.status` | Refreshes each task from git and from its report. Writes the task files and prints id, title, status, agent, `brief_session`, the brief path `sessions/<key>.md`, and `pr_url` when set. A `[pr]` report does not change implementation `status`. Its claimed status is stored as `pr_status`. A full refresh prints `Ready:` with open tasks whose blockers are done or closed. Groups by area when area files exist. |
+| `task_status` | `features.status` | Refreshes each task from git and from its report. Writes the task files and prints id, title, status, agent, `brief_session`, the brief path `sessions/<key>.md`, and `pr_url` when set. A `[pr]` report does not change implementation `status`. Its claimed status is stored as `pr_status`. A full refresh prints `Ready:` with open tasks whose blockers are done or archived as completed. Groups by area when area files exist. |
 | `repo_index` | `features.areas` | Lists areas, lists an area's repos, or resolves one repo by name. Does not clone. Includes a reformat instruction when an area file is still in the old loose format. |
+
+### Dependency outcomes
+
+`task_status` and board cards show each `blockedBy` outcome. On the same brief, an active task takes precedence over earlier uses of its ID: `done` counts as completed and every other status is pending. Otherwise the latest history record applies. Only `completed` satisfies an edge. A forced close defaults to `abandoned`; `cancelled` and `superseded` also keep dependants waiting. Use a fresh ID for unrelated work.
+
+`task_open` accepts pending and completed dependencies. A missing record is not proof of success: legacy closes deleted the task without keeping history. Check the old brief, reports or merge evidence before restoring a record or correcting `blocked_by` in the dependent task file. Replace unsuccessful dependencies with the intended task ID.

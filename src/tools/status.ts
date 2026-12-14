@@ -1,8 +1,9 @@
+import { listTaskHistory } from "../store/history.ts"
 import { areaForRepo, formatAreaIssues, loadAreas } from "./areas.ts"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import type { Store } from "../store/paths.ts"
-import { displayModel, factsFor, listTasks, loadTask, readyTaskIds, statusFrom, statusLine, titleFromBrief, upsertTask } from "../store/tasks.ts"
+import { displayModel, factsFor, listTasks, loadTask, dependencyIndex, missingAdvice, statusFrom, statusLine, titleFromBrief, upsertTask } from "../store/tasks.ts"
 import type { Worktree } from "../store/worktrees.ts"
 
 const URGENCY: Record<string, number> = {
@@ -44,9 +45,15 @@ export function statusTool(cfg: Config, store: Store) {
       const ids = new Set<string>([
         ...recorded.map((r) => r.task),
         ...files.map((f) => f.task),
-        ...(input.task ? [input.task] : []),
       ])
       if (input.task) {
+        if (!ids.has(input.task)) {
+          const [record] = await listTaskHistory(store, input.task)
+          if (record) return { content: `${input.task}: ${record.terminal} (${record.closedAt})` }
+          if (files.some(file => file.blockedBy?.includes(input.task!))) {
+            return { content: `${input.task}: missing. ${missingAdvice}` }
+          }
+        }
         ids.clear()
         ids.add(input.task)
       }
@@ -62,8 +69,9 @@ export function statusTool(cfg: Config, store: Store) {
         const area = cfg.areas && repo ? (await areaForRepo(cfg, store.home, repo))?.name ?? "-" : "-"
         const title = before?.title || (await titleFromBrief(store, task)) || ""
         if (!record) {
-          const status = before?.status ?? "queued"
-          await upsertTask(store, task, { status, ...(title ? { title } : {}) })
+          const { status } = await upsertTask(store, task, (latest) =>
+            !latest?.title && title ? { title } : {},
+          )
           const label = title && title !== task ? title : "-"
           const agent = before?.agent?.trim() || "-"
           const model = displayModel(before) || "-"
@@ -80,14 +88,13 @@ export function statusTool(cfg: Config, store: Store) {
           continue
         }
         const facts = await factsFor(store, record, base, cfg.statusBase)
-        const status = await statusFrom(store, facts, before, true)
-        await upsertTask(store, task, {
-          status,
+        const { status } = await upsertTask(store, task, async (latest) => ({
+          status: await statusFrom(store, facts, latest, true),
           repo: facts.repo,
           worktree: facts.worktree,
           branch: facts.branch,
-          ...(title ? { title } : {}),
-        })
+          ...(!latest?.title && title ? { title } : {}),
+        }))
         rows.push({
           task,
           status,
@@ -105,7 +112,15 @@ export function statusTool(cfg: Config, store: Store) {
       const areaIssues = cfg.areas ? (await loadAreas(cfg, store.home)).issues : []
       const migration = formatAreaIssues(areaIssues)
       const suffix = migration ? `\n\n${migration}` : ""
-      const ready = input.task ? [] : readyTaskIds(await listTasks(store))
+      const refreshed = await listTasks(store)
+      const deps = await dependencyIndex(store, refreshed)
+      const byId = new Map(refreshed.map(file => [file.task, file]))
+      for (const row of rows) {
+        const edges = deps.describe(byId.get(row.task))
+        if (edges.length) row.line += `\tdependencies=${edges.map(e => `${e.id}:${e.state}`).join(",")}`
+        if (edges.some(e => e.state === "missing")) row.line += ` ${missingAdvice}`
+      }
+      const ready = input.task ? [] : deps.readyIds()
       const readyLine = ready.length ? `\nReady: ${ready.join(", ")}` : ""
       const useAreas = cfg.areas && rows.some((r) => r.area !== "-")
       if (useAreas) {

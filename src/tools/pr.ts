@@ -1,5 +1,6 @@
+import { readOptional } from "../store/optional.ts"
 import { execFile } from "node:child_process"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { promisify } from "node:util"
 import type { Config } from "../config/resolve.ts"
@@ -626,8 +627,8 @@ export async function runTaskPr(
   }
 
   const resolved = await resolveTaskBrief(store, input.task, task.briefSession)
-  const briefText = resolved?.text ?? (await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => ""))
-  const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+  const briefText = resolved?.text ?? (await readOptional(store.file("briefs", `${input.task}.md`)) ?? "")
+  const report = await readOptional(store.file("reports", `${input.task}.md`)) ?? ""
   const title = titleOf(task, briefText, input.title)
   const body =
     input.body?.trim() ||

@@ -16,7 +16,34 @@ registerHooks({
 })
 const { default: plugin, formatInit, initAt, initHome, registeredToolNames } = await import("../src/index.ts")
 const { resolveConfig } = await import("../src/config/resolve.ts")
-const { resolveStateDir } = await import("../src/store/paths.ts")
+const { openStore, resolveStateDir } = await import("../src/store/paths.ts")
+
+export async function independentStores() {
+  const { home } = await emptyHome()
+  const reopen = () => openStore(home)
+  return { left: reopen(), right: reopen(), reopen }
+}
+
+// One-shot rendezvous: all participants must arrive before any can proceed.
+export function barrier(count = 2) {
+  const { promise, resolve } = Promise.withResolvers()
+  return () => {
+    if (--count === 0) resolve()
+    return promise
+  }
+}
+
+// Local to this handle; e.g. file("tasks") precedes the task directory write.
+export function interruptAt(store, ...target) {
+  return {
+    ...store,
+    file(...parts) {
+      if (parts.length === target.length && parts.every((part, i) => part === target[i]))
+        throw new Error(`Interrupted at ${target.join("/")}`)
+      return store.file(...parts)
+    },
+  }
+}
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]

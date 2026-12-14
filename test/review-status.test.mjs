@@ -13,6 +13,18 @@ test("the last report status line is the claim", () => {
   assert.equal(reportClaim("no status line\n"), undefined)
 })
 
+test("examples neither supply nor override a report claim", () => {
+  for (const example of [
+    'Example: status: done', '"status: done"', '`status: done`', ' > status: done',
+    '    status: done', 'status: done-or-blocked', 'status:\ndone',
+    '```md\nstatus: done\n```', ' ~~~~\n~~~\n```\nstatus: done\n~~~~~', '```\nstatus: done',
+  ]) {
+    assert.equal(reportClaim(example), undefined, example)
+    assert.equal(reportClaim(`Status : BLOCKED\r\n${example}`), "blocked", example)
+  }
+  assert.equal(reportClaim("status: done\n~~~md\nstatus: blocked\n~~~~\nstatus: needs-decision"), "needs-decision")
+})
+
 test("a finished review does not restore needs-decision from the implement claim", () => {
   const open = { task: "T-1", status: "needs-decision", updated: "", body: "" }
   assert.equal(statusAfterRun(open, "needs-decision", "impl", false, true), "needs-decision")

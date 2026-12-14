@@ -84,20 +84,27 @@ function sumTokens(sessions: Record<string, SessionSpend>): TokenTotals {
 }
 
 // Read cost/tokens from a session.get result (or a TUI-style cost helper return).
-// Missing or incomplete host data yields undefined so callers leave the task alone.
-export function sessionSpendFrom(info: unknown): SessionSpend | undefined {
+// A partial observation replaces only the counters the host supplied.
+export function sessionSpendFrom(info: unknown, previous?: SessionSpend): SessionSpend | undefined {
   if (info === undefined || info === null) return undefined
   if (typeof info === "number") {
     if (!Number.isFinite(info) || info < 0) return undefined
-    return { cost: info, tokens: { ...EMPTY_TOKENS, cache: { read: 0, write: 0 } } }
+    return { cost: info, tokens: previous?.tokens ?? emptySpend().tokens }
   }
   if (typeof info !== "object") return undefined
   const root = info as Record<string, unknown>
   // Some client wrappers nest Session.Info under `data`.
   const body = root.data && typeof root.data === "object" ? (root.data as Record<string, unknown>) : root
-  if (!("cost" in body) && !("tokens" in body)) return undefined
-  const tokens = tokensOf(body.tokens) ?? { ...EMPTY_TOKENS, cache: { read: 0, write: 0 } }
-  return { cost: num(body.cost), tokens }
+  const raw = body.tokens as Partial<TokenTotals> | undefined
+  if (body.cost == null && !raw) return undefined
+  const prior = previous?.tokens ?? EMPTY_TOKENS
+  const tokens = tokensOf({
+    input: raw?.input ?? prior.input,
+    output: raw?.output ?? prior.output,
+    reasoning: raw?.reasoning ?? prior.reasoning,
+    cache: { read: raw?.cache?.read ?? prior.cache.read, write: raw?.cache?.write ?? prior.cache.write },
+  })!
+  return { cost: num(body.cost ?? previous?.cost), tokens }
 }
 
 // Replace one session's contribution and recompute cumulative totals.
