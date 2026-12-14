@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { briefGaps, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
+import { briefGaps, DONE_WHEN_ACCEPTED_FORMAT } from "./brief.ts"
 import { builtinAgentIds, DEFAULTS, parseDelegate, type Config, type DelegateEntry } from "./config.ts"
 import { budgetBlocks } from "./cost.ts"
 import { compareModels, listedModelIndex } from "./model-cert.ts"

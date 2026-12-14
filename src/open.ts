@@ -1,4 +1,4 @@
-import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
+import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "./brief.ts"
 import type { Config } from "./config.ts"
 import { findSessionBrief, syncSessionChecklist, type SessionBrief } from "./sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "./state.ts"

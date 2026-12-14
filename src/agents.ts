@@ -1,6 +1,6 @@
 import type { AreaIssue } from "./areas.ts"
 import { areasPromptSection } from "./areas.ts"
-import { DONE_WHEN_ACCEPTED_FORMAT } from "./board.ts"
+import { DONE_WHEN_ACCEPTED_FORMAT } from "./brief.ts"
 import { parseDelegate, stateDirOf, type Config } from "./config.ts"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }

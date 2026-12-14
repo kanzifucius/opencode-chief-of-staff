@@ -112,6 +112,8 @@ A mapped `agents.map` pin still wins and still fails closed when that model is m
 
 ## Gates
 
+Brief readiness (Goal, Scope, and a runnable `Done when:`) is decided in `src/brief.ts`. The board shows those gaps. Routing and `task_open` refuse from the same check.
+
 A routing refusal has no `force` escape. `force` appears on `task_close`, `/chief-close`, `brief_close`, `/chief-close-brief`, and `task_pr`. Those tools run after the child has already been routed. Force never means skip everything. Dirty or unmerged worktrees stay refused. A throwaway prototype still cannot open a pull request.
 
 ``` mermaid
