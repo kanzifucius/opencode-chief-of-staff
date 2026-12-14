@@ -1,4 +1,9 @@
 import { checkTask, closeCommand, closeOf, type CloseChoice } from "../tools/close.ts"
+import { projectDoctor } from "../tools/doctor.ts"
+import { taskExplain } from "../tools/explain.ts"
+import { taskHistory } from "../tools/history.ts"
+import { chiefRecover } from "../tools/recover.ts"
+import { chiefResume } from "../tools/resume.ts"
 import { awaitFormAnswer, type FormDef } from "../tools/forms.ts"
 import { initCommand, SCOPE_FORM, scopeOf, type ScopeChoice } from "../init/command.ts"
 import { PERMISSION_FORM, permissionChoiceOf } from "../init/permissions-write.ts"
@@ -104,6 +109,46 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         description: "Check completion readiness or archived evidence: /chief-check <task-id>.",
         execute: async ({ sessionID, prompt, delivery }) => {
           const text = store ? await checkTask(cfg, store, prompt?.text?.trim() ?? "").catch(error => `Check failed: ${error}`) : "No home repo was found."
+          await say(sessionID, text, delivery)
+        },
+      })
+      editor.add({
+        name: "chief-explain",
+        description: "Explain blockers, review rules, and routing profile facts: /chief-explain <task-id>.",
+        execute: async ({ sessionID, prompt, delivery }) => {
+          const text = store ? await taskExplain(cfg, store, prompt?.text?.trim() ?? "", sessionID).catch(error => `Explain failed: ${error}`) : "No home repo was found."
+          await say(sessionID, text, delivery)
+        },
+      })
+      editor.add({
+        name: "chief-history",
+        description: "Show attempts and workflow events for an active or archived task: /chief-history <task-id>.",
+        execute: async ({ sessionID, prompt, delivery }) => {
+          const text = store ? await taskHistory(store, prompt?.text?.trim() ?? "").catch(error => `History failed: ${error}`) : "No home repo was found."
+          await say(sessionID, text, delivery)
+        },
+      })
+      editor.add({
+        name: "chief-doctor",
+        description: "Report project recovery actions grouped by urgency: /chief-doctor. Read-only.",
+        execute: async ({ sessionID, prompt, delivery }) => {
+          const text = store ? await projectDoctor(store, prompt?.text ?? "").catch(error => `Doctor failed: ${error}`) : "No home repo was found."
+          await say(sessionID, text, delivery)
+        },
+      })
+      editor.add({
+        name: "chief-resume",
+        description: "Recommend continuation from the goal, attempts, decisions, and ready work: /chief-resume [session]. Read-only.",
+        execute: async ({ sessionID, prompt, delivery }) => {
+          const text = store ? await chiefResume(store, prompt?.text ?? "").catch(error => `Resume failed: ${error}`) : "No home repo was found."
+          await say(sessionID, text, delivery)
+        },
+      })
+      editor.add({
+        name: "chief-recover",
+        description: "Apply a recovery action, or all of them: /chief-recover [checklist|closure|worktree|orphan|dependency] [task-id].",
+        execute: async ({ sessionID, prompt, delivery }) => {
+          const text = store ? await chiefRecover(cfg, store, prompt?.text ?? "").catch(error => `Recover failed: ${error}`) : "No home repo was found."
           await say(sessionID, text, delivery)
         },
       })

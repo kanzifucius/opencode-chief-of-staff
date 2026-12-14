@@ -53,11 +53,47 @@ A routed child can call `task_submit` once before idle with its `task`, `status`
 
 The caller's session selects the run. Submission replaces its Markdown report (including a dedicated review-axis report where configured). Retrying the same result is harmless; conflicting results and first submissions after completion are refused. At idle the saved result takes precedence over Markdown and the usual review and verification gates apply. Without a submission, idle still reads the task report.
 
+## Task explanation
+
+`/chief-explain <task-id>` explains one active or archived task. It shows `blockedBy` edges, the review and verify rules that already gate close and routing, and the session profile, route profile, and next profile after a failed verify. It recommends one next action from those facts. An active file takes precedence over an archive. The command does not write state. See [Commands](commands.md).
+
 ## Task history
 
 After safety checks and before cleanup, `task_close` saves a record under `<stateDir>/history/` even when wiki lines are off. `terminal` defaults to `completed`, or `abandoned` with `force`. You can specify `cancelled`, `abandoned` or `superseded`; unfinished work still requires `force`, which cannot record completion. `outcome` remains free text.
 
 Use `listTaskHistory(store, optionalTaskId)` from `src/store/history.ts` for newest-first records, including reused IDs. Records include the task file revision (SHA-256), closure time and available session, review, spend and worktree commit details. History stays off the active board. If cleanup fails, the active task can still appear; retrying the same unchanged file preserves the first record.
+
+`/chief-history <task-id>` prints those archives together with the active task file and the workflow events for that id. Attempts are chronological: each archive, then the active file only when it is a new generation. Events inside an attempt stay in time order, and each delegated run is labelled the first time it appears. The default reply keeps the latest 20 events and the latest 20 attempts. `limit`, `kind`, `attempt`, and `since` shorten a long history. See [Commands](commands.md). The command does not write state.
+
+## Project reconciliation
+
+`reconcileProject(store)` in `src/store/reconcile.ts` compares runs, tasks, worktrees, reports, closure journals, `blockedBy` edges, and session checklists. It returns `{ consistent, findings }`. `consistent` is true when nothing disagreed. Each finding has a `category`, a `remedy`, and a `summary`. Optional `task`, `runId`, and `session` name the record.
+
+The remedies are `resume-closure`, `rebuild-checklist`, `reassociate-worktree`, `resolve-orphan`, and `reconcile-dependency`. They name the recovery. The function does not run it. `/chief-recover` does.
+
+These are not inconsistencies: a task that is queued, running, blocked, needs-decision, in-review, or done; an unfinished run, including one whose report is not written yet; a pending blocker; a blocker that is done or archived as completed; an open checklist line that matches the task; a closed checklist line whose task file has gone; and a worktree record that matches the task and is on disk. A missing or mismatched worktree, a claimed report that is gone, an interrupted closure, a dependency cycle, a missing or unsuccessful dependency, and a checklist that has drifted are findings. A held `tasks/<id>.md.lock` hides that task, so a live close is not classified as interrupted.
+
+## Chief doctor
+
+`/chief-doctor` calls `reconcileProject` and prints the findings grouped by urgency. It takes no arguments. A consistent project replies `Project is consistent. No recovery actions.` Otherwise the reply counts the recovery actions, says nothing was changed, and lists **Now**, **Soon**, and **Later**. Empty groups are omitted. Now is `resume-closure`. Soon is `reassociate-worktree`, then `reconcile-dependency`, then `rebuild-checklist`. Later is `resolve-orphan`. Each line is the finding summary. Extra arguments are refused before the comparison. The command does not write, delete, or repair. See [Commands](commands.md).
+
+## Chief resume
+
+`/chief-resume` reconstructs work across session briefs and recommends what to continue. With no argument it reads every open brief, then tasks and archives that have no session brief. Pass a file key, slug, or attached OpenCode chat to read that brief, including one that is closed. `recommendContinuation(store, focus?)` in `src/store/resume.ts` is the function later recovery should call. It uses `listSessionBriefs`, `listTaskHistory`, `workflowEvents`, and `reconcileProject`. It does not attach a chat and it does not apply a remedy.
+
+The reply starts with the recommendation, then one section per brief. Each section gives the goal, the settled decisions, completed attempts, interrupted attempts, and ready work. A completed archive, or a live file that is still that generation and is done, is completed and is not started again. A cancelled, abandoned, or superseded archive is closed and is not started again. On the live generation, a run that has a `started` event and no later `submitted` or `finished` event is interrupted, as is a task that is running or in review with no finished run. A started run on an archived attempt stays with that archive. An interrupted close is the `resume-closure` finding for that task: the recommendation says to resume the close and does not start the task again. Ready work is a live task whose blockers are completed and which is not already interrupted. The recommendation starts a queued task, continues a blocked task or a running task whose latest run was submitted, continues a review, and waits on a needs-decision task. A task that is still waiting on a blocker is left out of the ready list.
+
+The command says nothing was changed. When `reconcileProject` has findings, it adds a count and leaves them with `/chief-doctor`. Extra arguments are refused before the read. `/chief resume` is not an alias. See [Commands](commands.md).
+
+## Chief recover
+
+`/chief-recover` applies the remedies `reconcileProject` names. `recoverProject(store, request, resumeClose)` in `src/store/recover.ts` is the function. It calls `reconcileProject` again after the pass and reports how many findings remain. It does not choose the next task to start. That stays with `recommendContinuation`.
+
+With no argument, the pass runs worktree reassociation, closure resume, dependency reconciliation, checklist rebuild, and orphan resolution, in that order. Pass `worktree`, `closure`, `dependency`, `checklist`, or `orphan` to run one, plus an optional task id. The reply has one group per action. Each line says what was applied, what was left in place, or what was already settled.
+
+Checklist rebuild calls `syncSessionChecklist`. Goal, scope, decisions, and other text outside the checklist markers stay. A closed ledger line whose task file is gone stays. Closure resume calls `task_close` with the journal's own outcome. When `task_close` refuses, the journal and the task file stay, and the summary includes the refusal. Worktree recovery points the task and the record at the directory that is on disk, moves a misnamed record onto the task id, and records an existing directory as adopted (`created: false`). A misnamed record stays where it is while an interrupted close still owns that task, and it stays where it is when the task file is already gone, so the close still sees the binding it recorded. It does not delete a directory. A shared path, or two directories that both exist, is left for a decision. Orphan recovery removes a run, a session index, a worktree record, or an early closure journal when the thing it points at is already gone. A report file, an unreadable file, and a worktree directory that is still present are kept. Dependency recovery drops a `blockedBy` edge only when the blocker is already completed on another brief. A cycle, a missing blocker, and a cancelled, abandoned, or superseded blocker stay.
+
+A second pass writes nothing the first pass already settled. Repeating a skip leaves the same bytes in place. Flags are refused before the comparison. `/chief-doctor` and `/chief-resume` stay read-only. `/chief recover` is not an alias. See [Commands](commands.md).
 
 ## Always registered
 
@@ -116,6 +152,8 @@ When several workers update tasks on the same brief, checklist regeneration runs
 ## Delegated run history
 
 Each fresh delegation carrying a `Ref: cos-…` writes `runs/<ref>.json` under the state directory. The record links the task, parent, agent, label and requested model to the child session, actual model, report path and presence, outcome and cumulative session spend when available. `run-sessions/` indexes child sessions across plugin restarts and worktree moves. Parallel reviews and fresh retries keep separate records.
+
+The same steps append an immutable event under `events/`, with the actor, task, run and reasons. `features.historyDays` can remove old events. Run records and terminal task archives stay. See [Workflow history](configuration.md#workflow-history).
 
 Compare `routedAt`, `startedAt` and `finishedAt` to locate a possible interruption: a missing start means no child bound, and a missing finish means no final idle was recorded. Check whether the child is still active. A failed move or a missing required implementation report at final idle records `interrupted`. Replayed prompts and subsequent idles increment duplicate counters; later spend replaces the session total. Once a run finishes, repeated idle events preserve its model certification and review decisions. Continuation uses the saved task status.
 

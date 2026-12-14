@@ -23,6 +23,7 @@ const FEATURE_FIELDS: ConfigField[] = [
   { group: "features", nested: "cloneMissing", flat: "cloneMissing", legacy: true, coerce: "bool" },
   { group: "features", nested: "narrate", flat: "narrate", legacy: true, coerce: "bool" },
   { group: "features", nested: "continuation", flat: "continuation", legacy: true, coerce: "bool" },
+  { group: "features", nested: "historyDays", flat: "historyDays" },
   { group: "features", nested: "continuationRetries", flat: "continuationRetries", legacy: true },
   { group: "features", nested: "installDeps", flat: "installDeps", legacy: true, coerce: "bool" },
   { group: "features", nested: "reviewAxes", flat: "reviewAxes", coerce: "bool" },

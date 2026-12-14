@@ -6,7 +6,13 @@ keywords: ["config", "options", "features", "models", "paths"]
 
 Defaults live in `src/config/resolve.ts`. Prefer the grouped public shape. Flat keys still work for one release and emit one deprecation warning each at startup. When both flat and grouped set the same field, the grouped value wins. The internal config object stays flat.
 
-New flags accept the grouped name only. A top-level `grill`, `frontier`, `spec`, `closeRetro`, `profile`, `profileOrder`, or `profiles` key is ignored. A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
+### Workflow history
+
+Set `features.historyDays` to a positive whole number to remove workflow events older than that many days on the next append. The default (`0`) keeps events indefinitely. Expiry leaves run records and terminal task archives intact.
+
+Each `<stateDir>/events/<eventId>.json` records a UTC timestamp, actor (chief or session), task, run ID when applicable, action and reasons. Events cover lifecycle changes, routing choices and review outcomes. Concurrent writers publish complete files without replacing existing IDs; readers ignore interrupted `.tmp` files. State and event writes are separate, so an interruption between them can leave a gap. A later retry of the same route, start, or submit republishes a missing event without adding a second one. Task field changes are not backfilled once the task file already matches. Task and run records remain authoritative. `/chief-history <task-id>` reads the events and terminal archives for one active or archived task. `/chief-explain <task-id>` reads the task record, the review rules, and the profile routing facts, including the latest routing event when one exists. `/chief-resume` reads the events, the terminal archives, and the session briefs, then recommends continuation. It calls `reconcileProject` and does not write state. `/chief-recover` applies the `reconcileProject` remedies and summarises each write or each record it left in place. See [Commands](commands.md).
+
+New flags accept the grouped name only. A top-level `grill`, `frontier`, `spec`, `closeRetro`, `profile`, `profileOrder`, `profiles`, or `historyDays` key is ignored. A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
 
 Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `agents`, `sidebar`): a non-object value is the flat flag; an object is the nested group.
 
@@ -17,6 +23,7 @@ Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `age
 | `features.sizing`, `features.complexity`, `features.briefs`, `features.worktrees`, `features.tasks`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
 | `features.registerAgents` | `true` | Register the built-in agents. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
+| `features.historyDays` | `0` | Days to keep workflow events. `0` keeps them. A positive whole number removes older events on the next append. Run records and terminal archives stay. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
 | `features.grill` | `true` | Chief-session `task_open` refuses until the grill is confirmed or skipped. Needs `features.briefs`. A one-line skip is enough for a single known fix. |
 | `features.spec` | `true` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. The first task does not. |

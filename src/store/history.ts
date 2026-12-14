@@ -1,3 +1,4 @@
+import { appendEvent } from "./events.ts"
 import { createHash } from "node:crypto"
 import { mkdir, open } from "node:fs/promises"
 import { withFileLock } from "./atomic.ts"
@@ -54,10 +55,11 @@ export async function archiveTask(store: Store, file: TaskFile, terminal: Termin
     const previous = await store.load<TerminalTask>("history", key)
     if (previous) {
       if (previous.terminal !== terminal) throw new Error(`${task} already archived as ${previous.terminal}.`)
-      return previous
     }
-    const record = terminalRecord(file, revision, terminal, outcome, commit)
-    await store.save("history", key, record)
+    const record = previous ?? terminalRecord(file, revision, terminal, outcome, commit)
+    if (!previous) await store.save("history", key, record)
+    await appendEvent(store, { kind: "lifecycle", action: terminal, task, actor: "chief",
+      reasons: [record.outcome || `Archived as ${terminal}`] }, `archive:${key}`)
     return record
   })
 }

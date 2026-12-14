@@ -20,7 +20,7 @@ export async function createServices(ctx: Context) {
   const stateDir = home ? await resolveStateDir(home, base) : stateDirOf(base)
   const cfg = { ...base, stateDir }
   const atHome = home === here
-  const store = home ? openStore(home, stateDir) : undefined
+  const store = home ? openStore(home, stateDir, cfg.historyDays) : undefined
   const pending = new Map<string, Job>()
   const jobs = new Map<string, Job | undefined>()
   // Idle steers already injected for a bound session (continuation enforcer).

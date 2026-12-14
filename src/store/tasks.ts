@@ -1,3 +1,4 @@
+import { recordChanges, type EventContext } from "./events.ts"
 import { checkReviews } from "./revision.ts"
 import { listTaskHistory } from "./history.ts"
 import { listOptional, readOptional } from "./optional.ts"
@@ -48,6 +49,7 @@ export async function listTasks(store: Store) {
 }
 
 export type TaskWriteOptions = {
+  event?: EventContext
   /** Skip regenerating the bound session brief checklist (used by checklist sync itself). */
   skipChecklistSync?: boolean
 }
@@ -73,12 +75,13 @@ export async function withTaskLock<T>(store: Store, task: string, write: () => P
 }
 
 export async function saveTask(store: Store, file: TaskFile) {
-  return withTaskLock(store, file.task, () => persistTask(store, file))
+  return withTaskLock(store, file.task, async () => persistTask(store, file, await loadTask(store, file.task)))
 }
 
-async function persistTask(store: Store, file: TaskFile) {
+async function persistTask(store: Store, file: TaskFile, before?: TaskFile, event?: EventContext) {
   const next = { ...file, updated: new Date().toISOString() }
   await writeAtomic(store.file("tasks", `${file.task}.md`), renderTask(next))
+  await recordChanges(store, before, next, event)
   return next
 }
 
@@ -92,7 +95,7 @@ export async function upsertTask(
   const { existing, next } = await withTaskLock(store, task, async () => {
     const existing = await loadTask(store, task)
     const patch = typeof change === "function" ? await change(existing) : change
-    const next = await persistTask(store, applyTaskPatch(task, existing, patch))
+    const next = await persistTask(store, applyTaskPatch(task, existing, patch), existing, options.event)
     return { existing, next }
   })
   if (!options.skipChecklistSync && checklistFieldsChanged(existing, next)) {
