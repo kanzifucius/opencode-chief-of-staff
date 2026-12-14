@@ -5,7 +5,6 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import {
-  askScope,
   briefScreen,
   cardFlags,
   cardLines,
@@ -15,7 +14,6 @@ import {
   filterRowsBySession,
   groupColumns,
   initialCursor,
-  installFromPrompt,
   moveCard,
   moveColumn,
   needsDecision,
@@ -26,6 +24,7 @@ import {
   taskSliceScreen,
   visibleColumns,
 } from "../src/board.ts"
+import { askScope, installFromPrompt } from "../src/tui-init.ts"
 import { openStore } from "../src/state.ts"
 import { resolveConfig } from "../src/config.ts"
 import plugin, { TASK_PANEL_KEY } from "../src/tui.ts"

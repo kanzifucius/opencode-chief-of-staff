@@ -2,7 +2,6 @@ import type { Plugin } from "@opencode/plugin/tui"
 import {
   briefKeysForSession,
   filterRowsBySession,
-  installFromPrompt,
   needsDecision,
   presentBoard,
   taskSliceScreen,
@@ -10,6 +9,7 @@ import {
   type BoardDialog,
   type TaskRow,
 } from "./board.ts"
+import { installFromPrompt } from "./tui-init.ts"
 import { PACKAGE, resolveConfig, type Config, type SidebarSection } from "./config.ts"
 import { formatInit } from "./init.ts"
 import { KEY_COMMANDS, KEY_DEFAULTS, bindOf } from "./keys.ts"
