@@ -105,6 +105,8 @@ export type BoardDialog = {
     }[]
   }): Promise<Value | undefined>
   alert(options: { title: string; message: string }): Promise<void>
+  confirm?(options: { title: string; message: string; label?: { confirm?: string; cancel?: string } }): Promise<boolean | undefined>
+  prompt?(options: { title: string; description?: string; placeholder?: string; value?: string }): Promise<string | undefined>
 }
 
 export const BOARD_COLUMNS: readonly { id: BoardColumnId; title: string; status: TaskStatus }[] = [

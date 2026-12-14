@@ -143,7 +143,13 @@ const plugin: Plugin.Definition = {
         return
       }
       const result = await installFromPrompt(here, resolveConfig({ ...ctx.options }), ctx.ui.dialog as BoardDialog)
-      ctx.ui.toast.show({ title: "Chief of staff", message: formatInit(result), variant: "info", duration: 8000 })
+      const cancelled = result.created.length === 0 && result.updated.length === 0 && result.notes.some((note) => note.startsWith("Nothing was written."))
+      ctx.ui.toast.show({
+        title: "Chief of staff",
+        message: cancelled ? result.notes.join("\n") : formatInit(result),
+        variant: "info",
+        duration: 8000,
+      })
     }
 
     const refresh = async (sessionID?: string) => {
@@ -389,7 +395,7 @@ const plugin: Plugin.Definition = {
           {
             id: "chief.init",
             title: "Install chief of staff",
-            description: "Ask whether default_agent, AGENTS.md and the agent files are local or global. /chief-init does the same.",
+            description: "Preview the install, then write only after you confirm. /chief-init does the same with session forms.",
             palette: true,
             group: "Chief of staff",
             run: () => {

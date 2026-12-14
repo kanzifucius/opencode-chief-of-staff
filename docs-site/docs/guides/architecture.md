@@ -7,7 +7,7 @@ keywords: ["architecture", "mermaid", "store", "routing", "gates", "close"]
 OpenCode loads two halves of this package.
 
 - **Server plugin** — `src/index.ts`. Agents, tools, and slash commands. Prompt, tool, idle, and context hooks live in `src/hooks/prompt.ts`, `src/hooks/before.ts`, `src/hooks/idle.ts`, and `src/hooks/context.ts`.
-- **TUI plugin** — `src/tui.ts`. Board, sidebar, footer strip, and keybinds. It reads the same store. It does not route or write briefs. The palette install prompt is `src/tui/init-prompt.ts`, which calls `initAt`.
+- **TUI plugin** — `src/tui.ts`. Board, sidebar, footer strip, and keybinds. It reads the same store. It does not route or write briefs. The palette install prompt is `src/tui/init-prompt.ts`. It asks the wizard choices with TUI dialogs, previews the file plan, and calls `initAt` only after you confirm. A cancel writes nothing. The toast shows the final report.
 
 Routing is always on. Every other part is a feature flag on the flattened config. Group maps and the boolean and path coercion lists come from `src/config/schema.ts`.
 
@@ -120,7 +120,7 @@ Tier and profile pickers look up a listed model in `src/routing/model-list.ts`. 
 
 Session briefs are split across `src/store/session-codec.ts`, `src/store/session-checklist.ts`, `src/store/session-tools.ts`, and `src/store/session-close.ts`. `src/store/sessions.ts` re-exports that surface. Importing it still registers checklist sync when a task is written.
 
-`/chief-init` keeps the command in `src/init/command.ts`. The wizard forms are `src/init/wizard.ts`. The home skeleton is `src/init/skeleton.ts`. Agent files and the permission write are `src/init/agents.ts`. The file plan is `src/init/plan.ts`. Progress notices go through `ctx.session.synthetic` with a description and `resume: false`. The server plugin has no toast API.
+`/chief-init` keeps the command in `src/init/command.ts`. The wizard forms are `src/init/wizard.ts`. The home skeleton is `src/init/skeleton.ts`. Agent files and the permission write are `src/init/agents.ts`. The file plan is `src/init/plan.ts`. Progress notices go through `ctx.session.synthetic` with a description and `resume: false`. The server plugin has no toast API. The TUI shortcut uses the same planner and reuses those writers after the confirm dialog.
 
 ## Gates
 

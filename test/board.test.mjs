@@ -206,14 +206,35 @@ test("the TUI prompt keeps local unless global is chosen", async () => {
   }), "local")
 })
 
+function installDialog(overrides = {}) {
+  const alerts = []
+  const dialog = {
+    alerts,
+    async select(options) {
+      if (overrides.select) return overrides.select(options)
+      return options.current
+    },
+    async alert(options) {
+      alerts.push(options)
+    },
+    async confirm(options) {
+      if (overrides.confirmWrite === false && options.title === "Write this install?") return false
+      if (overrides.keepCreator === false && options.title === "Write pr-creator?") return false
+      if (options.title === "Show permission rules?") return overrides.showRules ?? false
+      return overrides.confirm ?? true
+    },
+    async prompt(options) {
+      return options.value ?? ""
+    },
+  }
+  return dialog
+}
+
 test("the TUI install prompt writes local agent files and does not write a routing log", async () => {
   const here = await mkdtemp(path.join(tmpdir(), "chief-board-"))
-  const result = await installFromPrompt(here, resolveConfig(undefined), {
-    async select() {
-      return "local"
-    },
-    async alert() {},
-  })
+  const dialog = installDialog()
+  const result = await installFromPrompt(here, resolveConfig(undefined), dialog)
+  assert.ok(dialog.alerts.some((item) => /Would create|Plan for mode/.test(item.message)))
   assert.match(result.notes.join("\n"), /Installed locally/)
   assert.match(result.notes.join("\n"), /start a new session to use chief/)
   assert.match(await readFile(path.join(here, ".opencode/agents/chief.md"), "utf8"), /mode: primary/)
@@ -221,6 +242,34 @@ test("the TUI install prompt writes local agent files and does not write a routi
     assert.equal(await exists(path.join(here, ".opencode/agents", `${name}.md`)), true)
   assert.equal(await exists(path.join(here, ".chief/routing.jsonl")), false)
   assert.match(await readFile(path.join(here, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
+})
+
+test("the TUI install prompt writes nothing when confirm is declined", async () => {
+  const here = await mkdtemp(path.join(tmpdir(), "chief-board-"))
+  const result = await installFromPrompt(here, resolveConfig(undefined), installDialog({ confirmWrite: false }))
+  assert.match(result.notes.join("\n"), /Nothing was written/)
+  assert.equal(await exists(path.join(here, "wiki/index.md")), false)
+  assert.equal(await exists(path.join(here, ".opencode/agents/chief.md")), false)
+})
+
+test("the TUI install prompt writes nothing when a choice is cancelled", async () => {
+  const here = await mkdtemp(path.join(tmpdir(), "chief-board-"))
+  const result = await installFromPrompt(here, resolveConfig(undefined), installDialog({
+    async select() {
+      return undefined
+    },
+  }))
+  assert.match(result.notes.join("\n"), /Nothing was written/)
+  assert.equal(await exists(path.join(here, ".chief")), false)
+  assert.equal(await exists(path.join(here, "wiki/index.md")), false)
+})
+
+test("the TUI install prompt can leave pr-creator unwritten", async () => {
+  const here = await mkdtemp(path.join(tmpdir(), "chief-board-"))
+  const result = await installFromPrompt(here, resolveConfig(undefined), installDialog({ keepCreator: false }))
+  assert.match(result.notes.join("\n"), /Installed locally/)
+  assert.equal(await exists(path.join(here, ".opencode/agents/chief.md")), true)
+  assert.equal(await exists(path.join(here, ".opencode/agents/pr-creator.md")), false)
 })
 
 test("ctrl+shift+b and /chief-board open the task panel; init stays palette-only in the TUI", () => {
