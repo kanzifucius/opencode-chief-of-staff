@@ -17,6 +17,8 @@ keywords: ["chief-init", "chief-close", "chief-board", "profile", "sidebar"]
 
 Prompt args skip the pick lists. Every exit path still replies, including cancel and timeout.
 
+The slash commands run in the server plugin, which cannot show a toast. Live feedback is a session notice. OpenCode shows that notice only when `description` is set, and the notice row shows the description. `/chief-init` posts `Starting /chief-init.` immediately, then a short notice before the home write, the install form, agent writes, project detection, and the permission form. The final report follows. A form wait is not silent: the asking notice stays on the timeline until the form is answered or times out. Progress notices set `resume: false`, so they do not start a model turn. The final reply still wakes the session. `/chief-close` and `/chief-close-brief` do the same before a long close or archive, and before the pick-list form. `/profile` is a short reply and does not need step notices. A failure is posted as its own notice, including a form that could not be shown.
+
 The TUI install prompt asks the same local-or-global question as `/chief-init`. It cannot switch the live default agent, so a new session picks up `chief`.
 
 ## Task panel

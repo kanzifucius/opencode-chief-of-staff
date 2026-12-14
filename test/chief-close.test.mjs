@@ -178,9 +178,10 @@ test("chief-close with no open tasks says so (delivery forwarded)", async () => 
     delivery: "steer",
   })
   assert.equal(forms.length, 0)
-  assert.equal(synthetics.length, 1)
-  assert.equal(synthetics[0].delivery, "steer")
-  assert.equal(synthetics[0].text, CLOSE_NO_OPEN_TASKS_MESSAGE)
+  assert.equal(synthetics[0].resume, false)
+  assert.match(synthetics[0].text, /Checking for tasks to close/)
+  assert.equal(synthetics.at(-1).delivery, "steer")
+  assert.equal(synthetics.at(-1).text, CLOSE_NO_OPEN_TASKS_MESSAGE)
 })
 
 test("chief-close pick list shows open tasks then reports selection", async () => {
@@ -209,7 +210,8 @@ test("chief-close pick list shows open tasks then reports selection", async () =
     /status: done/,
   )
   assert.equal(synthetics[0].delivery, "queue")
-  assert.match(synthetics[0].text, /Asking which task to close/)
+  assert.match(synthetics[0].text, /Checking for tasks to close/)
+  assert.match(synthetics[1].text, /Asking which task to close/)
   assert.equal(synthetics.at(-1).delivery, "queue")
   assert.match(synthetics.at(-1).text, /No task record for billing-fix|Closed billing-fix|is done|nothing to close/i)
 })
@@ -222,10 +224,10 @@ test("chief-close with prompt task id skips the form and reports why close faile
     delivery: "queue",
   })
   assert.equal(forms.length, 0)
-  assert.equal(synthetics.length, 1)
-  assert.equal(synthetics[0].delivery, "queue")
-  assert.match(synthetics[0].text, /No task record for T-missing|nothing to close/i)
-  assert.doesNotMatch(synthetics[0].text, /Asking which task/)
+  assert.match(synthetics[0].text, /Closing T-missing/)
+  assert.equal(synthetics.at(-1).delivery, "queue")
+  assert.match(synthetics.at(-1).text, /No task record for T-missing|nothing to close/i)
+  assert.doesNotMatch(synthetics.map((item) => item.text).join("\n"), /Asking which task/)
 })
 
 test("chief-close form timeout reports clearly with delivery", async () => {
@@ -240,7 +242,7 @@ test("chief-close form timeout reports clearly with delivery", async () => {
     delivery: "steer",
   })
   assert.equal(forms.length, 1)
-  assert.match(synthetics[0].text, /Asking which task to close/)
+  assert.match(synthetics.map((item) => item.text).join("\n"), /Asking which task to close/)
   assert.equal(synthetics.at(-1).delivery, "steer")
   assert.match(synthetics.at(-1).text, /timed out after 0s|timed out after 1s|Could not ask which task/i)
 })
@@ -318,9 +320,9 @@ test("/chief close forwards to chief-close with delivery", async () => {
     prompt: { text: "close T-gone" },
     delivery: "steer",
   })
-  assert.equal(synthetics.length, 1)
-  assert.equal(synthetics[0].delivery, "steer")
-  assert.match(synthetics[0].text, /No task record for T-gone|nothing to close/i)
+  assert.match(synthetics[0].text, /Closing T-gone/)
+  assert.equal(synthetics.at(-1).delivery, "steer")
+  assert.match(synthetics.at(-1).text, /No task record for T-gone|nothing to close/i)
 })
 
 test("chief-close-brief with no open briefs says so", async () => {
@@ -331,8 +333,9 @@ test("chief-close-brief with no open briefs says so", async () => {
     delivery: "steer",
   })
   assert.equal(forms.length, 0)
-  assert.equal(synthetics[0].text, CLOSE_BRIEF_NO_OPEN_MESSAGE)
-  assert.equal(synthetics[0].delivery, "steer")
+  assert.match(synthetics[0].text, /Checking for session briefs to archive/)
+  assert.equal(synthetics.at(-1).text, CLOSE_BRIEF_NO_OPEN_MESSAGE)
+  assert.equal(synthetics.at(-1).delivery, "steer")
 })
 
 test("chief-close-brief pick list shows open briefs then archives selection", async () => {
@@ -363,7 +366,7 @@ test("chief-close-brief pick list shows open briefs then archives selection", as
     ["sprint-a", "sprint-b"],
   )
   assert.match(briefField.options.find((option) => option.value === "sprint-b").description, /2 open tasks/)
-  assert.match(synthetics[0].text, /Asking which session brief to archive/)
+  assert.match(synthetics.map((item) => item.text).join("\n"), /Asking which session brief to archive/)
   assert.match(synthetics.at(-1).text, /Archived session brief sprint-a|kept on disk/i)
 })
 
@@ -376,8 +379,9 @@ test("chief-close-brief prompt args skip the list", async () => {
     delivery: "steer",
   })
   assert.equal(forms.length, 0)
-  assert.doesNotMatch(synthetics[0].text, /Asking which session brief/)
-  assert.match(synthetics[0].text, /Archived session brief direct-slug/)
+  assert.doesNotMatch(synthetics.map((item) => item.text).join("\n"), /Asking which session brief/)
+  assert.match(synthetics[0].text, /Archiving session brief direct-slug/)
+  assert.match(synthetics.at(-1).text, /Archived session brief direct-slug/)
 })
 
 test("chief-close-brief refuses open checklist unless force", async () => {
@@ -388,14 +392,14 @@ test("chief-close-brief refuses open checklist unless force", async () => {
     prompt: { text: "busy" },
     delivery: "steer",
   })
-  assert.match(synthetics[0].text, /still has open checklist tasks \(still-1\)/)
+  assert.match(synthetics.at(-1).text, /still has open checklist tasks \(still-1\)/)
   synthetics.length = 0
   await commands["chief-close-brief"].execute({
     sessionID: "ses_busy",
     prompt: { text: "busy force" },
     delivery: "steer",
   })
-  assert.match(synthetics[0].text, /Forced with open tasks still listed: still-1/)
+  assert.match(synthetics.at(-1).text, /Forced with open tasks still listed: still-1/)
 })
 
 test("chief-close-brief form timeout reports clearly", async () => {
@@ -409,7 +413,7 @@ test("chief-close-brief form timeout reports clearly", async () => {
     prompt: { text: "" },
     delivery: "queue",
   })
-  assert.match(synthetics[0].text, /Asking which session brief to archive/)
+  assert.match(synthetics.map((item) => item.text).join("\n"), /Asking which session brief to archive/)
   assert.match(synthetics.at(-1).text, /timed out|Could not ask which session brief/i)
   assert.equal(synthetics.at(-1).delivery, "queue")
 })
@@ -422,9 +426,9 @@ test("/chief close-brief forwards to chief-close-brief with delivery", async () 
     prompt: { text: "close-brief via-space" },
     delivery: "steer",
   })
-  assert.equal(synthetics.length, 1)
-  assert.equal(synthetics[0].delivery, "steer")
-  assert.match(synthetics[0].text, /Archived session brief via-space/)
+  assert.match(synthetics[0].text, /Archiving session brief via-space/)
+  assert.equal(synthetics.at(-1).delivery, "steer")
+  assert.match(synthetics.at(-1).text, /Archived session brief via-space/)
 })
 
 test("/chief without a subcommand reports usage with delivery", async () => {

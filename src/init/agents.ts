@@ -200,8 +200,10 @@ export async function applyPermissions(
   opts?: {
     permissions?: PermissionChoice
     askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">
+    progress?: (text: string) => Promise<void>
   },
 ) {
+  await opts?.progress?.("Detecting the project for the permission proposal.")
   const detection = await detectForInit(here, home, cfg)
   const proposed = rolePermissions(detection, cfg)
   result.notes.push(proposalText(detection, proposed))
@@ -209,12 +211,15 @@ export async function applyPermissions(
   let choice = opts?.permissions
   if (!choice && opts?.askPermissions) {
     try {
+      await opts.progress?.("Asking which permission rules to write. The form defaults to keep.")
       const answered = await opts.askPermissions(sessionID)
       choice = answered === "cancel" ? "keep" : answered
       if (answered === "cancel") result.notes.push("The permission form was cancelled. Permission rules were left unchanged.")
     } catch (error) {
       choice = "keep"
-      result.notes.push(`Could not ask about permissions (${error instanceof Error ? error.message : String(error)}). Permission rules were left unchanged.`)
+      const reason = error instanceof Error ? error.message : String(error)
+      result.notes.push(`Could not ask about permissions (${reason}). Permission rules were left unchanged.`)
+      await opts.progress?.(`Could not ask about permissions (${reason}). Permission rules were left unchanged.`)
     }
   }
   if (!choice) {

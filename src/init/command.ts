@@ -231,9 +231,11 @@ export async function initAt(
     permissions?: PermissionChoice
     askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">
     configDir?: string
+    progress?: (text: string) => Promise<void>
   },
 ): Promise<InitResult> {
   const stateDir = store?.stateDir || stateDirOf(cfg ?? { stateDir: "" })
+  await opts?.progress?.("Writing the home skeleton.")
   const ready = store
     ? await initHome(store, { ...cfg, mode })
     : { ...emptyResult(mode, stateDir), notes: ["No home repo was found, so only this directory was initialised."], sampleArea: false }
@@ -243,10 +245,13 @@ export async function initAt(
   const home = store?.home
   let scope: ScopeChoice
   try {
+    await opts?.progress?.("Asking where to install chief of staff. The form defaults to this repo.")
     scope = await ask(sessionID)
   } catch (error) {
     scope = "local"
-    result.notes.push(`Could not ask where to install (${error instanceof Error ? error.message : String(error)}). This repo was used.`)
+    const reason = error instanceof Error ? error.message : String(error)
+    result.notes.push(`Could not ask where to install (${reason}). This repo was used.`)
+    await opts?.progress?.(`Could not ask where to install (${reason}). Using this repo.`)
   }
   switch (scope) {
     case "cancel":
@@ -254,6 +259,7 @@ export async function initAt(
       break
     case "local": {
       const agentsDir = path.join(here, ".opencode", "agents")
+      await opts?.progress?.("Writing agent files in this repo.")
       if (home && home === here) await writeHomeAgents(here, cfg, ready.sampleArea, result)
       else await ensureLocalAgents(here, home, home ? shown(home, path.join(here, "AGENTS.md")) : "AGENTS.md", result, stateDir)
       await setDefaultAgentFile(here, home, result)
@@ -267,6 +273,7 @@ export async function initAt(
     case "global": {
       const dir = userConfigDir()
       const agentsDir = path.join(dir, "agents")
+      await opts?.progress?.("Writing agent files in the OpenCode user config.")
       await ensureLocalAgents(dir, home, path.join(dir, "AGENTS.md"), result, stateDir)
       await setDefaultAgentFile(dir, home, result, ["opencode.jsonc", "opencode.json"])
       if (cfg) await applyPermissions(here, home, dir, agentsDir, cfg, result, mode, sessionID, opts)
@@ -285,15 +292,17 @@ export async function initAt(
 }
 
 export type CommandDelivery = "steer" | "queue"
+export type CommandSay = (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>
 
 export function initCommand(
   here: string,
   store: Store | undefined,
-  say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
+  say: CommandSay,
   setDefault: () => Promise<void>,
   ask: (sessionID: string) => Promise<ScopeChoice>,
   cfg?: Config,
   askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">,
+  note: CommandSay = say,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   const stateDir = stateDirOf(cfg ?? { stateDir: "" })
@@ -309,12 +318,14 @@ export function initCommand(
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const delivery = input.delivery
       try {
+        await note(input.sessionID, "Starting /chief-init.", delivery)
         const parsed = parseInitRequest(input.prompt?.text)
         if (parsed.error) {
           await say(input.sessionID, parsed.error, delivery)
           return
         }
         if (parsed.dryRun) {
+          await note(input.sessionID, "Detecting the project. A dry run writes nothing.", delivery)
           const detection = await detectForInit(here, store?.home, cfg)
           const body = cfg ? proposalText(detection, rolePermissions(detection, cfg)) : detection.reason
           await say(input.sessionID, `Dry run. Nothing was written.\n${body}`, delivery)
@@ -333,6 +344,15 @@ export function initCommand(
           modeExplicit: parsed.modeExplicit,
           permissions: parsed.permissions,
           askPermissions: interactive ? askPermissions : undefined,
+          progress: (text) => {
+            if (parsed.scope && text.startsWith("Asking where to install"))
+              return note(
+                input.sessionID,
+                parsed.scope === "global" ? "Installing in the OpenCode user config." : "Installing in this repo.",
+                delivery,
+              )
+            return note(input.sessionID, text, delivery)
+          },
         })
         await say(input.sessionID, formatInit(result), delivery)
       } catch (error) {
