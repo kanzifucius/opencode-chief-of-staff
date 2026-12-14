@@ -116,6 +116,8 @@ Tier and profile pickers look up a listed model in `src/model-list.ts`. After a 
 
 Session briefs are split across `src/session-codec.ts`, `src/session-checklist.ts`, `src/session-tools.ts`, and `src/session-close.ts`. `src/sessions.ts` re-exports that surface. Importing it still registers checklist sync when a task is written.
 
+`/chief-init` keeps the command in `src/init.ts`. The home skeleton is `src/init-skeleton.ts`. Agent files and the permission write are `src/init-agents.ts`.
+
 ## Gates
 
 Brief readiness (Goal, Scope, and a runnable `Done when:`) is decided in `src/brief.ts`. The board shows those gaps. Routing and `task_open` refuse from the same check.
