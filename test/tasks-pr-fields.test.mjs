@@ -3,8 +3,8 @@ import { mkdtemp, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { openStore } from "../src/state.ts"
-import { loadTask, upsertTask } from "../src/tasks.ts"
+import { openStore } from "../src/store/paths.ts"
+import { loadTask, upsertTask } from "../src/store/tasks.ts"
 
 test("task records round-trip pr_url, pr_number, pr_draft and branch_pushed", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "chief-pr-fields-"))

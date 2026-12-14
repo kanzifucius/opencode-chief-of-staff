@@ -7,7 +7,7 @@ import {
   budgetBlocks,
   sessionSpendFrom,
   upsertSessionSpend,
-} from "../src/cost.ts"
+} from "../src/store/cost.ts"
 import { fullHost, PROVIDER, routingHost as host } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
@@ -98,8 +98,8 @@ test("soft budget blocks [impl/high] and [escalate] unless budget-ok", async () 
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], cause_known: false, design_choice: false })
   await h.stakes({ task: "T-1", stakes: "low" })
-  const { upsertTask } = await import("../src/tasks.ts")
-  const { openStore } = await import("../src/state.ts")
+  const { upsertTask } = await import("../src/store/tasks.ts")
+  const { openStore } = await import("../src/store/paths.ts")
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", {
     spend: {

@@ -1,9 +1,9 @@
 // Prototype-first gate: an open design choice needs a recorded verdict before implement.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { openStore } from "../src/state.ts"
-import { loadTask, upsertTask } from "../src/tasks.ts"
-import { runTaskPr } from "../src/pr.ts"
+import { openStore } from "../src/store/paths.ts"
+import { loadTask, upsertTask } from "../src/store/tasks.ts"
+import { runTaskPr } from "../src/tools/pr.ts"
 import { fullHost, routingHost } from "./harness.mjs"
 
 const openChoice = { cause_known: true, design_choice: true }

@@ -3,8 +3,8 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
-import { openStore } from "../src/state.ts"
-import { loadTask, upsertTask } from "../src/tasks.ts"
+import { openStore } from "../src/store/paths.ts"
+import { loadTask, upsertTask } from "../src/store/tasks.ts"
 import { PROVIDER, fullHost, routingHost as host } from "./harness.mjs"
 
 const profiles = {

@@ -1,22 +1,22 @@
 import { Plugin } from "@opencode/plugin"
-import { agentSpecs } from "./agents.ts"
-import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
-import { closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
-import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf } from "./config.ts"
-import { registerBeforeHook } from "./hook-before.ts"
-import { registerContextHook, registerLiveCapture } from "./hook-context.ts"
-import { registerIdleHook } from "./hook-idle.ts"
-import { registerPromptHook } from "./hook-prompt.ts"
-import { awaitFormAnswer, type FormDef } from "./forms.ts"
-import { sessionModelFrom } from "./model-cert.ts"
-import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
-import { PERMISSION_FORM, permissionChoiceOf } from "./init-permissions.ts"
-import { mapTool } from "./maps.ts"
-import { bugLoopTool } from "./bug.ts"
-import { openTool, seamsTool } from "./open.ts"
-import { specWriteTool } from "./spec.ts"
-import { ticketApproveTool, ticketDraftTool } from "./tickets.ts"
-import { prototypeTool } from "./prototype.ts"
+import { agentSpecs } from "./agents/prompts.ts"
+import { areaStartupWarnings, indexTool, loadAreas } from "./tools/areas.ts"
+import { closeCommand, closeOf, closeTool, type CloseChoice } from "./tools/close.ts"
+import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf } from "./config/resolve.ts"
+import { registerBeforeHook } from "./hooks/before.ts"
+import { registerContextHook, registerLiveCapture } from "./hooks/context.ts"
+import { registerIdleHook } from "./hooks/idle.ts"
+import { registerPromptHook } from "./hooks/prompt.ts"
+import { awaitFormAnswer, type FormDef } from "./tools/forms.ts"
+import { sessionModelFrom } from "./config/model-cert.ts"
+import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init/command.ts"
+import { PERMISSION_FORM, permissionChoiceOf } from "./init/permissions-write.ts"
+import { mapTool } from "./tools/maps.ts"
+import { bugLoopTool } from "./tools/bug.ts"
+import { openTool, seamsTool } from "./tools/open.ts"
+import { specWriteTool } from "./tools/spec.ts"
+import { ticketApproveTool, ticketDraftTool } from "./tools/tickets.ts"
+import { prototypeTool } from "./tools/prototype.ts"
 import {
   briefCloseTool,
   briefRetroTool,
@@ -28,19 +28,19 @@ import {
   closeBriefCommand,
   closeBriefOf,
   type CloseBriefChoice,
-} from "./sessions.ts"
-import { axisReportName, reviewAxisOf } from "./review.ts"
-import { profileCommand } from "./profile-command.ts"
-import { missingProfileModels, profileProviders } from "./profiles.ts"
-import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, type Job } from "./routing.ts"
-import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
-import { findHome, openStore, resolveStateDir } from "./state.ts"
-import { statusTool } from "./status.ts"
-import { loadTask, taskForSession } from "./tasks.ts"
-import { installHighStakesHook } from "./lockdown.ts"
-import { prTool } from "./pr.ts"
-import { verifyTool } from "./verify.ts"
-import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
+} from "./store/sessions.ts"
+import { axisReportName, reviewAxisOf } from "./policy/review.ts"
+import { profileCommand } from "./routing/profile-command.ts"
+import { missingProfileModels, profileProviders } from "./routing/profiles.ts"
+import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, type Job } from "./routing/router.ts"
+import { complexityTool, findingsTool, sizeTool, stakesTool } from "./tools/sizing.ts"
+import { findHome, openStore, resolveStateDir } from "./store/paths.ts"
+import { statusTool } from "./tools/status.ts"
+import { loadTask, taskForSession } from "./store/tasks.ts"
+import { installHighStakesHook } from "./agents/lockdown.ts"
+import { prTool } from "./tools/pr.ts"
+import { verifyTool } from "./tools/verify.ts"
+import { worktreeRemoveTool, worktreeTool } from "./store/worktrees.ts"
 
 
 type RunningTool = {
@@ -476,7 +476,7 @@ export {
   trimMessages,
   applyContextHandoff,
   WRITE_TOOLS,
-} from "./context.ts"
+} from "./policy/context.ts"
 export {
   loadAreas,
   parseAreaFile,
@@ -484,4 +484,4 @@ export {
   areaMigrationInstruction,
   formatAreaIssues,
   ensureClone,
-} from "./areas.ts"
+} from "./tools/areas.ts"

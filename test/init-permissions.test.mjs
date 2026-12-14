@@ -4,9 +4,9 @@ import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { agentSpecs } from "../src/agents.ts"
-import { resolveConfig } from "../src/config.ts"
-import { lastMatch, parseInitRequest } from "../src/init-permissions.ts"
+import { agentSpecs } from "../src/agents/prompts.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
+import { lastMatch, parseInitRequest } from "../src/init/permissions-write.ts"
 
 registerHooks({
   resolve(specifier, context, next) {

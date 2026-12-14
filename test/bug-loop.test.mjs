@@ -1,8 +1,8 @@
 // Bug loop: a kind: bug task needs a failing Done when command before implement.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { openStore } from "../src/state.ts"
-import { loadTask } from "../src/tasks.ts"
+import { openStore } from "../src/store/paths.ts"
+import { loadTask } from "../src/store/tasks.ts"
 import { fullHost, routingHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }

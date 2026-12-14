@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import path from "node:path"
 import { test } from "node:test"
-import { cardFlags, cardLines } from "../src/board.ts"
-import { resolveConfig } from "../src/config.ts"
-import { sidebarModelOf } from "../src/sidebar.ts"
+import { cardFlags, cardLines } from "../src/tui/board.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
+import { sidebarModelOf } from "../src/tui/sidebar.ts"
 import { fullHost, PROVIDER } from "./harness.mjs"
 
 test("grouped models.liveCapture and models.strictActual resolve", () => {

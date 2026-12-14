@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { openStore } from "../src/state.ts"
-import { upsertTask } from "../src/tasks.ts"
-import { commandsFromDoneWhen } from "../src/verify.ts"
+import { openStore } from "../src/store/paths.ts"
+import { upsertTask } from "../src/store/tasks.ts"
+import { commandsFromDoneWhen } from "../src/tools/verify.ts"
 import { fullHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }

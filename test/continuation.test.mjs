@@ -3,12 +3,12 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
-import { resolveConfig } from "../src/config.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
 import {
   decideContinuation,
   openForContinuation,
   waitingOnOwnBackground,
-} from "../src/continuation.ts"
+} from "../src/policy/continuation.ts"
 import { fullHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }

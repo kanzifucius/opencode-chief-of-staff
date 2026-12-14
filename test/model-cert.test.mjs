@@ -12,7 +12,7 @@ import {
   pickActualModel,
   resolveUnderlying,
   sessionModelFrom,
-} from "../src/model-cert.ts"
+} from "../src/config/model-cert.ts"
 
 const PROVIDER = "github-copilot"
 

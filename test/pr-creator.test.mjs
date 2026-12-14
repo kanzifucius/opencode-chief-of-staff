@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { agentSpecs } from "../src/agents.ts"
-import { parseDelegate, resolveConfig } from "../src/config.ts"
+import { agentSpecs } from "../src/agents/prompts.ts"
+import { parseDelegate, resolveConfig } from "../src/config/resolve.ts"
 import { fullHost, routingHost } from "./harness.mjs"
 
 const PROVIDER = "github-copilot"

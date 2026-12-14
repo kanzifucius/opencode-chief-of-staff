@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { readFile, writeFile } from "node:fs/promises"
 import { test } from "node:test"
-import { resolveConfig } from "../src/config.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
 import { fullHost } from "./harness.mjs"
 
 const OPEN = {

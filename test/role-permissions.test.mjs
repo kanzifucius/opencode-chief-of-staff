@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { agentSpecs } from "../src/agents.ts"
-import { resolveConfig } from "../src/config.ts"
-import { rolePermissions } from "../src/role-permissions.ts"
+import { agentSpecs } from "../src/agents/prompts.ts"
+import { resolveConfig } from "../src/config/resolve.ts"
+import { rolePermissions } from "../src/agents/permissions.ts"
 
 const cfg = resolveConfig({})
 

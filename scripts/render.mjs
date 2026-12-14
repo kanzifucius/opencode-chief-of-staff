@@ -1,12 +1,12 @@
 // Renders the files that repeat what the source says: README.md from README.tmpl.md, and examples/agents/*.md
-// from src/agents.ts. The package name and repository come from package.json, the one place they are set.
+// from src/agents/prompts.ts. The package name and repository come from package.json, the one place they are set.
 //   node scripts/render.mjs          write the files
 //   node scripts/render.mjs --check  fail if any file is out of date
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { agentFile, agentSpecs } from "../src/agents.ts"
-import { DEFAULTS } from "../src/config.ts"
+import { agentFile, agentSpecs } from "../src/agents/prompts.ts"
+import { DEFAULTS } from "../src/config/resolve.ts"
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 
