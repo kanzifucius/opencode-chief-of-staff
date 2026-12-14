@@ -46,7 +46,9 @@ async function ready(h, task, paths) {
 
 test("default routing is profile and a config with no models block uses the built-in worker", async () => {
   const cfg = resolveConfig({})
-  assert.equal(cfg.routing, "profile")
+  assert.equal("routing" in cfg, false)
+  assert.equal("tiers" in cfg, false)
+  assert.equal("chiefSelfImpl" in cfg, false)
   assert.equal(cfg.profile, "balanced")
   assert.equal(cfg.profiles.balanced.worker, `${PROVIDER}/tier-mid`)
   assert.equal(cfg.profiles.balanced.chief, `${PROVIDER}/tier-strong`)
@@ -88,7 +90,10 @@ test("a leftover models.tiers warns and does not choose the model", async () => 
     heard.push(args.map(String).join(" "))
   }
   try {
-    const h = await host({ models: { tiers: { cheap: [`${PROVIDER}/tier-strong`] } } })
+    const leftover = { models: { tiers: { cheap: [`${PROVIDER}/tier-strong`] } } }
+    const resolved = resolveConfig(leftover)
+    assert.equal("tiers" in resolved, false)
+    const h = await host(leftover)
     assert.match(heard.join("\n"), /models\.tiers is leftover and is ignored/)
     await h.size({ task: "T-1", paths: h.small })
     const sent = await h.delegate("worker", "[impl] T-1 x")

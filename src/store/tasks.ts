@@ -47,7 +47,7 @@ export type TaskFile = {
   complexity?: Rating
   stakes?: Stakes
   // What the router last chose for this task: tier, model, dispatched agent, and any label or stakes correction.
-  // In tier routing this is the tier name. In profile routing it is the profile role (scout, worker, reviewer, prCreator).
+  // Profile role stored by the route: scout, worker, reviewer, or prCreator. An old task file may still hold a tier name.
   tier?: string
   /** Requested model ref from the last route (`provider/id` or `provider/id#variant`). */
   model?: string

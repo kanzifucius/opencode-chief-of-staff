@@ -106,11 +106,8 @@ flowchart TD
   Label -->|yes| Parse["Parse class label and task id"]
   Parse --> Gates["Label, frontier, size, gather, seams, prototype, bug loop, findings, install, budget, mismatch"]
   Gates -->|refuse| Refuse["Throw. Named next action. No force."]
-  Gates -->|pass| Mode{"models.routing"}
-  Mode -->|profile| Profile["Role model from the active profile"]
-  Mode -->|tiers| Tiers["First live model in the tier list"]
+  Gates -->|pass| Profile["Role model from the active profile"]
   Profile --> Record["Write model and route onto the task"]
-  Tiers --> Record
   Record --> Child["Child starts. Ref binds the job."]
 ```
 
@@ -118,7 +115,7 @@ A mapped `agents.map` pin still wins and still fails closed when that model is m
 
 The home router is `src/routing/router.ts`. It calls label resolution in `src/routing/labels.ts`, the ordered gates in `src/routing/gates.ts`, hand-off notes in `src/routing/notes.ts`, and model selection in `src/routing/model.ts`.
 
-Tier and profile pickers look up a listed model in `src/routing/model-list.ts`. After a profile route, the task `tier` field stores the profile role (`scout`, `worker`, `reviewer`, or `prCreator`).
+The profile picker looks up a listed model in `src/routing/model-list.ts`. After a route, the task `tier` field stores the profile role (`scout`, `worker`, `reviewer`, or `prCreator`).
 
 Session briefs are split across `src/store/session-codec.ts`, `src/store/session-checklist.ts`, `src/store/session-tools.ts`, and `src/store/session-close.ts`. `src/store/sessions.ts` re-exports that surface. Importing it still registers checklist sync when a task is written.
 
@@ -163,7 +160,7 @@ stateDiagram-v2
   Archive --> [*]
 ```
 
-`src/policy/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `task_pr` uses those review, findings, and verify checks. A blocked `[pr]` report does not make a finished task blocked. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
+`src/policy/finish.ts` decides when review and verify are required. `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. `task_pr` uses those review, findings, and verify checks. A blocked `[pr]` report does not make a finished task blocked. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
 
 `brief_close` sets `status: closed` and keeps the file. It removes `sessions/<key>.md.bak` when that checklist backup exists. Open checklist tasks refuse unless `force`. `close.retro` is on by default, so a missing `Retro:` line also refuses unless `force`. Set `close.retro` to `false` to archive without that line. A refused close leaves the backup. Before the archive, it copies settled decisions and `## Terms` into the wiki. A second close leaves those lines unchanged. Task close does not require a retro. Closing the last task does not archive the brief. `task_close` deletes `reports/<id>-pr.md` with the other per-task files, and only after the worktree gates pass.
 

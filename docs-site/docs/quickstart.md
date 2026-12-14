@@ -40,7 +40,7 @@ The package is not on npm. Install from git or from a local copy.
 
 ## Minimal config
 
-Profile routing is the default. A config with no `models` block uses the built-in `economy`, `balanced`, and `careful` profiles. Those profiles name the four Copilot aliases below. Point each alias at a model you have. Start the chief session on `github-copilot/tier-strong`, the balanced chief model. These aliases have not been exercised on GitHub Copilot. Set `"routing": "tiers"` only if you want the older label-to-tier router.
+Profile routing is the default. A config with no `models` block uses the built-in `economy`, `balanced`, and `careful` profiles. Those profiles name the four Copilot aliases below. Point each alias at a model you have. Start the chief session on `github-copilot/tier-strong`, the balanced chief model. These aliases have not been exercised on GitHub Copilot.
 
 ```jsonc
 {

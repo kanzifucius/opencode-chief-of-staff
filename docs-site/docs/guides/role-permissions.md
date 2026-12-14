@@ -12,7 +12,7 @@ The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/per
 
 | Role | What the proposal does |
 | --- | --- |
-| `chief` | Denies product edits unless tier routing and `features.chiefSelfImpl` are both on. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Asks for shell, then allows the inspect commands. |
+| `chief` | Denies product edits. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Asks for shell, then allows the inspect commands. |
 | `scout` | Denies edit and shell, then allows inspect commands and reads. Reading `*.env` and `*.env.*` asks. `*.env.example` is allowed. |
 | `worker` | Denies shell, then allows inspect, `git add`, `git commit`, and the standing tools. Reads follow the same env rules as the scout. |
 | `reviewer` | Denies edit and shell. Allows inspect and the same standing tools. Same reads as the scout. |
