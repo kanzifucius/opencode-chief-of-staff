@@ -169,6 +169,83 @@ Chief scratch that must survive.
   assert.equal(task?.doneWhen, "`npm test`")
 })
 
+test("brief_close removes the checklist migration .bak and keeps the brief", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Legacy close", session: "ses_bak" })
+  await h.open({
+    title: "Bak task",
+    task: "bak-task",
+    session: "ses_bak",
+    doneWhen: "`npm test`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
+  })
+  const unmarked = `---
+session: ses_bak
+sessions: ses_bak
+title: Legacy close
+status: open
+updated: 2026-01-01T00:00:00.000Z
+---
+
+# Legacy close
+Goal: keep bak until archive
+Pointers:
+Ruled out:
+Scope: bak scope
+
+## Tasks
+- [ ] \`bak-task\` — stale title
+  Done when: \`stale\`
+
+## Notes
+Recoverable until the brief is archived.
+`
+  await h.putState("sessions/ses_bak.md", unmarked)
+  const store = openStore(h.home, h.stateDir)
+  await syncSessionChecklist(store, "ses_bak")
+  assert.match(await readFile(h.state("sessions/ses_bak.md.bak"), "utf8"), /stale title/)
+
+  await upsertTask(store, "bak-task", { status: "done", findings: "none", briefSession: "ses_bak" })
+  await h.close({ task: "bak-task", outcome: "Done" })
+  // The unmarked original stays while the brief is still open.
+  assert.match(await readFile(h.state("sessions/ses_bak.md.bak"), "utf8"), /stale title/)
+
+  assert.match(await h.briefClose({ session: "ses_bak" }), /Archived session brief ses_bak/)
+  await assert.rejects(() => readFile(h.state("sessions/ses_bak.md.bak"), "utf8"), /ENOENT|no such file/i)
+  assert.match(await readFile(h.state("sessions/ses_bak.md"), "utf8"), /^status: closed$/m)
+
+  await h.putState("sessions/ses_bak.md.bak", "leftover bak\n")
+  assert.match(await h.briefClose({ session: "ses_bak" }), /already closed/)
+  await assert.rejects(() => readFile(h.state("sessions/ses_bak.md.bak"), "utf8"), /ENOENT|no such file/i)
+})
+
+test("brief_close refusal leaves the checklist migration .bak", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Open bak", session: "ses_bak_open" })
+  await h.open({
+    title: "Still bak",
+    task: "bak-open",
+    session: "ses_bak_open",
+    doneWhen: "`true`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
+  })
+  const raw = await readFile(h.state("sessions/ses_bak_open.md"), "utf8")
+  await h.putState(
+    "sessions/ses_bak_open.md",
+    raw.replace(/<!-- chief:tasks:begin -->[\s\S]*<!-- chief:tasks:end -->/, "## Tasks\n- [ ] `bak-open` — stale"),
+  )
+  const store = openStore(h.home, h.stateDir)
+  await syncSessionChecklist(store, "ses_bak_open")
+  assert.match(await readFile(h.state("sessions/ses_bak_open.md.bak"), "utf8"), /stale/)
+  await assert.rejects(
+    () => h.briefClose({ session: "ses_bak_open" }),
+    /still has open checklist tasks \(bak-open\)/,
+  )
+  assert.match(await readFile(h.state("sessions/ses_bak_open.md.bak"), "utf8"), /stale/)
+  assert.match(await h.briefClose({ session: "ses_bak_open", force: true }), /Archived session brief ses_bak_open/)
+  await assert.rejects(() => readFile(h.state("sessions/ses_bak_open.md.bak"), "utf8"), /ENOENT|no such file/i)
+})
+
 test("checklist regeneration leaves ## Decisions in place", async () => {
   const h = await fullHost()
   await h.briefEnsure({ title: "Keep decisions", session: "ses_keep" })
