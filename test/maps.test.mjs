@@ -5,7 +5,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { PROVIDER, routingHost as host } from "./harness.mjs"
 
-test("[map] needs a repo name and routes on the cheap tier", async () => {
+test("[map] needs a repo name and routes on the profile scout model", async () => {
   const h = await host()
   await assert.rejects(h.delegate("scout", "[map]"), /Put the repo name straight after the label/)
   const sent = await h.delegate("scout", "[map] app")
@@ -35,7 +35,7 @@ test("gather does not require a map, and names one when present as navigation on
   const h = await host()
   await h.size({ task: "T-2", paths: h.large })
   const bare = await h.delegate("scout", "[gather] T-2 x")
-  assert.equal(bare.model, `${PROVIDER}/tier-wide`)
+  assert.equal(bare.model, `${PROVIDER}/tier-cheap`)
   assert.doesNotMatch(bare.prompt, /Navigation maps/)
   assert.match(bare.prompt, /Do not write a file/)
 

@@ -53,11 +53,12 @@ test("registers the built-in agents with their permission rules", async () => {
   const rules = (id) => h.agents[id].permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
   assert.deepEqual(rules("chief"), [
     "* * allow",
-    "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow",
+    "edit * deny", "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow",
     "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow", "subagent pr-creator allow",
     "shell git push * deny",
   ])
-  assert.match(h.agents.chief.system, /skip the worker and implement/)
+  assert.match(h.agents.chief.system, /never edit product code/i)
+  assert.doesNotMatch(h.agents.chief.system, /skip the worker and implement/)
   assert.deepEqual(
     (await fullHost({ chiefSelfImpl: false, discoverAgents: false })).agents.chief.permissions
       .map((r) => `${r.action} ${r.resource} ${r.effect}`)
@@ -121,7 +122,7 @@ test("each part can be switched off", async () => {
   const sized = await routingHost({ complexity: false })
   assert.deepEqual(Object.keys(sized.tools), sized.toolNames)
   assert.match(await sized.size({ task: "T-1", paths: sized.small }), /No gathering\. Next: send the worker\./)
-  assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, `[impl/high] T-1 x · ${PROVIDER}/tier-strong#high`)
+  assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, `[impl] T-1 x · ${PROVIDER}/tier-mid`)
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
   const installed = await fullHost()
@@ -159,7 +160,7 @@ test("each part can be switched off", async () => {
 })
 
 test("full host default profile routing uses the balanced worker", async () => {
-  const h = await fullHost({ useDefaultRouting: true, chiefSelfImpl: false })
+  const h = await fullHost({ chiefSelfImpl: false })
   assert.deepEqual(Object.keys(h.tools), h.toolNames)
   await h.size({ task: "T-1", paths: [h.note] })
   await h.rate({ task: "T-1", files: [h.note], ...known })
@@ -307,14 +308,14 @@ test("the child is moved into its worktree before it starts", async () => {
   assert.equal(h.world.sessions[child], worktree)
   const task = await h.taskFile("T-1")
   assert.match(task, new RegExp(`session: ${child}`))
-  assert.match(task, /label: impl\/low/)
+  assert.match(task, /^label: impl$/m)
   assert.ok(task.includes(`worktree: ${worktree}`))
   await h.idle(h.at, child)
   const result = { content: "done", metadata: {} }
   await h.at.hooks["execute.after"]({
     tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: sent, result,
   })
-  assert.match(result.content, /Chief of staff: Routed \[impl\/low\] T-1 via worker on mid/)
+  assert.match(result.content, /Chief of staff: Routed \[impl\] T-1 via worker on profile balanced/)
   assert.match(result.content, /Chief of staff: Bound T-1 to repos\/app\.wt\/T-1/)
   assert.match(result.content, /Chief of staff: Locked edits to repos\/app\.wt\/T-1/)
   assert.doesNotMatch(result.content, /mismatch/)
@@ -434,7 +435,7 @@ test("the worktree's own plugin instance lets the child work and records where i
   assert.match(await h.taskFile("T-1"), /status: running/)
   await h.putState("reports/T-1.md", "status: done\n")
   await h.idle(there, child)
-  assert.match(await h.taskFile("T-1"), /status: done/)
+  assert.match(await h.taskFile("T-1"), /status: in-review/)
   // A session the plugin did not start is left alone.
   await h.use(there, "someone-else", "edit", {})
   await h.idle(there, "someone-else")
@@ -561,7 +562,7 @@ test("task_worktree writes a task file, and idle updates its status", async () =
   assert.match(await h.taskFile("T-1"), /status: running/)
   await h.idle(await h.boot(worktree), child)
   file = await h.taskFile("T-1")
-  assert.match(file, /status: done/)
+  assert.match(file, /status: in-review/)
   assert.equal(h.world.sessions[child], worktree)
 })
 
@@ -1050,12 +1051,21 @@ async function markDone(h, task = "T-1") {
   await writeFile(h.state("tasks", `${task}.md`), next)
 }
 
+async function finishReady(h, task = "T-1") {
+  await upsertTask(openStore(h.home, h.stateDir), task, {
+    review: "finished",
+    findings: "none",
+    verify: "pass",
+  })
+}
+
 test("task_close folds into the wiki, deletes artefacts, and drops the task from status and the board", async () => {
   const h = await fullHost()
   const worktree = await ready(h)
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nRounded the invoice total.\n")
   await markDone(h)
+  await finishReady(h)
   assert.match(await h.removeWorktree({ task: "T-1" }), /removed/)
   assert.equal(await exists(worktree), false)
   assert.match(
@@ -1079,6 +1089,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   await h.stakes({ task: "T-1", stakes: "low" })
   await assert.rejects(h.close({ task: "T-1" }), /is queued, not done/)
   await markDone(h)
+  await finishReady(h)
   await writeFile(path.join(h.home, "repos/app.wt/T-1", "scratch.txt"), "x")
   await assert.rejects(h.close({ task: "T-1" }), /uncommitted changes[\s\S]*does not remove a dirty worktree/)
   await rm(path.join(h.home, "repos/app.wt/T-1", "scratch.txt"))
@@ -1096,7 +1107,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   await high.worktree({ task: "T-2", repo: "app" })
   await high.putState("reports/T-2.md", "status: done\n")
   await markDone(high, "T-2")
-  await assert.rejects(high.close({ task: "T-2" }), /review has not finished/)
+  await assert.rejects(high.close({ task: "T-2" }), /profile routing requires a finished review/)
   const reviewTree = path.join(high.home, "repos/app.wt/T-2")
   const review = await high.start(await high.delegate("reviewer", "[review] T-2"))
   await high.idle(await high.boot(reviewTree), review)
@@ -1106,7 +1117,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   assert.match(afterReview, /status: done/)
   await assert.rejects(high.close({ task: "T-2" }), /Findings for T-2 are still pending/)
   await high.findings({ task: "T-2", findings: "none" })
-  await assert.rejects(high.close({ task: "T-2" }), /Done when: has not passed/)
+  await assert.rejects(high.close({ task: "T-2" }), /needs a passing task_verify/)
   await high.brief("T-2", "# T-2\nGoal: x\nScope: x\nDone when: `node -e \"process.exit(0)\"`\n")
   assert.match(await high.verify({ task: "T-2" }), /^Verify: pass/)
   await high.removeWorktree({ task: "T-2" })
@@ -1125,6 +1136,8 @@ test("task_close force-abandons a non-done task and respects wikiPath for custom
   await h.putState("reports/T-1.md", "status: blocked\nWaiting on review of the PR agent change.\n")
   await h.removeWorktree({ task: "T-1" })
   // task_worktree_remove marks the task done; put it back to blocked to exercise force-abandon.
+  // Force still needs a finished review and settled findings under profile routing.
+  await finishReady(h)
   const blocked = (await h.taskFile("T-1")).replace(/^status: .+$/m, "status: blocked")
   await writeFile(h.state("tasks/T-1.md"), blocked)
   await assert.rejects(h.close({ task: "T-1" }), /is blocked, not done/)
@@ -1150,6 +1163,7 @@ test("/chief-close asks for the task and runs the same close", async () => {
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nAll checks green.\n")
   await markDone(h)
+  await finishReady(h)
   await h.removeWorktree({ task: "T-1" })
   h.world.formAnswer = { task: "T-1", outcome: "Merged", force: "no" }
   const msg = await h.runCommand("chief-close")
@@ -1169,6 +1183,7 @@ test("/chief-close <task> closes without a form when the prompt carries the id",
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nAll checks green.\n")
   await markDone(h)
+  await finishReady(h)
   await h.removeWorktree({ task: "T-1" })
   const msg = await h.runCommand("chief-close", "chief", "T-1 Merged")
   assert.match(msg.text, /Closed T-1/)
@@ -1181,6 +1196,7 @@ test("task_close with closeWikiLine false skips the wiki and still deletes artef
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nRounded the invoice total.\n")
   await markDone(h)
+  await finishReady(h)
   await h.removeWorktree({ task: "T-1" })
   const out = await h.close({ task: "T-1", outcome: "Shipped the rounding fix" })
   assert.match(out, /Closed T-1/)

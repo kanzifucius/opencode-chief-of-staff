@@ -17,7 +17,7 @@ const done = {
 async function closedTask(h, session, task) {
   await h.open({ title: "Wiki item", task, session, ...done })
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, task, { status: "done", findings: "none", briefSession: session })
+  await upsertTask(store, task, { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: session })
   await h.close({ task, outcome: "Shipped" })
   return store
 }
@@ -108,7 +108,7 @@ test("a code claim cites the merged task commit", async () => {
   const sha = git(worktree, "rev-parse", "HEAD")
   git(h.app, "merge", "-q", "--no-ff", "task/cite-item")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "cite-item", { status: "done", findings: "none", briefSession: "ses_cite" })
+  await upsertTask(store, "cite-item", { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: "ses_cite" })
   await h.close({ task: "cite-item", outcome: "Shipped" })
   await h.briefClose({ session: "ses_cite" })
   const decisions = await readFile(path.join(h.home, "wiki/decisions.md"), "utf8")

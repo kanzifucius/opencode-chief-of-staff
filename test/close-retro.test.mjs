@@ -16,7 +16,7 @@ async function finishedBrief(h, session) {
   await h.briefEnsure({ title: "Retro", session })
   await h.open({ title: "Done item", task: "done-item", session, ...done })
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "done-item", { status: "done", findings: "none", briefSession: session })
+  await upsertTask(store, "done-item", { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: session })
   await h.close({ task: "done-item", outcome: "Done" })
   return store
 }
@@ -84,6 +84,8 @@ test("flag on task_close does not require a retro", async () => {
   await upsertTask(store, "closable-retro", {
     status: "done",
     findings: "none",
+    review: "finished",
+    verify: "pass",
     briefSession: "ses_task_close",
   })
   const out = await h.close({ task: "closable-retro", outcome: "Shipped" })

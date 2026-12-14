@@ -66,7 +66,7 @@ test("a worktree instance registers task_pr so pr-creator can call it after the 
   await writeFile(path.join(tree, "pr.txt"), "ready\n")
   git(tree, "add", "pr.txt")
   git(tree, "commit", "-q", "-m", "ready for pr")
-  await upsertTask(openStore(h.home, h.stateDir), "T-8", { status: "done" })
+  await upsertTask(openStore(h.home, h.stateDir), "T-8", { status: "done", review: "finished", findings: "none", verify: "pass" })
   const out = await there.tools.task_pr.execute({ task: "T-8", dryRun: true })
   assert.match(out.content, /PR \(dry-run\): T-8/)
 })

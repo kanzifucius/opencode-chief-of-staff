@@ -12,6 +12,8 @@ import {
   setWorktrunkRunner,
   worktrunkCommandOf,
 } from "../src/store/worktrunk.ts"
+import { openStore } from "../src/store/paths.ts"
+import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost, git } from "./harness.mjs"
 
 const run = promisify(execFile)
@@ -160,6 +162,12 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
       h.state("tasks", "T-close-wt.md"),
       taskText.replace(/^status: .+$/m, "status: done"),
     )
+    await upsertTask(openStore(h.home, h.stateDir), "T-close-wt", {
+      status: "done",
+      findings: "none",
+      review: "finished",
+      verify: "pass",
+    })
 
     const closed = await h.close({ task: "T-close-wt", outcome: "Shipped via Worktrunk" })
     assert.match(closed, /Closed T-close-wt/)
@@ -173,7 +181,7 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
     await h.open({ title: "Orphan", task: "T-orphan", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
     await writeFile(
       h.state("tasks", "T-orphan.md"),
-      `---\ntask: T-orphan\nstatus: done\nworktree: ${orphanDir}\nupdated: 2026-01-01T00:00:00.000Z\n---\n# T-orphan\n`,
+      `---\ntask: T-orphan\nstatus: done\nreview: finished\nfindings: none\nworktree: ${orphanDir}\nupdated: 2026-01-01T00:00:00.000Z\n---\n# T-orphan\n`,
     )
     await assert.rejects(
       () => h.close({ task: "T-orphan", force: true }),

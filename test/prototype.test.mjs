@@ -4,7 +4,7 @@ import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
 import { runTaskPr } from "../src/tools/pr.ts"
-import { fullHost, routingHost } from "./harness.mjs"
+import { fullHost, PROVIDER, routingHost } from "./harness.mjs"
 
 const openChoice = { cause_known: true, design_choice: true }
 const settled = { cause_known: true, design_choice: false }
@@ -48,7 +48,8 @@ test("a recorded prototype verdict allows implement", async () => {
     /Recorded prototype verdict for verdict-ready/,
   )
   const sent = await h.delegate("worker", "[impl/high] verdict-ready x")
-  assert.match(sent.description, /^\[impl\/high\] verdict-ready/)
+  assert.match(sent.description, /^\[impl\] verdict-ready/)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
 test("the implement hand-off quotes the recorded verdict", async () => {
@@ -77,7 +78,7 @@ test("design_choice false is unaffected when features.prototype is on", async ()
   await openProduct(h, "settled-choice")
   await rate(h, "settled-choice", settled)
   const sent = await h.delegate("worker", "[impl/normal] settled-choice x")
-  assert.match(sent.description, /^\[impl\/low\] settled-choice/)
+  assert.match(sent.description, /^\[impl\] settled-choice/)
 })
 
 test("an open design choice still implements when features.prototype is off", async () => {
@@ -85,7 +86,8 @@ test("an open design choice still implements when features.prototype is off", as
   await openProduct(h, "flag-off")
   await rate(h, "flag-off", openChoice)
   const sent = await h.delegate("worker", "[impl/high] flag-off x")
-  assert.match(sent.description, /^\[impl\/high\] flag-off/)
+  assert.match(sent.description, /^\[impl\] flag-off/)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
 test("a later rating with design_choice false clears the prototype gate", async () => {
@@ -95,7 +97,8 @@ test("a later rating with design_choice false clears the prototype gate", async 
   await assert.rejects(h.delegate("worker", "[impl/high] rerated x"), /Design choice is still open/)
   await h.rate({ task: "rerated", files: [h.invoice], ...settled })
   const sent = await h.delegate("worker", "[impl/normal] rerated x")
-  assert.match(sent.description, /^\[impl\/low\] rerated/)
+  assert.match(sent.description, /^\[impl\] rerated/)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
 test("task_pr refuses a prototype branch until the chief says the verdict is the implementation", async () => {

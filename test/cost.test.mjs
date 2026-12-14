@@ -43,13 +43,16 @@ test("upsertSessionSpend replaces a session and sums across children", () => {
   assert.equal(again.tokens.input, 70)
 })
 
-test("budgetBlocks only [impl/high] and [escalate], and honour budget-ok", () => {
+test("budgetBlocks profile implement labels and [escalate], and honour budget-ok", () => {
   const spend = { cost: 1.5, tokens: tokens(1, 1), sessions: {} }
-  assert.match(budgetBlocks({ label: "impl/high", description: "[impl/high] T-1 x", spend, budgetUsd: 1 }), /soft budget/)
-  assert.match(budgetBlocks({ label: "escalate", description: "[escalate] T-1", spend, budgetUsd: 1 }), /soft budget/)
-  assert.equal(budgetBlocks({ label: "impl/low", description: "[impl/low] T-1", spend, budgetUsd: 1 }), undefined)
-  assert.equal(budgetBlocks({ label: "impl/high", description: "[impl/high] T-1 budget-ok", spend, budgetUsd: 1 }), undefined)
-  assert.equal(budgetBlocks({ label: "impl/high", description: "[impl/high] T-1", spend, budgetUsd: 0 }), undefined)
+  const profile = { profileRouting: true }
+  assert.match(budgetBlocks({ label: "impl", description: "[impl] T-1 x", spend, budgetUsd: 1, ...profile }), /soft budget/)
+  assert.match(budgetBlocks({ label: "impl/low", description: "[impl/low] T-1", spend, budgetUsd: 1, ...profile }), /soft budget/)
+  assert.match(budgetBlocks({ label: "impl/high", description: "[impl/high] T-1 x", spend, budgetUsd: 1, ...profile }), /soft budget/)
+  assert.match(budgetBlocks({ label: "escalate", description: "[escalate] T-1", spend, budgetUsd: 1, ...profile }), /soft budget/)
+  assert.equal(budgetBlocks({ label: "lookup", description: "[lookup] T-1", spend, budgetUsd: 1, ...profile }), undefined)
+  assert.equal(budgetBlocks({ label: "impl", description: "[impl] T-1 budget-ok", spend, budgetUsd: 1, ...profile }), undefined)
+  assert.equal(budgetBlocks({ label: "impl", description: "[impl] T-1", spend, budgetUsd: 0, ...profile }), undefined)
 })
 
 test("idle upserts cumulative cost and tokens onto the task file", async () => {
@@ -93,7 +96,7 @@ test("a second child session adds to the cumulative spend", async () => {
   assert.match(record, /"output":70/)
 })
 
-test("soft budget blocks [impl/high] and [escalate] unless budget-ok", async () => {
+test("soft budget blocks implement and [escalate] unless budget-ok", async () => {
   const h = await host({ chiefSelfImpl: false, taskBudgetUsd: 0.05 })
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], cause_known: false, design_choice: false })
@@ -111,11 +114,9 @@ test("soft budget blocks [impl/high] and [escalate] unless budget-ok", async () 
   await assert.rejects(h.delegate("worker", "[impl/high] T-1 x"), /soft budget of \$0\.0500/)
   await assert.rejects(h.delegate("worker", "[escalate] T-1", { child: "ses_1" }), /soft budget/)
   const ok = await h.delegate("worker", "[impl/high] T-1 budget-ok continue")
-  assert.equal(ok.model, `${PROVIDER}/tier-strong#high`)
-  // Cheaper labels are not blocked by the soft budget.
+  assert.equal(ok.model, `${PROVIDER}/tier-mid`)
+  assert.match(ok.description, /^\[impl\] T-1/)
   await h.size({ task: "T-2", paths: h.small })
-  await h.rate({ task: "T-2", files: [h.invoice], ...known })
-  await h.stakes({ task: "T-2", stakes: "low" })
   await upsertTask(store, "T-2", {
     spend: {
       cost: 1,
@@ -123,8 +124,9 @@ test("soft budget blocks [impl/high] and [escalate] unless budget-ok", async () 
       sessions: { prior: { cost: 1, tokens: tokens(1, 1) } },
     },
   })
-  const cheap = await h.delegate("worker", "[impl/low] T-2 x")
-  assert.equal(cheap.model, `${PROVIDER}/tier-cheap`)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-2 x"), /soft budget/)
+  const lookup = await h.delegate("scout", "[lookup] T-2 x")
+  assert.equal(lookup.model, `${PROVIDER}/tier-cheap`)
 })
 
 test("missing host cost leaves the task without spend fields", async () => {

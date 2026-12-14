@@ -205,7 +205,7 @@ Recoverable until the brief is archived.
   await syncSessionChecklist(store, "ses_bak")
   assert.match(await readFile(h.state("sessions/ses_bak.md.bak"), "utf8"), /stale title/)
 
-  await upsertTask(store, "bak-task", { status: "done", findings: "none", briefSession: "ses_bak" })
+  await upsertTask(store, "bak-task", { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: "ses_bak" })
   await h.close({ task: "bak-task", outcome: "Done" })
   // The unmarked original stays while the brief is still open.
   assert.match(await readFile(h.state("sessions/ses_bak.md.bak"), "utf8"), /stale title/)

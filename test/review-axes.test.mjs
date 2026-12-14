@@ -78,7 +78,7 @@ test("one finished axis does not finish a high review or allow close", async () 
   await assert.rejects(h.delegate("worker", "[impl/high] T-1 repair"), /Review axes for T-1 are still open/)
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", { status: "done" })
-  await assert.rejects(h.close({ task: "T-1" }), /review has not finished/)
+  await assert.rejects(h.close({ task: "T-1" }), /profile routing requires a finished review/)
 })
 
 test("both axes finish the review, findings need a citation, and reports stay separate", async () => {

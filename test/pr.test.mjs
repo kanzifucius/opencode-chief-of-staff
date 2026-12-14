@@ -226,7 +226,7 @@ test("task_pr tool is registered and dryRun works through the host", async () =>
   git(tree, "add", "b.txt")
   git(tree, "commit", "-q", "-m", "b")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-5", { status: "done" })
+  await upsertTask(store, "T-5", { status: "done", review: "finished", findings: "none", verify: "pass" })
   const out = await h.tools.task_pr.execute({ task: "T-5", dryRun: true })
   assert.match(out.content, /PR \(dry-run\): T-5/)
 })
@@ -240,7 +240,7 @@ test("task_pr dryRun without a context sessionID still returns a body", async ()
   git(tree, "add", "c.txt")
   git(tree, "commit", "-q", "-m", "c")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-6", { status: "done", session: "ses_bound", briefSession: "ope-sprint" })
+  await upsertTask(store, "T-6", { status: "done", review: "finished", findings: "none", verify: "pass", session: "ses_bound", briefSession: "ope-sprint" })
   const missing = await h.tools.task_pr.execute({ task: "T-6", dryRun: true }, {})
   assert.match(missing.content, /PR \(dry-run\): T-6/)
   assert.match(missing.content, /## Summary/)
@@ -257,7 +257,7 @@ test("task_pr ask uses a ses-prefixed session, falling back to the bound session
   git(tree, "add", "d.txt")
   git(tree, "commit", "-q", "-m", "d")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-7", { status: "done", session: "ses_bound" })
+  await upsertTask(store, "T-7", { status: "done", review: "finished", findings: "none", verify: "pass", session: "ses_bound" })
   h.world.askDenied = true
   await assert.rejects(
     () => h.tools.task_pr.execute({ task: "T-7" }, { sessionID: "ses_chief" }),

@@ -26,7 +26,7 @@ async function boot(form, extra = {}) {
   const titles = []
   await plugin.setup({
     location: { directory: home },
-    options: { models: { routing: "tiers" }, formTimeoutMs: extra.formTimeoutMs },
+    options: { formTimeoutMs: extra.formTimeoutMs },
     model: { list: async () => ({ data: [] }) },
     agent: {
       list: async () => ({ data: [] }),

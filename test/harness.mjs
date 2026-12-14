@@ -280,20 +280,12 @@ async function host(fx, options, models) {
     sessionMessages: _sessionMessages,
     modelMeta: _modelMeta,
     liveHookFails: _liveHookFails,
-    useDefaultRouting: _useDefaultRouting,
     useDefaultWorkflow: _useDefaultWorkflow,
     ...pluginOptions
   } = options ?? {}
-  // Existing tests document the label table. Pin them to models.routing "tiers" unless the
-  // test sets routing itself or asks for the new default with useDefaultRouting.
-  const configuredModels = pluginOptions.models
-  const routedBase =
-    options?.useDefaultRouting === true || (configuredModels && typeof configuredModels === "object" && configuredModels.routing)
-      ? pluginOptions
-      : {
-          ...pluginOptions,
-          models: { ...(configuredModels && typeof configuredModels === "object" ? configuredModels : {}), routing: "tiers" },
-        }
+  // Tests use the product default, profile routing. A test that still covers the old
+  // label table sets models.routing to "tiers" itself.
+  const routedBase = pluginOptions
   // Existing tests open a session task without a grill mark and review with [review].
   // Pin the optional workflow flags off unless the test sets one, or asks for the
   // product defaults with useDefaultWorkflow.

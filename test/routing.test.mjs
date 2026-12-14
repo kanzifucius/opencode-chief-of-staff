@@ -5,7 +5,20 @@ import { access, readFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
 import { parseDelegate, resetConfigDeprecationWarnings, resolveConfig } from "../src/config/resolve.ts"
-import { PROVIDER, routingHost as host } from "./harness.mjs"
+import { PROVIDER, routingHost } from "./harness.mjs"
+
+// This file still covers the label table until that router is removed.
+const host = (options = {}, models) =>
+  routingHost(
+    {
+      ...options,
+      models: {
+        routing: "tiers",
+        ...(options.models && typeof options.models === "object" ? options.models : {}),
+      },
+    },
+    models,
+  )
 
 const exists = (p) => access(p).then(() => true, () => false)
 
@@ -475,8 +488,8 @@ test("delegate work true attaches the brief and worktree notes like implement", 
   await h.worktree({ task: "T-1", repo: "app" })
   const sent = await h.delegate("worker", "[pr] T-1 ship it")
   assert.equal(sent.agent, "pr")
-  assert.equal(sent.model, undefined)
-  assert.equal(sent.description, "[pr] T-1 ship it · pr (mapped)")
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
+  assert.equal(sent.description, `[pr] T-1 ship it · pr (mapped) · ${PROVIDER}/tier-mid`)
   assert.match(sent.prompt, /Brief:/)
   assert.match(sent.prompt, /Worktree:/)
   assert.match(sent.prompt, /Report:/)
