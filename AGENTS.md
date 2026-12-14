@@ -52,11 +52,11 @@ Preview the docs locally with `cd docs-site && python3 -m pip install -r require
 
 CI runs on pull requests and on pushes to `main`.
 
-- Test job, Node 22.18: `npm ci`, `npm test`, then `node scripts/render.mjs --check`.
+- Test job, Node 22.18: `npm ci`, `npm run typecheck`, `npm test`, then `node scripts/render.mjs --check`.
 - Docs job, only when `docs-site/**` or `.github/workflows/docs.yml` changes: MkDocs Material, then `python -m mkdocs build --strict`. A push to `main` deploys GitHub Pages.
 - Release is `workflow_dispatch`, or a `v*.*.*` tag push. It tests, bumps on dispatch, tags, and creates the GitHub Release. npm publish stays off unless the workflow input enables it.
 
-CI does not run `npm run typecheck`. Run it before you open a pull request.
+Run `npm run typecheck` before you open a pull request.
 
 ## Conventions
 

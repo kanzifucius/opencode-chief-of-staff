@@ -73,8 +73,8 @@ type RunningTool = {
   name: string
   options?: { codemode?: boolean }
   execute: (
-    input: any,
-    context?: any,
+    input: Record<string, unknown>,
+    context?: { sessionID: string; progress?: (update: { title: string }) => Promise<void> },
   ) => Promise<{ content?: string; metadata?: Record<string, unknown> }>
 }
 
@@ -115,10 +115,7 @@ function withActivity<T extends RunningTool>(tool: T): T {
   return {
     ...tool,
     execute: async (input, context) => {
-      const task =
-        input && typeof input === "object" && "task" in input && (input as { task?: unknown }).task
-          ? ` ${(input as { task: string }).task}`
-          : ""
+      const task = input?.task ? ` ${input.task}` : ""
       await context?.progress?.({ title: `${tool.name}${task}` })
       const result = await tool.execute(input, context)
       const title = String(result?.content ?? "").split("\n").find((line) => line.trim()) || `${tool.name}${task}`
