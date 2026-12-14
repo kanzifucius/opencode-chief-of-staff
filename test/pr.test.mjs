@@ -76,6 +76,7 @@ test("task_pr dryRun writes a draft and lists commands without pushing", async (
     store,
     { task: "T-1", dryRun: true },
     {
+      which: async () => undefined,
       run: async (command, args, cwd) => {
         ran.push({ command, args: [...args], cwd })
         return { code: 0, stdout: "", stderr: "" }
@@ -310,10 +311,11 @@ test("task_pr on Azure DevOps pushes and does not call gh", async () => {
         }
         return realGit(cwd, ...args)
       },
-      which: async () => "/usr/bin/gh",
+      which: async (command) => (command === "gh" || command === "az" || command === "glab" ? `/usr/bin/${command}` : undefined),
       run: async (command, args, cwd) => {
         ran.push({ command, args: [...args], cwd })
         if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        if (["az", "gh", "glab"].includes(path.basename(command))) return { code: 1, stdout: "", stderr: "cannot see remote" }
         throw new Error(`unexpected ${command} ${args.join(" ")}`)
       },
     },
@@ -322,10 +324,96 @@ test("task_pr on Azure DevOps pushes and does not call gh", async () => {
   assert.equal(result.prUrl, undefined)
   assert.match(result.notes.join("\n"), /origin is azure/)
   assert.match(result.notes.join("\n"), /pullrequestcreate/)
-  assert.equal(ran.some((item) => item.command !== "git"), false)
+  assert.ok(ran.some((item) => path.basename(item.command) === "az" && item.args[0] === "repos" && item.args[1] === "show"))
+  assert.equal(ran.some((item) => path.basename(item.command) === "gh" && item.args[0] === "pr"), false)
   assert.doesNotMatch(result.commands.join("\n"), /gh pr create/)
   assert.match(await readFile(path.join(h.home, h.stateDir, "reports/T-9-pr.md"), "utf8"), /## Summary/)
   assert.match(await readFile(path.join(h.home, h.stateDir, "tasks/T-9.md"), "utf8"), /^branch_pushed: true$/m)
+})
+
+test("task_pr uses az when that tool can see an Azure DevOps remote", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-10", "# T-10 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-10", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-10")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-10", { status: "done" })
+
+  const result = await runTaskPr(
+    { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-10" },
+    {
+      git: async (cwd, ...args) => {
+        if (args[0] === "remote" && args[1] === "get-url") {
+          return "https://dev.azure.com/nn-cio/dai/_git/dashboards"
+        }
+        return realGit(cwd, ...args)
+      },
+      which: async (command) => (command === "az" ? "/usr/bin/az" : undefined),
+      run: async (command, args) => {
+        if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        if (path.basename(command) === "az" && args[1] === "show") {
+          return { code: 0, stdout: JSON.stringify({ name: "dashboards" }), stderr: "" }
+        }
+        if (path.basename(command) === "az" && args[2] === "list") return { code: 0, stdout: "[]", stderr: "" }
+        if (path.basename(command) === "az" && args[2] === "create") {
+          assert.ok(args.includes("--draft"))
+          return {
+            code: 0,
+            stdout: JSON.stringify({
+              pullRequestId: 17,
+              isDraft: true,
+              repository: { webUrl: "https://dev.azure.com/nn-cio/dai/_git/dashboards" },
+            }),
+            stderr: "",
+          }
+        }
+        return { code: 1, stdout: "", stderr: `unexpected ${command}` }
+      },
+      now: () => "2026-04-02T00:00:00.000Z",
+    },
+  )
+  assert.equal(result.mode, "created")
+  assert.equal(result.prUrl, "https://dev.azure.com/nn-cio/dai/_git/dashboards/pullrequest/17")
+  assert.equal(result.prNumber, 17)
+  assert.match(result.notes.join("\n"), /Pull request tool: az/)
+})
+
+test("a custom host uses gh when gh can see the remote", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-11")
+  await h.worktree({ task: "T-11", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-11")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-11", { status: "done" })
+  const result = await runTaskPr(
+    { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-11", dryRun: true },
+    {
+      git: async (cwd, ...args) => {
+        if (args[0] === "remote" && args[1] === "get-url") return "https://git.example.test/org/app.git"
+        return realGit(cwd, ...args)
+      },
+      which: async (command) => (command === "gh" ? "/usr/bin/gh" : undefined),
+      run: async (command, args) => {
+        if (path.basename(command) === "gh" && args[0] === "repo") {
+          return { code: 0, stdout: JSON.stringify({ url: "https://git.example.test/org/app" }), stderr: "" }
+        }
+        return { code: 1, stdout: "", stderr: "no" }
+      },
+    },
+  )
+  assert.equal(result.mode, "dry-run")
+  assert.match(result.commands.join("\n"), /gh pr create/)
+  assert.match(result.notes.join("\n"), /Pull request tool: gh/)
 })
 
 test("global push deny still blocks shell git push while task_pr can run dryRun", async () => {
