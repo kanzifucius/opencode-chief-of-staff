@@ -50,6 +50,7 @@ export async function completeRun(input: Completion) {
         : undefined
     const axis = reviewAxisOf(job.label)
     let coordinated = false
+    const event = { actor: sessionID, runId: job.runId, reasons: [`${job.label} reported ${claimed ?? "no status"}`] }
     let verdict: ReturnType<typeof axisVerdict> | undefined
     const saved = await upsertTask(store, job.task, async (task) => {
       const sessionSpend = sessionSpendFrom(info, task?.spend?.sessions[sessionID])
@@ -89,6 +90,10 @@ export async function completeRun(input: Completion) {
       const candidate = axis ? (finishingReview && (task?.execution === "done" || claimed === "done") ? "done" : "in-review")
         : statusAfterRun(task, claimed, job.label, finishingReview)
       const result = blocked && candidate === "done" ? "in-review" : candidate
+      if (blocked) event.reasons.push(blocked)
+      if (stale) event.reasons.push("Implementation changed during review")
+      if (mismatch || job.moveError) event.reasons.push("Worktree unavailable or mismatched")
+      if (!blocked && claimed === "done" && result === "in-review") event.reasons.push("Required review is unfinished")
       if (spend) activity.push(`Spend for ${job.task}: ${formatSpend(spend)}.`)
 
       const cert = certifyModel({
@@ -141,7 +146,7 @@ export async function completeRun(input: Completion) {
             }
           : {}),
       }
-    })
+    }, { event })
     if (duplicate) return
     const { status } = saved
     decision = decideContinuation({
@@ -160,7 +165,8 @@ export async function completeRun(input: Completion) {
           await writeFile(report, exhaustReport(job.task, status!, cfg.continuationRetries))
         }
       }
-      await upsertTask(store, job.task, { status: decision.status, session: sessionID })
+      await upsertTask(store, job.task, { status: decision.status, session: sessionID },
+        { event: { ...event, reasons: ["Continuation retries exhausted"] } })
     }
     if (decision.action === "steer" || (decision.action === "skip" && decision.reason === "background")) return
     if (decision.action === "exhaust") return decision.status

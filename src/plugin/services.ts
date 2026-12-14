@@ -21,7 +21,7 @@ export async function createServices(ctx: Context) {
   const stateDir = home ? await resolveStateDir(home, base) : stateDirOf(base)
   const cfg = { ...base, stateDir }
   const atHome = home === here
-  const store = home ? openStore(home, stateDir) : undefined
+  const store = home ? openStore(home, stateDir, cfg.historyDays) : undefined
   if (store && (await flatLayoutPresent(store))) console.warn(`opencode-chief-of-staff: ${stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
   const pending = new Map<string, Job>()
   const jobs = new Map<string, Job | undefined>()

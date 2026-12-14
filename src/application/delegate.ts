@@ -67,11 +67,11 @@ export function makeDelegateTask(
         reject,
       )
       chiefUnread = choice.chiefUnread
+      const routeNote = [route.corrected, choice.raised, choice.independence].filter(Boolean).join("; ")
       const tracking = handoff.track && {
         ref: handoff.track.ref,
-        job: await routeRun(store, handoff.track.ref, handoff.track.job, input.agent, choice.pickedModel),
+        job: await routeRun(store, handoff.track.ref, handoff.track.job, input.agent, choice.pickedModel, routeNote),
       }
-      const routeNote = [route.corrected, choice.raised, choice.independence].filter(Boolean).join("; ")
       const task = route.task
       const kind = route.kind
       const label = route.label

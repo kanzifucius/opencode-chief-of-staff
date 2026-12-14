@@ -1,3 +1,4 @@
+import { appendEvent } from "./events.ts"
 import type { Check } from "../policy/evidence.ts"
 import { implementationRevision } from "./revision.ts"
 import { createHash } from "node:crypto"
@@ -35,7 +36,9 @@ export type Run = Job & {
   duplicateIdles?: number
 }
 
-const sessionKey = (child: string) => createHash("sha256").update(child).digest("hex")
+/** File key under `run-sessions/`. Reconciliation hashes child sessions the same way. */
+export const runSessionKey = (child: string) => createHash("sha256").update(child).digest("hex")
+const sessionKey = runSessionKey
 const now = () => new Date().toISOString()
 
 async function locked<T>(store: Store, ref: string, change: (run?: Run) => Promise<T>) {
@@ -45,11 +48,19 @@ async function locked<T>(store: Store, ref: string, change: (run?: Run) => Promi
     change(await store.load<Run>("runs", ref)))
 }
 
-export function routeRun(store: Store, ref: string, job: Job, agent: string, requested?: string) {
+export function routeRun(store: Store, ref: string, job: Job, agent: string, requested?: string, note?: string) {
   return locked(store, ref, async existing => {
-    if (existing) throw new Error(`Run ${ref} already exists`)
+    const reasons = (label: string, chosen: string, model?: string) =>
+      [`${label} → ${chosen} (${model ?? "agent default"})`, ...(note ? [note] : [])]
+    if (existing) {
+      await appendEvent(store, { kind: "routing", action: "routed", actor: existing.parent || "chief", task: existing.task,
+        runId: ref, reasons: reasons(existing.label, existing.agent, existing.requested) }, `route:${ref}`)
+      throw new Error(`Run ${ref} already exists`)
+    }
     const run: Run = { ...job, runId: parseRunId(ref)!, agent, requested, routedAt: now() }
     await store.save("runs", ref, run)
+    await appendEvent(store, { kind: "routing", action: "routed", actor: job.parent || "chief", task: job.task,
+      runId: ref, reasons: reasons(job.label, agent, requested) }, `route:${ref}`)
     return run
   })
 }
@@ -67,6 +78,8 @@ export function bindRun(store: Store, ref: string, child: string) {
     if (run.child) {
       run.duplicatePrompts = (run.duplicatePrompts ?? 0) + 1
       await store.save("runs", ref, run)
+      await appendEvent(store, { kind: "lifecycle", action: "started", actor: run.child, task: run.task,
+        runId: ref, reasons: [`${run.agent} accepted ${run.label}`] }, `start:${ref}`)
       return
     }
     if (run.report && run.label.startsWith("review/")) run.previousReport = await reportStamp(run.report)
@@ -76,6 +89,8 @@ export function bindRun(store: Store, ref: string, child: string) {
     run.startedAt = now()
     await store.save("run-sessions", sessionKey(child), { ref })
     await store.save("runs", ref, run)
+    await appendEvent(store, { kind: "lifecycle", action: "started", actor: child, task: run.task,
+      runId: ref, reasons: [`${run.agent} accepted ${run.label}`] }, `start:${ref}`)
     return run
   })
 }
@@ -93,7 +108,11 @@ export async function submitRun(store: Store, child: string, task: string, resul
   return locked(store, bound.runId, async run => {
     if (!run || run.child !== child || run.task !== task) throw new Error("Task does not match this run.")
     if (run.result) {
-      if (JSON.stringify(run.result) === JSON.stringify(result)) return `Already submitted ${run.runId}.`
+      if (JSON.stringify(run.result) === JSON.stringify(result)) {
+        await appendEvent(store, { kind: "lifecycle", action: "submitted", actor: child, task,
+          runId: run.runId, reasons: [run.result.status, run.result.summary] }, `submit:${run.runId}`)
+        return `Already submitted ${run.runId}.`
+      }
       throw new Error(`Conflicting result for ${run.runId}.`)
     }
     if (run.finishedAt) throw new Error(`Run ${run.runId} has finished.`)
@@ -102,6 +121,8 @@ export async function submitRun(store: Store, child: string, task: string, resul
     await writeAtomic(report, markdown)
     run.result = result
     await store.save("runs", run.runId, run)
+    await appendEvent(store, { kind: "lifecycle", action: "submitted", actor: child, task,
+      runId: run.runId, reasons: [result.status, result.summary] }, `submit:${run.runId}`)
     return `Submitted ${run.runId}.`
   })
 }
@@ -124,5 +145,9 @@ export function observeRun(store: Store, ref: RunId, child: string, observation:
       }
     }
     await store.save("runs", ref, run)
+    if (run.finishedAt && run.outcome) await appendEvent(store, {
+      kind: run.label === "review" || run.label.startsWith("review/") ? "review" : "lifecycle",
+      action: "finished", actor: child, task: run.task, runId: ref, reasons: [`${run.label}: ${run.outcome}`],
+    }, `finish:${ref}`)
   })
 }

@@ -99,6 +99,7 @@ export const DEFAULTS = {
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
+  historyDays: 0,
   // How many idle steers to inject before marking needs-decision. 0 means mark on the first idle.
   continuationRetries: 2,
 
@@ -216,7 +217,7 @@ const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-crea
 
 const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
 // New flags accept the grouped name only. A top-level key is ignored.
-const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "spec", "profile", "profileOrder", "profiles"])
+const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "historyDays", "spec", "profile", "profileOrder", "profiles"])
 
 // One warning per deprecated / ignored key per process (startup).
 const emittedDeprecations = new Set<string>()
@@ -420,6 +421,7 @@ export function resolveConfig(
     delegate,
     allowAgents,
     continuationRetries,
+    historyDays: typeof given.historyDays === "number" && Number.isSafeInteger(given.historyDays) && given.historyDays > 0 ? given.historyDays : 0,
     sidebarSections,
     strictActual: parseStrictActual(given.strictActual, DEFAULTS.strictActual),
     strictTiers: parseStrictTiers(given.strictTiers, DEFAULTS.strictTiers),

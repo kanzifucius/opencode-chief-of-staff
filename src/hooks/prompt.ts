@@ -71,6 +71,6 @@ export async function registerPromptHook(host: PromptHost) {
           worktree: job.worktree,
           session: event.sessionID,
           title,
-        }))
+        }), { event: { actor: event.sessionID, runId: ref, reasons: [`Started ${job.label}`] } })
       })
 }

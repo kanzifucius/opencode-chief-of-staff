@@ -111,12 +111,13 @@ export async function resolveStateDir(home: string, cfg: Pick<Config, "stateDir"
 }
 
 // The plugin's working files, all under <home>/<stateDir>.
-export function openStore(home: string, stateDir = ".chief") {
+export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
   const root = stateDir.trim().replace(/\\/g, "/").replace(/\/$/, "") || ".chief"
   const file = (...parts: string[]) => path.join(home, root, ...parts)
   return {
     home,
     stateDir: root,
+    historyDays,
     file,
     load<T>(kind: string, task: string) {
       return readOptional(file(kind, `${task}.json`)).then((text) => text === undefined ? undefined : JSON.parse(text) as T)

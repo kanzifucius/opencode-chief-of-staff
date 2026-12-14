@@ -216,7 +216,12 @@ test("chief-close and chief-close-brief register alongside chief dispatcher", as
     "chief-check",
     "chief-close",
     "chief-close-brief",
+    "chief-doctor",
+    "chief-explain",
+    "chief-history",
     "chief-init",
+    "chief-recover",
+    "chief-resume",
     "profile",
   ])
 })
