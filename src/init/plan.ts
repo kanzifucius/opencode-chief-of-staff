@@ -9,13 +9,11 @@ import { renderTemplate } from "../templates.ts"
 import { mergeAgentFrontmatter } from "./agents.ts"
 import {
   agentText,
-  detectForInit,
   permissionDiff,
   permissionsBlock,
   proposalText,
   ruleLines,
   specsFromRoles,
-  strictDetection,
   withPermissionsConfig,
   type PermissionChoice,
 } from "./permissions-write.ts"
@@ -43,11 +41,9 @@ export type InitPlanInput = {
   agents?: string[]
   area?: "sample" | "keep" | "name"
   namedArea?: string
-  extraCommands?: string[]
 }
 
 export type InitPlan = {
-  detection: Awaited<ReturnType<typeof detectForInit>>
   proposal: string
   mode: InitMode
   scope: "local" | "global"
@@ -281,12 +277,10 @@ async function planAgents(
   cfg: Config,
   mode: InitMode,
   permissions: PermissionChoice,
-  detection: InitPlan["detection"],
   plan: InitPlan,
 ) {
   const writeNew = permissions === "accept" || permissions === "strict"
-  const detectionForWrite = permissions === "strict" ? strictDetection(detection) : detection
-  const roles = rolePermissions(detectionForWrite, cfg)
+  const roles = rolePermissions(cfg, { strict: permissions === "strict" })
   const wanted = plan.agents?.length ? new Set(plan.agents) : undefined
   const specs = (writeNew ? specsFromRoles(agentSpecs(cfg), roles) : agentSpecs(cfg)).filter((spec) => !wanted || wanted.has(spec.id))
   if (writeNew && mode === "skip")
@@ -353,7 +347,7 @@ async function planAgents(
   if (!text.trim()) return
   const next = withPermissionsConfig(
     text,
-    permissionsBlock(detectionForWrite, roles, permissions === "strict" ? "strict" : "detected"),
+    permissionsBlock(roles, permissions === "strict" ? "strict" : "detected"),
     true,
   )
   if (next.kept) plan.notes.push(`Left the existing permissions object in ${path.basename(configFile)} unchanged.`)
@@ -362,13 +356,9 @@ async function planAgents(
 
 /** Read the tree and the current files. The returned plan is what init would write. Nothing is written. */
 export async function planInit(input: InitPlanInput): Promise<InitPlan> {
-  const detected = await detectForInit(input.here, input.home, input.cfg)
-  const detection = input.extraCommands?.length
-    ? { ...detected, commands: { ...detected.commands, test: [...detected.commands.test, ...input.extraCommands] } }
-    : detected
-  const proposal = input.cfg ? proposalText(detection, rolePermissions(detection, input.cfg)) : detection.reason
+  const strict = input.permissions === "strict"
+  const proposal = input.cfg ? proposalText(rolePermissions(input.cfg, { strict }), strict) : "Permission proposal: standing tools for the worker and the reviewer."
   const plan: InitPlan = {
-    detection,
     proposal,
     mode: input.mode,
     scope: input.scope,
@@ -405,14 +395,14 @@ export async function planInit(input: InitPlanInput): Promise<InitPlan> {
       )
     }
     await planDefaultAgent(input.here, input.home, plan, CONFIG_FILES)
-    if (input.cfg) await planAgents(agentsDir, input.cfg, input.mode, input.permissions, detection, plan)
+    if (input.cfg) await planAgents(agentsDir, input.cfg, input.mode, input.permissions, plan)
     else plan.notes.push(`Could not write agent definitions in ${agentsDir}: the plugin config was missing.`)
   } else {
     const dir = userConfigDir()
     const agentsDir = path.join(dir, "agents")
     await planLocalAgents(dir, input.home, path.join(dir, "AGENTS.md"), input.mode, stateDir, plan)
     await planDefaultAgent(dir, input.home, plan, GLOBAL_CONFIG_FILES)
-    if (input.cfg) await planAgents(agentsDir, input.cfg, input.mode, input.permissions, detection, plan)
+    if (input.cfg) await planAgents(agentsDir, input.cfg, input.mode, input.permissions, plan)
     else plan.notes.push(`Could not write agent definitions in ${agentsDir}: the plugin config was missing.`)
   }
   return plan
@@ -426,7 +416,7 @@ function lines(title: string, items: string[]) {
 export function formatInitPlan(plan: InitPlan) {
   return [
     `Plan for mode ${plan.mode}, scope ${plan.scope}, permissions ${plan.permissions}.`,
-    `Detection: ${plan.detection.status}.`,
+    `Tools: ${plan.permissions === "strict" ? "none" : "standing"}.`,
     lines("Would create", plan.created),
     lines("Would update", plan.updated),
     lines("Would back up", plan.backedUp),

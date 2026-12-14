@@ -13,7 +13,6 @@ import {
   permissionsBlock,
   ruleLines,
   specsFromRoles,
-  strictDetection,
   writePermissionsConfig,
   type PermissionChoice,
 } from "./permissions-write.ts"
@@ -24,14 +23,13 @@ import { formatInitPlan, planInit } from "./plan.ts"
 import {
   answersOf,
   confirmForm,
-  detectionSummary,
   installForm,
+  permissionSummary,
   projectForm,
   type WizardAnswers,
 } from "./wizard.ts"
 import type { FormDef } from "../tools/forms.ts"
 import { emptyResult, type InitMode, type InitResult } from "./result.ts"
-import { detectForInit } from "./permissions-write.ts"
 import { ensureLocalAgents, initHome, writeHomeAgents } from "./skeleton.ts"
 
 // Asked once per /chief-init, before default_agent and AGENTS.md are written. Confirming keeps local.
@@ -245,7 +243,6 @@ export async function initAt(
     area?: "sample" | "keep" | "name"
     namedArea?: { name: string; repo: string; path: string; clone: string }
     skipDetectNotice?: boolean
-    extraCommands?: string[]
   },
 ): Promise<InitResult> {
   const stateDir = store?.stateDir || stateDirOf(cfg ?? { stateDir: "" })
@@ -388,7 +385,7 @@ export function initCommand(
           return
         }
         if (parsed.dryRun && !parsed.ask) {
-          await note(input.sessionID, "Detecting the project. A dry run writes nothing.", delivery)
+          await note(input.sessionID, "Planning the install. A dry run writes nothing.", delivery)
           const plan = await planInit({
             here,
             home: store?.home,
@@ -412,9 +409,7 @@ export function initCommand(
         const choiceFlags = Boolean(parsed.ecosystem || parsed.agents || parsed.profile || parsed.area || parsed.repos || parsed.worktree)
         const flagged = Boolean(parsed.yes || parsed.noAsk || parsed.permissions || parsed.scope || (choiceFlags && parsed.permissions))
         if ((!flagged || parsed.ask) && askWizard && (!parsed.dryRun || parsed.ask)) {
-          await note(input.sessionID, "Detecting the project before any write.", delivery)
-          const detection = await detectForInit(here, store?.home, cfg)
-          await note(input.sessionID, detectionSummary(detection), delivery)
+          await note(input.sessionID, permissionSummary(), delivery)
           const stopped = async (reason: string) => {
             await say(input.sessionID, `${reason} Nothing was written. Repeat the safe defaults with /chief-init --no-ask --permissions keep --scope local.`, delivery)
           }
@@ -422,8 +417,8 @@ export function initCommand(
           let installAnswer: Record<string, unknown>
           let confirmAnswer: Record<string, unknown>
           try {
-            await note(input.sessionID, "Asking to confirm the detected project. Permissions default to keep.", delivery)
-            const project = await askWizard(input.sessionID, projectForm(detection))
+            await note(input.sessionID, "Asking about permission rules. Permissions default to keep.", delivery)
+            const project = await askWizard(input.sessionID, projectForm())
             if (project.kind === "cancelled") {
               await stopped("The project form was cancelled.")
               return
@@ -457,7 +452,6 @@ export function initCommand(
             agents: draft.agents,
             area: draft.area,
             namedArea: draft.area === "name" ? draft.areaName : undefined,
-            extraCommands: draft.ecosystem === "edit" ? draft.extraCommands : undefined,
           })
           const preview = draft.showRules ? `${plan.proposal}\n${formatInitPlan(plan)}` : formatInitPlan(plan)
           await note(input.sessionID, preview, delivery)
@@ -495,7 +489,6 @@ export function initCommand(
               ? { name: answers.areaName, repo: answers.repoName, path: answers.clonePath, clone: answers.cloneUrl }
               : undefined,
             skipDetectNotice: true,
-            extraCommands: answers.ecosystem === "edit" ? answers.extraCommands : undefined,
             progress: (text) => note(input.sessionID, text, delivery),
           })
           const optionsRoot = answers.scope === "global" ? userConfigDir() : here

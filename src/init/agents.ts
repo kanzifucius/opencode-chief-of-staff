@@ -4,14 +4,12 @@ import { agentFile, agentSpecs } from "../agents/prompts.ts"
 import { type Config } from "../config/resolve.ts"
 import {
   agentText,
-  detectForInit,
   modeKeepsPermissions,
   permissionDiff,
   permissionsBlock,
   proposalText,
   ruleLines,
   specsFromRoles,
-  strictDetection,
   writePermissionsConfig,
   type PermissionChoice,
 } from "./permissions-write.ts"
@@ -203,17 +201,11 @@ export async function applyPermissions(
     progress?: (text: string) => Promise<void>
     agents?: string[]
     skipDetectNotice?: boolean
-    extraCommands?: string[]
   },
 ) {
-  if (!opts?.skipDetectNotice) await opts?.progress?.("Detecting the project for the permission proposal.")
-  const detected = await detectForInit(here, home, cfg)
-  const detection = opts?.extraCommands?.length
-    ? { ...detected, commands: { ...detected.commands, test: [...detected.commands.test, ...opts.extraCommands] } }
-    : detected
-  const proposed = rolePermissions(detection, cfg)
-  result.notes.push(proposalText(detection, proposed))
-  result.notes.push(`Detection read ${here}.`)
+  if (!opts?.skipDetectNotice) await opts?.progress?.("Building the permission proposal.")
+  const proposed = rolePermissions(cfg)
+  result.notes.push(proposalText(proposed, false))
   let choice = opts?.permissions
   if (!choice && opts?.askPermissions) {
     try {
@@ -233,8 +225,7 @@ export async function applyPermissions(
     result.notes.push("Permissions were not written because this run was non-interactive. Pass --permissions accept, --permissions strict, or --yes.")
   }
   const writeNew = choice === "accept" || choice === "strict"
-  const detectionForWrite = choice === "strict" ? strictDetection(detection) : detection
-  const roles = rolePermissions(detectionForWrite, cfg)
+  const roles = rolePermissions(cfg, { strict: choice === "strict" })
   const wanted = opts?.agents?.length ? new Set(opts.agents) : undefined
   const chosen = (writeNew ? specsFromRoles(agentSpecs(cfg), roles) : agentSpecs(cfg)).filter((spec) => !wanted || wanted.has(spec.id))
   const specs = chosen
@@ -258,7 +249,7 @@ export async function applyPermissions(
   }
   const written = await writePermissionsConfig(
     configFile,
-    permissionsBlock(detectionForWrite, roles, choice === "strict" ? "strict" : "detected"),
+    permissionsBlock(roles, choice === "strict" ? "strict" : "detected"),
     true,
   )
   if (written.kept) result.notes.push(`Left the existing permissions object in ${path.basename(configFile)} unchanged.`)

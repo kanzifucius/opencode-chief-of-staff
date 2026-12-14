@@ -59,7 +59,7 @@ nav:
   - Quick start: quickstart.md
   - Guides:
       - How a task flows: guides/how-a-task-flows.md
-      - Project type detection: guides/project-detection.md
+      - Standing tools: guides/project-detection.md
       - Role-permission confirmation: guides/role-permissions.md
       - Architecture: guides/architecture.md
       - Model routing: guides/model-routing.md

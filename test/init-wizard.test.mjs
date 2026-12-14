@@ -67,7 +67,7 @@ test("bare chief-init previews the plan and writes after confirm", async () => {
   const { home, commands, synthetics, titles } = await boot()
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
   assert.deepEqual(titles, [
-    "Confirm the detected project",
+    "Permission rules",
     "Where and what to install",
     "Write this install?",
   ])

@@ -1,11 +1,11 @@
 import type { Config } from "../config/resolve.ts"
 import { profileModelRef, switchableProfiles } from "../routing/profiles.ts"
 import type { FormDef } from "../tools/forms.ts"
-import type { ProjectDetection } from "../detect/project.ts"
+import { STANDING_TOOLS } from "../agents/permissions.ts"
 import type { InitMode } from "./result.ts"
 import type { PermissionChoice } from "./permissions-write.ts"
 
-export const PROJECT_FORM_TITLE = "Confirm the detected project"
+export const PROJECT_FORM_TITLE = "Permission rules"
 export const INSTALL_FORM_TITLE = "Where and what to install"
 export const CONFIRM_FORM_TITLE = "Write this install?"
 
@@ -38,40 +38,19 @@ export function agentChoices(cfg: Config | undefined) {
   return ids
 }
 
-export function projectForm(detection: ProjectDetection): FormDef {
-  const found = detection.status === "found"
+export function projectForm(): FormDef {
   return {
     title: PROJECT_FORM_TITLE,
     fields: [
       {
-        key: "ecosystem",
-        type: "string",
-        title: "Detected project",
-        description: `${detection.reason} Ecosystems: ${detection.ecosystems.join(", ") || "none"}. Commands: ${[...detection.commands.build, ...detection.commands.test, ...detection.commands.lint].join(", ") || "none"}.`,
-        default: found ? "accept" : "strict",
-        options: [
-          { value: "accept", label: "Accept the detected project", description: "Use the detected ecosystems and commands." },
-          { value: "strict", label: "Treat the project as strict", description: "Grant no project commands." },
-          { value: "edit", label: "Add commands", description: "Accept the detection and add commands, one per line." },
-        ],
-      },
-      {
-        key: "commands",
-        type: "string",
-        title: "Extra allowed commands",
-        description: "One command per line. Used only when you choose to add commands.",
-        default: "",
-        when: [{ key: "ecosystem", op: "eq", value: "edit" }],
-      },
-      {
         key: "permissions",
         type: "string",
         title: "Permission rules",
-        description: "Keep leaves current rules. Accept and strict write the proposal that matches the project choice above.",
+        description: `Keep leaves current rules. Accept writes the standing tools: ${STANDING_TOOLS.join(", ")}. Strict writes the same roles with no standing tools.`,
         default: "keep",
         options: [
-          { value: "accept", label: "Accept the proposal", description: "Write the detected rules." },
-          { value: "strict", label: "Accept the strict default", description: "Write the strict rules, with no project commands." },
+          { value: "accept", label: "Accept the proposal", description: "Write the standing tool rules." },
+          { value: "strict", label: "Accept the strict default", description: "Write the strict rules, with no standing tools." },
           { value: "keep", label: "Keep current permissions", description: "Leave permission rules as they are." },
         ],
       },
@@ -250,7 +229,7 @@ export function answersOf(
   const confirmRaw = text(confirm.confirm, "write")
   return {
     ecosystem,
-    extraCommands: text(project.commands, "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+    extraCommands: [],
     permissions: ecosystem === "strict" && permissions === "accept" ? "strict" : permissions,
     showRules: project.showRules === true,
     scope,
@@ -268,20 +247,6 @@ export function answersOf(
   }
 }
 
-function markerSummary(markers: readonly string[]) {
-  if (!markers.length) return "none"
-  const names = [...new Set(markers.map((marker) => marker.split(/[/\\]/).pop() || marker))]
-  return `${markers.length} (${names.join(", ")})`
-}
-
-export function detectionSummary(detection: ProjectDetection) {
-  const commands = [...detection.commands.build, ...detection.commands.test, ...detection.commands.lint]
-  const commandText = commands.length > 12 ? `${commands.length} commands` : commands.join(", ") || "none"
-  const lines = [
-    `Detected ${detection.status}. Ecosystems: ${detection.ecosystems.join(", ") || "none"}.`,
-    `Markers: ${markerSummary(detection.markers)}.`,
-    `Commands: ${commandText}.`,
-  ]
-  if (detection.status !== "found") lines.push("Project commands stay off unless you add rules later.")
-  return lines.join(" ")
+export function permissionSummary() {
+  return `Standing tools for the worker and the reviewer: ${STANDING_TOOLS.join(", ")}. Keep leaves current permission rules.`
 }

@@ -4,7 +4,7 @@ description: "How /chief-init proposes permissions for chief, scout, worker, rev
 keywords: ["permissions", "chief-init", "pr-creator", "accept", "strict", "keep"]
 ---
 
-After [project type detection](project-detection.md), `/chief-init` proposes a permission list for each role. Nothing is stored until you accept that list, choose the strict default, or pass a flag that means the same thing. Keeping the current rules is the default.
+`/chief-init` proposes a permission list for each role from the [standing tools](project-detection.md). Nothing is stored until you accept that list, choose the strict default, or pass a flag that means the same thing. Keeping the current rules is the default.
 
 The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/permissions-write.ts` and writes the accepted rules from `src/init/agents.ts`. `src/init/command.ts` runs the install command. Registered agents read an accepted block in `src/agents/prompts.ts`.
 
@@ -14,25 +14,25 @@ The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/per
 | --- | --- |
 | `chief` | Denies product edits unless tier routing and `features.chiefSelfImpl` are both on. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Asks for shell, then allows the inspect commands. |
 | `scout` | Denies edit and shell, then allows inspect commands and reads. Reading `*.env` and `*.env.*` asks. `*.env.example` is allowed. |
-| `worker` | Denies shell, then allows inspect, `git add`, `git commit`, and each detected build, test, and lint command. An unclassified script is an ask. Reads follow the same env rules as the scout. |
-| `reviewer` | Denies edit and shell. Allows inspect, and the detected test and lint commands. No build command. Same reads as the scout. |
+| `worker` | Denies shell, then allows inspect, `git add`, `git commit`, and the standing tools. Reads follow the same env rules as the scout. |
+| `reviewer` | Denies edit and shell. Allows inspect and the same standing tools. Same reads as the scout. |
 | `pr-creator` | Denies edit, then allows edits under the state folder. Denies shell, then allows inspect and `git push *`. It does not allow a host CLI. Force-push forms are denied. Pushes to `git.statusBase`, `main`, and `master` are denied. Same reads as the scout. `task_pr` is what pushes and opens the pull request with the tool that can see the remote. |
 
 Every role except `pr-creator` also denies `sudo *`, `rm *`, and `external_directory *`. When `git.push` is `deny`, those roles also deny `git push *`. `pr-creator` denies `sudo`, `rm`, and `external_directory`, and it does not use that shared push tail. Its push limits are the force-push and base-branch denies above.
 
 Inspect commands are `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `ls`, and `pwd`. A shell rule ending in ` *` also matches the command with no extra arguments. Later rules win.
 
-A strict proposal, or a detection that was strict or ambiguous, gives the worker and the reviewer no project commands. The worker can still edit and commit.
+A strict proposal gives the worker and the reviewer no standing tools. The worker can still edit and commit.
 
-`pr-creator` is included when `agents.prCreator` is on, which is the default. The proposal for that role does not depend on the detected project commands.
+`pr-creator` is included when `agents.prCreator` is on, which is the default. The proposal for that role does not include the standing tools.
 
 ## How you confirm
 
-A bare `/chief-init` detects the project first, then asks you to accept it, treat it as strict, or add commands. The same form asks whether to accept the proposal, accept the strict default, or keep the current permission rules. Keep is the default. A flagged run that still shows the old permission form defaults to keep, and cancel on that form counts as keep. Cancel on the wizard writes nothing.
+A bare `/chief-init` posts the standing tools, then asks whether to accept the proposal, accept the strict default, or keep the current permission rules. Keep is the default. A flagged run that still shows the old permission form defaults to keep, and cancel on that form counts as keep. Cancel on the wizard writes nothing.
 
 | Choice | What is written |
 | --- | --- |
-| Accept | Detected rules. `permissions.source` is `detected`. |
+| Accept | Standing tool rules. `permissions.source` is `detected`. |
 | Strict | The same roles with no project commands. `permissions.source` is `strict`. |
 | Keep | Permission rules stay as they are. The config block is not written. |
 
@@ -68,16 +68,16 @@ An unknown role is ignored, with a warning. A rule whose `effect` is not `allow`
 ```jsonc
 "permissions": {
   "source": "detected",
-  "ecosystems": ["node"],
+  "ecosystems": [],
   "commands": {
-    "build": ["npm run build"],
-    "test": ["npm test"],
-    "lint": ["npm run lint"]
+    "build": ["npm *", "cargo *"],
+    "test": ["npm *", "cargo *"],
+    "lint": ["npm *", "cargo *"]
   },
   "roles": {
     "worker": [
       { "action": "shell", "resource": "*", "effect": "deny" },
-      { "action": "shell", "resource": "npm test *", "effect": "allow" }
+      { "action": "shell", "resource": "npm *", "effect": "allow" }
     ],
     "pr-creator": [
       { "action": "shell", "resource": "git push *", "effect": "allow" }

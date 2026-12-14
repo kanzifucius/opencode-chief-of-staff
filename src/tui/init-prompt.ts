@@ -2,10 +2,9 @@ import { readdir } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "../config/resolve.ts"
 import { initAt, userConfigDir, writeWizardOptions, SCOPE_FORM, scopeOf, type ScopeChoice } from "../init/command.ts"
-import { detectForInit } from "../init/permissions-write.ts"
 import { formatInitPlan, planInit } from "../init/plan.ts"
 import { emptyResult, type InitResult } from "../init/result.ts"
-import { agentChoices, answersOf, detectionSummary } from "../init/wizard.ts"
+import { agentChoices, answersOf, permissionSummary } from "../init/wizard.ts"
 import { findHome, openStore, resolveStateDir } from "../store/paths.ts"
 import type { BoardDialog } from "./board.ts"
 
@@ -49,21 +48,8 @@ export async function installFromPrompt(here: string, cfg: Config, dialog: Board
   const stateDir = found.home ? await resolveStateDir(found.home, cfg) : undefined
   const store = found.home && stateDir ? openStore(found.home, stateDir) : undefined
   const resolved = stateDir ? { ...cfg, stateDir } : cfg
-  const detection = await detectForInit(here, store?.home, resolved)
-  await dialog.alert({ title: "Detected project", message: detectionSummary(detection) })
+  await dialog.alert({ title: "Permission rules", message: permissionSummary() })
 
-  const ecosystem = await choose(dialog, "Confirm the detected project", detection.status === "found" ? "accept" : "strict", [
-    { title: "Accept the detected project", value: "accept" },
-    { title: "Treat the project as strict", value: "strict" },
-    { title: "Add commands", value: "edit" },
-  ])
-  if (ecosystem === undefined) return cancelled(stateDir)
-  let commands = ""
-  if (ecosystem === "edit") {
-    const extra = await askText(dialog, "Extra allowed commands", "")
-    if (extra === undefined) return cancelled(stateDir)
-    commands = extra
-  }
   const permissions = await choose(dialog, "Permission rules", "keep", [
     { title: "Accept the proposal", value: "accept" },
     { title: "Accept the strict default", value: "strict" },
@@ -134,7 +120,7 @@ export async function installFromPrompt(here: string, cfg: Config, dialog: Board
   if (repos === undefined || worktree === undefined) return cancelled(stateDir)
 
   const draft = answersOf(
-    { ecosystem, commands, permissions, showRules },
+    { ecosystem: "accept", commands: "", permissions, showRules },
     { scope, mode, agents, profile, area, areaName, repoName, clonePath, cloneUrl, repos, worktree },
     { confirm: "write" },
     resolved,
@@ -151,7 +137,6 @@ export async function installFromPrompt(here: string, cfg: Config, dialog: Board
     agents: draft.agents,
     area: draft.area,
     namedArea: draft.area === "name" ? draft.areaName : undefined,
-    extraCommands: draft.ecosystem === "edit" ? draft.extraCommands : undefined,
   })
   const preview = draft.showRules ? `${plan.proposal}\n${formatInitPlan(plan)}` : formatInitPlan(plan)
   await dialog.alert({ title: "Install plan", message: preview })
@@ -180,7 +165,6 @@ export async function installFromPrompt(here: string, cfg: Config, dialog: Board
       ? { name: draft.areaName, repo: draft.repoName, path: draft.clonePath, clone: draft.cloneUrl }
       : undefined,
     skipDetectNotice: true,
-    extraCommands: draft.ecosystem === "edit" ? draft.extraCommands : undefined,
   })
   const optionsRoot = draft.scope === "global" ? userConfigDir() : here
   await writeWizardOptions(optionsRoot, draft, result)

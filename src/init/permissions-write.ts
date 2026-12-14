@@ -3,10 +3,7 @@
 import { readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { agentFile, type AgentSpec, type Rule } from "../agents/prompts.ts"
-import { loadAreas } from "../tools/areas.ts"
-import type { Config } from "../config/resolve.ts"
-import { detectProject, type ProjectDetection } from "../detect/project.ts"
-import { rolePermissions, type PermissionRole, type RolePermissionSet } from "../agents/permissions.ts"
+import { STANDING_TOOLS, type PermissionRole, type RolePermissionSet } from "../agents/permissions.ts"
 
 type InitMode = "skip" | "merge" | "overwrite"
 
@@ -40,7 +37,7 @@ export const PERMISSION_FORM = {
     description: "Accept writes the proposal. Strict writes the strict default. Keep leaves current permission rules.",
     default: "keep",
     options: [
-      { value: "accept", label: "Accept the proposal", description: "Write the detected rules." },
+      { value: "accept", label: "Accept the proposal", description: "Write the standing tool rules." },
       { value: "strict", label: "Accept the strict default", description: "Write the strict rules, with no project commands." },
       { value: "keep", label: "Keep current permissions", description: "Leave permission rules as they are." },
     ],
@@ -185,47 +182,14 @@ export function permissionChoiceOf(value: unknown): PermissionChoice | "cancel" 
   return "keep"
 }
 
-function rootsOf(cfg: Config | undefined) {
-  const raw = cfg?.subRepoRoot ?? "repos"
-  return (Array.isArray(raw) ? raw : [raw]).map((item) => item.replace(/\\/g, "/").replace(/\/$/, "")).filter(Boolean)
-}
-
-export async function detectForInit(here: string, home: string | undefined, cfg: Config | undefined) {
-  const skipDirNames = rootsOf(cfg).map((root) => path.basename(root))
-  const clonePaths: string[] = []
-  if (home && cfg && cfg.areas !== false) {
-    const loaded = await loadAreas(cfg, home)
-    for (const area of loaded.areas) {
-      for (const repo of area.repos) {
-        if (repo.path) clonePaths.push(path.resolve(home, repo.path))
-      }
-    }
-  }
-  return detectProject(here, { skipDirNames, clonePaths })
-}
-
-function markerSummary(markers: readonly string[]) {
-  if (!markers.length) return "none"
-  const names = [...new Set(markers.map((marker) => path.basename(marker)))]
-  return `${markers.length} (${names.join(", ")})`
-}
-
-export function proposalText(detection: ProjectDetection, roles: RolePermissionSet) {
+export function proposalText(roles: RolePermissionSet, strict: boolean) {
   const lines = [
-    `Permission proposal: ${detection.reason}`,
-    `Ecosystems: ${detection.ecosystems.join(", ") || "none"}.`,
-    `Markers: ${markerSummary(detection.markers)}.`,
-    `Build: ${detection.commands.build.join(", ") || "none"}.`,
-    `Test: ${detection.commands.test.join(", ") || "none"}.`,
-    `Lint: ${detection.commands.lint.join(", ") || "none"}.`,
-    `Install commands, not granted: ${detection.install.join(", ") || "none"}.`,
+    strict
+      ? "Permission proposal: strict default. The worker and the reviewer get no standing tools."
+      : "Permission proposal: standing tools for the worker and the reviewer.",
+    `Tools: ${strict ? "none" : STANDING_TOOLS.join(", ")}.`,
   ]
-  if (detection.unclassified.length) lines.push(`Unclassified, ask if accepted: ${detection.unclassified.join("; ")}.`)
-  if (detection.skippedClones.length) lines.push(`Missing clones skipped: ${detection.skippedClones.join(", ")}.`)
-  if (detection.capped) lines.push("The directory walk stopped at the cap.")
-  if (detection.ecosystems.includes("rust") && !detection.commands.lint.includes("cargo clippy"))
-    lines.push("Clippy was not detected, so cargo clippy is not allowed.")
-  if (detection.status !== "found") lines.push("The worker can edit and commit. Every project command stays denied until you add rules.")
+  if (strict) lines.push("The worker can edit and commit. Every project command stays denied until you add rules.")
   for (const role of Object.keys(roles) as PermissionRole[]) {
     lines.push(`${role}:`)
     for (const rule of roles[role]) lines.push(`  - { action: ${rule.action}, resource: ${JSON.stringify(rule.resource)}, effect: ${rule.effect} }`)
@@ -256,17 +220,6 @@ export function specsFromRoles(base: readonly AgentSpec[], roles: RolePermission
   })
 }
 
-export function strictDetection(detection: ProjectDetection): ProjectDetection {
-  return {
-    ...detection,
-    status: "strict",
-    reason: detection.status === "found" ? "Strict default, chosen instead of the detected commands." : detection.reason,
-    commands: { build: [], test: [], lint: [] },
-    unclassified: [],
-    unclassifiedCommands: [],
-  }
-}
-
 /** Last matching rule wins. A shell pattern ending in " *" also matches the command with no arguments. */
 export function lastMatch(rules: readonly Rule[], action: string, resource: string): Rule["effect"] | "ask" {
   let effect: Rule["effect"] | undefined
@@ -289,11 +242,12 @@ function resourceMatches(pattern: string, resource: string, action: string) {
   return false
 }
 
-export function permissionsBlock(detection: ProjectDetection, roles: RolePermissionSet, source: "detected" | "strict") {
+export function permissionsBlock(roles: RolePermissionSet, source: "detected" | "strict") {
+  const tools = source === "strict" ? [] : [...STANDING_TOOLS]
   return {
     source,
-    ecosystems: detection.ecosystems,
-    commands: detection.commands,
+    ecosystems: [],
+    commands: { build: tools, test: tools, lint: tools },
     roles,
   }
 }

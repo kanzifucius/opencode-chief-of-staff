@@ -100,7 +100,7 @@ test("packed /chief-init writes templates and posts a TUI-visible report", async
   assert.match(shown, /Created:/)
   assert.match(shown, /wiki\/index\.md/)
   assert.match(shown, /Permission proposal:/)
-  assert.match(shown, /Detection read /)
+  assert.match(shown, /Tools: npm \*/)
   assert.match(shown, /Keeping the current permission rules/)
 
   const wiki = await readFile(path.join(home, "wiki", "index.md"), "utf8")
@@ -133,7 +133,7 @@ test("packed /chief-init posts progress before the form and before the final rep
   const { commands, synthetics } = await boot(path.join(packed, "src", "index.ts"), {
     form: async () => {
       assert.match(notice(synthetics[0]), /Starting \/chief-init/)
-      assert.ok(synthetics.some((item) => /Asking to confirm the detected project/.test(item.text)))
+      assert.ok(synthetics.some((item) => /Asking about permission rules/.test(item.text)))
       assert.equal(synthetics.some((item) => /Chief of staff home initialised/.test(item.text)), false)
       return { state: { status: "answered", answer: { scope: "local", permissions: "keep" } } }
     },
@@ -142,12 +142,12 @@ test("packed /chief-init posts progress before the form and before the final rep
   const texts = synthetics.map((item) => notice(item))
   assert.match(texts[0], /Starting \/chief-init/)
   assert.ok(texts.some((text) => /Writing the home skeleton/.test(text)))
-  assert.ok(texts.some((text) => /Asking to confirm the detected project/.test(text)))
+  assert.ok(texts.some((text) => /Asking about permission rules/.test(text)))
   assert.ok(texts.some((text) => /Asking where and what to install/.test(text)))
   assert.ok(texts.some((text) => /Asking whether to write this install/.test(text)))
   assert.ok(texts.some((text) => /Writing the confirmed install/.test(text)))
   assert.ok(texts.some((text) => /Writing agent files/.test(text)))
-  assert.ok(texts.some((text) => /Detecting the project/.test(text)))
+  assert.equal(texts.some((text) => /Detecting the project/.test(text)), false)
   assert.match(texts.at(-1), /Chief of staff home initialised/)
   for (const item of synthetics.slice(0, -1)) assert.equal(item.resume, false)
   assert.equal(synthetics.at(-1).resume, undefined)
