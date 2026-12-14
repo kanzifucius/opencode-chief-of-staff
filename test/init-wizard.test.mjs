@@ -18,15 +18,15 @@ registerHooks({
 
 const { default: plugin } = await import("../src/index.ts")
 
-async function boot(form) {
+async function boot(form, extra = {}) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-wizard-")))
-  await writeFile(path.join(home, "opencode.jsonc"), "{}\n")
+  await writeFile(path.join(home, "opencode.jsonc"), extra.config ?? "{}\n")
   const commands = {}
   const synthetics = []
   const titles = []
   await plugin.setup({
     location: { directory: home },
-    options: { models: { routing: "tiers" } },
+    options: { models: { routing: "tiers" }, formTimeoutMs: extra.formTimeoutMs },
     model: { list: async () => ({ data: [] }) },
     agent: {
       list: async () => ({ data: [] }),
@@ -86,6 +86,36 @@ test("confirm skip-write leaves the disk unchanged", async () => {
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
   assert.match(synthetics.at(-1).text, /Nothing was written/)
   assert.equal(await exists(path.join(home, "wiki/index.md")), false)
+})
+
+test("a wizard timeout writes nothing", async () => {
+  const { home, commands, synthetics } = await boot(async () => ({ state: { status: "pending" } }), { formTimeoutMs: 50 })
+  await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
+  assert.match(synthetics.at(-1).text, /timed out/i)
+  assert.match(synthetics.at(-1).text, /Nothing was written/)
+  assert.equal(await exists(path.join(home, "wiki/index.md")), false)
+})
+
+test("unticking pr-creator writes no pr-creator file", async () => {
+  const config = '{\n  "plugins": [{ "package": "opencode-chief-of-staff", "options": { "features": { "init": true } } }]\n}\n'
+  const { home, commands } = await boot(async () => ({
+    state: {
+      status: "answered",
+      answer: {
+        scope: "local",
+        permissions: "keep",
+        confirm: "write",
+        mode: "skip",
+        area: "sample",
+        profile: "keep",
+        agents: ["chief", "scout", "worker", "reviewer"],
+      },
+    },
+  }), { config })
+  await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
+  assert.equal(await exists(path.join(home, ".opencode/agents/chief.md")), true)
+  assert.equal(await exists(path.join(home, ".opencode/agents/pr-creator.md")), false)
+  assert.match(await readFile(path.join(home, "opencode.jsonc"), "utf8"), /"prCreator": false/)
 })
 
 test("--yes still installs without the wizard forms", async () => {

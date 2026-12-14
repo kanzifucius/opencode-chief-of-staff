@@ -328,23 +328,28 @@ async function writeWizardOptions(here: string, answers: WizardAnswers, result: 
     return
   }
   let next = text
-  const insertGroupKey = (group: string, key: string, value: string) => {
+  const insertGroupKey = (group: string, key: string, encoded: string) => {
     const groupMatch = new RegExp(`"${group}"\\s*:\\s*\\{`).exec(next)
     if (groupMatch) {
       const body = next.slice(groupMatch.index)
       if (new RegExp(`"${key}"\\s*:`).test(body.slice(0, body.indexOf("}") + 1))) return
       const brace = next.indexOf("{", groupMatch.index)
-      next = `${next.slice(0, brace + 1)}\n        "${key}": ${JSON.stringify(value)},${next.slice(brace + 1)}`
+      next = `${next.slice(0, brace + 1)}\n        "${key}": ${encoded},${next.slice(brace + 1)}`
       result.created.push(`${path.basename(file!)} (${group}.${key})`)
       return
     }
     const brace = next.indexOf("{", options.index)
-    next = `${next.slice(0, brace + 1)}\n      "${group}": { "${key}": ${JSON.stringify(value)} },${next.slice(brace + 1)}`
+    next = `${next.slice(0, brace + 1)}\n      "${group}": { "${key}": ${encoded} },${next.slice(brace + 1)}`
     result.created.push(`${path.basename(file!)} (${group}.${key})`)
   }
-  if (answers.profile !== "keep") insertGroupKey("models", "profile", answers.profile)
-  if (answers.repos && answers.repos !== "repos") insertGroupKey("paths", "repos", answers.repos)
-  if (answers.worktree && answers.worktree !== "{repo}.wt/{task}") insertGroupKey("paths", "worktree", answers.worktree)
+  if (answers.profile !== "keep") insertGroupKey("models", "profile", JSON.stringify(answers.profile))
+  if (answers.repos && answers.repos !== "repos") insertGroupKey("paths", "repos", JSON.stringify(answers.repos))
+  if (answers.worktree && answers.worktree !== "{repo}.wt/{task}") insertGroupKey("paths", "worktree", JSON.stringify(answers.worktree))
+  if (!answers.agents.includes("pr-creator")) {
+    const agentsGroup = /"agents"\s*:\s*\{/.exec(next)
+    const agentsBody = agentsGroup ? next.slice(agentsGroup.index, next.indexOf("}", agentsGroup.index) + 1) : ""
+    if (!/"prCreator"\s*:/.test(agentsBody) && !/"prCreator"\s*:/.test(next)) insertGroupKey("agents", "prCreator", "false")
+  }
   if (next !== text) await writeFile(file, next.endsWith("\n") ? next : `${next}\n`)
 }
 
@@ -494,7 +499,7 @@ export function initCommand(
         const scopeAsk = parsed.scope
           ? async () => parsed.scope as ScopeChoice
           : ask
-        const interactive = Boolean(process.stdin.isTTY) && !parsed.noAsk && !parsed.permissions
+        const interactive = !parsed.noAsk && !parsed.permissions
         const result = await initAt(here, store, cfg, setDefault, scopeAsk, input.sessionID, mode, {
           modeExplicit: parsed.modeExplicit,
           permissions: parsed.permissions,
