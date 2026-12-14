@@ -1,5 +1,6 @@
 import type { FormDef, FormStringField } from "../tools/forms.ts"
 import type { Store } from "./paths.ts"
+import { renderTemplate } from "../templates.ts"
 import { listTasks } from "./tasks.ts"
 import {
   applyHeadingLine,
@@ -113,22 +114,17 @@ export function formatBriefClose(result: CloseBriefResult, stateDir = ".chief") 
 export function briefCloseTool(store: Store, retro = false) {
   return {
     name: "brief_close",
-    description: retro
-      ? `Explicitly archive the session brief for a chief OpenCode session: mark status closed and keep ${store.stateDir}/sessions/<key>.md on disk (never delete). Refuses while checklist tasks are still open unless force is set. When close.retro is on, also refuses until brief_retro has written a Retro: line. force archives and reports that the retro was skipped. brief_resume no longer offers a closed brief as open. task_close never auto-closes the session brief.`
-      : `Explicitly archive the session brief for a chief OpenCode session: mark status closed and keep ${store.stateDir}/sessions/<key>.md on disk (never delete). Refuses while checklist tasks are still open unless force is set. brief_resume no longer offers a closed brief as open. task_close never auto-closes the session brief.`,
+    description: renderTemplate(retro ? "tools/brief-close-retro.md" : "tools/brief-close.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
         session: {
           type: "string",
-          description:
-            "Optional OpenCode session id, brief key, or slug. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/brief-close-session.md"),
         },
         force: {
           type: "boolean",
-          description: retro
-            ? "Archive even when checklist tasks are still open, or when the retro line is missing."
-            : "Archive even when checklist tasks are still open.",
+          description: renderTemplate(retro ? "tools/brief-close-force-retro.md" : "tools/brief-close-force.md"),
         },
       },
       additionalProperties: false,
@@ -183,27 +179,25 @@ export function formatRetro(result: RetroResult) {
 export function briefRetroTool(store: Store) {
   return {
     name: "brief_retro",
-    description:
-      "Record one session retro on the session brief, outside the generated task markers. Pass one proposal (a check, a navigation pointer, an area note, or a standards rule), or none with a reason. Does not edit AGENTS.md, add a lint rule, or open a task. When close.retro is on, brief_close refuses until this line exists.",
+    description: renderTemplate("tools/brief-retro.md"),
     input: {
       type: "object",
       properties: {
         proposal: {
           type: "string",
-          description: "One environment change to offer the user. Leave out when none is true.",
+          description: renderTemplate("tools/brief-retro-proposal.md"),
         },
         none: {
           type: "boolean",
-          description: "True when the session had no environment change to propose. Requires reason.",
+          description: renderTemplate("tools/brief-retro-none.md"),
         },
         reason: {
           type: "string",
-          description: "Required when none is true: why there is nothing to change.",
+          description: renderTemplate("tools/brief-retro-reason.md"),
         },
         session: {
           type: "string",
-          description:
-            "Optional OpenCode session id, brief key, or slug. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/brief-close-session.md"),
         },
       },
       additionalProperties: false,

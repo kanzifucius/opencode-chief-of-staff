@@ -1,6 +1,7 @@
 import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import type { FormDef, FormStringField } from "./forms.ts"
 import {
   entryFromTask,
@@ -318,17 +319,15 @@ export function formatClose(result: CloseResult) {
   return parts.filter(Boolean).join("\n")
 }
 
-const taskId = { type: "string", description: "Task id, for example T-12" } as const
+const taskId = { type: "string", description: renderTemplate("tools/task-id.md") } as const
 
 function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "seams">) {
   const wiki =
     cfg.closeWikiLine !== false
-      ? `fold Done when and a short outcome into one wiki line (under ${cfg.wikiPath}/closed-tasks.md), `
-      : "skip the wiki line (closeWikiLine is off), "
-  const red = cfg.seams
-    ? " When features.seams is on, a high task also needs a Red: line in the report unless force."
-    : ""
-  return `Close a finished task: ${wiki}remove the worktree when safe, regenerate the session checklist with that task checked off when brief_session is set (session brief is kept until brief_close), then delete the legacy brief (if any), report, task record and worktree state. No archive. Refuses if the task is not done (unless force), if a high review is unfinished, if findings are pending, or if the worktree is dirty or its branch is unmerged.${red} A reopen needs a new task id.`
+      ? renderTemplate("tools/close-wiki.md", { wikiPath: cfg.wikiPath })
+      : renderTemplate("tools/close-wiki-off.md")
+  const red = cfg.seams ? renderTemplate("tools/close-seams.md") : ""
+  return renderTemplate("tools/close.md", { wiki, red })
 }
 
 export function closeTool(cfg: Config, store: Store) {
@@ -341,11 +340,11 @@ export function closeTool(cfg: Config, store: Store) {
         task: taskId,
         outcome: {
           type: "string",
-          description: "Short outcome for the wiki line when closeWikiLine is on. Leave out to take a line from the report when present.",
+          description: renderTemplate("tools/close-outcome.md"),
         },
         force: {
           type: "boolean",
-          description: "Abandon a task that is not done. Review, findings and worktree safety gates still apply.",
+          description: renderTemplate("tools/close-force.md"),
         },
       },
       required: ["task"],

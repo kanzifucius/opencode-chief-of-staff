@@ -1,0 +1,1 @@
+Short human title for the board and task_status, for example Fix invoice rounding.

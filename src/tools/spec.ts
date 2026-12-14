@@ -1,5 +1,6 @@
 import { readFile, mkdir, writeFile } from "node:fs/promises"
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import {
   findSessionBrief,
   renderDecisionLine,
@@ -164,27 +165,27 @@ export function formatSpecWrite(result: { session: string; spec: string }) {
 export function specWriteTool(store: Store, cfg?: Pick<Config, "grill">) {
   return {
     name: "spec_write",
-    description: `Write the session spec at ${store.stateDir}/sessions/<key>.spec.md. Sections: Problem, Solution, Implementation decisions, Testing decisions, Out of scope. Quotes decisions already on the brief and seams already on tasks bound to that brief. Pass seams when no task has them yet. Does not read the repo. Does not run git. Writes Spec: <path> on the brief. A second task_open on that brief needs this file and at least one seam in Testing decisions.`,
+    description: renderTemplate("tools/spec.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
-        problem: { type: "string", description: "What is wrong, or what the session must achieve." },
-        solution: { type: "string", description: "The agreed approach. Do not invent file paths." },
+        problem: { type: "string", description: renderTemplate("tools/spec-problem.md") },
+        solution: { type: "string", description: renderTemplate("tools/spec-solution.md") },
         implementation: {
           type: "string",
-          description: "Implementation notes that are not already on the brief as decisions.",
+          description: renderTemplate("tools/spec-implementation.md"),
         },
         testing: {
           type: "string",
-          description: "How the session will be checked. Seams already on the brief's tasks are quoted above this text.",
+          description: renderTemplate("tools/spec-testing.md"),
         },
-        outOfScope: { type: "string", description: "What this session will not change." },
+        outOfScope: { type: "string", description: renderTemplate("tools/spec-out.md") },
         seams: {
-          description: "Optional seam string, or a list of { name, catches, misses }, when tasks have none yet.",
+          description: renderTemplate("tools/spec-seams.md"),
         },
         session: {
           type: "string",
-          description: "Optional chief OpenCode session id. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/session.md"),
         },
       },
       required: ["problem", "solution", "implementation", "testing", "outOfScope"],

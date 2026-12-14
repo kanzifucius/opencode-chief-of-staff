@@ -1,0 +1,1 @@
+Skip review/findings/verify/status gates. Still refuses dirty trees, force-push, and default-branch push.

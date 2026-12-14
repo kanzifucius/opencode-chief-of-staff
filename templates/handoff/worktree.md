@@ -1,0 +1,1 @@
+Worktree: {{path}} on branch {{branch}}. Your session has been moved there, so its AGENTS.md and skills are loaded. Work only inside it.

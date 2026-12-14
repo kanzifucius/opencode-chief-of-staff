@@ -1,0 +1,1 @@
+Reply to the chief with the paths you read, what you found, and what you ruled out. Do not write a file. Do not choose the repo, the size, or the next step. Read: {{paths}}

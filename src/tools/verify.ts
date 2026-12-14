@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { resolveTaskBrief } from "../store/sessions.ts"
 import { exists, isTaskId, type Store } from "../store/paths.ts"
 import { loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
@@ -120,12 +121,11 @@ export function formatVerify(result: VerifyRun) {
 export function verifyTool(cfg: Config, store: Store) {
   return {
     name: "task_verify",
-    description:
-      "Run this task's Done when: commands (from the task record when brief_session is set, else the legacy brief) in the task worktree and record pass or fail on the task. High or high-stakes tasks need a pass before task_close (unless force). A fail on a bug task records the failing command as bug_loop. Verify does not mark the task done.",
+    description: renderTemplate("tools/verify.md"),
     input: {
       type: "object",
       properties: {
-        task: { type: "string", description: "Task id, for example billing-fix-invoice" },
+        task: { type: "string", description: renderTemplate("tools/verify-task.md") },
       },
       required: ["task"],
       additionalProperties: false,

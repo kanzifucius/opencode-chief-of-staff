@@ -1,5 +1,6 @@
 import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "../policy/brief.ts"
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { findSessionBrief, syncSessionChecklist, type SessionBrief } from "../store/sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "../store/paths.ts"
 import { specGateRefusal } from "./spec.ts"
@@ -203,49 +204,50 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "
   return {
     name: "task_open",
     description:
-      `Open a new task and allocate a stable readable id from the title (optional workItem prefix, collision-safe). Writes ${store.stateDir}/tasks/<id>.md with the title, required doneWhen, and required ac. Optional blockedBy stores blocker task ids on the record. Optional seams sit beside Done when. Optional kind bug marks a defect.${cfg?.bugLoop ? " With features.bugLoop on, [impl/*] for a bug refuses until task_verify records fail or task_bug_loop records a Done when command." : ""} When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records.${grillGate ? " With features.grill on, refuses until that brief is confirmed or skipped with brief_grill." : ""}${specGate ? " With features.spec on, a second task on that brief refuses until spec_write has written a spec with at least one seam, and until ticket_approve has accepted a draft whose title and blockedBy match this open. The first task of a session may open without a draft." : ""} Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.`,
+      renderTemplate("tools/open.md", { stateDir: store.stateDir })
+      + (cfg?.bugLoop ? renderTemplate("tools/open-bug.md") : "")
+      + renderTemplate("tools/open-bind.md")
+      + (grillGate ? renderTemplate("tools/open-grill.md") : "")
+      + (specGate ? renderTemplate("tools/open-spec.md") : "")
+      + renderTemplate("tools/open-end.md"),
     input: {
       type: "object",
       properties: {
         title: {
           type: "string",
-          description: "Short human title for the board and task_status, for example Fix invoice rounding.",
+          description: renderTemplate("tools/open-title.md"),
         },
         workItem: {
           type: "string",
-          description: "Optional work-item or ticket key prefixed onto the id, for example ope-10 or billing.",
+          description: renderTemplate("tools/open-work-item.md"),
         },
         task: {
           type: "string",
-          description: "Optional explicit task id. Must match /^[A-Za-z0-9][\\w.-]*$/ and must not already exist.",
+          description: renderTemplate("tools/open-task.md"),
         },
         session: {
           type: "string",
-          description:
-            "Optional chief OpenCode session id. Prefer omitting so the calling session is used. When set (or taken from context), an open session brief is required.",
+          description: renderTemplate("tools/open-session.md"),
         },
         doneWhen: {
           type: "string",
-          description: `Required Done when line stored on the task record and rendered into the session checklist. Accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}`,
+          description: renderTemplate("tools/open-done-when.md", { doneWhen: DONE_WHEN_ACCEPTED_FORMAT }),
         },
         ac: {
           type: "string",
-          description:
-            "Required acceptance criteria stored on the task record and rendered into the session checklist (for example: WHEN … the system SHALL …).",
+          description: renderTemplate("tools/open-ac.md"),
         },
         blockedBy: {
           type: "array",
           items: { type: "string" },
-          description:
-            "Optional task ids that must be done before this task is ready. Stored as blocked_by. Unknown ids, another session brief, and cycles are refused. Does not change status.",
+          description: renderTemplate("tools/open-blocked-by.md"),
         },
         seams: {
-          description:
-            "Optional test seams beside Done when. A short string, or a list of { name, catches, misses }. High work needs seams when features.seams is on.",
+          description: renderTemplate("tools/open-seams.md"),
         },
         kind: {
           type: "string",
-          description: "Optional. Pass bug for a defect. Omit for a feature task. Any other value is refused.",
+          description: renderTemplate("tools/open-kind.md"),
         },
       },
       required: ["title", "doneWhen", "ac"],
@@ -275,14 +277,13 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "
 export function seamsTool(store: Store) {
   return {
     name: "task_seams",
-    description:
-      `Record test seams on an open task at ${store.stateDir}/tasks/<id>.md. Pass a short string, or a list of { name, catches, misses }. Use this after task_open when a high task still has no seams. Regenerates the session checklist when the task is bound.`,
+    description: renderTemplate("tools/seams.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
-        task: { type: "string", description: "Task id, for example billing-fix-invoice" },
+        task: { type: "string", description: renderTemplate("tools/seams-task.md") },
         seams: {
-          description: "A short string stored as written, or a list of { name, catches, misses }.",
+          description: renderTemplate("tools/seams-value.md"),
         },
       },
       required: ["task", "seams"],

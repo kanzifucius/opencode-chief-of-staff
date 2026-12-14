@@ -1,0 +1,1 @@
+low when a mistake is cheap to reverse; high when it is not

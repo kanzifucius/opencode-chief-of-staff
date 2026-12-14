@@ -1,5 +1,6 @@
 import { budgetBlocks } from "../store/cost.ts"
 import type { Config, DelegateEntry } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { bugReproduced } from "../tools/bug.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "../tools/maps.ts"
 import { reviewComplete } from "../policy/review.ts"
@@ -46,14 +47,12 @@ export async function applyRouteGates(
   const notes: string[] = []
 
   if (cfg.sizing && kind === "size")
-    notes.push(`Task id: ${task}. Reply with the paths you read, what you found, and what you ruled out. Do not choose the repo, the size, or the next step.`)
+    notes.push(renderTemplate("handoff/size.md", { task }))
   if (kind === "map") {
     const target = await resolveMapRepo(cfg, store.home, task)
     const cap = mapMaxLines(cfg)
     const wiki = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
-    notes.push(
-      `Repo: ${target.name} at ${target.path}. Survey its layout and entry points only. Produce a compact map (no code dumps), then call repo_map with repo "${target.name}" and that markdown (at most ${cap} lines; writes ${wiki}/maps/${target.name}.md). Do not choose the next step. A gather does not require this map.`,
-    )
+    notes.push(renderTemplate("handoff/map.md", { name: target.name, path: target.path, cap, wiki }))
   }
   if (cfg.sizing && (kind === "gather" || kind === "impl") && !size && (cfg.lowNeedsSize || rated?.level !== "low"))
     throw reject(`No size recorded for ${task}. If you can name every file the task needs, call task_size yourself; otherwise send scout "[size] ${task}".`)
@@ -64,12 +63,10 @@ export async function applyRouteGates(
       route.relabel(size.gather)
       route.applyMapped(delegates.get(route.label!), true)
     }
-    notes.push(`Reply to the chief with the paths you read, what you found, and what you ruled out. Do not write a file. Do not choose the repo, the size, or the next step. Read: ${size.paths.join(", ")}`)
+    notes.push(renderTemplate("handoff/gather.md", { paths: size.paths.join(", ") }))
     const maps = await mapsForPaths(cfg, store.home, size.paths)
     if (maps.length)
-      notes.push(
-        `Navigation maps (read first for orientation only; not evidence): ${maps.map((m) => m.rel).join(", ")}. Use them to choose where to look, then read the task paths above for findings.`,
-      )
+      notes.push(renderTemplate("handoff/maps.md", { maps: maps.map((m) => m.rel).join(", ") }))
   }
   if (kind === "impl" && cfg.routing === "profile" && route.label !== "impl") {
     route.relabel("impl")

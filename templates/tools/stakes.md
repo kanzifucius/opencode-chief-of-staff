@@ -1,0 +1,1 @@
+Record a task's stakes: low or high. High means a mistake is costly (production path, auth, payments, secrets, schema, or irreversible). Separate from size and complexity. A high-stakes task is refused on the cheap implement tier.

@@ -1,0 +1,1 @@
+Optional durable brief id (lowercase letters, digits, hyphens). When set on create, the file is sessions/<slug>.md. Pass the same slug from a new chief chat to attach instead of starting a fresh brief.

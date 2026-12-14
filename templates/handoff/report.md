@@ -1,0 +1,1 @@
+Report: write {{report}}, then reply in at most {{replyLines}} lines: status (done, blocked or needs-decision), decisions needed, what changed, and the checks you ran with their results.

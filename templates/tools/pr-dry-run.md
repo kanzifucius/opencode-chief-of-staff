@@ -1,0 +1,1 @@
+When true, only write the draft body and list commands; do not push or call gh.

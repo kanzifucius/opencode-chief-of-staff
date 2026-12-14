@@ -1,0 +1,1 @@
+Abandon a task that is not done. Review, findings and worktree safety gates still apply.

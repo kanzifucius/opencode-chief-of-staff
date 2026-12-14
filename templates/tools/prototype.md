@@ -1,0 +1,1 @@
+Record a prototype verdict on {{stateDir}}/tasks/<id>.md. Pass the verdict and the question it settled. Optional prototypeTask names the separate throwaway task. Optional implements says that throwaway task's verdict is the implementation, so task_pr may open its pull request.

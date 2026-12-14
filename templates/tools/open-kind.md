@@ -1,0 +1,1 @@
+Optional. Pass bug for a defect. Omit for a feature task. Any other value is refused.

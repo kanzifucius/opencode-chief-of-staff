@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { briefGaps, DONE_WHEN_ACCEPTED_FORMAT } from "../policy/brief.ts"
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { briefHeadings } from "../policy/context.ts"
 import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "../policy/phases.ts"
 import {
@@ -78,16 +79,14 @@ export async function handoffNotes(
         )
       }
       if (resolved.source === "session") {
-        mine.push(
-          `Session brief: ${resolved.path}; Task: \`${task}\`. Read the session Goal/Scope and this task's Done when / AC; do not assume sibling tasks.`,
-        )
-        if (resolved.entry?.ac) mine.push(`AC: ${resolved.entry.ac}`)
+        mine.push(renderTemplate("handoff/session.md", { path: resolved.path, task }))
+        if (resolved.entry?.ac) mine.push(renderTemplate("handoff/ac.md", { ac: resolved.entry.ac }))
         const seams = formatSeams(resolved.entry?.seams ?? recorded?.seams)
-        if (seams) mine.push(`Seams: ${seams}`)
+        if (seams) mine.push(renderTemplate("handoff/seams.md", { seams }))
       } else {
-        mine.push(`Brief: ${resolved.path}. Read it first; it is the whole task.`)
+        mine.push(renderTemplate("handoff/brief.md", { path: resolved.path }))
         const seams = formatSeams(recorded?.seams)
-        if (seams) mine.push(`Seams: ${seams}`)
+        if (seams) mine.push(renderTemplate("handoff/seams.md", { seams }))
       }
       if (kind === "impl" && resolved.source === "legacy") {
         const phases = phasesOf(resolved.text)
@@ -123,7 +122,7 @@ export async function handoffNotes(
       })
       if (worktree) {
         job.worktree = worktree.path
-        mine.push(`Worktree: ${worktree.path} on branch ${worktree.branch}. Your session has been moved there, so its AGENTS.md and skills are loaded. Work only inside it.`)
+        mine.push(renderTemplate("handoff/worktree.md", { path: worktree.path, branch: worktree.branch }))
       }
     }
     if (axis && cfg.reviewAxes) {
@@ -133,19 +132,15 @@ export async function handoffNotes(
     }
     if (cfg.briefs && kind !== "review") {
       job.report = store.file("reports", `${task}.md`)
-      mine.push(`Report: write ${job.report}, then reply in at most ${cfg.replyLines} lines: status (done, blocked or needs-decision), decisions needed, what changed, and the checks you ran with their results.`)
+      mine.push(renderTemplate("handoff/report.md", { report: job.report, replyLines: cfg.replyLines }))
       if (cfg.seams && kind === "impl" && rated?.level === "high") {
-        mine.push(
-          "Test-first: write one failing test at a recorded seam, run it, then change product code, then run Done when. The report must include a Red: line naming the failing command and a Green: line naming the passing command.",
-        )
+        mine.push(renderTemplate("handoff/test-first.md"))
       }
       if (recorded?.prototype) {
-        mine.push(`Prototype verdict: ${recorded.prototype}. Quote this verdict. Do not cherry-pick a prototype branch wholesale.`)
+        mine.push(renderTemplate("handoff/prototype.md", { verdict: recorded.prototype }))
       }
       if (recorded?.prototypeOf) {
-        mine.push(
-          `This task is a throwaway prototype for ${recorded.prototypeOf}. Keep the branch off the product pull request unless the chief records that the verdict is the implementation.`,
-        )
+        mine.push(renderTemplate("handoff/prototype-task.md", { prototypeOf: recorded.prototypeOf }))
       }
     }
     if (axis && cfg.reviewAxes) {
@@ -171,7 +166,7 @@ export async function handoffNotes(
       }
     }
     if (cfg.briefs && kind === "review")
-      mine.push(`Reply in at most ${cfg.replyLines} lines: verdict (approve or changes-needed), then findings, most serious first, each with file and line.`)
+      mine.push(renderTemplate("handoff/review-reply.md", { replyLines: cfg.replyLines }))
     if (!followUp && mine.length) {
       track = { ref: `cos-${randomBytes(4).toString("hex")}`, job }
       notes.push(...mine, `Ref: ${track.ref}`)

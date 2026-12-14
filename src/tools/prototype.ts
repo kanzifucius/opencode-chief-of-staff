@@ -1,5 +1,6 @@
 import { loadTask, upsertTask } from "../store/tasks.ts"
 import type { Store } from "../store/paths.ts"
+import { renderTemplate } from "../templates.ts"
 
 function oneLine(raw: unknown, field: string): string {
   const text = String(raw ?? "").trim()
@@ -13,21 +14,20 @@ function oneLine(raw: unknown, field: string): string {
 export function prototypeTool(store: Store) {
   return {
     name: "task_prototype",
-    description:
-      `Record a prototype verdict on ${store.stateDir}/tasks/<id>.md. Pass the verdict and the question it settled. Optional prototypeTask names the separate throwaway task. Optional implements says that throwaway task's verdict is the implementation, so task_pr may open its pull request.`,
+    description: renderTemplate("tools/prototype.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
-        task: { type: "string", description: "Product task id, or the prototype task id when implements is true." },
-        verdict: { type: "string", description: "The runnable answer. Stored as prototype: on the product task." },
-        question: { type: "string", description: "The design question this verdict settled." },
+        task: { type: "string", description: renderTemplate("tools/prototype-task.md") },
+        verdict: { type: "string", description: renderTemplate("tools/prototype-verdict.md") },
+        question: { type: "string", description: renderTemplate("tools/prototype-question.md") },
         prototypeTask: {
           type: "string",
-          description: "Optional separate task whose branch holds the prototype. task_pr refuses that branch unless implements is recorded.",
+          description: renderTemplate("tools/prototype-other.md"),
         },
         implements: {
           type: "boolean",
-          description: "When true, the chief says this prototype task's verdict is the implementation. Required before task_pr on a prototype task.",
+          description: renderTemplate("tools/prototype-implements.md"),
         },
       },
       required: ["task"],

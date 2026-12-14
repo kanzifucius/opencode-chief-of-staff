@@ -1,0 +1,1 @@
+Branch to compare with. Leave out to use the commit the task started from (stored when the worktree was created). Falls back to {{statusBase}} when that was not recorded.

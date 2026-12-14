@@ -1,0 +1,1 @@
+Explicitly archive the session brief for a chief OpenCode session: mark status closed and keep {{stateDir}}/sessions/<key>.md on disk (never delete). Refuses while checklist tasks are still open unless force is set. brief_resume no longer offers a closed brief as open. task_close never auto-closes the session brief.

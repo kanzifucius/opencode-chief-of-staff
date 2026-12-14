@@ -1,0 +1,1 @@
+ When installDeps is on, runs a dependency install in the worktree (per-repo settings.install, or a lockfile default) and records pass/fail on the task.

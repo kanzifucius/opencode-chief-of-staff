@@ -1,0 +1,1 @@
+Store a proposed ticket list on the session brief: title, what it delivers, and blocked by. Does not open tasks. A new draft is unapproved until ticket_approve. Registered when features.spec is on.

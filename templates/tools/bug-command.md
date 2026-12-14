@@ -1,0 +1,1 @@
+One Done when command that already failed. Stored as bug_loop.

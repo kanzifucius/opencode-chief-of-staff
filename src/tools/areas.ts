@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile } from "node:fs/promises"
 import path from "node:path"
 import { repoRoots, type Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { exists, git, real, type Store } from "../store/paths.ts"
 
 export type RepoSettings = {
@@ -455,13 +456,12 @@ function withIssues(content: string, issues: AreaIssue[]) {
 export function indexTool(cfg: Config, store: Store) {
   return {
     name: "repo_index",
-    description:
-      "Progressive disclosure over the home repo's area files. With no arguments, lists areas. With `area`, lists that area's repos. With `repo`, resolves one repo by name (path, clone URL, notes). Does not clone. Warns when an area file still uses the old loose pointer-line format.",
+    description: renderTemplate("tools/index.md"),
     input: {
       type: "object",
       properties: {
-        area: { type: "string", description: "Area name, for example billing. Lists its repos." },
-        repo: { type: "string", description: "Repo name. Resolves one pointer." },
+        area: { type: "string", description: renderTemplate("tools/index-area.md") },
+        repo: { type: "string", description: renderTemplate("tools/index-repo.md") },
       },
       additionalProperties: false,
     },

@@ -1,0 +1,1 @@
+ If the clone is missing, it is cloned from the repo's recorded area pointer URL only (never from an arbitrary URL).

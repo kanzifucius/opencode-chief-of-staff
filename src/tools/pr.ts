@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { promisify } from "node:util"
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
 import { resolveTaskBrief } from "../store/sessions.ts"
 import { exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
@@ -500,28 +501,27 @@ export function prTool(
 ) {
   return {
     name: "task_pr",
-    description:
-      "Open a draft pull request for a finished task: gate on review/findings/verify when required, push the task branch (never force, never main/master), then gh pr create. Global agent push stays denied; only this tool may push, controlled by prPush (ask/allow/deny). Pass dryRun to print the body and commands without touching the remote.",
+    description: renderTemplate("tools/pr.md"),
     input: {
       type: "object",
       properties: {
-        task: { type: "string", description: "Task id, for example billing-fix-invoice" },
-        title: { type: "string", description: "Optional PR title. Defaults to the task title or Goal." },
+        task: { type: "string", description: renderTemplate("tools/pr-task.md") },
+        title: { type: "string", description: renderTemplate("tools/pr-title.md") },
         body: {
           type: "string",
-          description: "Optional Matt-style PR body. Defaults to a Summary / Evidence / Merge Danger scaffold from the brief and verify result.",
+          description: renderTemplate("tools/pr-body.md"),
         },
         dryRun: {
           type: "boolean",
-          description: "When true, only write the draft body and list commands; do not push or call gh.",
+          description: renderTemplate("tools/pr-dry-run.md"),
         },
         ready: {
           type: "boolean",
-          description: "When true, create a ready-for-review PR even if prDraft is true.",
+          description: renderTemplate("tools/pr-ready.md"),
         },
         force: {
           type: "boolean",
-          description: "Skip review/findings/verify/status gates. Still refuses dirty trees, force-push, and default-branch push.",
+          description: renderTemplate("tools/pr-force.md"),
         },
       },
       required: ["task"],

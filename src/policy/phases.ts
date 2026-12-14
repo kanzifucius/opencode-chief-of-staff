@@ -1,3 +1,4 @@
+import { renderTemplate } from "../templates.ts"
 // Optional ## Phases lists in a brief. When more than one item is still open, an [impl/*]
 // must name one phase so each child session owns a single slice of the work.
 
@@ -76,5 +77,5 @@ export function resolvePhase(phases: readonly Phase[], ref: string): Phase | und
 }
 
 export function phasePromptNote(phase: Phase) {
-  return `Phase: ${phase.index}. ${phase.name}. Do only this phase in this session; leave the other phases for later sessions.`
+  return renderTemplate("handoff/phase.md", { index: phase.index, name: phase.name })
 }

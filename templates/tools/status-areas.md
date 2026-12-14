@@ -1,0 +1,1 @@
+ When area files exist, groups the board by area.

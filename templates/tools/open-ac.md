@@ -1,0 +1,1 @@
+Required acceptance criteria stored on the task record and rendered into the session checklist (for example: WHEN … the system SHALL …).

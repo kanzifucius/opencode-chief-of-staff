@@ -1,0 +1,1 @@
+ Pass task to choose the id yourself. Existing opaque ids such as T-12 stay valid; this only creates new ones.

@@ -1,0 +1,1 @@
+Remove a task's worktree once its branch is merged or dropped. Refuses if the worktree has uncommitted changes. Deletes the branch only if it is merged.

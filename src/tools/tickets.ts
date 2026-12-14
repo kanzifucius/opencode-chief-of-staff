@@ -1,4 +1,5 @@
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { findSessionBrief, replaceBriefBody, saveSessionBrief, type SessionBrief } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
 import { listTasks, type TaskFile } from "../store/tasks.ts"
@@ -291,24 +292,22 @@ export function formatTicketApprove(result: { session: string; tickets: number }
 export function ticketDraftTool(store: Store, cfg?: Pick<Config, "grill">) {
   return {
     name: "ticket_draft",
-    description:
-      "Store a proposed ticket list on the session brief: title, what it delivers, and blocked by. Does not open tasks. A new draft is unapproved until ticket_approve. Registered when features.spec is on.",
+    description: renderTemplate("tools/tickets.md"),
     input: {
       type: "object",
       properties: {
         tickets: {
           type: "array",
-          description:
-            "Proposed tickets. Each item has title, delivers, and optional blockedBy (other ticket titles in this draft, or a task id already open on this brief).",
+          description: renderTemplate("tools/tickets-list.md"),
           items: {
             type: "object",
             properties: {
-              title: { type: "string", description: "Ticket title. task_open must use this title." },
-              delivers: { type: "string", description: "What this ticket delivers, in one line." },
+              title: { type: "string", description: renderTemplate("tools/tickets-title.md") },
+              delivers: { type: "string", description: renderTemplate("tools/tickets-delivers.md") },
               blockedBy: {
                 type: "array",
                 items: { type: "string" },
-                description: "Ticket titles or open task ids that block this ticket. Omit when nothing blocks it.",
+                description: renderTemplate("tools/tickets-blocked.md"),
               },
             },
             required: ["title", "delivers"],
@@ -317,7 +316,7 @@ export function ticketDraftTool(store: Store, cfg?: Pick<Config, "grill">) {
         },
         session: {
           type: "string",
-          description: "Optional chief OpenCode session id. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/session.md"),
         },
       },
       required: ["tickets"],
@@ -341,14 +340,13 @@ export function ticketDraftTool(store: Store, cfg?: Pick<Config, "grill">) {
 export function ticketApproveTool(store: Store, cfg?: Pick<Config, "grill">) {
   return {
     name: "ticket_approve",
-    description:
-      "Mark the last ticket draft on the session brief approved, after the user accepts the split. Does not open tasks. Call this after the quiz. Registered when features.spec is on.",
+    description: renderTemplate("tools/tickets-approve.md"),
     input: {
       type: "object",
       properties: {
         session: {
           type: "string",
-          description: "Optional chief OpenCode session id. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/session.md"),
         },
       },
       additionalProperties: false,

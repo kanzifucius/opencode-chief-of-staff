@@ -1,0 +1,1 @@
+Record a task's complexity from factual answers and get the label to delegate it with. Answer from what you have read, not from how hard the task feels. If you cannot answer, find out first.

@@ -1,0 +1,1 @@
+Refresh each task's status from git (and from its report, when it has one). Writes {{tasksPath}}/<id>.md and prints one line per task (id, title, status, agent, …), decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file. Closed tasks are absent: task_close deletes their files.

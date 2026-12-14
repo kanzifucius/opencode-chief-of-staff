@@ -1,0 +1,1 @@
+Optional test seams beside Done when. A short string, or a list of { name, catches, misses }. High work needs seams when features.seams is on.

@@ -1,0 +1,1 @@
+Give a task its own worktree of a sub-repo (created with git worktree add), or adopt one that exists, and record it.
