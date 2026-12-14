@@ -138,6 +138,8 @@ test("--dry-run writes nothing", async () => {
   const { home, commands, synthetics } = await boot()
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "--dry-run" }, delivery: "steer" })
   assert.match(synthetics.at(-1).text, /Dry run/)
+  assert.match(synthetics.at(-1).text, /Would create/)
+  assert.match(synthetics.at(-1).text, /Detection: found/)
   await assert.rejects(readFile(path.join(home, ".opencode/agents/chief.md"), "utf8"))
 })
 
