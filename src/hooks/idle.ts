@@ -11,7 +11,7 @@ import {
 import { lastAssistantText, reviewAxisOf } from "../policy/review.ts"
 import type { Job } from "../routing/router.ts"
 import { exists, fromHome, type Store } from "../store/paths.ts"
-import { isPrLabel, loadTask, statusAfterRun, upsertTask, type PrStatus } from "../store/tasks.ts"
+import { isPrLabel, loadTask, reportClaim, statusAfterRun, upsertTask, type PrStatus } from "../store/tasks.ts"
 
 export type IdleHost = {
   ctx: any
@@ -64,7 +64,7 @@ export async function registerIdleHook(host: IdleHost) {
           const finishingReview =
             (job.label === "review" && !mismatch) || (axisDone && Boolean(standardsDone) && Boolean(specDone))
           const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
-          const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()
+          const claimed = reportClaim(text)
           status = statusAfterRun(task, claimed, job.label, finishingReview, cfg.routing === "profile")
           const prStatus: PrStatus | undefined =
             isPrLabel(job.label) && (claimed === "done" || claimed === "blocked" || claimed === "needs-decision")

@@ -557,6 +557,14 @@ export function isPrLabel(label: string | undefined) {
   return label === "pr"
 }
 
+export function reportClaim(text: string) {
+  let claimed: string | undefined
+  for (const match of text.matchAll(/\bstatus\s*:\s*(done|blocked|needs-decision)\b/gi)) {
+    claimed = match[1]?.toLowerCase()
+  }
+  return claimed
+}
+
 // Status when a child finishes. `reviewNow` is a review that just finished in the task's worktree.
 export function statusAfterRun(
   current: TaskFile | undefined,
@@ -569,13 +577,13 @@ export function statusAfterRun(
   const reviewed = reviewNow || reviewComplete(current)
   const high = reviewRequired(current, requireReview)
   if (claimed === "blocked") return "blocked"
-  if (claimed === "needs-decision") return "needs-decision"
+  if (claimed === "needs-decision" && !reviewed) return "needs-decision"
   if (claimed === "done") return high && !reviewed ? "in-review" : "done"
   if (label === "review" || label.startsWith("review/") || current?.status === "in-review") return "in-review"
   return "running"
 }
 
-// Maps git facts and the optional report into a status. The report's first status line wins when present.
+// Maps git facts and the optional report into a status. The report's last status line wins when present.
 export async function statusFrom(
   store: Store,
   facts: GitFacts,
@@ -584,10 +592,10 @@ export async function statusFrom(
 ): Promise<TaskStatus> {
   if (!facts.exists) return "queued"
   const report = await readFile(store.file("reports", `${facts.task}.md`), "utf8").catch(() => "")
-  const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(report)?.[1]?.toLowerCase()
+  const claimed = reportClaim(report)
   if (isPrLabel(current?.label) && (current?.status === "done" || current?.status === "in-review")) return current.status
   if (claimed === "blocked") return "blocked"
-  if (claimed === "needs-decision") return "needs-decision"
+  if (claimed === "needs-decision" && !reviewComplete(current)) return "needs-decision"
   // A high task is not done until its review has finished. That fact is on the task, not in a log.
   if (claimed === "done" && !facts.dirty) return openReview(current, requireReview) ? "in-review" : "done"
   if (current?.status === "in-review") return "in-review"

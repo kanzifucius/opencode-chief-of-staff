@@ -582,7 +582,9 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean, profi
     (task.status === "running" || task.status === "blocked" || task.status === "needs-decision")
   if (!implementReady && !prStepOpen && !force) {
     throw new Error(
-      `${task.task} is ${task.status}, not done. Finish implement (and review when required), then call task_pr, or pass force.`,
+      task.status === "needs-decision"
+        ? `${task.task} is needs-decision. Replace the status line in the task report with status: done, call task_status, then call task_pr again. Ask the user before you pass force.`
+        : `${task.task} is ${task.status}, not done. Finish implement (and review when required), then call task_pr. Ask the user before you pass force.`,
     )
   }
 }
