@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin"
 import { agentSpecs } from "./agents/prompts.ts"
 import { areaStartupWarnings, indexTool, loadAreas } from "./tools/areas.ts"
 import { closeCommand, closeOf, closeTool, type CloseChoice } from "./tools/close.ts"
-import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf } from "./config/resolve.ts"
+import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf, type Config } from "./config/resolve.ts"
 import { registerBeforeHook } from "./hooks/before.ts"
 import { registerContextHook, registerLiveCapture } from "./hooks/context.ts"
 import { registerIdleHook } from "./hooks/idle.ts"
@@ -42,6 +42,31 @@ import { prTool } from "./tools/pr.ts"
 import { verifyTool } from "./tools/verify.ts"
 import { worktreeRemoveTool, worktreeTool } from "./store/worktrees.ts"
 
+
+// Names the home instance registers, in registration order. Tests compare the stub host to this list.
+export function registeredToolNames(cfg: Config): string[] {
+  const names = ["task_open", "task_seams", "task_prototype", "task_bug_loop"]
+  if (cfg.briefs) {
+    names.push(
+      "brief_ensure",
+      "brief_resume",
+      "brief_close",
+      "brief_retro",
+      "brief_migrate",
+      "brief_decide",
+      "brief_grill",
+    )
+    if (cfg.spec) names.push("spec_write", "ticket_draft", "ticket_approve")
+  }
+  if (cfg.sizing) names.push("task_size")
+  if (cfg.complexity) names.push("task_complexity")
+  names.push("task_stakes", "task_findings", "task_verify", "task_pr", "repo_map")
+  if (cfg.worktrees) names.push("task_worktree", "task_worktree_remove")
+  names.push("task_close")
+  if (cfg.status) names.push("task_status")
+  if (cfg.areas) names.push("repo_index")
+  return names
+}
 
 type RunningTool = {
   name: string
