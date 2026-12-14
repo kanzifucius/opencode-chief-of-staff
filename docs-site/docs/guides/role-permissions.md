@@ -40,7 +40,7 @@ An interactive `/chief-init` posts a notice that it is asking about permissions,
 
 A non-interactive run with no permission flag keeps the current rules and says to pass `--permissions accept`, `--permissions strict`, or `--yes`. If the form cannot be shown, init keeps the current rules.
 
-`/chief-init --dry-run` prints the proposal and writes nothing.
+`/chief-init --dry-run` prints the proposal and the file plan, and writes nothing. The plan uses `--permissions` when you pass it. Without that flag, the plan keeps the current permission rules.
 
 ## What skip, merge, and overwrite change
 

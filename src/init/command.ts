@@ -6,23 +6,21 @@ import { stateDirOf, type Config } from "../config/resolve.ts"
 import {
   PERMISSION_FORM,
   agentText,
-  detectForInit,
   modeKeepsPermissions,
   parseInitRequest,
   permissionChoiceOf,
   permissionDiff,
   permissionsBlock,
-  proposalText,
   ruleLines,
   specsFromRoles,
   strictDetection,
   writePermissionsConfig,
   type PermissionChoice,
 } from "./permissions-write.ts"
-import { rolePermissions } from "../agents/permissions.ts"
 import { SESSION_BRIEF_TEMPLATE } from "../store/sessions.ts"
 import { exists, type Store } from "../store/paths.ts"
 import { applyPermissions } from "./agents.ts"
+import { formatInitPlan, planInit } from "./plan.ts"
 import { emptyResult, type InitMode, type InitResult } from "./result.ts"
 import { ensureLocalAgents, initHome, writeHomeAgents } from "./skeleton.ts"
 
@@ -326,9 +324,16 @@ export function initCommand(
         }
         if (parsed.dryRun) {
           await note(input.sessionID, "Detecting the project. A dry run writes nothing.", delivery)
-          const detection = await detectForInit(here, store?.home, cfg)
-          const body = cfg ? proposalText(detection, rolePermissions(detection, cfg)) : detection.reason
-          await say(input.sessionID, `Dry run. Nothing was written.\n${body}`, delivery)
+          const plan = await planInit({
+            here,
+            home: store?.home,
+            store,
+            cfg,
+            mode: parsed.mode ?? "skip",
+            scope: parsed.scope ?? "local",
+            permissions: parsed.permissions ?? "keep",
+          })
+          await say(input.sessionID, `Dry run. Nothing was written.\n${plan.proposal}\n${formatInitPlan(plan)}`, delivery)
           return
         }
         if (parsed.noAsk && !parsed.permissions) {
