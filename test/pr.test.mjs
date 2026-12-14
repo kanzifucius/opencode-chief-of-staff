@@ -229,3 +229,35 @@ test("global push deny still blocks shell git push while task_pr can run dryRun"
   const h = await fullHost({ push: "deny", prPush: "allow" })
   await assert.rejects(h.use(h.at, "anyone", "shell", { command: "git push origin HEAD" }), /Pushing is left to the user/)
 })
+
+test("a blocked pr-creator report leaves a finished task done and task_pr proceeds", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-6", "# T-6 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-6", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-6")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-6", {
+    status: "done",
+    stakes: "high",
+    complexity: { level: "high", paths: [], dirs: 1, causeKnown: true, designChoice: false },
+    review: "finished",
+    findings: "none",
+    verify: "pass",
+  })
+
+  const child = await h.start(await h.delegate("pr-creator", "[pr] T-6 open the pull request"))
+  assert.match(await h.taskFile("T-6"), /^status: done$/m)
+  await h.putState("reports/T-6.md", "Status: blocked\nCould not call task_pr.\n")
+  await h.idle(await h.boot(tree), child)
+
+  const file = await h.taskFile("T-6")
+  assert.match(file, /^status: done$/m)
+  assert.match(file, /^pr_status: blocked$/m)
+  assert.match(await h.status({ task: "T-6" }), /\tdone\t/)
+
+  const out = await h.tools.task_pr.execute({ task: "T-6", dryRun: true })
+  assert.match(out.content, /PR \(dry-run\): T-6/)
+})
