@@ -248,21 +248,21 @@ export default Plugin.define({
       typeof rawFormTimeout === "number" && Number.isFinite(rawFormTimeout) && rawFormTimeout > 0
         ? rawFormTimeout
         : 60_000
+    // OpenCode drops a synthetic timeline row that has no description, and the notice row shows
+    // description rather than text. Command replies pass the same report in both fields so the TUI
+    // shows what was detected, written, skipped, or failed, and the model still receives the text.
+    // delivery must match the slash/command invocation or the reply stays off the command path.
+    const say = async (sessionID: string, text: string, delivery?: "steer" | "queue") => {
+      await ctx.session.synthetic({ sessionID, text, description: text, delivery })
+    }
+
     // /profile is a routing control, so it registers even when features.init is off.
     await ctx.command.transform((editor) => {
-      editor.add(
-        profileCommand(cfg, store, async (sessionID, text, delivery) => {
-          await ctx.session.synthetic({ sessionID, text, delivery })
-        }),
-      )
+      editor.add(profileCommand(cfg, store, say))
     })
 
     if (cfg.init)
       await ctx.command.transform((editor) => {
-        // delivery must match the slash/command invocation or the synthetic reply stays invisible.
-        const say = async (sessionID: string, text: string, delivery?: "steer" | "queue") => {
-          await ctx.session.synthetic({ sessionID, text, delivery })
-        }
         const askForm = async (sessionID: string, form: FormDef) => {
           const created = await ctx.session.form.create({
             sessionID,
