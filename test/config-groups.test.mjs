@@ -115,6 +115,13 @@ test("grouped options win over flat aliases and warn that the flat key was ignor
   assert.match(warnings.join("\n"), /"prPush" was ignored/)
 })
 
+test("pr.draft defaults off so a pull request is ready for review", () => {
+  resetConfigDeprecationWarnings()
+  assert.equal(resolveConfig({}).prDraft, false)
+  assert.equal(resolveConfig({ pr: { draft: true } }).prDraft, true)
+  assert.equal(resolveConfig({ prDraft: true }).prDraft, true)
+})
+
 test("features.seams defaults off and accepts the grouped name", () => {
   resetConfigDeprecationWarnings()
   assert.equal(resolveConfig({}).seams, false)

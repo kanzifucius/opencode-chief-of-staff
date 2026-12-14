@@ -495,7 +495,7 @@ export default Plugin.define({
                 resources: [command],
                 save: ["task_pr push"],
                 metadata: {
-                  reason: `task_pr will push ${branch} to origin and open a draft PR against ${base}: ${title}`,
+                  reason: `task_pr will push ${branch} to origin and open a ${cfg.prDraft === true ? "draft " : ""}PR against ${base}: ${title}`,
                 },
               })
             },

@@ -261,7 +261,7 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
   if (cfg.prCreator) {
     specs.push({
       id: "pr-creator",
-      description: "Writes a draft pull request body and calls task_pr. Does not implement product code, push, or open the request itself.",
+      description: "Writes a pull request body and calls task_pr. Does not implement product code, push, or open the request itself.",
       mode: "subagent",
       permissions: [
         deny("edit", "*"),

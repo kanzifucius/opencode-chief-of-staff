@@ -47,7 +47,7 @@ export type PrInput = {
   body?: string
   // When true, only check gates and print the commands / draft body. No push, and no host create.
   dryRun?: boolean
-  // Open as ready-for-review even when prDraft is true in config.
+  // Open as ready-for-review even when pr.draft is true in config.
   ready?: boolean
   // Skip verify/review/findings gates (still refuses dirty trees, default-branch push, force).
   force?: boolean
@@ -271,7 +271,12 @@ function pathParts(url: string) {
 }
 
 // A page where a person can open the request. Not a created pull request URL.
-export function pullRequestCreateUrl(url: string, branch: string, base: string) {
+export function pullRequestCreateUrl(
+  url: string,
+  branch: string,
+  base: string,
+  options: { title?: string; draft?: boolean } = {},
+) {
   const forge = forgeOf(url)
   if (forge === "azure") {
     const parts = azureParts(url)
@@ -285,7 +290,10 @@ export function pullRequestCreateUrl(url: string, branch: string, base: string) 
     if (!parsed || parsed.parts.length < 2) return ""
     const repo = parsed.parts.join("/")
     if (forge === "gitlab") {
-      return `https://${parsed.host}/${repo}/-/merge_requests/new?merge_request[source_branch]=${encodeURIComponent(branch)}&merge_request[target_branch]=${encodeURIComponent(base)}`
+      const title = options.title?.trim() ?? ""
+      const marked = options.draft && title && !/^(?:\[draft\]|draft:|\(draft\))/i.test(title) ? `Draft: ${title}` : title
+      const titleQuery = marked ? `&merge_request[title]=${encodeURIComponent(marked)}` : ""
+      return `https://${parsed.host}/${repo}/-/merge_requests/new?merge_request[source_branch]=${encodeURIComponent(branch)}&merge_request[target_branch]=${encodeURIComponent(base)}${titleQuery}`
     }
     return `https://bitbucket.org/${repo}/pull-requests/new?source=${encodeURIComponent(branch)}&dest=${encodeURIComponent(base)}`
   }
@@ -548,7 +556,7 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean, profi
   }
   if (task.findings === "pending" && !force) {
     throw new Error(
-      `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a draft anyway.`,
+      `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a pull request anyway.`,
     )
   }
   const needsReview = reviewRequired(task, profileRouting)
@@ -635,12 +643,12 @@ export async function runTaskPr(
       report,
       closes: cfg.prCloses === true,
     })
-  const draft = input.ready === true ? false : cfg.prDraft !== false
+  const draft = input.ready === true ? false : cfg.prDraft === true
   const baseRef = (tree.base ?? task.base ?? cfg.statusBase ?? "main").replace(/^origin\//, "")
   const origin = await git(tree.path, "remote", "get-url", "origin").catch(() => "")
   const forge = forgeOf(origin)
   const detected = await detectPullRequestTool(origin, tree.path, run, which)
-  const createUrl = detected ? "" : pullRequestCreateUrl(origin, branch, baseRef)
+  const createUrl = detected ? "" : pullRequestCreateUrl(origin, branch, baseRef, { title, draft })
   const commands = [`git -C ${tree.path} push -u origin HEAD`]
   if (detected) commands.push(createCommand(detected.tool, draft, branch, baseRef, title))
   else if (createUrl) commands.push(createUrl)

@@ -55,8 +55,9 @@ export const DEFAULTS = {
   // How task_pr may push: "ask" (default) prompts once, "allow" pushes without a prompt, "deny" refuses.
   // Independent of `push` so global agent push can stay denied.
   prPush: "ask" as "deny" | "ask" | "allow",
-  // When true (default), task_pr creates a draft pull request unless the caller passes ready.
-  prDraft: true,
+  // When true, task_pr creates a draft pull request. Off by default, so the request is ready for review.
+  // The caller can still pass ready to override a true value.
+  prDraft: false,
   // When true, the default PR body may include a Closes line. Off by default.
   prCloses: false,
   // When true, register the built-in pr-creator agent and default `[pr]` → pr-creator (mid, worktree).
