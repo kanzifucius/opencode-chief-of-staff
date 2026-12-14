@@ -165,12 +165,15 @@ test("ambiguous top-level names: non-objects stay flat, objects are groups", () 
   )
 })
 
-test("models.routing profile flattens and stays grouped only", () => {
+test("profile settings stay grouped only and leftover routing is absent", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
   const warn = (message) => warnings.push(message)
-  assert.equal(resolveConfig({}, { warn }).routing, "profile")
-  assert.equal(resolveConfig({}, { warn }).profiles.balanced.chief, "github-copilot/tier-strong")
+  const defaults = resolveConfig({}, { warn })
+  assert.equal("routing" in defaults, false)
+  assert.equal("tiers" in defaults, false)
+  assert.equal("chiefSelfImpl" in defaults, false)
+  assert.equal(defaults.profiles.balanced.chief, "github-copilot/tier-strong")
   const profiles = {
     economy: {
       chief: "github-copilot/tier-mid",
@@ -195,16 +198,16 @@ test("models.routing profile flattens and stays grouped only", () => {
     { models: { routing: "profile", profile: "economy", profileOrder: ["economy", "balanced", "careful"], profiles } },
     { warn },
   )
-  assert.equal(cfg.routing, "profile")
+  assert.equal("routing" in cfg, false)
   assert.equal(cfg.profile, "economy")
   assert.deepEqual(cfg.profileOrder, ["economy", "balanced", "careful"])
   assert.equal(cfg.profiles.economy.worker, "github-copilot/tier-mid")
   assert.match(warnings.join("\n"), /models\.routing is leftover/)
   const flat = resolveConfig({ routing: "tiers" }, { warn })
-  assert.equal(flat.routing, "profile")
+  assert.equal("routing" in flat, false)
   const before = warnings.length
   const tiers = resolveConfig({ models: { routing: "tiers" } }, { warn })
-  assert.equal(tiers.routing, "profile")
+  assert.equal("routing" in tiers, false)
   assert.equal(warnings.length, before)
 })
 
@@ -220,7 +223,9 @@ test("leftover routing, tiers, chiefSelfImpl and map tier warn once and stay ign
     },
     { warn },
   )
-  assert.equal(cfg.routing, "profile")
+  assert.equal("routing" in cfg, false)
+  assert.equal("tiers" in cfg, false)
+  assert.equal("chiefSelfImpl" in cfg, false)
   assert.deepEqual(parseDelegate(cfg.delegate).get("docs"), { agent: "docs", work: false })
   const leftover = warnings.filter((line) => /leftover/.test(line))
   assert.equal(leftover.length, 4)

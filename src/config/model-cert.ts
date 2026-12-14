@@ -197,7 +197,7 @@ export function isStrictActual(value: string): value is StrictActual {
   return value === "off" || value === "flag" || value === "refuse"
 }
 
-/** Startup check when a tier has no live models: warn only (`off`) or abort setup (`refuse`). */
+/** Startup check when a profile role model is missing: warn only (`off`) or abort setup (`refuse`). */
 export type StrictTiers = "off" | "refuse"
 
 export function parseStrictTiers(raw: unknown, fallback: StrictTiers = "refuse"): StrictTiers {

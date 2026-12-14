@@ -6,7 +6,7 @@ keywords: ["config", "options", "features", "models", "paths"]
 
 Defaults live in `src/config/resolve.ts`. Prefer the grouped public shape. Flat keys still work for one release and emit one deprecation warning each at startup. When both flat and grouped set the same field, the grouped value wins. The internal config object stays flat.
 
-New flags accept the grouped name only. A top-level `grill`, `frontier`, `spec`, `closeRetro`, `routing`, `profile`, `profileOrder`, or `profiles` key is ignored.
+New flags accept the grouped name only. A top-level `grill`, `frontier`, `spec`, `closeRetro`, `profile`, `profileOrder`, or `profiles` key is ignored. A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
 
 Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `agents`, `sidebar`): a non-object value is the flat flag; an object is the nested group.
 
@@ -18,13 +18,12 @@ Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `age
 | `features.registerAgents` | `true` | Register the built-in agents. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
-| `features.chiefSelfImpl` | `true` | In tier routing, low complexity and low stakes skip the worker. Needs `features.complexity`. No effect in profile routing. |
 | `features.grill` | `true` | Chief-session `task_open` refuses until the grill is confirmed or skipped. Needs `features.briefs`. A one-line skip is enough for a single known fix. |
 | `features.spec` | `true` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. The first task does not. |
-| `features.seams` | `true` | High implement in tier routing needs seams. High close needs a `Red:` line. A low or normal task does not need seams. |
+| `features.seams` | `true` | High close needs a `Red:` line. Implement does not wait for seams. |
 | `features.reviewAxes` | `true` | Refuse `[review]`. Send `[review/standards]` and `[review/spec]`. |
 | `features.prototype` | `true` | Open design choice refuses implement until `task_prototype`. Settling the choice and calling `task_complexity` with `design_choice: false` clears the gate. |
-| `features.frontier` | `true` | Implement, review, and chief product edits wait on open `blockedBy`. A task with no open blocker proceeds. |
+| `features.frontier` | `true` | Implement and review wait on open `blockedBy`. A task with no open blocker proceeds. |
 | `features.bugLoop` | `true` | A `kind: bug` task refuses implement until Done when has failed once. A task that is not a bug proceeds. |
 
 Those workflow flags are on when the key is omitted. An explicit `false` wins.
@@ -51,7 +50,7 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 3. Size, optional map, gather if heavy.
 4. If a design choice is still open, settle it or call `task_prototype`.
 5. Worktree. A `kind: bug` task must fail Done when once before implement.
-6. Implement a ready task. An open `blockedBy` waits. In tier routing, a high task needs seams before `[impl/high]`.
+6. Implement a ready task. An open `blockedBy` waits. Implement does not wait for seams.
 7. `[review/standards]` and `[review/spec]`, then `task_findings`.
 8. `task_verify`, then `task_pr`.
 9. `task_close`. High close needs a `Red:` line.
@@ -63,19 +62,16 @@ Turn one step off with the matching key set to `false`: `features.grill`, `featu
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `models.routing` | `"profile"` | `"profile"` uses `models.profiles`. `"tiers"` keeps the label table and is the opt-in. Grouped name only. Any other value warns and stays `"profile"`. |
-| `models.profile` | `"balanced"` | Starting profile when routing is `"profile"`. `/profile` can override it for one session. A session with no override uses this name. |
+| `models.profile` | `"balanced"` | Starting profile. `/profile` can override it for one session. A session with no override uses this name. |
 | `models.profileOrder` | `economy`, `balanced`, `careful` | Order used after a failed verify. |
 | `models.profiles` | built-in `economy`, `balanced`, `careful` | Map of profile name to required `chief`, `scout`, `worker`, and `reviewer`, plus optional `prCreator`. An omitted `prCreator` uses that profile's worker model. Omitted profiles use the built-in alias set. An explicit incomplete map refuses setup. |
-| `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered preferences for tier routing. |
-| `models.maxStrongPerSession` | `0` | Strong-tier delegations per chief session. `0` means unlimited. In profile routing the count applies only while the route is on the last name in `models.profileOrder`. |
+| `models.maxStrongPerSession` | `0` | Count of `[impl]` and `[escalate]` delegations per chief session while the task is on the last name in `models.profileOrder`. `0` means unlimited. |
 | `models.liveCapture` | `true` | Record the model from the resolve and request hooks. |
 | `models.strictActual` | `"refuse"` | Mismatch marks `needs-decision` and blocks further routed work. `"flag"` marks only. `"off"` records only. |
-| `models.strictTiers` | `"refuse"` | Startup abort when a required tier, or a required profile model, is missing and the live list is ready. `"off"` warns only. |
+| `models.strictTiers` | `"refuse"` | Startup abort when a required profile model is missing and the live list is ready. `"off"` warns only. |
 
 ```jsonc
 "models": {
-  "routing": "profile",
   "profile": "balanced",
   "strictTiers": "refuse",
   "strictActual": "refuse",
@@ -83,7 +79,7 @@ Turn one step off with the matching key set to `false`: `features.grill`, `featu
 }
 ```
 
-See [Model routing](../guides/model-routing.md) for full profile and tier examples.
+See [Model routing](../guides/model-routing.md) for the profile example.
 
 ## Permissions
 
@@ -97,7 +93,7 @@ Prefer grouped keys. Flat aliases still work for one release.
 
 | Option | Flat alias | Default | Schema |
 | --- | --- | --- | --- |
-| `agents.map` | `delegate` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "tier"?: "cheap" \| "wide" \| "mid" \| "strong" \| "review", "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. An unknown `tier` is dropped, so the agent model wins. A non-empty `model` pins that model and fails closed if it is missing. Default `[pr]` maps to `pr-creator` when `agents.prCreator` is on. |
+| `agents.map` | `delegate` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. A non-empty `model` pins that model and fails closed if it is missing. A map with no pin uses the profile role model when the label has a role, or the agent model for a custom label. Default `[pr]` maps to `pr-creator` when `agents.prCreator` is on. |
 | `agents.allow` | `allowAgents` | `[]` | Array of agent id strings. Those ids may run under `[agent/<name>]`. |
 | `agents.discover` | `discoverAgents` | `true` | Boolean. When true, eligible user agents (`mode` `subagent` or `all`, not hidden, not built-in) join the pass-through allowlist and the chief label table. |
 | `agents.prCreator` | `prCreator` | `true` | Register `pr-creator` and the default `[pr]` map. |
@@ -146,7 +142,7 @@ An agent file with the same name as a registered agent is applied on top of it. 
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `budget.taskUsd` | `0` | Soft per-task USD budget. `0` means off. In tier routing, `[impl/high]` and `[escalate]` refuse after the limit unless the description includes `budget-ok`. In profile routing, implement labels and `[escalate]` refuse the same way. |
+| `budget.taskUsd` | `0` | Soft per-task USD budget. `0` means off. `[impl]`, the rated implement aliases, and `[escalate]` refuse after the limit unless the description includes `budget-ok`. |
 | `paths.home` | detected | The home repo. |
 | `paths.stateDir` | `""` (auto) | Working-state folder. Empty keeps `state/` if it exists, otherwise `.chief`. |
 | `paths.wiki` | `"wiki"` | Wiki directory. |
@@ -225,7 +221,7 @@ Labels then pick the model and nothing else is checked.
 | `sizing` / `complexity` / `briefs` / … | `features.<same>` |
 | `delegate` | `agents.map` |
 | `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
-| `tiers` / `maxStrongPerSession` / `liveCapture` / `strictActual` / `strictTiers` | `models.*` |
+| `maxStrongPerSession` / `liveCapture` / `strictActual` / `strictTiers` | `models.*` |
 | `push` / `statusBase` / `worktreeBackend` / `worktrunkCommand` | `git.push` / `git.statusBase` / `git.worktrees` / `git.worktrunk` |
 | `prPush` / `prDraft` / `prCloses` | `pr.push` / `pr.draft` / `pr.closes` |
 | `taskBudgetUsd` | `budget.taskUsd` |

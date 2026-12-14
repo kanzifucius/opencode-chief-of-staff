@@ -8,7 +8,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 ## Setup
 
-**The plugin does not load.** `models.strictTiers` is `"refuse"` by default. In tier routing, setup aborts when a required tier has no live model, the live list is non-empty, and a configured tier provider is present. In profile routing, setup aborts when any role model of a profile in `models.profileOrder` is missing under the same conditions. An empty or still-loading list stays a warning. Fix the model names, or set `models.strictTiers` to `"off"`.
+**The plugin does not load.** `models.strictTiers` is `"refuse"` by default. Setup aborts when any role model of a profile in `models.profileOrder` is missing, the live list is non-empty, and a profile provider is already present. An empty or still-loading list stays a warning. Fix the model names, or set `models.strictTiers` to `"off"`.
 
 **Profile routing refuses setup immediately.** An omitted `models.profiles` uses the built-in profiles. If you set `models.profiles`, `models.profile` and every name in `profileOrder` must be complete profiles with `chief`, `scout`, `worker`, and `reviewer`. `prCreator` is optional and falls back to the worker model. The built-in profiles need the four `github-copilot/tier-*` aliases.
 
@@ -48,7 +48,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Chief model mismatch.** `[lookup]`, `[size]`, and `[map]` warn and continue. Other labels refuse. Switch the session model to the profile chief model, or run `/profile` to pick a profile whose chief model matches this session. The plugin does not switch the profile for you. Changing `models.profile` affects sessions that have not run `/profile`.
 
-**Low task tells the chief to implement itself.** That next step is for tier routing with `features.chiefSelfImpl`. Profile routing tells the chief to send `[impl]`. The chief still does not edit product code.
+**Low task tells the chief to implement itself.** That next step is gone. A low task tells the chief to send `[impl]`. The chief does not edit product code.
 
 ## Open, review, close
 

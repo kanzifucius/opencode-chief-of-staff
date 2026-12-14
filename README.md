@@ -62,7 +62,7 @@ Prefer grouped keys. Flat aliases still work for one release.
 
 | Grouped | Flat alias | Default | Schema |
 | --- | --- | --- | --- |
-| `agents.map` | `delegate` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "tier"?: "cheap" \| "wide" \| "mid" \| "strong" \| "review", "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. |
+| `agents.map` | `delegate` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. A pin beats the profile role model. |
 | `agents.allow` | `allowAgents` | `[]` | Array of agent id strings. Those ids may run under `[agent/<name>]`. |
 | `agents.discover` | `discoverAgents` | `true` | Boolean. When true, eligible user agents (`mode` `subagent` or `all`, not hidden, not built-in) join the pass-through allowlist and the chief label table. |
 
@@ -72,7 +72,7 @@ Prefer grouped keys. Flat aliases still work for one release.
 "agents": {
   "map": {
     "[azdo]": "azdo",
-    "pr": { "agent": "pr-creator", "work": true, "tier": "mid" }
+    "pr": { "agent": "pr-creator", "work": true, "model": "github-copilot/tier-mid" }
   },
   "allow": ["docs"],
   "discover": true

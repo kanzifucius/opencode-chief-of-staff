@@ -25,7 +25,6 @@ const FEATURE_FIELDS: ConfigField[] = [
   { group: "features", nested: "continuation", flat: "continuation", legacy: true, coerce: "bool" },
   { group: "features", nested: "continuationRetries", flat: "continuationRetries", legacy: true },
   { group: "features", nested: "installDeps", flat: "installDeps", legacy: true, coerce: "bool" },
-  { group: "features", nested: "chiefSelfImpl", flat: "chiefSelfImpl", legacy: true, coerce: "bool" },
   { group: "features", nested: "reviewAxes", flat: "reviewAxes", coerce: "bool" },
   { group: "features", nested: "seams", flat: "seams", coerce: "bool" },
   { group: "features", nested: "spec", flat: "spec", coerce: "bool" },
@@ -36,12 +35,10 @@ const FEATURE_FIELDS: ConfigField[] = [
 ]
 
 const MODEL_FIELDS: ConfigField[] = [
-  { group: "models", nested: "tiers", flat: "tiers", legacy: true },
   { group: "models", nested: "maxStrongPerSession", flat: "maxStrongPerSession", legacy: true },
   { group: "models", nested: "liveCapture", flat: "liveCapture", legacy: true, coerce: "bool" },
   { group: "models", nested: "strictActual", flat: "strictActual", legacy: true },
   { group: "models", nested: "strictTiers", flat: "strictTiers", legacy: true },
-  { group: "models", nested: "routing", flat: "routing" },
   { group: "models", nested: "profile", flat: "profile" },
   { group: "models", nested: "profileOrder", flat: "profileOrder" },
   { group: "models", nested: "profiles", flat: "profiles" },
