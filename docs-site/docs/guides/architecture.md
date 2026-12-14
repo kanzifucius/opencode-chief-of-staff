@@ -82,7 +82,7 @@ Tasks are the checklist source of truth. The block between `<!-- chief:tasks:beg
 
 A finding has a category (`run`, `task`, `worktree`, `report`, `closure`, `dependency`, or `checklist`) and a remedy (`resume-closure`, `rebuild-checklist`, `reassociate-worktree`, `resolve-orphan`, or `reconcile-dependency`). The summary names the records and the recovery. Live work is not a finding. A queued, running, blocked, needs-decision, in-review, or done task stays healthy while the records agree. So does an unfinished run, a pending `blockedBy` edge, an open checklist entry that matches its task, and a worktree that matches the task. A closure journal for an older generation of the same id is ignored, which is the same rule as `task_close`.
 
-While `tasks/<id>.md.lock` exists, findings for that id are omitted. A close that still holds the lock is not reported as interrupted. A lock left by a crash hides that id until the lock directory is removed.
+While `locks/<id>` exists, findings for that id are omitted. A close that still holds the lock is not reported as interrupted. A lock left by a crash hides that id until the lock directory is removed.
 
 `/chief-resume` calls `recommendContinuation` in `src/store/resume.ts`. That function reads open session briefs (or one named brief), terminal archives from `listTaskHistory`, workflow events, and the `reconcileProject` findings. It reconstructs the goal, decisions, completed attempts, interrupted attempts, and ready work, then recommends continuation. Completed and closed attempts are not started again. An interrupted close is recommended as resuming that close. The function does not attach a chat, write, or repair.
 

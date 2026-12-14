@@ -71,7 +71,7 @@ Use `listTaskHistory(store, optionalTaskId)` from `src/store/history.ts` for new
 
 The remedies are `resume-closure`, `rebuild-checklist`, `reassociate-worktree`, `resolve-orphan`, and `reconcile-dependency`. They name the recovery. The function does not run it. `/chief-recover` does.
 
-These are not inconsistencies: a task that is queued, running, blocked, needs-decision, in-review, or done; an unfinished run, including one whose report is not written yet; a pending blocker; a blocker that is done or archived as completed; an open checklist line that matches the task; a closed checklist line whose task file has gone; and a worktree record that matches the task and is on disk. A missing or mismatched worktree, a claimed report that is gone, an interrupted closure, a dependency cycle, a missing or unsuccessful dependency, and a checklist that has drifted are findings. A held `tasks/<id>.md.lock` hides that task, so a live close is not classified as interrupted.
+These are not inconsistencies: a task that is queued, running, blocked, needs-decision, in-review, or done; an unfinished run, including one whose report is not written yet; a pending blocker; a blocker that is done or archived as completed; an open checklist line that matches the task; a closed checklist line whose task file has gone; and a worktree record that matches the task and is on disk. A missing or mismatched worktree, a claimed report that is gone, an interrupted closure, a dependency cycle, a missing or unsuccessful dependency, and a checklist that has drifted are findings. A held `locks/<id>` hides that task, so a live close is not classified as interrupted.
 
 ## Chief doctor
 

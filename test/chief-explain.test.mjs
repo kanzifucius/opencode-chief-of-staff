@@ -11,6 +11,7 @@ import { openStore } from "../src/store/paths.ts"
 import { renderTask } from "../src/store/task-codec.ts"
 import { EXPLAIN_USAGE, taskExplain } from "../src/tools/explain.ts"
 import { independentStores } from "./harness.mjs"
+import { plantTaskFile } from "./folder-fixture.mjs"
 
 const finding = {
   id: "standards:1",
@@ -313,8 +314,7 @@ async function seed(store, file) {
     body: `# ${file.title || file.task}\n`,
     ...file,
   }
-  await mkdir(store.file("tasks"), { recursive: true })
-  await writeFile(store.file("tasks", `${task.task}.md`), renderTask(task))
+  await plantTaskFile(store, task, renderTask(task))
 }
 
 async function boot() {

@@ -8,6 +8,7 @@ import plugin from "../src/index.ts"
 import { taskGeneration } from "../src/store/history.ts"
 import { openStore } from "../src/store/paths.ts"
 import { HISTORY_USAGE, taskHistory } from "../src/tools/history.ts"
+import { plantTaskFile } from "./folder-fixture.mjs"
 
 const task = "billing-fix"
 
@@ -229,8 +230,7 @@ function section(text, heading) {
 }
 
 async function seedActive(store, id, { status = "running", updated = "2026-03-01T00:00:00.000Z", title = "Billing" } = {}) {
-  await mkdir(store.file("tasks"), { recursive: true })
-  await writeFile(store.file("tasks", `${id}.md`), [
+  await plantTaskFile(store, { task: id }, [
     "---",
     `task: ${id}`,
     `title: ${title}`,

@@ -1,4 +1,7 @@
+import { rm } from "node:fs/promises"
+import path from "node:path"
 import { listTaskHistory, taskGeneration, type TerminalTask } from "./history.ts"
+import { folderPath, listTaskFolders, taskPath, worktreePath } from "./layout.ts"
 import { listOptional, readOptional } from "./optional.ts"
 import { exists, isTaskId, type Store } from "./paths.ts"
 import { reconcileProject, type ReconciliationFinding, type ReconciliationRemedy } from "./reconcile.ts"
@@ -7,7 +10,7 @@ import { loadSessionBrief } from "./session-codec.ts"
 import { syncSessionChecklist } from "./session-checklist.ts"
 import { blockedByCycle, resolveDependencies, type TaskFile } from "./task-domain.ts"
 import { listTasks, loadTask, upsertTask, type TaskPatch } from "./tasks.ts"
-import type { Worktree } from "./worktrees.ts"
+import { listWorktrees, removeWorktree, saveWorktree, type Worktree } from "./worktrees.ts"
 
 /**
  * Targeted recovery for reconcileProject remedies.
@@ -128,21 +131,22 @@ async function reassociateTask(store: Store, taskId: string): Promise<RecoveryCh
   const task = await loadTaskSafe(store, taskId)
   if (located && located.fileId !== taskId) {
     if (!task) {
-      return [change("worktree", "skipped", `Left ${store.stateDir}/worktrees/${located.fileId}.json. ${taskId} has no task file, so the record was not moved.`, { task: taskId })]
+      return [change("worktree", "skipped", `Left ${located.shown}. ${taskId} has no task file, so the record was not moved.`, { task: taskId })]
     }
-    const direct = await readRecord(store, "worktrees", taskId)
+    const direct = await readWorktreeRecord(store, taskId)
     if (!direct.ok) {
       return [change("worktree", "skipped", `Left the worktree record for ${taskId}. The file could not be read, so it was not replaced.`, { task: taskId })]
     }
     if (direct.value) {
-      return [change("worktree", "skipped", `Left ${store.stateDir}/worktrees/${located.fileId}.json. ${store.stateDir}/worktrees/${taskId}.json already exists, so the record was not moved.`, { task: taskId })]
+      const named = await worktreeShown(store, taskId)
+      return [change("worktree", "skipped", `Left ${located.shown}. ${named} already exists, so the record was not moved.`, { task: taskId })]
     }
     if (!safeKey(located.fileId)) {
-      return [change("worktree", "skipped", `Left ${store.stateDir}/worktrees/${located.fileId}.json. The file name is not a task id, so it was not moved.`, { task: taskId })]
+      return [change("worktree", "skipped", `Left ${located.shown}. The file name is not a task id, so it was not moved.`, { task: taskId })]
     }
     const moved = { ...located.record, task: taskId }
-    await store.save("worktrees", taskId, moved)
-    await store.remove("worktrees", located.fileId)
+    await saveWorktree(store, taskId, moved as unknown as Worktree)
+    await rm(located.file, { force: true })
     const aligned = await alignWorktree(store, taskId, task, moved)
     const kept = aligned.filter((item) => item.outcome !== "unchanged")
     return [change("worktree", "applied", `Moved the worktree record from ${located.fileId} to ${taskId}. The directory was not moved.`, { task: taskId }), ...kept]
@@ -166,7 +170,7 @@ async function alignWorktree(store: Store, taskId: string, task: TaskFile | unde
       await upsertTask(store, taskId, patchFromRecord(record, recordPath))
       return [change("worktree", "applied", `Pointed ${taskId} at ${recordPath}. ${taskPath} is not on disk and was not created. The directory at ${recordPath} was left in place.`, { task: taskId })]
     }
-    await store.save("worktrees", taskId, recordFromTask(record, task, taskPath))
+    await saveWorktree(store, taskId, recordFromTask(record, task, taskPath) as unknown as Worktree)
     return [change("worktree", "applied", `Pointed the worktree record for ${taskId} at ${taskPath}. ${recordPath} is not on disk and was not created. The directory was left in place.`, { task: taskId })]
   }
   if (record && task && !taskPath && recordPath) {
@@ -181,7 +185,7 @@ async function alignWorktree(store: Store, taskId: string, task: TaskFile | unde
       await upsertTask(store, taskId, { worktree: "" })
       return [change("worktree", "applied", `Cleared the missing worktree path ${taskPath} on ${taskId}. The directory was not created.`, { task: taskId })]
     }
-    await store.save("worktrees", taskId, adoptedRecord(task, taskPath))
+    await saveWorktree(store, taskId, adoptedRecord(task, taskPath))
     return [change("worktree", "applied", `Recorded the existing worktree ${taskPath} for ${taskId} as adopted. The directory was left in place.`, { task: taskId })]
   }
   if (task && record && taskPath && recordPath && taskPath === recordPath) {
@@ -205,7 +209,7 @@ async function alignWorktree(store: Store, taskId: string, task: TaskFile | unde
     if (!branchRecord && branchTask) recordPatch.branch = branchTask
     if (!repoRecord && repoTask) recordPatch.repo = repoTask
     if (Object.keys(patch).length) await upsertTask(store, taskId, patch)
-    if (recordPatch.branch !== record.branch || recordPatch.repo !== record.repo) await store.save("worktrees", taskId, recordPatch)
+    if (recordPatch.branch !== record.branch || recordPatch.repo !== record.repo) await saveWorktree(store, taskId, recordPatch as unknown as Worktree)
     if (Object.keys(patch).length || recordPatch.branch !== record.branch || recordPatch.repo !== record.repo) {
       return [change("worktree", "applied", `Filled the blank worktree fields for ${taskId} from the side that already had them. The directory was left in place.`, { task: taskId })]
     }
@@ -355,7 +359,7 @@ async function resolveRun(store: Store, finding: ReconciliationFinding, removedR
   if (!parsed.ok) return change("orphan", "skipped", `Left run ${runId}. The file could not be read, so it was not removed.`, finding)
   if (!parsed.value) return change("orphan", "unchanged", `Run ${runId} is already gone.`, finding)
   const task = text(parsed.value.task)
-  const onDisk = task ? await exists(store.file("tasks", `${task}.md`)) : false
+  const onDisk = task ? await exists(await taskPath(store, task)) : false
   const known = task ? await taskKnown(store, task) : false
   if (!task || (!known && !onDisk)) {
     await store.remove("runs", runId)
@@ -434,14 +438,14 @@ async function resolveOther(store: Store, finding: ReconciliationFinding) {
 async function resolveWorktreeOrphan(store: Store, finding: ReconciliationFinding) {
   const task = finding.task
   if (!task || !safeKey(task)) return change("orphan", "skipped", `Left the worktree record${task ? ` for ${task}` : ""}. The id is not a safe file name, so it was not removed.`, finding)
-  const parsed = await readRecord(store, "worktrees", task)
+  const parsed = await readWorktreeRecord(store, task)
   if (!parsed.ok) return change("orphan", "skipped", `Left the worktree record for ${task}. The file could not be read, so it was not removed.`, finding)
   if (!parsed.value) return change("orphan", "unchanged", `Worktree record ${task} is already gone.`, finding)
   const tree = text(parsed.value.path)
   if (tree && await exists(tree)) {
     return change("orphan", "skipped", `Left worktree ${tree} for ${task}. The directory and its record were kept.`, finding)
   }
-  await store.remove("worktrees", task)
+  await removeWorktree(store, task)
   const where = tree ? ` ${tree} is not on disk.` : ""
   return change("orphan", "applied", `Removed the worktree record for ${task}.${where} No directory was removed.`, finding)
 }
@@ -456,7 +460,7 @@ async function resolveClosureOrphan(store: Store, finding: ReconciliationFinding
   if (!isStage(stage)) {
     return change("orphan", "skipped", `Left the closure journal for ${task}. The stage was not recognised, so the journal was not removed.`, finding)
   }
-  if (await exists(store.file("tasks", `${task}.md`))) {
+  if (await exists(await taskPath(store, task))) {
     return change("orphan", "skipped", `Left the closure journal for ${task}. The task file is still on disk, so the close was not discarded.`, finding)
   }
   const early = stage === "validated" || stage === "archive" || stage === "worktree" || stage === "wiki"
@@ -514,16 +518,66 @@ async function closureOwns(store: Store, taskId: string) {
   }
 }
 
-async function locateRecord(store: Store, taskId: string): Promise<{ fileId: string; record: Json } | { error: string } | undefined> {
-  const direct = await readRecord(store, "worktrees", taskId)
+function stateRel(store: Store, file: string) {
+  return path.relative(store.file(), file).split(path.sep).join("/")
+}
+
+async function worktreeShown(store: Store, task: string) {
+  return `${store.stateDir}/${stateRel(store, await worktreePath(store, task))}`
+}
+
+async function findWorktreeFile(store: Store, fileId: string) {
+  const indexed = await worktreePath(store, fileId)
+  if (await exists(indexed)) return indexed
+  for (const folder of await listTaskFolders(store)) {
+    const file = folderPath(store, folder, "worktrees", `${fileId}.json`)
+    if (await exists(file)) return file
+  }
+  return undefined
+}
+
+async function readWorktreeRecord(store: Store, fileId: string): Promise<{ ok: true; value?: Json; file?: string } | { ok: false }> {
+  if (!safeKey(fileId)) return { ok: false }
+  const file = await findWorktreeFile(store, fileId)
+  if (!file) return { ok: true }
+  const body = await readOptional(file)
+  if (body === undefined) return { ok: true }
+  try {
+    const value = JSON.parse(body) as unknown
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false }
+    return { ok: true, value: value as Json, file }
+  } catch {
+    return { ok: false }
+  }
+}
+
+async function locateRecord(store: Store, taskId: string): Promise<{ fileId: string; record: Json; file: string; shown: string } | { error: string } | undefined> {
+  const direct = await readWorktreeRecord(store, taskId)
   if (!direct.ok) return { error: `Left the worktree record for ${taskId}. The file could not be read, so it was not replaced.` }
-  if (direct.value) return { fileId: taskId, record: direct.value }
-  for (const name of await listOptional(store.file("worktrees"))) {
-    if (!name.endsWith(".json") || name.startsWith(".")) continue
-    const fileId = name.slice(0, -5)
-    const parsed = await readRecord(store, "worktrees", fileId)
-    if (!parsed.ok || !parsed.value || text(parsed.value.task) !== taskId) continue
-    return { fileId, record: parsed.value }
+  if (direct.value && direct.file) {
+    return { fileId: taskId, record: direct.value, file: direct.file, shown: `${store.stateDir}/${stateRel(store, direct.file)}` }
+  }
+  try {
+    await listWorktrees(store)
+  } catch (error) {
+    return { error: `Left the worktree record for ${taskId}. The records could not be read (${error instanceof Error ? error.message : String(error)}).` }
+  }
+  for (const folder of await listTaskFolders(store)) {
+    for (const name of await listOptional(folderPath(store, folder, "worktrees"))) {
+      if (!name.endsWith(".json") || name.startsWith(".")) continue
+      const fileId = name.slice(0, -5)
+      const file = folderPath(store, folder, "worktrees", name)
+      const body = await readOptional(file)
+      if (body === undefined) continue
+      try {
+        const value = JSON.parse(body) as unknown
+        if (!value || typeof value !== "object" || Array.isArray(value)) continue
+        if (text((value as Json).task) !== taskId) continue
+        return { fileId, record: value as Json, file, shown: `${store.stateDir}/${stateRel(store, file)}` }
+      } catch {
+        continue
+      }
+    }
   }
   return undefined
 }
