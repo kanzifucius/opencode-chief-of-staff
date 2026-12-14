@@ -14,6 +14,9 @@ Ruled out: what was tried or decided against.
 Scope: what may change across this session; what must not.
 Done when: optional session-level checks for when the *chat* is finished (not a substitute for per-task verify).
 
+## Terms
+Name: definition the session settled.
+
 ## Decisions
 D1: <question>. <answer>. <yyyy-mm-dd>.
 

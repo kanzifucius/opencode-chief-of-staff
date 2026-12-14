@@ -35,6 +35,7 @@ import { missingProfileModels, profileProviders } from "./routing/profiles.ts"
 import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, type Job } from "./routing/router.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./tools/sizing.ts"
 import { findHome, openStore, resolveStateDir } from "./store/paths.ts"
+import { briefWikiOf } from "./store/session-wiki.ts"
 import { statusTool } from "./tools/status.ts"
 import { isPrLabel, loadTask, taskForSession } from "./store/tasks.ts"
 import { installHighStakesHook } from "./agents/lockdown.ts"
@@ -358,7 +359,7 @@ export default Plugin.define({
           const result = await askForm(sessionID, form)
           if (result.kind === "cancelled") return "cancel"
           return closeBriefOf(result.answer as { brief?: unknown; force?: unknown })
-        }, cfg.closeRetro, note)
+        }, cfg.closeRetro, note, briefWikiOf(cfg))
         editor.add(init)
         editor.add(close)
         editor.add(closeBrief)
@@ -464,7 +465,7 @@ export default Plugin.define({
         if (cfg.briefs) {
           add(briefEnsureTool(store))
           add(briefResumeTool(store))
-          add(briefCloseTool(store, cfg.closeRetro))
+          add(briefCloseTool(store, cfg.closeRetro, briefWikiOf(cfg)))
           add(briefRetroTool(store))
           add(briefMigrateTool(store))
           add(briefDecideTool(store))

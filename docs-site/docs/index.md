@@ -39,7 +39,7 @@ Start OpenCode in the home repo. Product clones live under `repos/` (or the fold
 home/
   opencode.jsonc
   .chief/                 tasks, session briefs, reports, worktrees
-  wiki/                   long-lived notes
+  wiki/                   long-lived notes, including decisions and terms from brief_close
   areas/                  area files with repo metadata
   repos/
     payments-api/         a clone
