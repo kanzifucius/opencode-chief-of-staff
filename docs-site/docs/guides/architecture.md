@@ -9,7 +9,7 @@ OpenCode loads two halves of this package.
 - **Server plugin** — `src/index.ts`. Agents, tools, and slash commands. Prompt, tool, idle, and context hooks live in `src/hook-prompt.ts`, `src/hook-before.ts`, `src/hook-idle.ts`, and `src/hook-context.ts`.
 - **TUI plugin** — `src/tui.ts`. Board, sidebar, footer strip, and keybinds. It reads the same store. It does not route or write briefs. The palette install prompt is `src/tui-init.ts`, which calls `initAt`.
 
-Routing is always on. Every other part is a feature flag on the flattened config.
+Routing is always on. Every other part is a feature flag on the flattened config. Group maps and the boolean and path coercion lists come from `src/config-schema.ts`.
 
 ## Components
 
