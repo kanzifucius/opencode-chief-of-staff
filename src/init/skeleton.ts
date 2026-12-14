@@ -3,54 +3,22 @@ import path from "node:path"
 import { stateDirOf, type Config } from "../config/resolve.ts"
 import { SESSION_BRIEF_TEMPLATE } from "../store/sessions.ts"
 import { exists, type Store } from "../store/paths.ts"
+import { fill, readTemplate } from "../templates.ts"
 import { backupThenWrite, emptyResult, type InitMode, type InitResult } from "./result.ts"
 
-const WIKI_INDEX = `# Wiki
-
-Long-lived knowledge for this home repo. One page per thing. Date each claim and cite \`repo@commit\`. Supersede rather than overwrite.
-
-## Index
-
-- (add pages here)
-`
-
-const BRIEF_TEMPLATE = `# <id> <title>
-
-Goal: the outcome and why it matters, in a paragraph.
-Pointers: files to read. Paths, not pasted content.
-Scope: what may change, and what must not. Note high stakes when a mistake is costly (production, auth, payments, secrets, schema, irreversible); record that with task_stakes on the task.
-
-Done when: the commands that must pass (for example \`npm test\`)
-
-## Phases
-- [ ] optional: when the change should be one phase per worker session
-- [ ] …
-
-An [impl] or [review] needs Goal:, Scope:, and a Done when: line that names at least one runnable check.
-When ## Phases has more than one open item, each [impl/*] must name one phase (phase N or phase <name>).
-The <id> is the stable key from task_open (readable slug, optionally work-item prefixed). Do not rename it once this file exists.
-Legacy per-task briefs under briefs/<id>.md remain valid until migration; prefer a session brief under sessions/<sessionID>.md (see sessions/_template.md).
-`
+const WIKI_INDEX = readTemplate("init/wiki-index.md")
+const BRIEF_TEMPLATE = readTemplate("init/legacy-brief.md")
 
 function agentsPointers(wikiPath: string, stateDir: string) {
-  return `## Chief of staff layout
-
-- The default agent is \`chief\` (chief of staff). It coordinates; it does not implement.
-- \`${stateDir}/\` — work in flight: session briefs, tasks, legacy briefs, reports and worktrees (gitignored)
-- \`${wikiPath}/\` — long-lived notes (see \`${wikiPath}/index.md\`)
-- \`repos/\` — gitignored sub-repo clones and their task worktrees
-`
+  return fill(readTemplate("init/agents-layout.md"), { stateDir, wikiPath })
 }
 
 // Written into the repo where /chief-init actually runs, when that is not the home repo.
 function localAgents(home: string | undefined, stateDir: string) {
   const where = home
-    ? ` The agency home is \`${home}\`. Briefs, reports and task files are in that repo under \`${stateDir}/\`.`
+    ? fill(readTemplate("init/agents-local-home.md"), { home, stateDir })
     : ""
-  return `## Chief of staff
-
-This repository is worked through the chief of staff. The default agent is chief: it triages, delegates and tracks status, and it does not implement.${where} Keep this file's other instructions; the chief reads them when a task touches this repo.
-`
+  return fill(readTemplate("init/agents-local.md"), { where })
 }
 
 const CHIEF_SECTION = "## Chief of staff\n"
@@ -70,26 +38,7 @@ function withDefaultAgent(text: string): { text: string; changed: boolean; unusa
   return { text: `${text.slice(0, brace + 1)}\n  "default_agent": "chief",${text.slice(brace + 1)}`, changed: true, unusable: false }
 }
 
-const AREAS_POINTERS = `## Areas
-
-List areas here; each \`areas/<name>.md\` file holds YAML front matter (\`repos:\`) plus free prose (progressive disclosure).
-
-- billing — see \`areas/billing.md\`
-`
-
-const AREA_TEMPLATE = `---
-repos:
-  - name: payments-api
-    path: repos/payments-api
-    clone: https://github.com/example/payments-api.git
-    branch: main
-    notes: read its AGENTS.md first
----
-
-# Billing
-
-Repos in this area. The YAML front matter above is what the plugin reads; keep prose for people below.
-`
+const AREA_TEMPLATE = readTemplate("init/area.md")
 
 const GITIGNORE_LINES = ["repos/", ".opencode/node_modules/"]
 
@@ -235,7 +184,7 @@ export async function writeHomeAgents(
   const withAreas = cfg?.areas !== false
   const file = path.join(home, "AGENTS.md")
   const pointers = agentsPointers(wikiPath, stateDir)
-  const areas = withAreas && sampleArea ? AREAS_POINTERS.replace(/areas\//g, `${areaRoot}/`) : ""
+  const areas = withAreas && sampleArea ? fill(readTemplate("init/areas-pointers.md"), { areaRoot }) : ""
   const mode = result.mode
   try {
     if (!(await exists(file))) {
