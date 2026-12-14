@@ -286,6 +286,252 @@ test("origin host decides the forge and the create link", () => {
     /merge_requests\/new/,
   )
   assert.equal(pullRequestCreateUrl("https://github.com/org/app.git", "task/T-9", "main"), "")
+  assert.doesNotMatch(
+    pullRequestCreateUrl("git@gitlab.com:group/app.git", "task/T-9", "main", { title: "Ship", draft: false }),
+    /Draft/,
+  )
+  assert.match(
+    pullRequestCreateUrl("git@gitlab.com:group/app.git", "task/T-9", "main", { title: "Ship", draft: true }),
+    /merge_request\[title\]=Draft%3A%20Ship/,
+  )
+})
+
+test("task_pr creates a ready-for-review GitHub PR by default", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-12", "# T-12 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-12", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-12")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-12", { status: "done" })
+
+  const result = await runTaskPr(
+    { prPush: "allow", prDraft: false, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-12" },
+    {
+      which: async () => "/usr/bin/gh",
+      run: async (command, args) => {
+        if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        if (args[0] === "pr" && args[1] === "view") return { code: 1, stdout: "", stderr: "no pr" }
+        if (args[0] === "pr" && args[1] === "create") {
+          assert.equal(args.includes("--draft"), false)
+          return { code: 0, stdout: "https://github.com/org/app/pull/43\n", stderr: "" }
+        }
+        return { code: 0, stdout: "", stderr: "" }
+      },
+    },
+  )
+  assert.equal(result.mode, "created")
+  assert.equal(result.draft, false)
+  assert.match(formatPr(result), /\(ready\)/)
+  const file = await readFile(path.join(h.home, h.stateDir, "tasks/T-12.md"), "utf8")
+  assert.match(file, /^pr_draft: false$/m)
+})
+
+test("ready keeps a GitHub PR ready when prDraft is true", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-13", "# T-13 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-13", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-13")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-13", { status: "done" })
+
+  const result = await runTaskPr(
+    { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-13", ready: true },
+    {
+      which: async () => "/usr/bin/gh",
+      run: async (command, args) => {
+        if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        if (args[0] === "pr" && args[1] === "view") return { code: 1, stdout: "", stderr: "no pr" }
+        if (args[0] === "pr" && args[1] === "create") {
+          assert.equal(args.includes("--draft"), false)
+          return { code: 0, stdout: "https://github.com/org/app/pull/44\n", stderr: "" }
+        }
+        return { code: 0, stdout: "", stderr: "" }
+      },
+    },
+  )
+  assert.equal(result.draft, false)
+})
+
+test("task_pr uses az without draft by default", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-14", "# T-14 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-14", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-14")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-14", { status: "done" })
+
+  const result = await runTaskPr(
+    { prPush: "allow", prDraft: false, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-14" },
+    {
+      git: async (cwd, ...args) => {
+        if (args[0] === "remote" && args[1] === "get-url") {
+          return "https://dev.azure.com/nn-cio/dai/_git/dashboards"
+        }
+        return realGit(cwd, ...args)
+      },
+      which: async (command) => (command === "az" ? "/usr/bin/az" : undefined),
+      run: async (command, args) => {
+        if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        if (path.basename(command) === "az" && args[1] === "show") {
+          return { code: 0, stdout: JSON.stringify({ name: "dashboards" }), stderr: "" }
+        }
+        if (path.basename(command) === "az" && args[2] === "list") return { code: 0, stdout: "[]", stderr: "" }
+        if (path.basename(command) === "az" && args[2] === "create") {
+          const draftAt = args.indexOf("--draft")
+          assert.equal(args[draftAt + 1], "false")
+          return {
+            code: 0,
+            stdout: JSON.stringify({
+              pullRequestId: 18,
+              isDraft: false,
+              repository: { webUrl: "https://dev.azure.com/nn-cio/dai/_git/dashboards" },
+            }),
+            stderr: "",
+          }
+        }
+        return { code: 1, stdout: "", stderr: `unexpected ${command}` }
+      },
+    },
+  )
+  assert.equal(result.mode, "created")
+  assert.equal(result.draft, false)
+  assert.match(result.notes.join("\n"), /Opened PR /)
+})
+
+test("task_pr uses glab without --draft by default, and with --draft when prDraft is true", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-15", "# T-15 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-15", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-15")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-15", { status: "done" })
+
+  const gitlab = {
+    git: async (cwd, ...args) => {
+      if (args[0] === "remote" && args[1] === "get-url") return "https://gitlab.com/group/app.git"
+      return realGit(cwd, ...args)
+    },
+    which: async (command) => (command === "glab" ? "/usr/bin/glab" : undefined),
+  }
+
+  const ready = await runTaskPr(
+    { prPush: "allow", prDraft: false, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-15" },
+    {
+      ...gitlab,
+      run: async (command, args) => {
+        if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        if (path.basename(command) === "glab" && args[0] === "repo") {
+          return { code: 0, stdout: JSON.stringify({ path_with_namespace: "group/app" }), stderr: "" }
+        }
+        if (path.basename(command) === "glab" && args[0] === "mr" && args[1] === "list") {
+          return { code: 0, stdout: "[]", stderr: "" }
+        }
+        if (path.basename(command) === "glab" && args[0] === "mr" && args[1] === "create") {
+          assert.equal(args.includes("--draft"), false)
+          return { code: 0, stdout: "https://gitlab.com/group/app/-/merge_requests/9\n", stderr: "" }
+        }
+        return { code: 1, stdout: "", stderr: `unexpected ${command} ${args.join(" ")}` }
+      },
+    },
+  )
+  assert.equal(ready.mode, "created")
+  assert.equal(ready.draft, false)
+
+  await upsertTask(store, "T-15", { prUrl: undefined, prNumber: undefined, prDraft: undefined })
+  const drafted = await runTaskPr(
+    { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-15" },
+    {
+      ...gitlab,
+      run: async (command, args) => {
+        if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        if (path.basename(command) === "glab" && args[0] === "repo") {
+          return { code: 0, stdout: JSON.stringify({ path_with_namespace: "group/app" }), stderr: "" }
+        }
+        if (path.basename(command) === "glab" && args[0] === "mr" && args[1] === "list") {
+          return { code: 0, stdout: "[]", stderr: "" }
+        }
+        if (path.basename(command) === "glab" && args[0] === "mr" && args[1] === "create") {
+          assert.ok(args.includes("--draft"))
+          return { code: 0, stdout: "https://gitlab.com/group/app/-/merge_requests/10\n", stderr: "" }
+        }
+        return { code: 1, stdout: "", stderr: `unexpected ${command} ${args.join(" ")}` }
+      },
+    },
+  )
+  assert.equal(drafted.mode, "created")
+  assert.equal(drafted.draft, true)
+})
+
+test("task_pr body-only fallback stays ready unless prDraft is true", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-16", "# T-16 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-16", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-16")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-16", { status: "done" })
+
+  const ready = await runTaskPr(
+    { prPush: "allow", prDraft: false, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-16" },
+    {
+      git: async (cwd, ...args) => {
+        if (args[0] === "remote" && args[1] === "get-url") return "https://gitlab.com/group/app.git"
+        return realGit(cwd, ...args)
+      },
+      which: async () => undefined,
+      run: async (command, args) => {
+        if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        return { code: 0, stdout: "", stderr: "" }
+      },
+    },
+  )
+  assert.equal(ready.mode, "body-only")
+  assert.equal(ready.draft, false)
+  assert.doesNotMatch(ready.commands.join("\n"), /Draft/)
+
+  await upsertTask(store, "T-16", { prUrl: undefined })
+  const drafted = await runTaskPr(
+    { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-16", dryRun: true },
+    {
+      git: async (cwd, ...args) => {
+        if (args[0] === "remote" && args[1] === "get-url") return "https://gitlab.com/group/app.git"
+        return realGit(cwd, ...args)
+      },
+      which: async () => undefined,
+      run: async () => ({ code: 1, stdout: "", stderr: "no tool" }),
+    },
+  )
+  assert.equal(drafted.mode, "dry-run")
+  assert.equal(drafted.draft, true)
+  assert.match(drafted.commands.join("\n"), /Draft/)
 })
 
 test("task_pr on Azure DevOps pushes and does not call gh", async () => {

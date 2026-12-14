@@ -1,1 +1,1 @@
-Then call `task_pr` with the task id, your title, and that body. Prefer draft (default). Do not pass force unless the chief said so.
+Then call `task_pr` with the task id, your title, and that body. Leave draft off. The tool opens a ready-for-review request unless `pr.draft` is true. Pass `ready` only when the chief asked for a ready request and `pr.draft` is true. Do not pass force unless the chief said so.

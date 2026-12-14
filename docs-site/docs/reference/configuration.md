@@ -111,12 +111,12 @@ An agent file with the same name as a registered agent is applied on top of it. 
 | `git.worktrees` | `"git"` | `"git"` or `"worktrunk"`. Worktrunk needs `wt` on `PATH`, or `git.worktrunk`. It does not fall back to git. |
 | `git.worktrunk` | `""` (means `wt`) | Path or command for the Worktrunk binary. |
 | `pr.push` | `"ask"` | How `task_pr` may push. Independent of `git.push`. Ask uses a real OpenCode session id, never a placeholder. |
-| `pr.draft` | `true` | Create a draft unless the caller passes `ready`. |
+| `pr.draft` | `false` | When `true`, create a draft. The caller can pass `ready` to open a ready-for-review request anyway. |
 | `pr.closes` | `false` | Allow a `Closes` line in the default PR body. |
 
 ```jsonc
 "git": { "push": "deny", "worktrees": "git" },
-"pr": { "push": "ask", "draft": true }
+"pr": { "push": "ask", "draft": false }
 ```
 
 ## Budget, paths, thresholds, verify, close, context
