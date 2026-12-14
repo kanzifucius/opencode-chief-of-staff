@@ -1,6 +1,7 @@
 import type { Config } from "./config.ts"
 import { compareModels, listedModelIndex } from "./model-cert.ts"
 import { findListedModel, pickerRef, type Listed } from "./model-list.ts"
+import { activeProfileName } from "./profile-command.ts"
 import { nextProfile, profileModelRef, resolveProfileModel, roleForLabel } from "./profiles.ts"
 import type { ResolvedRoute, RouteInput } from "./route-label.ts"
 import type { GateResult } from "./route-gates.ts"
@@ -152,10 +153,12 @@ export async function selectRouteModel(
     if (!followUp) input.description = titleWithModel(input.description, pickedModel)
   } else if (cfg.routing === "profile" && !pass) {
     const advance = kind === "impl" || label === "escalate"
-    const before = recorded?.routeProfile && cfg.profiles[recorded.routeProfile] ? recorded.routeProfile : cfg.profile
+    const start = await activeProfileName(cfg, store, sessionID)
+    const routed = start === cfg.profile ? cfg : { ...cfg, profile: start }
+    const before = recorded?.routeProfile && cfg.profiles[recorded.routeProfile] ? recorded.routeProfile : routed.profile
     let profileName: string
     try {
-      profileName = nextProfile(cfg, recorded, advance)
+      profileName = nextProfile(routed, recorded, advance)
     } catch (error) {
       throw reject(error instanceof Error ? error.message : String(error))
     }
@@ -168,7 +171,7 @@ export async function selectRouteModel(
         const chief = cfg.profiles[profileName]?.chief
         if (chief && compareModels(chief, actual, listed) === "mismatch")
           throw reject(
-            `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, change models.profile, or set models.routing to "tiers".`,
+                `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, run /profile to pick another profile, or set models.routing to "tiers".`,
           )
       } else if (!chiefUnread) {
         chiefUnread = true

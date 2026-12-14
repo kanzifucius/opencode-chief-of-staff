@@ -23,7 +23,7 @@ flowchart TB
   Server --> Cfg["resolveConfig"]
   Cfg --> Agents["chief, scout, worker, reviewer, pr-creator"]
   Cfg --> Tools["plugin tools"]
-  Cfg --> Cmds["/chief-init, /chief-close, /chief-close-brief, /chief"]
+  Cfg --> Cmds["/profile, /chief-init, /chief-close, /chief-close-brief, /chief"]
   Server --> Hooks["execute.before, session.prompt, idle, context"]
   TUI --> Store
   Store --> Files["home / stateDir"]
@@ -55,6 +55,7 @@ erDiagram
 | `<stateDir>/reports/<id>.md` | Worker report |
 | `<stateDir>/reports/<id>-standards.md` and `<id>-spec.md` | Review-axis reports |
 | `<stateDir>/worktrees/<id>.json` | Worktree record |
+| `<stateDir>/profiles/<session-id>.json` | Session profile override from `/profile` |
 
 Committed, outside the state folder: `paths.wiki/closed-tasks.md`, `paths.wiki/maps/<repo>.md`, and `paths.areas/*.md`.
 

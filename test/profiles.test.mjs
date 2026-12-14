@@ -78,7 +78,7 @@ test("default profile chief mismatch names the session model and the tiers opt-i
   h.world.sessionModels.chief = { providerID: PROVIDER, id: "tier-cheap" }
   await assert.rejects(
     h.delegate("scout", "[lookup] T-1 x"),
-    /Chief model mismatch.*tier-strong.*models\.routing to "tiers"/,
+    /Chief model mismatch.*tier-strong.*run \/profile.*models\.routing to "tiers"/,
   )
 })
 

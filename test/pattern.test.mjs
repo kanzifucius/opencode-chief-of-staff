@@ -107,9 +107,9 @@ test("each part can be switched off", async () => {
   const prompts = (await fullHost({ worktrees: false, briefs: false, push: "allow" })).agents
   assert.doesNotMatch(prompts.chief.system, /task_worktree|Brief format|never push|asks the user for approval/)
   assert.deepEqual(Object.keys((await fullHost()).tools), ["task_open", "task_seams", "task_prototype", "task_bug_loop", "brief_ensure", "brief_resume", "brief_close", "brief_retro", "brief_migrate", "brief_decide", "brief_grill", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close", "task_status", "repo_index"])
-  assert.deepEqual(Object.keys((await fullHost()).commands).sort(), ["chief", "chief-close", "chief-close-brief", "chief-init"])
+  assert.deepEqual(Object.keys((await fullHost()).commands).sort(), ["chief", "chief-close", "chief-close-brief", "chief-init", "profile"])
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false, areas: false })).tools), ["task_open", "task_seams", "task_prototype", "task_bug_loop", "brief_ensure", "brief_resume", "brief_close", "brief_retro", "brief_migrate", "brief_decide", "brief_grill", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close"])
-  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), [])
+  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), ["profile"])
   assert.deepEqual(Object.keys((await fullHost({ briefs: false, status: false, init: false, areas: false })).tools), ["task_open", "task_seams", "task_prototype", "task_bug_loop", "task_size", "task_complexity", "task_stakes", "task_findings", "task_verify", "task_pr", "repo_map", "task_worktree", "task_worktree_remove", "task_close"])
   assert.match((await fullHost()).agents.chief.system, /repo_index|area file/)
   assert.match((await fullHost()).agents.chief.system, /task_close/)

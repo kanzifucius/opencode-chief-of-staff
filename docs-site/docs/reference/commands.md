@@ -1,13 +1,14 @@
 ---
 title: "Commands"
 description: "Slash commands, the task board, and the session sidebar."
-keywords: ["chief-init", "chief-close", "chief-board", "sidebar"]
+keywords: ["chief-init", "chief-close", "chief-board", "profile", "sidebar"]
 ---
 
-Server commands register only when `features.init` is on. They register before agent transforms, so a later throw cannot leave `/chief-init` unregistered.
+`/profile` registers on every server setup, including when `features.init` is off. `/chief-init`, `/chief-close`, `/chief-close-brief`, and `/chief` register only when `features.init` is on. Those init commands register before agent transforms, so a later throw cannot leave `/chief-init` unregistered.
 
 | Command | What it does |
 | --- | --- |
+| `/profile` | With no argument, shows the active profile for this session, its chief, scout, worker, reviewer, and prCreator models, and `models.profileOrder`. With a name, switches this session to a complete profile from `models.profiles` and `models.profileOrder`. An unknown name is refused and the reply lists the valid names. The override is stored per session under the state folder. A new session falls back to `models.profile`. Tier routing refuses the switch. |
 | `/chief-init` | Creates the home-repo skeleton, including brief templates, and adds the state folder and `repos/` to `.gitignore` without removing user lines. Asks whether `default_agent`, `AGENTS.md`, and the agent files go in this repo or in the OpenCode user config. Then it detects the project and asks whether to accept, stricten, or keep agent permissions, including `pr-creator`. See [project type detection](../guides/project-detection.md) and [role-permission confirmation](../guides/role-permissions.md). Flags: `--dry-run`, `--yes`, `--no-ask`, `--scope local` or `global`, `--permissions accept`, `strict`, or `keep`. Re-run modes: `skip` (default), `merge`, `overwrite`. `overwrite` replaces agent prompts and templates after a `.bak` copy. It never touches wiki, areas, or briefs. A re-run with no mode keeps `skip` and reports what exists. |
 | `/chief-close` | Same gates as `task_close`. Pass a task id, optional outcome, and `force`. Without an argument, a pick list of remaining task files asks. If none remain, it says so. |
 | `/chief-close-brief` | Same behaviour as `brief_close`. Pass a slug, optional `force`. Without an argument, a pick list of open briefs asks. |
