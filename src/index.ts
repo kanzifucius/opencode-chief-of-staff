@@ -36,7 +36,7 @@ import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, type Jo
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./tools/sizing.ts"
 import { findHome, openStore, resolveStateDir } from "./store/paths.ts"
 import { statusTool } from "./tools/status.ts"
-import { loadTask, taskForSession } from "./store/tasks.ts"
+import { isPrLabel, loadTask, taskForSession } from "./store/tasks.ts"
 import { installHighStakesHook } from "./agents/lockdown.ts"
 import { prTool } from "./tools/pr.ts"
 import { verifyTool } from "./tools/verify.ts"
@@ -380,7 +380,7 @@ export default Plugin.define({
               task: found.task,
               label: found.label ?? "",
               worktree: found.worktree,
-              report: found.label?.startsWith("impl")
+              report: found.label?.startsWith("impl") || isPrLabel(found.label)
                 ? store.file("reports", `${found.task}.md`)
                 : reviewAxisOf(found.label)
                   ? store.file("reports", axisReportName(found.task, reviewAxisOf(found.label)!))

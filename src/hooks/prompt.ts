@@ -3,7 +3,7 @@ import { REF, type Job } from "../routing/router.ts"
 import { isReviewLabel } from "../policy/review.ts"
 import type { Store } from "../store/paths.ts"
 import { fromHome, real } from "../store/paths.ts"
-import { titleFromBrief, upsertTask } from "../store/tasks.ts"
+import { isPrLabel, titleFromBrief, upsertTask } from "../store/tasks.ts"
 import type { Worktree } from "../store/worktrees.ts"
 
 export type PromptHost = {
@@ -55,7 +55,7 @@ export async function registerPromptHook(host: PromptHost) {
           activity.set(job.call, lines)
         }
         await upsertTask(store, job.task, {
-          status: isReviewLabel(job.label) ? "in-review" : "running",
+          ...(isPrLabel(job.label) ? {} : { status: isReviewLabel(job.label) ? "in-review" : "running" }),
           label: job.label,
           worktree: job.worktree,
           session: event.sessionID,

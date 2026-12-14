@@ -23,7 +23,7 @@ The TUI install prompt asks the same local-or-global question as `/chief-init`. 
 
 Open the board with `/chief-board`, `keys.board` (default `ctrl+shift+b`), or the command palette entry **Chief of staff tasks** (`chief.board`).
 
-The first screen is a kanban board: Queued, Running, Blocked, Decide, Review, Done. Cards show title, load, complexity, stakes, branch, ahead, blocker ids, and flags for a finished review, pending findings, an open pull request, or a pushed branch without a PR. A task waiting on a blocker stays in Queued. The Blocked column is worker-reported `status: blocked`.
+The first screen is a kanban board: Queued, Running, Blocked, Decide, Review, Done. Cards show title, load, complexity, stakes, branch, ahead, blocker ids, and flags for a finished review, pending findings, an open pull request, or a pushed branch without a PR. A task waiting on a blocker stays in Queued. The Blocked column is worker-reported `status: blocked`. A `[pr]` child that reports blocked records `pr_status` and leaves the card in Done when the implement step already finished.
 
 Enter opens the task slice (Goal, Scope, Done when, AC). `i` runs the install prompt. When the TUI knows the active chief session and tasks are bound, the board filters to that session.
 

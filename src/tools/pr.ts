@@ -7,7 +7,7 @@ import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
 import { resolveTaskBrief } from "../store/sessions.ts"
 import { exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
-import { factsFor, loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
+import { factsFor, isPrLabel, loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
 import type { Worktree } from "../store/worktrees.ts"
 
@@ -232,7 +232,11 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean, profi
         : `${task.task} is high or high-stakes and Done when: has not passed. Call task_verify ${task.task} first, or pass force.`,
     )
   }
-  if (task.status !== "done" && task.status !== "in-review" && !force) {
+  const implementReady = task.status === "done" || task.status === "in-review"
+  const prStepOpen =
+    isPrLabel(task.label) &&
+    (task.status === "running" || task.status === "blocked" || task.status === "needs-decision")
+  if (!implementReady && !prStepOpen && !force) {
     throw new Error(
       `${task.task} is ${task.status}, not done. Finish implement (and review when required), then call task_pr, or pass force.`,
     )

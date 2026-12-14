@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
 
-test("task records round-trip pr_url, pr_number, pr_draft and branch_pushed", async () => {
+test("task records round-trip pr_url, pr_number, pr_draft, branch_pushed and pr_status", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "chief-pr-fields-"))
   const store = openStore(home, ".chief")
   await upsertTask(store, "billing-fix", {
@@ -16,6 +16,7 @@ test("task records round-trip pr_url, pr_number, pr_draft and branch_pushed", as
     prDraft: true,
     prAt: "2026-04-01T12:00:00.000Z",
     branchPushed: true,
+    prStatus: "blocked",
   })
   const file = await loadTask(store, "billing-fix")
   assert.equal(file?.prUrl, "https://github.com/org/app/pull/9")
@@ -23,9 +24,13 @@ test("task records round-trip pr_url, pr_number, pr_draft and branch_pushed", as
   assert.equal(file?.prDraft, true)
   assert.equal(file?.prAt, "2026-04-01T12:00:00.000Z")
   assert.equal(file?.branchPushed, true)
+  assert.equal(file?.prStatus, "blocked")
+  assert.equal(file?.status, "done")
   const body = await readFile(store.file("tasks", "billing-fix.md"), "utf8")
   assert.match(body, /^pr_url: https:\/\/github.com\/org\/app\/pull\/9$/m)
   assert.match(body, /^pr_number: 9$/m)
   assert.match(body, /^pr_draft: true$/m)
   assert.match(body, /^branch_pushed: true$/m)
+  assert.match(body, /^pr_status: blocked$/m)
+  assert.match(body, /^status: done$/m)
 })
