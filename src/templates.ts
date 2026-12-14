@@ -201,6 +201,7 @@ export const TEMPLATE_VARS = {
   "tools/pr-dry-run.md": [],
   "tools/pr-force.md": [],
   "tools/pr-ready.md": [],
+  "tools/pr-session.md": [],
   "tools/pr-task.md": [],
   "tools/pr-title.md": [],
   "tools/pr.md": [],

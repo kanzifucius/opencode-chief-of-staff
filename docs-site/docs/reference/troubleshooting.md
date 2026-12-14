@@ -20,6 +20,10 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`pr-creator` still cannot `git push`.** The accepted proposal allows `git push *`, and it denies force-push and pushes to the status base, `main`, and `master`. When `git.push` is `deny`, the plugin appends `deny` for `git push *` after that list, and the later rule wins. `task_pr` uses `pr.push`, not the agent shell.
 
+**`pr-creator` cannot call `task_pr`.** `task_pr` and `task_verify` are direct tools. Startup warns once if a mapped agent cannot reach them by name. Restart after upgrading so the tools re-register.
+
+**`task_pr` dry-run fails without a session.** Dry-run returns a body without a session id. A real ask needs an OpenCode session that starts with `ses`. The tool uses the caller, an explicit `session`, the task's bound session, or the session brief.
+
 **Worktrees sit outside the home repo.** Install the plugin globally. OpenCode walks up from the session directory, so a plugin defined only in the home repo is not found from a sibling directory. The plugin records the home path in the worktree git dir.
 
 ## Routing

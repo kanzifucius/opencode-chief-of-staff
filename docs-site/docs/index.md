@@ -29,7 +29,7 @@ Without the plugin, the pattern lives in prompts. Prompts get skipped. With the 
 | `worker` | Implements one task in one worktree. |
 | `reviewer` | Reviews the change against the brief. Read-only. |
 
-`pr-creator` is registered by default. It writes a draft pull request body and calls `task_pr`.
+`pr-creator` is registered by default. It writes a draft pull request body and calls `task_pr` by name.
 
 ## Home-repo layout
 

@@ -70,10 +70,43 @@ export function registeredToolNames(cfg: Config): string[] {
 
 type RunningTool = {
   name: string
+  options?: { codemode?: boolean }
   execute: (
     input: any,
     context?: any,
   ) => Promise<{ content?: string; metadata?: Record<string, unknown> }>
+}
+
+const requiredToolWarned = new Set<string>()
+
+// pr-creator and any [pr] map target must call task_pr and task_verify by name.
+// Catalog-only tools (codemode left default) are unreachable when Code Mode is on.
+export function requiredToolWarnings(
+  cfg: Config,
+  tools: Record<string, { options?: { codemode?: boolean } } | undefined>,
+): string[] {
+  const agents = new Set<string>()
+  const mapped = parseDelegate(cfg.delegate).get("pr")
+  if (mapped) agents.add(mapped.agent)
+  if (cfg.prCreator) agents.add("pr-creator")
+  const warnings: string[] = []
+  for (const agent of [...agents].sort()) {
+    for (const name of ["task_pr", "task_verify"] as const) {
+      const tool = tools[name]
+      if (!tool) {
+        warnings.push(
+          `${agent} is mapped for [pr], but ${name} is not registered. The agent cannot call ${name} by name.`,
+        )
+        continue
+      }
+      if (tool.options?.codemode !== false) {
+        warnings.push(
+          `${agent} is mapped for [pr], but ${name} stays in the Code Mode catalog. Register it as a direct tool so the agent can call ${name} by name.`,
+        )
+      }
+    }
+  }
+  return warnings
 }
 
 // The tool row shows `title` while the call runs and again when it finishes. The result text is unchanged.
@@ -407,8 +440,11 @@ export default Plugin.define({
       await ctx.tool.transform((editor) => {
         // Host tool typings require a schema input and a required context. These tools already
         // accept the runtime call; the assertion keeps registration behaviour unchanged.
-        const add = <T extends RunningTool>(tool: T) =>
+        const registered: Record<string, RunningTool> = {}
+        const add = <T extends RunningTool>(tool: T) => {
+          registered[tool.name] = tool
           editor.add((cfg.narrate ? withActivity(tool) : tool) as unknown as Parameters<typeof editor.add>[0])
+        }
         add(openTool(store, cfg))
         add(seamsTool(store))
         add(prototypeTool(store))
@@ -434,10 +470,15 @@ export default Plugin.define({
         add(verifyTool(cfg, store))
         add(
           prTool(cfg, store, {
-            ask: async ({ command, title, branch, base }) => {
+            ask: async ({ command, title, branch, base, sessionID, agent }) => {
+              if (!sessionID?.startsWith("ses")) {
+                throw new Error(
+                  "task_pr needs an OpenCode session id to ask before pushing. Call it from a session, pass session, or bind the task first.",
+                )
+              }
               await ctx.permission.assert({
-                sessionID: "chief",
-                agent: "chief",
+                sessionID,
+                agent: agent || "chief",
                 action: "shell",
                 resources: [command],
                 save: ["task_pr push"],
@@ -456,6 +497,11 @@ export default Plugin.define({
         add(closeTool(cfg, store))
         if (cfg.status) add(statusTool(cfg, store))
         if (cfg.areas) add(indexTool(cfg, store))
+        for (const warning of requiredToolWarnings(cfg, registered)) {
+          if (requiredToolWarned.has(warning)) continue
+          requiredToolWarned.add(warning)
+          console.warn(`opencode-chief-of-staff: ${warning}`)
+        }
       })
 
       await registerPromptHook({ ctx, store, here, pending, jobs, activity })
