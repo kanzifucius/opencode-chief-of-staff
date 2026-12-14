@@ -86,6 +86,8 @@ test("chief prompt and routing send [pr] to pr-creator", async () => {
   const h = await fullHost()
   assert.match(h.agents.chief.system, /\[pr\]/)
   assert.match(h.agents.chief.system, /task_pr/)
+  assert.match(h.agents.chief.system, /leave the task open until the branch is merged/)
+  assert.match(h.agents.chief.system, /After `task_pr` opens a PR, the task stays open until the branch is merged/)
   assert.ok(h.agents["pr-creator"])
   assert.match(h.agents["pr-creator"].system, /Never run `git push`/)
 

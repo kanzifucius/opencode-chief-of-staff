@@ -140,6 +140,7 @@ export type BuildSidebarInput = {
   rows: readonly TaskRow[]
   sessionID?: string
   brief?: SessionBrief
+  briefKeys?: ReadonlySet<string>
   // True when no home / state dir could be resolved.
   missingHome?: boolean
   compact?: boolean
@@ -152,6 +153,21 @@ export type BuildSidebarInput = {
     keySidebarOpen?: string
     keySidebarJump?: string
   }
+}
+
+function sessionBriefKeys(
+  sessionID: string | undefined,
+  brief: SessionBrief | undefined,
+  briefKeys: ReadonlySet<string> | undefined,
+) {
+  if (briefKeys) return briefKeys
+  if (!sessionID) return undefined
+  const keys = new Set<string>([sessionID])
+  if (brief) {
+    keys.add(brief.session)
+    if (brief.slug) keys.add(brief.slug)
+  }
+  return keys
 }
 
 function sectionOn(sections: readonly SidebarSection[] | undefined, id: SidebarSection) {
@@ -222,9 +238,13 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
     }
   }
 
+  const keys = sessionBriefKeys(sessionID, input.brief, input.briefKeys)
   const scoped =
-    input.sessionOnly !== false && sessionID && all.some((row) => row.briefSession === sessionID)
-      ? filterRowsBySession(all, sessionID)
+    input.sessionOnly !== false &&
+    sessionID &&
+    keys &&
+    all.some((row) => Boolean(row.briefSession) && keys.has(row.briefSession ?? ""))
+      ? filterRowsBySession(all, sessionID, keys)
       : [...all]
 
   const strip = statusStrip(scoped)

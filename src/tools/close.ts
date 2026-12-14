@@ -126,7 +126,7 @@ async function removeWorktreeIfSafe(
         .includes(record.branch)
       if (!merged)
         throw new Error(
-          `Branch ${record.branch} is not merged. Merge or drop it, then call task_close again. Close does not remove an unmerged worktree.`,
+          `Branch ${record.branch} is not merged. The task stays open until the branch is merged or dropped, then call task_close again. Close does not remove an unmerged worktree.`,
         )
     }
   }

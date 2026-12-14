@@ -899,6 +899,9 @@ export function formatPr(result: PrResult) {
     result.body.trimEnd(),
     "",
     ...result.notes.map((note) => `Note: ${note}`),
+    result.mode === "created" || result.mode === "existing"
+      ? "The task stays open until the branch is merged. Then call task_close."
+      : undefined,
   ]
   return lines.filter((line) => line !== undefined).join("\n")
 }

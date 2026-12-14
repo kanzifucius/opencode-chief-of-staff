@@ -5,7 +5,13 @@ import path from "node:path"
 import { test } from "node:test"
 import { taskRows } from "../src/tui/board.ts"
 import { resolveConfig } from "../src/config/resolve.ts"
-import { ensureSessionBrief, appendSessionTask, saveSessionBrief, loadSessionBrief } from "../src/store/sessions.ts"
+import {
+  ensureSessionBrief,
+  appendSessionTask,
+  saveSessionBrief,
+  loadSessionBrief,
+  briefKeysForSession,
+} from "../src/store/sessions.ts"
 import {
   buildSidebarModel,
   footerStatusLine,
@@ -270,6 +276,39 @@ test("sidebar projection reads a real session brief from disk", async () => {
   assert.equal(model.brief?.title, "Sprint")
   assert.match(model.brief?.goal ?? "", /Ship the sidebar/)
   assert.equal(model.tasks[0]?.id, "sidebar-ui")
+})
+
+test("sidebar filters slug-keyed briefs with briefKeysForSession", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "chief-sidebar-slug-"))
+  const store = openStore(home)
+  await ensureSessionBrief(store, "ses_chief", { title: "Slug sprint", slug: "ope-sprint-14" })
+  await appendSessionTask(store, "ope-sprint-14", {
+    id: "slug-task",
+    title: "Slug task",
+    open: true,
+    doneWhen: "`npm test`",
+  })
+  await mkdir(store.file("tasks"), { recursive: true })
+  await writeFile(
+    store.file("tasks", "slug-task.md"),
+    ["---", "status: queued", "title: Slug task", "brief_session: ope-sprint-14", "---", ""].join("\n"),
+  )
+  await writeFile(
+    store.file("tasks", "other-task.md"),
+    ["---", "status: queued", "title: Other", "brief_session: other-brief", "---", ""].join("\n"),
+  )
+  const rows = await taskRows(store)
+  const brief = await loadSessionBrief(store, "ope-sprint-14")
+  const briefKeys = await briefKeysForSession(store, "ses_chief")
+  const model = buildSidebarModel({
+    rows,
+    sessionID: "ses_chief",
+    brief,
+    briefKeys,
+    sessionOnly: true,
+  })
+  assert.equal(model.kind, "chief")
+  assert.deepEqual(model.tasks.map((task) => task.id), ["slug-task"])
 })
 
 test("TUI setup with sidebar enabled stays safe on a stub host without TSX", async () => {

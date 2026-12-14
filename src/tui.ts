@@ -177,6 +177,7 @@ const plugin: Plugin.Definition = {
         rows,
         sessionID: viewed,
         brief,
+        briefKeys,
         sessionOnly: cfgCache.sidebarSessionOnly,
         sections: cfgCache.sidebarSections,
         keys: {
