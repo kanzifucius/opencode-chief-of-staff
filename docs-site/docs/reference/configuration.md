@@ -79,7 +79,7 @@ Prefer grouped keys. Flat aliases still work for one release.
 | `agents.discover` | `discoverAgents` | `true` | Boolean. When true, eligible user agents (`mode` `subagent` or `all`, not hidden, not built-in) join the pass-through allowlist and the chief label table. |
 | `agents.prCreator` | `prCreator` | `true` | Register `pr-creator` and the default `[pr]` map. |
 
-A mapped label such as `[azdo]` is accepted once that key is in `agents.map`. Without a map entry, an unknown label is refused. The error names `allowAgents`, `discoverAgents`, and `delegate`.
+`azdo` in the examples is an agent defined in OpenCode, outside this plugin. The map only routes to that existing id. A mapped label such as `[azdo]` is accepted once that key is in `agents.map`. Without a map entry, an unknown label is refused. The error names `allowAgents`, `discoverAgents`, and `delegate`.
 
 ```jsonc
 "agents": {

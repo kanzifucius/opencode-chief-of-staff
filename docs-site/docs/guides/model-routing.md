@@ -113,7 +113,7 @@ Default tier lists name `github-copilot/tier-cheap`, `tier-wide`, `tier-mid`, an
 
 ## Pins and pass-through
 
-`agents.map` (flat alias `delegate`) can remap a label to another agent and optionally pin `model` or `tier`. Keys may include brackets. A string value is the agent id. An object may set `work`, `tier`, and `model`. Model precedence: pinned `model` (fail-closed), then `tier`, then the OpenCode agent model. In profile mode a pin still beats the profile model. A mapped custom label such as `[azdo]` is a valid class label. Configured map entries appear in the chief label table.
+`agents.map` (flat alias `delegate`) can remap a label to another agent and optionally pin `model` or `tier`. Keys may include brackets. A string value is the agent id. An object may set `work`, `tier`, and `model`. Model precedence: pinned `model` (fail-closed), then `tier`, then the OpenCode agent model. In profile mode a pin still beats the profile model. A mapped custom label such as `[azdo]` is a valid class label. `azdo` is an agent defined in OpenCode, outside this plugin. The map routes to that existing id. Configured map entries appear in the chief label table.
 
 `[agent/<name>]` is accepted only when the name is in `agents.allow` (flat alias `allowAgents`) or discovery (`agents.discover`, flat alias `discoverAgents`, default on) added it. Pass-through uses the agent's own model. An unknown label error names `allowAgents`, `discoverAgents`, and `delegate`.
 

@@ -105,6 +105,7 @@ test("configured delegate labels sit in the chief label table", async () => {
   })
   const table = h.agents.chief.system.split("## Delegating")[1]?.split("For an implementation task")[0] ?? ""
   assert.match(table, /\| `\[azdo\]` \| azdo/)
+  assert.match(h.agents.chief.system, /defined in OpenCode, outside this plugin/)
   assert.match(h.agents.chief.system, /allowAgents/)
   assert.match(h.agents.chief.system, /discoverAgents/)
   assert.match(h.agents.chief.system, /delegate/)

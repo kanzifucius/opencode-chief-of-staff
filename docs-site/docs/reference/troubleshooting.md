@@ -24,7 +24,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 ## Routing
 
-**Unknown label.** Start the description with one class label from the [model routing](../guides/model-routing.md) table, then the task id. For a user agent, map a class label under `delegate` / `agents.map`, add the id to `allowAgents` / `agents.allow` and send `[agent/<name>]`, or enable `discoverAgents` / `agents.discover`. A mapped label such as `[azdo]` is accepted once that map entry exists.
+**Unknown label.** Start the description with one class label from the [model routing](../guides/model-routing.md) table, then the task id. For a user agent, map a class label under `delegate` / `agents.map`, add the id to `allowAgents` / `agents.allow` and send `[agent/<name>]`, or enable `discoverAgents` / `agents.discover`. A mapped label such as `[azdo]` is accepted once that map entry exists. `azdo` itself is defined in OpenCode, outside this plugin.
 
 **`[escalate]` refused.** Pass the existing `sessionID`. A review cannot reuse a session.
 
