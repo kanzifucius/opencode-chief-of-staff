@@ -436,7 +436,10 @@ export default Plugin.define({
       })
     }
 
-    if (store && atHome) {
+    // Tools belong on every instance that can see the home store. A child moved into a
+    // worktree is served by the worktree instance, and pr-creator has to call task_pr there.
+    // Routing stays on the home instance.
+    if (store) {
       await ctx.tool.transform((editor) => {
         // Host tool typings require a schema input and a required context. These tools already
         // accept the runtime call; the assertion keeps registration behaviour unchanged.
@@ -503,7 +506,9 @@ export default Plugin.define({
           console.warn(`opencode-chief-of-staff: ${warning}`)
         }
       })
+    }
 
+    if (store && atHome) {
       await registerPromptHook({ ctx, store, here, pending, jobs, activity })
     }
 
