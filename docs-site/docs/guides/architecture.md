@@ -125,7 +125,7 @@ Session briefs are split across `src/store/session-codec.ts`, `src/store/session
 
 Brief readiness (Goal, Scope, and a runnable `Done when:`) is decided in `src/policy/brief.ts`. The board shows those gaps. Routing and `task_open` refuse from the same check.
 
-A routing refusal has no `force` escape. `force` appears on `task_close`, `/chief-close`, `brief_close`, `/chief-close-brief`, and `task_pr`. Those tools run after the child has already been routed. Force never means skip everything. Dirty or unmerged worktrees stay refused. A squash merge counts as merged when the clean worktree's tree is already on the base. A throwaway prototype still cannot open a pull request.
+A routing refusal has no `force` escape. `force` appears on `task_close`, `/chief-close`, `brief_close`, `/chief-close-brief`, and `task_pr`. Those tools run after the child has already been routed. Force never means skip everything. Dirty or unmerged worktrees stay refused. A squash merge counts as merged when the clean worktree's tree is already on the base. When the task records a pull request, a merged request counts as landed even if the local tree has moved or the local branch is missing. An open request, a request closed without merging, or a failed lookup still refuses. A throwaway prototype still cannot open a pull request.
 
 ``` mermaid
 flowchart TD
