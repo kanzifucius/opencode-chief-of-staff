@@ -387,7 +387,7 @@ export function initCommand(
           await say(input.sessionID, parsed.error, delivery)
           return
         }
-        if (parsed.dryRun) {
+        if (parsed.dryRun && !parsed.ask) {
           await note(input.sessionID, "Detecting the project. A dry run writes nothing.", delivery)
           const plan = await planInit({
             here,
@@ -397,6 +397,9 @@ export function initCommand(
             mode: parsed.mode ?? "skip",
             scope: parsed.scope ?? "local",
             permissions: parsed.permissions ?? "keep",
+            agents: parsed.agents,
+            area: parsed.area,
+            namedArea: parsed.namedArea?.name,
           })
           await say(input.sessionID, `Dry run. Nothing was written.\n${plan.proposal}\n${formatInitPlan(plan)}`, delivery)
           return
@@ -406,13 +409,14 @@ export function initCommand(
           return
         }
         const mode = parsed.mode ?? "skip"
-        const flagged = Boolean(parsed.yes || parsed.noAsk || parsed.permissions || parsed.scope)
-        if (!flagged && askWizard) {
+        const choiceFlags = Boolean(parsed.ecosystem || parsed.agents || parsed.profile || parsed.area || parsed.repos || parsed.worktree)
+        const flagged = Boolean(parsed.yes || parsed.noAsk || parsed.permissions || parsed.scope || (choiceFlags && parsed.permissions))
+        if ((!flagged || parsed.ask) && askWizard && (!parsed.dryRun || parsed.ask)) {
           await note(input.sessionID, "Detecting the project before any write.", delivery)
           const detection = await detectForInit(here, store?.home, cfg)
           await note(input.sessionID, detectionSummary(detection), delivery)
           const stopped = async (reason: string) => {
-            await say(input.sessionID, `${reason} Nothing was written. Pass --yes, or --scope and --permissions, to install without the forms.`, delivery)
+            await say(input.sessionID, `${reason} Nothing was written. Repeat the safe defaults with /chief-init --no-ask --permissions keep --scope local.`, delivery)
           }
           let projectAnswer: Record<string, unknown>
           let installAnswer: Record<string, unknown>
@@ -457,6 +461,10 @@ export function initCommand(
           })
           const preview = draft.showRules ? `${plan.proposal}\n${formatInitPlan(plan)}` : formatInitPlan(plan)
           await note(input.sessionID, preview, delivery)
+          if (parsed.dryRun) {
+            await say(input.sessionID, `Dry run. Nothing was written.\n${preview}`, delivery)
+            return
+          }
           const changesExisting = plan.updated.length > 0 || plan.backedUp.length > 0
           try {
             await note(input.sessionID, "Asking whether to write this install.", delivery)
@@ -502,7 +510,10 @@ export function initCommand(
         const interactive = !parsed.noAsk && !parsed.permissions
         const result = await initAt(here, store, cfg, setDefault, scopeAsk, input.sessionID, mode, {
           modeExplicit: parsed.modeExplicit,
-          permissions: parsed.permissions,
+          permissions: parsed.ecosystem === "strict" && parsed.permissions === "accept" ? "strict" : parsed.permissions,
+          agents: parsed.agents,
+          area: parsed.area,
+          namedArea: parsed.namedArea,
           askPermissions: interactive ? askPermissions : undefined,
           progress: (text) => {
             if (parsed.scope && text.startsWith("Asking where to install"))
@@ -514,6 +525,27 @@ export function initCommand(
             return note(input.sessionID, text, delivery)
           },
         })
+        if (choiceFlags) {
+          const optionsRoot = (parsed.scope ?? "local") === "global" ? userConfigDir() : here
+          await writeWizardOptions(optionsRoot, {
+            ecosystem: parsed.ecosystem ?? "accept",
+            extraCommands: [],
+            permissions: parsed.permissions ?? "keep",
+            showRules: false,
+            scope: parsed.scope ?? "local",
+            mode,
+            agents: parsed.agents ?? ["chief", "scout", "worker", "reviewer", "pr-creator"],
+            profile: parsed.profile ?? "keep",
+            area: parsed.area ?? "sample",
+            areaName: parsed.namedArea?.name ?? "",
+            repoName: parsed.namedArea?.repo ?? "",
+            clonePath: parsed.namedArea?.path ?? "",
+            cloneUrl: parsed.namedArea?.clone ?? "",
+            repos: parsed.repos ?? "repos",
+            worktree: parsed.worktree ?? "{repo}.wt/{task}",
+            confirm: "write",
+          }, result)
+        }
         await say(input.sessionID, formatInit(result), delivery)
       } catch (error) {
         await say(

@@ -38,7 +38,7 @@ A bare `/chief-init` detects the project first, then asks you to accept it, trea
 
 `--yes` means accept, and it sets the install scope to local when you did not pass `--scope`. `--permissions accept`, `--permissions strict`, and `--permissions keep` skip the form. `--no-ask` needs one of those three values. Without it, nothing is written.
 
-A non-interactive run with no permission flag keeps the current rules and says to pass `--permissions accept`, `--permissions strict`, or `--yes`. If the form cannot be shown, init keeps the current rules.
+A flagged run with no permission flag keeps the current rules and says to pass `--permissions accept`, `--permissions strict`, or `--yes`. If a wizard form cannot be shown, init writes nothing and names `/chief-init --no-ask --permissions keep --scope local`. `--ecosystem strict` with `--permissions accept` writes the strict rules.
 
 `/chief-init --dry-run` prints the proposal and the file plan, and writes nothing. The plan uses `--permissions` when you pass it. Without that flag, the plan keeps the current permission rules.
 
