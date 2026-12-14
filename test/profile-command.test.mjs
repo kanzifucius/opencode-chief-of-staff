@@ -98,12 +98,18 @@ test("tier routing refuses /profile", async () => {
   assert.match(text, /models\.routing is "tiers"/)
 })
 
-test("a chief mismatch after /profile uses the switched profile and points at /profile", async () => {
+test("a chief mismatch after /profile warns on lookup and still refuses implement", async () => {
   const h = await profileHost()
   await h.runCommand("profile", "chief", "economy")
   h.world.sessionModels.chief = { providerID: PROVIDER, id: "tier-strong" }
+  const lookup = await h.delegate("scout", "[lookup] T-1 x")
+  assert.equal(lookup.model, `${PROVIDER}/tier-cheap`)
+  const after = { tool: "subagent", id: "c1", status: "completed", result: { content: "ok", metadata: {} } }
+  await h.at.hooks["execute.after"](after)
+  assert.match(String(after.result.content), /Chief model mismatch.*economy.*tier-mid.*run \/profile/)
+  await h.size({ task: "T-1", paths: h.small })
   await assert.rejects(
-    h.delegate("scout", "[lookup] T-1 x"),
+    h.delegate("worker", "[impl] T-1 x"),
     /Chief model mismatch.*economy.*tier-mid.*run \/profile/,
   )
 })

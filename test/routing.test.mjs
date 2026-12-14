@@ -154,8 +154,29 @@ test("labels that are not gated still route", async () => {
   assert.equal((await h.delegate("scout", "[lookup] where is the retry limit")).model, `${PROVIDER}/tier-cheap`)
   assert.equal((await h.delegate("reviewer", "[review] T-7")).model, `${PROVIDER}/tier-strong#high`)
   await assert.rejects(h.delegate("worker", "do the thing"), /Start the description with one class label/)
-  await assert.rejects(h.delegate("worker", "[fix] T-7"), /Start the description with one class label/)
+  await assert.rejects(
+    h.delegate("worker", "[fix] T-7"),
+    /Start the description with one class label[\s\S]*delegate[\s\S]*allowAgents[\s\S]*discoverAgents/,
+  )
+  await assert.rejects(h.delegate("worker", "[azdo] T-7"), /delegate.*allowAgents.*discoverAgents/)
   await assert.rejects(h.delegate("worker", "[escalate] T-7"), /\[escalate\] needs a sessionID/)
+})
+
+test("a mapped [azdo] label sends that agent and keeps its model", async () => {
+  const h = await host({
+    delegate: { "[azdo]": "azdo" },
+    discoverAgents: false,
+    listedAgents: ["azdo"],
+  })
+  const sent = await h.delegate("worker", "[azdo] T-9 open the pull request")
+  assert.equal(sent.agent, "azdo")
+  assert.equal(sent.model, undefined)
+  assert.equal(sent.description, "[azdo] T-9 open the pull request · azdo (mapped)")
+  assert.match(await readFile(h.state("tasks", "T-9.md"), "utf8"), /agent: azdo/)
+  await assert.rejects(
+    h.delegate("worker", "[fix] T-9"),
+    /\[azdo\][\s\S]*delegate[\s\S]*allowAgents[\s\S]*discoverAgents/,
+  )
 })
 
 test("follow-ups keep or change the child's model", async () => {

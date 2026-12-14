@@ -24,7 +24,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 ## Routing
 
-**Unknown label.** Start the description with one class label from the [model routing](../guides/model-routing.md) table, then the task id.
+**Unknown label.** Start the description with one class label from the [model routing](../guides/model-routing.md) table, then the task id. For a user agent, map a class label under `delegate` / `agents.map`, add the id to `allowAgents` / `agents.allow` and send `[agent/<name>]`, or enable `discoverAgents` / `agents.discover`. A mapped label such as `[azdo]` is accepted once that map entry exists.
 
 **`[escalate]` refused.** Pass the existing `sessionID`. A review cannot reuse a session.
 
@@ -40,7 +40,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Last profile already failed.** Ask the user before another implement or escalate.
 
-**Chief model mismatch.** Switch the session model to the profile chief model, or run `/profile` to pick a profile whose chief model matches this session. Changing `models.profile` affects sessions that have not run `/profile`.
+**Chief model mismatch.** `[lookup]`, `[size]`, and `[map]` warn and continue. Other labels refuse. Switch the session model to the profile chief model, or run `/profile` to pick a profile whose chief model matches this session. The plugin does not switch the profile for you. Changing `models.profile` affects sessions that have not run `/profile`.
 
 ## Open, review, close
 
