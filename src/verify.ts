@@ -36,10 +36,7 @@ export function commandsFromDoneWhen(brief: string): string[] {
   return parts.length ? [...new Set(parts)] : [line]
 }
 
-export function verifyRequired(task: TaskFile | undefined) {
-  if (!task) return false
-  return task.stakes === "high" || task.complexity?.level === "high"
-}
+export { tierVerifyRequired as verifyRequired } from "./finish.ts"
 
 async function shell(command: string, cwd: string, timeoutMs: number) {
   try {

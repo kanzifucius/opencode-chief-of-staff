@@ -4,6 +4,7 @@ import { spendOf, type TaskSpend } from "./cost.ts"
 import type { ModelMatch } from "./model-cert.ts"
 import { isInstallStatus, type InstallStatus } from "./install.ts"
 import type { Rating, Size } from "./sizing.ts"
+import { reviewRequired } from "./finish.ts"
 import { reviewComplete } from "./review.ts"
 import { exists, git, type Store } from "./state.ts"
 import type { Worktree } from "./worktrees.ts"
@@ -541,7 +542,7 @@ export async function factsFor(store: Store, record: Worktree, override?: string
 
 // A high task stays in review until the task record says the review finished.
 function openReview(current: TaskFile | undefined, requireReview = false) {
-  return (requireReview || current?.complexity?.level === "high") && !reviewComplete(current)
+  return reviewRequired(current, requireReview) && !reviewComplete(current)
 }
 
 // Status when a child finishes. `reviewNow` is a review that just finished in the task's worktree.
@@ -553,7 +554,7 @@ export function statusAfterRun(
   requireReview = false,
 ): TaskStatus {
   const reviewed = reviewNow || reviewComplete(current)
-  const high = requireReview || current?.complexity?.level === "high"
+  const high = reviewRequired(current, requireReview)
   if (claimed === "blocked") return "blocked"
   if (claimed === "needs-decision") return "needs-decision"
   if (claimed === "done") return high && !reviewed ? "in-review" : "done"
