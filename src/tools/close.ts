@@ -2,7 +2,7 @@ import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
-import type { FormDef, FormStringField } from "./forms.ts"
+import type { FormDef, FormMultiselectField, FormStringField } from "./forms.ts"
 import {
   entryFromTask,
   findSessionBrief,
@@ -319,6 +319,22 @@ export function formatClose(result: CloseResult) {
   return parts.filter(Boolean).join("\n")
 }
 
+export type CloseAttempt =
+  | { task: string; ok: true; result: CloseResult }
+  | { task: string; ok: false; reason: string }
+
+export function formatCloseBatch(attempts: CloseAttempt[]) {
+  if (attempts.length === 1) {
+    const only = attempts[0]
+    return only.ok ? formatClose(only.result) : only.reason
+  }
+  const closed = attempts.filter((attempt) => attempt.ok).length
+  const lines = attempts.map((attempt) =>
+    attempt.ok ? `${attempt.task}: closed` : `${attempt.task}: refused. ${attempt.reason}`,
+  )
+  return [`Closed ${closed} of ${attempts.length}.`, ...lines].join("\n")
+}
+
 const taskId = { type: "string", description: renderTemplate("tools/task-id.md") } as const
 
 function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "seams">) {
@@ -383,7 +399,8 @@ const OUTCOME_FIELD: FormStringField = {
   key: "outcome",
   type: "string",
   title: "Outcome (optional)",
-  description: "One short line for the wiki. Leave blank to take a line from the report when present.",
+  description:
+    "One short line for the wiki when one task is ticked. Leave blank to take a line from that task's report. When several tasks are ticked, this line is ignored and each task uses its own report.",
   default: "",
 }
 
@@ -403,61 +420,67 @@ const FORCE_FIELD: FormStringField = {
   ],
 }
 
-/** Static shape kept for docs/tests; live /chief-close builds options from open tasks. */
-export const CLOSE_FORM: FormDef = {
-  title: "Close a chief of staff task",
-  fields: [
-    {
-      key: "task",
-      type: "string",
-      title: "Task",
-      description: "Pick an open task to close (id, title, status).",
-      default: "",
-    },
-    OUTCOME_FIELD,
-    FORCE_FIELD,
-  ],
-}
-
-export function closePickForm(tasks: CloseTaskOption[]): FormDef {
-  const options = tasks.map((task) => ({
+function taskOptions(tasks: CloseTaskOption[]) {
+  return tasks.map((task) => ({
     value: task.id,
     label: `${task.id} — ${task.title}`,
     description: `status: ${task.status}`,
   }))
+}
+
+function taskField(tasks: CloseTaskOption[]): FormMultiselectField {
   return {
-    title: "Close a chief of staff task",
-    fields: [
-      {
-        key: "task",
-        type: "string",
-        title: "Task",
-        description: "Pick an open task to close (id, title, status).",
-        default: options[0]?.value ?? "",
-        options,
-      },
-      OUTCOME_FIELD,
-      FORCE_FIELD,
-    ],
+    key: "task",
+    type: "multiselect",
+    title: "Tasks",
+    description: "Tick every open task to close (id, title, status). Each task is closed on its own.",
+    default: [],
+    options: taskOptions(tasks),
   }
 }
 
-export type CloseChoice = { task: string; outcome?: string; force: boolean } | "cancel"
+/** Static shape kept for docs/tests; live /chief-close builds options from open tasks. */
+export const CLOSE_FORM: FormDef = {
+  title: "Close a chief of staff task",
+  fields: [taskField([]), OUTCOME_FIELD, FORCE_FIELD],
+}
+
+export function closePickForm(tasks: CloseTaskOption[]): FormDef {
+  return {
+    title: "Close a chief of staff task",
+    fields: [taskField(tasks), OUTCOME_FIELD, FORCE_FIELD],
+  }
+}
+
+export type ClosePrompt = { task: string; outcome?: string; force: boolean }
+export type CloseChoice = { tasks: string[]; outcome?: string; force: boolean } | "cancel"
+
+function tasksFromAnswer(raw: unknown): string[] {
+  const items = Array.isArray(raw) ? raw : [raw]
+  const seen = new Set<string>()
+  const tasks: string[] = []
+  for (const item of items) {
+    const id = String(item ?? "").trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    tasks.push(id)
+  }
+  return tasks
+}
 
 export function closeOf(answer: { task?: unknown; outcome?: unknown; force?: unknown }): Exclude<CloseChoice, "cancel"> {
-  const task = String(answer.task ?? "").trim()
   const outcome = String(answer.outcome ?? "").trim() || undefined
   const forceRaw = String(answer.force ?? "no").trim().toLowerCase()
   const force = forceRaw === "yes" || forceRaw === "true" || forceRaw === "force" || forceRaw === "--force"
-  // Empty task is allowed here so the command can report clearly; closeTask still requires an id.
-  return { task, outcome, force }
+  // Empty selection is allowed here so the command can report clearly; closeTask still requires an id.
+  return { tasks: tasksFromAnswer(answer.task), outcome, force }
 }
 
 /**
  * Parse `/chief-close <task> [outcome…] [force]` from the slash-command prompt text.
  * Returns undefined when there is no task id, so the pick list can ask.
  */
-export function parseCloseArgs(text: unknown): Exclude<CloseChoice, "cancel"> | undefined {
+export function parseCloseArgs(text: unknown): ClosePrompt | undefined {
   const raw = String(text ?? "").trim()
   if (!raw) return undefined
   const tokens = raw.split(/\s+/).filter(Boolean)
@@ -514,8 +537,8 @@ export function closeCommand(
     name: "chief-close",
     description:
       `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, report, task record and worktree state. `
-      + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a pick list of open tasks asks. "
-      + "Refuses dirty or unmerged worktrees and open review or findings. No task archive; a reopen needs a new task id.",
+      + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a multi-select form of open tasks asks. "
+      + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. No task archive; a reopen needs a new task id.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
@@ -525,31 +548,36 @@ export function closeCommand(
           return
         }
         const fromPrompt = parseCloseArgs(input.prompt?.text)
-        let choice: CloseChoice
         if (fromPrompt) {
-          choice = fromPrompt
-        } else {
-          const open = await listCloseableTasks(store)
-          if (!open.length) {
-            await say(sessionID, CLOSE_NO_OPEN_TASKS_MESSAGE, delivery)
-            return
+          try {
+            const result = await closeTask(cfg, store, fromPrompt)
+            await say(sessionID, formatClose(result), delivery)
+          } catch (error) {
+            await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
           }
-          // Immediate reply so a missed form does not look like a silent no-op.
+          return
+        }
+        const open = await listCloseableTasks(store)
+        if (!open.length) {
+          await say(sessionID, CLOSE_NO_OPEN_TASKS_MESSAGE, delivery)
+          return
+        }
+        // Immediate reply so a missed form does not look like a silent no-op.
+        await say(
+          sessionID,
+          "Asking which task to close… Tick one or more from the list, or cancel and run `/chief-close <task-id>` (or `/chief close <task-id>`).",
+          delivery,
+        )
+        let choice: CloseChoice
+        try {
+          choice = await ask(sessionID, closePickForm(open))
+        } catch (error) {
           await say(
             sessionID,
-            "Asking which task to close… Pick one from the list, or cancel and run `/chief-close <task-id>` (or `/chief close <task-id>`).",
+            `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}). Pass a task id as /chief-close <task-id>.`,
             delivery,
           )
-          try {
-            choice = await ask(sessionID, closePickForm(open))
-          } catch (error) {
-            await say(
-              sessionID,
-              `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}). Pass a task id as /chief-close <task-id>.`,
-              delivery,
-            )
-            return
-          }
+          return
         }
         if (choice === "cancel") {
           await say(
@@ -559,16 +587,25 @@ export function closeCommand(
           )
           return
         }
-        if (!choice.task.trim()) {
+        if (!choice.tasks.length) {
           await say(sessionID, CLOSE_NO_TASK_MESSAGE, delivery)
           return
         }
-        try {
-          const result = await closeTask(cfg, store, choice)
-          await say(sessionID, formatClose(result), delivery)
-        } catch (error) {
-          await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
+        const outcome = choice.tasks.length === 1 ? choice.outcome : undefined
+        const attempts: CloseAttempt[] = []
+        for (const task of choice.tasks) {
+          try {
+            const result = await closeTask(cfg, store, { task, outcome, force: choice.force })
+            attempts.push({ task, ok: true, result })
+          } catch (error) {
+            attempts.push({
+              task,
+              ok: false,
+              reason: error instanceof Error ? error.message : String(error),
+            })
+          }
         }
+        await say(sessionID, formatCloseBatch(attempts), delivery)
       } catch (error) {
         await say(
           sessionID,

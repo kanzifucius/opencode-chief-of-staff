@@ -1,7 +1,7 @@
 // Regression: /chief-close and /chief-close-brief must always reply (delivery forwarded),
 // accept prompt args that skip the pick list, and /chief <sub> must dispatch.
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -9,6 +9,7 @@ import { test } from "node:test"
 import {
   CLOSE_NO_OPEN_TASKS_MESSAGE,
   CLOSE_NO_TASK_MESSAGE,
+  closeOf,
   parseCloseArgs,
 } from "../src/tools/close.ts"
 import {
@@ -89,6 +90,12 @@ async function seedTask(home, id, { title = id, status = "queued" } = {}) {
   )
 }
 
+async function seedReport(home, id, outcome) {
+  const dir = path.join(home, ".chief", "reports")
+  await mkdir(dir, { recursive: true })
+  await writeFile(path.join(dir, `${id}.md`), `${outcome}\n`)
+}
+
 async function seedBrief(home, key, { title = key, slug, status = "open", openTasks = [] } = {}) {
   const dir = path.join(home, ".chief", "sessions")
   await mkdir(dir, { recursive: true })
@@ -129,6 +136,20 @@ test("parseCloseArgs reads task, outcome and force from prompt text", () => {
     force: true,
   })
   assert.deepEqual(parseCloseArgs("T-2 --force"), { task: "T-2", outcome: undefined, force: true })
+})
+
+test("closeOf reads a multiselect answer as a list of task ids", () => {
+  assert.deepEqual(closeOf({ task: ["billing-fix", "invoice-fix", "billing-fix", ""], outcome: "  shipped  ", force: "yes" }), {
+    tasks: ["billing-fix", "invoice-fix"],
+    outcome: "shipped",
+    force: true,
+  })
+  assert.deepEqual(closeOf({ task: "billing-fix", outcome: "", force: "no" }), {
+    tasks: ["billing-fix"],
+    outcome: undefined,
+    force: false,
+  })
+  assert.deepEqual(closeOf({ task: [], outcome: "", force: "no" }).tasks, [])
 })
 
 test("parseCloseBriefArgs reads slug/session and force", () => {
@@ -176,6 +197,7 @@ test("chief-close pick list shows open tasks then reports selection", async () =
   })
   assert.equal(forms.length, 1)
   const taskField = forms[0].fields.find((field) => field.key === "task")
+  assert.equal(taskField?.type, "multiselect")
   assert.ok(taskField?.options)
   assert.deepEqual(
     taskField.options.map((option) => option.value).sort(),
@@ -226,7 +248,7 @@ test("chief-close form timeout reports clearly with delivery", async () => {
 test("chief-close empty form answer reports missing task id", async () => {
   const { home, commands, synthetics } = await boot(
     {},
-    { status: "answered", answer: { task: "", outcome: "", force: "no" } },
+    { status: "answered", answer: { task: [], outcome: "", force: "no" } },
   )
   await seedTask(home, "keep-open", { title: "Keep", status: "queued" })
   await commands["chief-close"].execute({
@@ -235,6 +257,57 @@ test("chief-close empty form answer reports missing task id", async () => {
     delivery: "steer",
   })
   assert.equal(synthetics.at(-1).text, CLOSE_NO_TASK_MESSAGE)
+})
+
+test("chief-close multi-select closes each ticked task and reports a refusal", async () => {
+  const { home, commands, synthetics } = await boot(
+    {},
+    {
+      status: "answered",
+      answer: { task: ["ready-a", "still-open", "ready-b"], outcome: "shared outcome", force: "no" },
+    },
+  )
+  await seedTask(home, "ready-a", { title: "Ready A", status: "done" })
+  await seedTask(home, "still-open", { title: "Still open", status: "queued" })
+  await seedTask(home, "ready-b", { title: "Ready B", status: "done" })
+  await seedReport(home, "ready-a", "Shipped A")
+  await seedReport(home, "ready-b", "Shipped B")
+  await commands["chief-close"].execute({
+    sessionID: "ses_multi",
+    prompt: { text: "" },
+    delivery: "steer",
+  })
+  const summary = synthetics.at(-1).text
+  assert.match(summary, /Closed 2 of 3/)
+  assert.match(summary, /ready-a: closed/)
+  assert.match(summary, /still-open: refused/)
+  assert.match(summary, /still-open is queued, not done/)
+  assert.match(summary, /ready-b: closed/)
+  await access(path.join(home, ".chief", "tasks", "still-open.md"))
+  await assert.rejects(() => access(path.join(home, ".chief", "tasks", "ready-a.md")))
+  await assert.rejects(() => access(path.join(home, ".chief", "tasks", "ready-b.md")))
+  const wiki = await readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8")
+  assert.match(wiki, /ready-a Ready A — Shipped A/)
+  assert.match(wiki, /ready-b Ready B — Shipped B/)
+  assert.doesNotMatch(wiki, /shared outcome/)
+})
+
+test("chief-close one ticked task still uses the form outcome", async () => {
+  const { home, commands, synthetics } = await boot(
+    {},
+    { status: "answered", answer: { task: ["ready-one"], outcome: "Form outcome", force: "no" } },
+  )
+  await seedTask(home, "ready-one", { title: "Ready one", status: "done" })
+  await seedReport(home, "ready-one", "Report outcome")
+  await commands["chief-close"].execute({
+    sessionID: "ses_one",
+    prompt: { text: "" },
+    delivery: "steer",
+  })
+  assert.match(synthetics.at(-1).text, /Closed ready-one/)
+  const wiki = await readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8")
+  assert.match(wiki, /ready-one Ready one — Form outcome/)
+  assert.doesNotMatch(wiki, /Report outcome/)
 })
 
 test("/chief close forwards to chief-close with delivery", async () => {
