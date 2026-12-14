@@ -120,7 +120,7 @@ Tier and profile pickers look up a listed model in `src/routing/model-list.ts`. 
 
 Session briefs are split across `src/store/session-codec.ts`, `src/store/session-checklist.ts`, `src/store/session-tools.ts`, and `src/store/session-close.ts`. `src/store/sessions.ts` re-exports that surface. Importing it still registers checklist sync when a task is written.
 
-`/chief-init` keeps the command in `src/init/command.ts`. The home skeleton is `src/init/skeleton.ts`. Agent files and the permission write are `src/init/agents.ts`. Progress notices go through `ctx.session.synthetic` with a description and `resume: false`. The server plugin has no toast API.
+`/chief-init` keeps the command in `src/init/command.ts`. The wizard forms are `src/init/wizard.ts`. The home skeleton is `src/init/skeleton.ts`. Agent files and the permission write are `src/init/agents.ts`. The file plan is `src/init/plan.ts`. Progress notices go through `ctx.session.synthetic` with a description and `resume: false`. The server plugin has no toast API.
 
 ## Gates
 
