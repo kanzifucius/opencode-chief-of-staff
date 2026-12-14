@@ -1,1 +1,0 @@
-Send worker the `[impl/...]` label the rating gives.

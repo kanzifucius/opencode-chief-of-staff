@@ -14,7 +14,7 @@ test("prCreator defaults map [pr] to pr-creator on mid with worktree", () => {
   const cfg = resolveConfig({})
   assert.equal(cfg.prCreator, true)
   const mapped = parseDelegate(cfg.delegate).get("pr")
-  assert.deepEqual(mapped, { agent: "pr-creator", work: true, tier: "mid" })
+  assert.deepEqual(mapped, { agent: "pr-creator", work: true })
   const specs = agentSpecs(cfg)
   assert.ok(specs.some((spec) => spec.id === "pr-creator"))
   const creator = specs.find((spec) => spec.id === "pr-creator")
@@ -30,7 +30,7 @@ test("prCreator defaults map [pr] to pr-creator on mid with worktree", () => {
 
 test("user delegate.pr wins over the default pr-creator map", () => {
   const cfg = resolveConfig({ delegate: { "[pr]": { agent: "my-pr", work: true, tier: "strong" } } })
-  assert.deepEqual(parseDelegate(cfg.delegate).get("pr"), { agent: "my-pr", work: true, tier: "strong" })
+  assert.deepEqual(parseDelegate(cfg.delegate).get("pr"), { agent: "my-pr", work: true })
 })
 
 test("prCreator false omits the agent and the default map entry", () => {

@@ -117,21 +117,18 @@ export function formatSpend(spend: TaskSpend) {
   return `cost=$${spend.cost.toFixed(4)} tokens=${total} (in=${t.input} out=${t.output})`
 }
 
-// Soft budget: block [impl/high] and [escalate] once cumulative USD exceeds the limit,
+// Soft budget: block implement labels and [escalate] once cumulative USD exceeds the limit,
 // unless the description includes the word budget-ok (user override).
 export function budgetBlocks(opts: {
   label: string | undefined
   description: string | undefined
   spend: TaskSpend | undefined
   budgetUsd: number
-  profileRouting?: boolean
 }): string | undefined {
   const limit = opts.budgetUsd
   if (!(limit > 0)) return undefined
   const label = opts.label ?? ""
-  const expensive = opts.profileRouting
-    ? label === "impl" || label.startsWith("impl/") || label === "escalate"
-    : label === "impl/high" || label === "escalate"
+  const expensive = label === "impl" || label.startsWith("impl/") || label === "escalate"
   if (!expensive) return undefined
   const spent = opts.spend?.cost ?? 0
   if (spent <= limit) return undefined

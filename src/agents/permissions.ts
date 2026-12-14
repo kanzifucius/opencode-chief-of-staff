@@ -73,7 +73,7 @@ function chiefRules(cfg: Config, custom: CustomAgents): Rule[] {
   const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
   const wiki = cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")
   return [
-    ...(cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity ? [] : [deny("edit", "*")]),
+    deny("edit", "*"),
     allow("edit", `${state}/**`),
     allow("edit", `${wiki}/**`),
     ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),

@@ -45,33 +45,6 @@ export function titleWithAgent(
   return base ? `${base}${mark}` : `${agent} (${kind})`
 }
 
-export async function pickTierModel(
-  cfg: Config,
-  models: () => Promise<readonly Listed[]>,
-  tier: string,
-) {
-  const listed = await models()
-  const missingVariants: string[] = []
-  for (const [index, ref] of cfg.tiers[tier].entries()) {
-    const [id, variant] = ref.split("#")
-    const found = findListedModel(listed, id)
-    if (!found) continue
-    const known = variant === undefined || (found.variants ?? []).some((v) => v.id === variant)
-    // A listed model without the requested variant is skipped. Dropping #variant would send a weaker base model.
-    if (!known) {
-      missingVariants.push(ref)
-      continue
-    }
-    // Prefer the picker id OpenCode lists (alias), even when the tier entry named the underlying modelID.
-    return { model: pickerRef(found, variant), index }
-  }
-  const ids = listed.map((model) => `${model.providerID}/${model.id}`).sort()
-  const variantNote = missingVariants.length ? ` Missing variants: ${missingVariants.join(", ")}.` : ""
-  throw new Error(
-    `No model in tier "${tier}" is available.${variantNote} Tried: ${cfg.tiers[tier].join(", ")} (available: ${availableSample(ids)}).`,
-  )
-}
-
 export type ModelChoice = {
   pickedModel?: string
   profileUsed: string
@@ -99,9 +72,8 @@ export async function selectRouteModel(
   reject: (message: string) => Error,
 ): Promise<ModelChoice> {
   let tier = route.tier
-  let raised = ""
+  const raised = ""
   const kind = route.kind
-  const work = route.work
   const label = route.label
   const task = route.task
   const recorded = gate.recorded
@@ -109,28 +81,7 @@ export async function selectRouteModel(
   const pass = route.pass
   const mapped = route.mapped
   const pinnedModel = route.pinnedModel
-
-  if (
-    cfg.routing !== "profile" &&
-    (kind === "impl" || (work && kind !== "review")) &&
-    recorded?.stakes === "high" &&
-    tier === "cheap"
-  ) {
-    raised = `cheap -> mid (high stakes)`
-    tier = "mid"
-  }
   let independence = ""
-  if (cfg.routing !== "profile" && kind === "review" && (cfg.tiers.review?.length ?? 0) > 0) {
-    const listed = await models()
-    const live = cfg.tiers.review.some((ref) => {
-      const [id, variant] = ref.split("#")
-      const found = findListedModel(listed, id)
-      if (!found) return false
-      return variant === undefined || (found.variants ?? []).some((item) => item.id === variant)
-    })
-    if (live) tier = "review"
-    else independence = "Review tier has no live models; using strong (independence unverified)"
-  }
   let pickedModel: string | undefined
   let profileUsed = ""
   let chiefMismatch = ""
@@ -155,7 +106,7 @@ export async function selectRouteModel(
     pickedModel = pickerRef(found, variant)
     input.model = pickedModel
     if (!followUp) input.description = titleWithModel(input.description, pickedModel)
-  } else if (cfg.routing === "profile" && !pass) {
+  } else if (!pass) {
     const advance = kind === "impl" || label === "escalate"
     const start = await activeProfileName(cfg, store, sessionID)
     const routed = start === cfg.profile ? cfg : { ...cfg, profile: start }
@@ -174,7 +125,7 @@ export async function selectRouteModel(
         const listed = listedModelIndex(await models())
         const chief = cfg.profiles[profileName]?.chief
         if (chief && compareModels(chief, actual, listed) === "mismatch") {
-          const message = `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, run /profile to pick another profile, or set models.routing to "tiers".`
+          const message = `Chief model mismatch. Profile "${profileName}" expects ${chief}, and this session is ${actual}. Switch the session model, or run /profile to pick another profile.`
           if (label && READ_ONLY_CHIEF_LABELS.has(label)) {
             chiefMismatch = message
             console.warn(`opencode-chief-of-staff: ${message}`)
@@ -218,17 +169,6 @@ export async function selectRouteModel(
           ...(advanced ? { profileAdvanced: true } : {}),
         })
     }
-  } else if (tier) {
-    if (tier === "strong" && cfg.maxStrongPerSession > 0) {
-      const used = strong.get(sessionID) ?? 0
-      if (used >= cfg.maxStrongPerSession)
-        throw reject(`Strong-tier limit of ${cfg.maxStrongPerSession} reached for this session. Ask the user before using it again.`)
-      strong.set(sessionID, used + 1)
-    }
-    const picked = await pickTierModel(cfg, models, tier)
-    pickedModel = picked.model
-    input.model = picked.model
-    if (!followUp) input.description = titleWithModel(input.description, picked.model)
   }
   return { pickedModel, profileUsed, independence, raised, tier, routeKind, chiefUnread, chiefMismatch }
 }

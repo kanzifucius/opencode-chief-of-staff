@@ -66,10 +66,6 @@ export function profileCommand(
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
       const reply = (text: string) => say(sessionID, text, delivery)
-      if (cfg.routing !== "profile") {
-        await reply(`models.routing is "${cfg.routing}", so /profile cannot switch. Set models.routing to "profile".`)
-        return
-      }
       if (!store) {
         await reply("No home repo was found, so the profile was not changed.")
         return

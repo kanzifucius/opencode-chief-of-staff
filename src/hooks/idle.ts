@@ -65,7 +65,7 @@ export async function registerIdleHook(host: IdleHost) {
             (job.label === "review" && !mismatch) || (axisDone && Boolean(standardsDone) && Boolean(specDone))
           const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
           const claimed = reportClaim(text)
-          status = statusAfterRun(task, claimed, job.label, finishingReview, cfg.routing === "profile")
+          status = statusAfterRun(task, claimed, job.label, finishingReview, true)
           const prStatus: PrStatus | undefined =
             isPrLabel(job.label) && (claimed === "done" || claimed === "blocked" || claimed === "needs-decision")
               ? claimed

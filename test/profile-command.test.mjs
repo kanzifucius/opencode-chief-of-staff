@@ -92,10 +92,11 @@ test("extra arguments are refused with the valid list", async () => {
   assert.match((await h.runCommand("profile")).text, /^Active profile: balanced$/m)
 })
 
-test("tier routing refuses /profile", async () => {
+test("a leftover models.routing of tiers still shows the active profile", async () => {
   const h = await host({ models: { ...profileModels, routing: "tiers" } })
   const text = (await h.runCommand("profile")).text
-  assert.match(text, /models\.routing is "tiers"/)
+  assert.match(text, /^Active profile: balanced$/m)
+  assert.doesNotMatch(text, /refused|models\.routing is "tiers"/)
 })
 
 test("a chief mismatch after /profile warns on lookup and still refuses implement", async () => {

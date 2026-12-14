@@ -32,7 +32,7 @@ Or clone the repository and list the directory in the home repo `opencode.jsonc`
 
 ## Minimal config
 
-Define the four picker aliases and point each at a model you have. Profile routing is the default and uses the built-in `economy`, `balanced` and `careful` profiles. Start the chief session on `github-copilot/tier-strong`. Set `models.routing` to `"tiers"` only if you want the older label table.
+Define the four picker aliases and point each at a model you have. Profile routing is the default and uses the built-in `economy`, `balanced` and `careful` profiles. Start the chief session on `github-copilot/tier-strong`.
 
 ```jsonc
 {

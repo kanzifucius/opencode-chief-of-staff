@@ -43,12 +43,8 @@ export function profileModelRef(profile: RoleProfile, role: ProfileRole) {
   return profile[role]
 }
 
-export function parseRouting(raw: unknown, fallback: Config["routing"], warn: (message: string) => void): Config["routing"] {
-  if (raw === undefined || raw === null || raw === "") return fallback
-  const text = String(raw).trim()
-  if (text === "tiers" || text === "profile") return text
-  warn(`opencode-chief-of-staff: models.routing must be "tiers" or "profile", not "${text}". Using "${fallback}".`)
-  return fallback
+export function parseRouting(_raw: unknown, _fallback: Config["routing"]): Config["routing"] {
+  return "profile"
 }
 
 export function parseProfiles(raw: unknown): ProfileMap {
@@ -79,8 +75,7 @@ export function parseProfileOrder(raw: unknown, fallback: readonly string[]): st
   return raw.map((item) => String(item).trim()).filter(Boolean)
 }
 
-export function assertProfileConfig(cfg: Pick<Config, "routing" | "profile" | "profileOrder" | "profiles">) {
-  if (cfg.routing !== "profile") return
+export function assertProfileConfig(cfg: Pick<Config, "profile" | "profileOrder" | "profiles">) {
   if (!cfg.profileOrder.length) throw new Error("models.profileOrder is empty. Name at least one profile.")
   for (const name of cfg.profileOrder) {
     if (!cfg.profiles[name])
@@ -90,9 +85,8 @@ export function assertProfileConfig(cfg: Pick<Config, "routing" | "profile" | "p
     throw new Error(`models.profile "${cfg.profile}" is missing from models.profiles or is incomplete.`)
 }
 
-export function profileProviders(cfg: Pick<Config, "routing" | "profileOrder" | "profiles">) {
+export function profileProviders(cfg: Pick<Config, "profileOrder" | "profiles">) {
   const providers = new Set<string>()
-  if (cfg.routing !== "profile") return providers
   for (const name of cfg.profileOrder) {
     const profile = cfg.profiles[name]
     if (!profile) continue
@@ -105,11 +99,10 @@ export function profileProviders(cfg: Pick<Config, "routing" | "profileOrder" | 
 }
 
 export function missingProfileModels(
-  cfg: Pick<Config, "routing" | "profileOrder" | "profiles">,
+  cfg: Pick<Config, "profileOrder" | "profiles">,
   listed: readonly Listed[],
 ) {
   const missing: string[] = []
-  if (cfg.routing !== "profile") return missing
   for (const name of cfg.profileOrder) {
     const profile = cfg.profiles[name]
     if (!profile) continue
@@ -166,13 +159,13 @@ export function resolveProfileModel(listed: readonly Listed[], ref: string) {
     const ids = listed.map((model) => `${model.providerID}/${model.id}`).sort()
     const shown = ids.slice(0, 12).join(", ") || "none listed"
     throw new Error(
-      `Profile model "${ref}" is not in the model list (looked up "${ref}"; available: ${shown}). Define the github-copilot tier aliases, change models.profiles, or set models.routing to "tiers".`,
+      `Profile model "${ref}" is not in the model list (looked up "${ref}"; available: ${shown}). Define the github-copilot tier aliases, or change models.profiles.`,
     )
   }
   if (variant !== undefined && !(found.variants ?? []).some((item) => item.id === variant)) {
     const have = (found.variants ?? []).map((item) => item.id)
     throw new Error(
-      `Profile model "${id}" has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}. Pick a variant the listed model exposes, change models.profiles, or set models.routing to "tiers".`,
+      `Profile model "${id}" has no variant "${variant}"${have.length ? ` (available: ${have.join(", ")})` : ""}. Pick a variant the listed model exposes, or change models.profiles.`,
     )
   }
   const base = `${found.providerID}/${found.id}`

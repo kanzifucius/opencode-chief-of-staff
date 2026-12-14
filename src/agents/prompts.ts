@@ -42,8 +42,7 @@ function customRows(cfg: Config, custom: CustomAgents) {
     if (seen.has(label)) continue
     seen.add(label)
     const note = entry.work ? " (worktree)" : ""
-    const model =
-      entry.model ? `, model ${entry.model}` : entry.tier ? `, tier ${entry.tier}` : ", agent model"
+    const model = entry.model ? `, model ${entry.model}` : ", profile model"
     rows.push(`| \`[${label}]\` | ${entry.agent}${note}${model} |`)
   }
   const pass = [...new Set([...cfg.allowAgents, ...custom.allow])].sort()
@@ -80,14 +79,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     steps.push(renderTemplate("prompts/chief/gather.md"))
   }
   steps.push(renderTemplate("prompts/chief/scout-evidence.md"))
-  if (cfg.complexity && cfg.routing !== "profile") {
-    let rate = renderTemplate("prompts/chief/rate.md", { sizeHint: cfg.sizing ? renderTemplate("prompts/chief/rate-size.md") : "" })
-    if (cfg.prototype) rate += renderTemplate("prompts/chief/rate-prototype.md")
-    steps.push(rate)
-  } else if (cfg.prototype) {
-    steps.push(renderTemplate("prompts/chief/rate-prototype.md").trim())
-  }
-  if (cfg.routing !== "profile") steps.push(renderTemplate(cfg.complexity ? "prompts/chief/stakes-router.md" : "prompts/chief/stakes-plain.md"))
+  if (cfg.prototype) steps.push(renderTemplate("prompts/chief/rate-prototype.md").trim())
   if (cfg.bugLoop) steps.push(renderTemplate("prompts/chief/bug-loop.md"))
   if (cfg.worktrees) {
     let worktree = renderTemplate("prompts/chief/worktree.md")
@@ -96,33 +88,23 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     steps.push(worktree)
   }
   if (cfg.briefs) steps.push(renderTemplate("prompts/chief/brief.md", { state }))
-  if (cfg.routing === "profile") {
+  {
     let send = renderTemplate("prompts/chief/send-profile.md")
     if (cfg.briefs) send += renderTemplate("prompts/chief/send-profile-phases.md")
     if (cfg.worktrees) send += renderTemplate("prompts/chief/send-profile-worktree.md")
     steps.push(send + renderTemplate("prompts/chief/send-profile-end.md"))
-  } else if (cfg.chiefSelfImpl && cfg.complexity) {
-    let send = renderTemplate("prompts/chief/send-self.md", { state })
-    if (cfg.briefs) send += renderTemplate("prompts/chief/send-phases.md")
-    if (cfg.worktrees) send += renderTemplate("prompts/chief/send-self-worktree.md")
-    steps.push(send)
-  } else {
-    let send = renderTemplate(cfg.complexity ? "prompts/chief/send-worker-rated.md" : "prompts/chief/send-worker-labels.md")
-    if (cfg.briefs) send += renderTemplate("prompts/chief/send-phases.md")
-    if (cfg.worktrees) send += renderTemplate("prompts/chief/send-worker-worktree.md")
-    steps.push(send)
   }
   if (cfg.frontier) steps.push(renderTemplate("prompts/chief/frontier.md"))
   if (cfg.reviewAxes) {
-    steps.push(renderTemplate(cfg.routing === "profile" ? "prompts/chief/review-axes-profile.md" : "prompts/chief/review-axes-tiers.md"))
+    steps.push(renderTemplate("prompts/chief/review-axes-profile.md"))
     steps.push(renderTemplate("prompts/chief/findings-axes.md"))
   } else {
-    steps.push(renderTemplate(cfg.routing === "profile" ? "prompts/chief/review-profile.md" : "prompts/chief/review-tiers.md"))
+    steps.push(renderTemplate("prompts/chief/review-profile.md"))
     steps.push(renderTemplate("prompts/chief/findings.md"))
   }
   if (cfg.worktrees) steps.push(renderTemplate("prompts/chief/worktree-remove.md"))
-  let verify = renderTemplate(cfg.routing === "profile" ? "prompts/chief/verify-profile.md" : "prompts/chief/verify-tiers.md")
-  if (cfg.seams) verify += renderTemplate(cfg.routing === "profile" ? "prompts/chief/verify-seams-profile.md" : "prompts/chief/verify-seams-tiers.md")
+  let verify = renderTemplate("prompts/chief/verify-profile.md")
+  if (cfg.seams) verify += renderTemplate("prompts/chief/verify-seams-profile.md")
   steps.push(verify)
   if (cfg.prCreator) steps.push(renderTemplate("prompts/chief/pr.md"))
   const closeWiki = cfg.closeWikiLine !== false
@@ -136,16 +118,15 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   const customBlock = extras.length ? `${extras.join("\n")}\n` : ""
   const passHint = extras.some((row) => row.includes("[agent/")) ? renderTemplate("prompts/chief/pass-hint.md") : ""
   const mapHint = parseDelegate(cfg.delegate).size ? renderTemplate("prompts/chief/map-hint.md") : ""
-  const chiefSelfImpl = cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity
-  const role = chiefSelfImpl ? renderTemplate("prompts/chief/role-self.md") : renderTemplate("prompts/chief/role.md")
+  const role = renderTemplate("prompts/chief/role.md")
   const sections = [
     role,
     renderTemplate("prompts/chief/delegating.md", {
-      label: cfg.routing === "profile" ? "[impl]" : "[impl/normal]",
-      modelRule: cfg.routing === "profile" ? "The active profile picks the scout, worker and reviewer models" : "Built-in labels pick a tier model",
+      label: "[impl]",
+      modelRule: "The active profile picks the scout, worker and reviewer models",
       passHint,
       mapHint,
-      implLabels: cfg.routing === "profile" ? "`[impl]`, and the older `[impl/low]`, `[impl/normal]`, `[impl/high]` labels" : "`[impl/low]`, `[impl/normal]`, `[impl/high]`",
+      implLabels: "`[impl]`, and the older `[impl/low]`, `[impl/normal]`, `[impl/high]` labels",
       axesRow: cfg.reviewAxes ? renderTemplate("prompts/chief/axes-row.md") : "",
       customBlock,
       steps: numbered(steps),
@@ -223,13 +204,10 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
   const specs: AgentSpec[] = [
     {
       id: "chief",
-      description:
-        cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity
-          ? "Chief of staff. Triages, delegates, tracks status, reports. Implements simple (low complexity, low stakes) tasks itself; otherwise does not edit product code."
-          : "Chief of staff. Triages, delegates, tracks status, reports. Never edits product code.",
+      description: "Chief of staff. Triages, delegates, tracks status, reports. Never edits product code.",
       mode: "primary",
       permissions: [
-        ...(cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity ? [] : [deny("edit", "*")]),
+        deny("edit", "*"),
         allow("edit", `${state}/**`),
         allow("edit", `${cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")}/**`),
         ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),

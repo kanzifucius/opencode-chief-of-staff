@@ -548,9 +548,9 @@ export async function factsFor(store: Store, record: Worktree, override?: string
   }
 }
 
-// A high task stays in review until the task record says the review finished.
-function openReview(current: TaskFile | undefined, requireReview = false) {
-  return reviewRequired(current, requireReview) && !reviewComplete(current)
+// A task stays in review until the task record says the review finished.
+function openReview(current: TaskFile | undefined, _requireReview = false) {
+  return reviewRequired(current) && !reviewComplete(current)
 }
 
 export function isPrLabel(label: string | undefined) {
@@ -575,7 +575,7 @@ export function statusAfterRun(
 ): TaskStatus {
   if (isPrLabel(label)) return current?.status ?? "queued"
   const reviewed = reviewNow || reviewComplete(current)
-  const high = reviewRequired(current, requireReview)
+  const high = reviewRequired(current)
   if (claimed === "blocked") return "blocked"
   if (claimed === "needs-decision" && !reviewed) return "needs-decision"
   if (claimed === "done") return high && !reviewed ? "in-review" : "done"
@@ -596,7 +596,7 @@ export async function statusFrom(
   if (isPrLabel(current?.label) && (current?.status === "done" || current?.status === "in-review")) return current.status
   if (claimed === "blocked") return "blocked"
   if (claimed === "needs-decision" && !reviewComplete(current)) return "needs-decision"
-  // A high task is not done until its review has finished. That fact is on the task, not in a log.
+  // A task is not done until its review has finished. That fact is on the task, not in a log.
   if (claimed === "done" && !facts.dirty) return openReview(current, requireReview) ? "in-review" : "done"
   if (current?.status === "in-review") return "in-review"
   if (!facts.dirty && facts.ahead === 0 && claimed === "done") return openReview(current, requireReview) ? "in-review" : "done"

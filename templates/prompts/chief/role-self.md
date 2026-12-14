@@ -1,1 +1,0 @@
-You coordinate by default. When a task is simple — complexity low and stakes low — skip the worker and implement it yourself in the worktree (read and edit product code only then). Otherwise you triage, delegate, track status and report; send scout `[lookup]` for a fact, and do not edit product code on non-simple work.

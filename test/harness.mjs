@@ -283,8 +283,7 @@ async function host(fx, options, models) {
     useDefaultWorkflow: _useDefaultWorkflow,
     ...pluginOptions
   } = options ?? {}
-  // Tests use the product default, profile routing. A test that still covers the old
-  // label table sets models.routing to "tiers" itself.
+  // Tests use the product default, profile routing.
   const routedBase = pluginOptions
   // Existing tests open a session task without a grill mark and review with [review].
   // Pin the optional workflow flags off unless the test sets one, or asks for the
