@@ -11,6 +11,8 @@ import type { Worktree } from "./worktrees.ts"
 
 export type TaskStatus = "queued" | "running" | "blocked" | "needs-decision" | "in-review" | "done"
 
+export type PrStatus = "done" | "blocked" | "needs-decision"
+
 // Consequence of a mistake, separate from size (reading load) and complexity (cause / design / span).
 export type Stakes = "low" | "high"
 
@@ -97,6 +99,7 @@ export type TaskFile = {
   prAt?: string
   // True when the branch was pushed but gh create failed or was skipped.
   branchPushed?: boolean
+  prStatus?: PrStatus
   title?: string
   updated: string
   body: string
@@ -106,7 +109,9 @@ const STATUSES: readonly TaskStatus[] = ["queued", "running", "blocked", "needs-
 const STAKES: readonly Stakes[] = ["low", "high"]
 const FINDINGS: readonly Findings[] = ["pending", "confirmed", "not-reproduced", "none"]
 const MODEL_MATCHES: readonly ModelMatch[] = ["match", "mismatch", "unknown"]
+const PR_STATUSES: readonly PrStatus[] = ["done", "blocked", "needs-decision"]
 const isStatus = (value: string): value is TaskStatus => (STATUSES as readonly string[]).includes(value)
+const isPrStatus = (value: string): value is PrStatus => (PR_STATUSES as readonly string[]).includes(value)
 export const isStakes = (value: string): value is Stakes => (STAKES as readonly string[]).includes(value)
 export const isFindings = (value: string): value is Findings => (FINDINGS as readonly string[]).includes(value)
 const isModelMatch = (value: string): value is ModelMatch => (MODEL_MATCHES as readonly string[]).includes(value)
@@ -245,6 +250,7 @@ function parse(task: string, text: string): TaskFile {
     prDraft: meta.pr_draft === "true" ? true : meta.pr_draft === "false" ? false : undefined,
     prAt: meta.pr_at || undefined,
     branchPushed: meta.branch_pushed === "true" ? true : undefined,
+    prStatus: meta.pr_status && isPrStatus(meta.pr_status) ? meta.pr_status : undefined,
     title,
     updated: meta.updated || new Date().toISOString(),
     body: body || `# ${task}\n`,
@@ -392,6 +398,7 @@ function render(file: TaskFile) {
     ...(file.prDraft !== undefined ? [`pr_draft: ${file.prDraft}`] : []),
     ...(file.prAt ? [`pr_at: ${file.prAt}`] : []),
     ...(file.branchPushed ? [`branch_pushed: true`] : []),
+    ...(file.prStatus ? [`pr_status: ${file.prStatus}`] : []),
     ...(file.title ? [`title: ${file.title}`] : []),
     `updated: ${file.updated}`,
     "---",
@@ -546,6 +553,10 @@ function openReview(current: TaskFile | undefined, requireReview = false) {
   return reviewRequired(current, requireReview) && !reviewComplete(current)
 }
 
+export function isPrLabel(label: string | undefined) {
+  return label === "pr"
+}
+
 // Status when a child finishes. `reviewNow` is a review that just finished in the task's worktree.
 export function statusAfterRun(
   current: TaskFile | undefined,
@@ -554,6 +565,7 @@ export function statusAfterRun(
   reviewNow: boolean,
   requireReview = false,
 ): TaskStatus {
+  if (isPrLabel(label)) return current?.status ?? "queued"
   const reviewed = reviewNow || reviewComplete(current)
   const high = reviewRequired(current, requireReview)
   if (claimed === "blocked") return "blocked"
@@ -573,6 +585,7 @@ export async function statusFrom(
   if (!facts.exists) return "queued"
   const report = await readFile(store.file("reports", `${facts.task}.md`), "utf8").catch(() => "")
   const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(report)?.[1]?.toLowerCase()
+  if (isPrLabel(current?.label) && (current?.status === "done" || current?.status === "in-review")) return current.status
   if (claimed === "blocked") return "blocked"
   if (claimed === "needs-decision") return "needs-decision"
   // A high task is not done until its review has finished. That fact is on the task, not in a log.

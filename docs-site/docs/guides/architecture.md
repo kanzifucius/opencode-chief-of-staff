@@ -55,7 +55,7 @@ erDiagram
 | `<stateDir>/sessions/<key>.spec.md` | Spec written by `spec_write` |
 | `<stateDir>/sessions/_template.md` | Copied by `/chief-init` from `templates/init/session-brief.md` |
 | `<stateDir>/briefs/<id>.md` | Legacy per-task brief, dual-read only |
-| `<stateDir>/reports/<id>.md` | Worker report |
+| `<stateDir>/reports/<id>.md` | Latest child report for the task. A `[pr]` report writes `pr_status` and leaves implementation `status` unchanged. |
 | `<stateDir>/reports/<id>-standards.md` and `<id>-spec.md` | Review-axis reports |
 | `<stateDir>/worktrees/<id>.json` | Worktree record |
 | `<stateDir>/profiles/<session-id>.json` | Session profile override from `/profile` |
@@ -161,7 +161,7 @@ stateDiagram-v2
   Archive --> [*]
 ```
 
-`src/policy/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
+`src/policy/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `task_pr` uses those review, findings, and verify checks. A blocked `[pr]` report does not make a finished task blocked. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
 
 `brief_close` sets `status: closed` and keeps the file. Open checklist tasks refuse unless `force`. When `close.retro` is on, a missing `Retro:` line also refuses unless `force`. Task close does not require a retro. Closing the last task does not archive the brief.
 

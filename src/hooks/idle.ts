@@ -11,7 +11,7 @@ import {
 import { lastAssistantText, reviewAxisOf } from "../policy/review.ts"
 import type { Job } from "../routing/router.ts"
 import { exists, fromHome, type Store } from "../store/paths.ts"
-import { loadTask, statusAfterRun, upsertTask } from "../store/tasks.ts"
+import { isPrLabel, loadTask, statusAfterRun, upsertTask, type PrStatus } from "../store/tasks.ts"
 
 export type IdleHost = {
   ctx: any
@@ -66,6 +66,10 @@ export async function registerIdleHook(host: IdleHost) {
           const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
           const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()
           status = statusAfterRun(task, claimed, job.label, finishingReview, cfg.routing === "profile")
+          const prStatus: PrStatus | undefined =
+            isPrLabel(job.label) && (claimed === "done" || claimed === "blocked" || claimed === "needs-decision")
+              ? claimed
+              : undefined
           // Host session cost (Session.Info.cost / tokens). Skip quietly when the host does not expose it.
           const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
           const sessionSpend = sessionSpendFrom(info)
@@ -107,6 +111,7 @@ export async function registerIdleHook(host: IdleHost) {
           if (strictFlag) status = "needs-decision"
           await upsertTask(store, job.task, {
             status,
+            ...(prStatus ? { prStatus } : {}),
             session: event.sessionID,
             ...(stored ? { worktree: stored } : {}),
             ...(axis === "standards" && axisDone ? { reviewStandards: "finished" as const } : {}),
