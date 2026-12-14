@@ -50,7 +50,7 @@ test("default routing is profile and a config with no models block uses the buil
   assert.equal(cfg.profile, "balanced")
   assert.equal(cfg.profiles.balanced.worker, `${PROVIDER}/tier-mid`)
   assert.equal(cfg.profiles.balanced.chief, `${PROVIDER}/tier-strong`)
-  const h = await host({ useDefaultRouting: true, chiefSelfImpl: false })
+  const h = await host({ chiefSelfImpl: false })
   await h.size({ task: "T-1", paths: h.small })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
@@ -58,7 +58,7 @@ test("default routing is profile and a config with no models block uses the buil
 })
 
 test("models.routing tiers stays the label table, and a low rating still uses the cheap tier", async () => {
-  const h = await host({ chiefSelfImpl: false })
+  const h = await host({ chiefSelfImpl: false, models: { routing: "tiers" } })
   await h.size({ task: "T-1", paths: h.small })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
@@ -68,13 +68,13 @@ test("models.routing tiers stays the label table, and a low rating still uses th
 
 test("default profile routing refuses setup when a tier alias is missing", async () => {
   await assert.rejects(
-    host({ useDefaultRouting: true }, ["tier-cheap", "tier-mid"]),
+    host({}, ["tier-cheap", "tier-mid"]),
     /models\.strictTiers is refuse.*models\.routing to "tiers"/,
   )
 })
 
 test("default profile chief mismatch warns on a read-only lookup and still names the session model", async () => {
-  const h = await host({ useDefaultRouting: true })
+  const h = await host()
   h.world.sessionModels.chief = { providerID: PROVIDER, id: "tier-cheap" }
   const heard = []
   const original = console.warn
@@ -306,7 +306,7 @@ test("chief self-impl does not refuse a low rating in profile mode", async () =>
 })
 
 test("profile routing tells the chief to send [impl] for a low low-stakes task", async () => {
-  const h = await fullHost({ useDefaultRouting: true, chiefSelfImpl: true, discoverAgents: false })
+  const h = await fullHost({ chiefSelfImpl: true, discoverAgents: false })
   assert.match(h.agents.chief.description, /Never edits product code/)
   assert.doesNotMatch(h.agents.chief.description, /Implements simple/)
   assert.equal(

@@ -13,7 +13,7 @@ test("commandsFromDoneWhen prefers backticks then splits", () => {
   assert.deepEqual(commandsFromDoneWhen("Goal: x\n"), [])
 })
 
-test("task_verify runs Done when in the worktree and gates close for high stakes", async () => {
+test("task_verify runs Done when in the worktree and gates close until it passes", async () => {
   const h = await fullHost({ verifyTimeoutMs: 15_000 })
   await h.size({ task: "T-1", paths: [h.invoice] })
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
@@ -25,7 +25,7 @@ test("task_verify runs Done when in the worktree and gates close for high stakes
 
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", { status: "done", stakes: "high", verify: "fail", review: "finished", findings: "none" })
-  await assert.rejects(h.close({ task: "T-1" }), /Done when: has not passed/)
+  await assert.rejects(h.close({ task: "T-1" }), /needs a passing task_verify/)
 
   await h.brief("T-1", "# T-1\nGoal: x\nDone when: `node -e \"process.exit(0)\"`\n")
   assert.match(await h.verify({ task: "T-1" }), /^Verify: pass/)

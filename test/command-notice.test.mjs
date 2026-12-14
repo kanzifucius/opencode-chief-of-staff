@@ -42,7 +42,7 @@ async function boot(pluginFile, hooks = {}) {
   const synthetics = []
   await plugin.setup({
     location: { directory: home },
-    options: { models: { routing: "tiers" } },
+    options: {},
     model: { list: async () => ({ data: [] }) },
     agent: {
       list: async () => ({ data: [] }),
@@ -160,7 +160,7 @@ test("packed slash commands post a TUI-visible notice", async () => {
 
   synthetics.length = 0
   await commands.profile.execute({ sessionID: "ses_profile", prompt: { text: "" }, delivery: "steer" })
-  assert.match(notice(synthetics.at(-1)), /models\.routing is "tiers", so \/profile cannot switch/)
+  assert.match(notice(synthetics.at(-1)), /Active profile: balanced/)
 
   synthetics.length = 0
   await commands["chief-close"].execute({ sessionID: "ses_close", prompt: { text: "" }, delivery: "steer" })

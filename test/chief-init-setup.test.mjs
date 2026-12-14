@@ -36,7 +36,7 @@ async function boot(options, { omitPermissions = false } = {}) {
   try {
     await plugin.setup({
       location: { directory: home },
-      options: { models: { routing: "tiers" }, ...options },
+      options: { ...options },
       model: { list: async () => ({ data: [] }) },
       agent: {
         list: async () => ({ data: [] }),

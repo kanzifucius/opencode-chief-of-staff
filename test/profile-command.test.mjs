@@ -93,7 +93,7 @@ test("extra arguments are refused with the valid list", async () => {
 })
 
 test("tier routing refuses /profile", async () => {
-  const h = await host()
+  const h = await host({ models: { ...profileModels, routing: "tiers" } })
   const text = (await h.runCommand("profile")).text
   assert.match(text, /models\.routing is "tiers"/)
 })

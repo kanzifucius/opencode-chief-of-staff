@@ -36,7 +36,7 @@ async function boot(options = {}, formState = { status: "answered", answer: {} }
   let pendingGets = 0
   await plugin.setup({
     location: { directory: home },
-    options: { models: { routing: "tiers" }, close: { retro: false }, ...options },
+    options: { close: { retro: false }, ...options },
     model: { list: async () => ({ data: [] }) },
     agent: {
       list: async () => ({ data: [] }),
@@ -86,7 +86,7 @@ async function seedTask(home, id, { title = id, status = "queued" } = {}) {
   await mkdir(dir, { recursive: true })
   await writeFile(
     path.join(dir, `${id}.md`),
-    `---\ntask: ${id}\ntitle: ${title}\nstatus: ${status}\nupdated: 2026-01-01T00:00:00.000Z\n---\n\n# ${title}\n`,
+    `---\ntask: ${id}\ntitle: ${title}\nstatus: ${status}\n${status === "done" ? "review: finished\nfindings: none\nverify: pass\n" : ""}updated: 2026-01-01T00:00:00.000Z\n---\n\n# ${title}\n`,
   )
 }
 

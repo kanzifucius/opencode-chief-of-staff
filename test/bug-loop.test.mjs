@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { loadTask } from "../src/store/tasks.ts"
-import { fullHost, routingHost } from "./harness.mjs"
+import { fullHost, PROVIDER, routingHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }
 
@@ -54,7 +54,9 @@ test("a recorded task_verify fail allows implement and does not mark the bug don
   assert.equal(record?.bugLoop, "node -e \"process.exit(1)\"")
   assert.notEqual(record?.status, "done")
   const sent = await h.delegate("worker", "[impl/high] failing-check x")
-  assert.match(sent.description, /^\[impl\/low\] failing-check/)
+  assert.match(sent.description, /^\[impl\] failing-check/)
+  // A failed Done when advances the next implement one step along profileOrder.
+  assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)
 })
 
 test("kind omitted behaves as today when features.bugLoop is on", async () => {
@@ -62,7 +64,7 @@ test("kind omitted behaves as today when features.bugLoop is on", async () => {
   await openBug(h, "feature-task", "")
   await rate(h, "feature-task")
   const sent = await h.delegate("worker", "[impl/normal] feature-task x")
-  assert.match(sent.description, /^\[impl\/low\] feature-task/)
+  assert.match(sent.description, /^\[impl\] feature-task/)
 })
 
 test("kind bug still implements when features.bugLoop is off", async () => {
@@ -70,7 +72,8 @@ test("kind bug still implements when features.bugLoop is off", async () => {
   await openBug(h, "flag-off-bug")
   await rate(h, "flag-off-bug")
   const sent = await h.delegate("worker", "[impl/high] flag-off-bug x")
-  assert.match(sent.description, /^\[impl\/low\] flag-off-bug/)
+  assert.match(sent.description, /^\[impl\] flag-off-bug/)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
 test("task_bug_loop records a Done when command and allows implement", async () => {
@@ -87,5 +90,6 @@ test("task_bug_loop records a Done when command and allows implement", async () 
     /Recorded bug loop for chief-ran: npm test/,
   )
   const sent = await h.delegate("worker", "[impl/high] chief-ran x")
-  assert.match(sent.description, /^\[impl\/low\] chief-ran/)
+  assert.match(sent.description, /^\[impl\] chief-ran/)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })

@@ -37,7 +37,7 @@ async function boot(form) {
   const titles = []
   await plugin.setup({
     location: { directory: home },
-    options: { models: { routing: "tiers" } },
+    options: {},
     model: { list: async () => ({ data: [] }) },
     agent: {
       list: async () => ({ data: [] }),

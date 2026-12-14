@@ -50,6 +50,8 @@ test("task_close checks off the session entry and keeps the session brief", asyn
   await upsertTask(store, "closable-1", {
     status: "done",
     findings: "none",
+    review: "finished",
+    verify: "pass",
     briefSession: "ses_close",
   })
   const out = await h.close({ task: "closable-1", outcome: "Shipped" })
@@ -74,7 +76,7 @@ test("task_close deletes the pull-request body report with the other per-task fi
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "pr-body", { status: "done", findings: "none", briefSession: "ses_pr_close" })
+  await upsertTask(store, "pr-body", { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: "ses_pr_close" })
   await h.putState("reports/pr-body.md", "status: done\nShipped.\n")
   await h.putState("reports/pr-body-pr.md", "# Pull request body\n")
   await h.putState("reports/pr-body-standards.md", "Standards: approve.\n")
@@ -95,7 +97,7 @@ test("task_close refuses an unmerged worktree and leaves the pull-request body r
   await h.rate({ task: "T-1", files: [h.invoice], cause_known: true, design_choice: false })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
-  await upsertTask(openStore(h.home, h.stateDir), "T-1", { status: "done", findings: "none" })
+  await upsertTask(openStore(h.home, h.stateDir), "T-1", { status: "done", findings: "none", review: "finished", verify: "pass" })
   const tree = path.join(h.home, "repos/app.wt/T-1")
   await h.putState("reports/T-1.md", "status: done\nWork.\n")
   await h.putState("reports/T-1-pr.md", "# unmerged body\n")
@@ -121,7 +123,7 @@ test("brief_close refuses open checklist tasks unless force, then archives in pl
     /still has open checklist tasks \(still-open\)/,
   )
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "still-open", { status: "done", findings: "none", briefSession: "ses_archive" })
+  await upsertTask(store, "still-open", { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: "ses_archive" })
   await h.close({ task: "still-open", outcome: "Done" })
   assert.match(
     await h.briefClose({ session: "ses_archive" }),
@@ -168,6 +170,8 @@ test("task_close still checks off a checklist entry when brief_session is stale"
   await upsertTask(store, "ghost-pointer", {
     status: "done",
     findings: "none",
+    review: "finished",
+    verify: "pass",
     briefSession: "ses_missing",
   })
   const out = await h.close({ task: "ghost-pointer", outcome: "Swept" })
@@ -191,7 +195,7 @@ test("task_close refuses when a worktree directory remains without a worktrees r
   assert.equal(existsSync(worktree), true)
   await rm(h.state("worktrees/T-1.json"))
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-1", { status: "done", findings: "none" })
+  await upsertTask(store, "T-1", { status: "done", findings: "none", review: "finished", verify: "pass" })
   await assert.rejects(
     () => h.close({ task: "T-1", outcome: "Should refuse" }),
     /still exists.*worktrees\/T-1\.json is missing|worktrees record is missing/i,

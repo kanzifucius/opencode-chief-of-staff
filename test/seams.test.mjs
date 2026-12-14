@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { loadSessionBrief } from "../src/store/sessions.ts"
 import { upsertTask } from "../src/store/tasks.ts"
-import { fullHost, routingHost } from "./harness.mjs"
+import { fullHost, PROVIDER, routingHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }
 const high = { cause_known: false, design_choice: false }
@@ -21,7 +21,7 @@ async function rateHigh(h, task) {
   await h.stakes({ task, stakes: "high" })
 }
 
-test("high implement without seams is refused when features.seams is on", async () => {
+test("high implement without seams is accepted under profile routing", async () => {
   const h = await routingHost({ seams: true })
   await h.open({
     title: "High no seams",
@@ -30,10 +30,9 @@ test("high implement without seams is refused when features.seams is on", async 
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   await rateHigh(h, "high-no-seams")
-  await assert.rejects(
-    h.delegate("worker", "[impl/high] high-no-seams x"),
-    /No test seams recorded for high-no-seams/,
-  )
+  const sent = await h.delegate("worker", "[impl/high] high-no-seams x")
+  assert.match(sent.description, /^\[impl\] high-no-seams/)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
 test("the same high implement is accepted when features.seams is off", async () => {
@@ -46,7 +45,8 @@ test("the same high implement is accepted when features.seams is off", async () 
   })
   await rateHigh(h, "high-flag-off")
   const sent = await h.delegate("worker", "[impl/high] high-flag-off x")
-  assert.match(sent.description, /^\[impl\/high\] high-flag-off/)
+  assert.match(sent.description, /^\[impl\] high-flag-off/)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
 test("task_seams records a seam and the next high implement includes it", async () => {
@@ -65,7 +65,8 @@ test("task_seams records a seam and the next high implement includes it", async 
     ac: "WHEN amount has >2 decimals, the service SHALL round half-up.",
   })
   await rateHigh(h, "fix-rounding")
-  await assert.rejects(h.delegate("worker", "[impl/high] fix-rounding x"), /No test seams recorded/)
+  const before = await h.delegate("worker", "[impl/high] fix-rounding x")
+  assert.match(before.description, /^\[impl\] fix-rounding/)
   assert.match(await h.seams({ task: "fix-rounding", seams: [seam] }), /Recorded seams for fix-rounding/)
   await h.open({
     title: "Sibling seam",
@@ -130,7 +131,8 @@ test("low complexity with no seams still implements when features.seams is on", 
   await h.rate({ task: "low-no-seams", files: [h.invoice], ...known })
   await h.stakes({ task: "low-no-seams", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/low] low-no-seams x")
-  assert.match(sent.description, /^\[impl\/low\] low-no-seams/)
+  assert.match(sent.description, /^\[impl\] low-no-seams/)
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
 test("high close refuses a report with no Red: line when features.seams is on", async () => {

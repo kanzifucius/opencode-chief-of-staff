@@ -138,7 +138,7 @@ test("a terminal report stops steers, and continuation: false disables them", as
   const there = await h.boot(worktree)
   await h.putState("reports/T-1.md", "status: done\n")
   await h.idle(there, child)
-  assert.match(await h.taskFile("T-1"), /status: done/)
+  assert.match(await h.taskFile("T-1"), /status: in-review/)
   assert.equal(there.messages.length, 0)
 
   const off = await fullHost({ continuation: false })
