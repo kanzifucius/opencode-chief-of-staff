@@ -48,9 +48,15 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Chief model mismatch.** `[lookup]`, `[size]`, and `[map]` warn and continue. Other labels refuse. Switch the session model to the profile chief model, or run `/profile` to pick a profile whose chief model matches this session. The plugin does not switch the profile for you. Changing `models.profile` affects sessions that have not run `/profile`.
 
+**Low task tells the chief to implement itself.** That next step is for tier routing with `features.chiefSelfImpl`. Profile routing tells the chief to send `[impl]`. The chief still does not edit product code.
+
 ## Open, review, close
 
 **`task_open` refused for grill or spec.** Call `brief_grill`, then `spec_write` and `ticket_approve` when those flags are on. A first task on a brief is not spec-gated.
+
+**Checklist shows `Done when: Done when:`.** `task_open` strips a leading `Done when:` from `doneWhen`. Re-open is not required for a stored prefix: the checklist renderer also drops it. Pass the check itself, for example `` `npm test` ``.
+
+**`task_verify` says the command ran no checks.** The command exited 0 and reported that it skipped the suite. Change Done when to a command that actually runs the checks, then call `task_verify` again. A skipped suite is not a pass.
 
 **Findings pending.** Call `task_findings` before escalate, repair, or close.
 

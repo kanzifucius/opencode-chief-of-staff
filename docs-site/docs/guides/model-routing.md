@@ -22,7 +22,7 @@ Each profile names four required models: `chief`, `scout`, `worker`, and `review
 | `[impl]`, `[impl/low]`, `[impl/normal]`, `[impl/high]`, `[escalate]` | profile worker |
 | `[review]`, `[review/standards]`, `[review/spec]` | profile reviewer |
 
-Size still decides whether a heavy task gathers. A light task still refuses gather. Complexity and stakes do not choose the model. `features.chiefSelfImpl` has no effect while profile routing is on.
+Size still decides whether a heavy task gathers. A light task still refuses gather. Complexity and stakes do not choose the model. `task_complexity` and `task_stakes` tell the chief to send `[impl]`. They do not tell the chief to implement the task. `features.chiefSelfImpl` has no effect while profile routing is on. The chief description says the chief never edits product code, and product edits stay denied.
 
 If the reviewer model is the same listed model as the worker, narration says independence is unverified. The route still runs.
 

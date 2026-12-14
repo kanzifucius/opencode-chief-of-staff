@@ -34,14 +34,16 @@ const yesNo = (b: boolean) => (b ? "yes" : "no")
 export const ratingLine = (r: Rating) =>
   `Complexity: ${r.level} (files=${r.files} dirs=${r.dirs} cause_known=${yesNo(r.cause_known)} design_choice=${yesNo(r.design_choice)})`
 
-/** True when the chief should skip the worker and implement itself. */
+/** True when tier routing lets the chief skip the worker and implement itself. */
 export function isSimpleSelfImpl(
   cfg: Config,
   task: { complexity?: Rating; stakes?: Stakes } | undefined,
 ): boolean {
-  if (!cfg.chiefSelfImpl || !cfg.complexity) return false
+  if (cfg.routing === "profile" || !cfg.chiefSelfImpl || !cfg.complexity) return false
   return task?.complexity?.level === "low" && task?.stakes === "low"
 }
+
+const chiefSelfImplOn = (cfg: Config) => cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity
 
 /** Next-step line after size / complexity / stakes for an implementable task. */
 export function implementNextLine(
@@ -50,15 +52,19 @@ export function implementNextLine(
   level: "low" | "normal" | "high",
   stakes: Stakes | undefined,
 ): string {
-  if (cfg.chiefSelfImpl && level === "low" && stakes === "low") {
+  if (chiefSelfImplOn(cfg) && level === "low" && stakes === "low") {
     return `Next: implement yourself for ${task} (simple: complexity low, stakes low). Do not send a worker.`
   }
-  if (cfg.chiefSelfImpl && level === "low" && stakes === undefined) {
+  if (chiefSelfImplOn(cfg) && level === "low" && stakes === undefined) {
     return `Next: call task_stakes for ${task}. If stakes are low, implement yourself (skip the worker); otherwise worker "[impl/low] ${task}".`
   }
+  if (cfg.routing === "profile" && level === "low" && stakes === undefined) {
+    return `Next: call task_stakes for ${task}. Then worker "[impl] ${task}".`
+  }
+  const label = cfg.routing === "profile" ? "impl" : `impl/${level}`
   const review =
     level === "high" ? `. Then reviewer "[review] ${task}". Do not mark it done until that review has finished` : ""
-  return `Next: worker "[impl/${level}] ${task}"${review}.`
+  return `Next: worker "[${label}] ${task}"${review}.`
 }
 
 // The repository a file belongs to: the nearest parent holding a .git entry (a directory, or a file in a worktree).
@@ -217,7 +223,7 @@ export function stakesTool(cfg: Config, store: Store) {
       let next: string
       if (stakes === "high") {
         next = `High stakes. An [impl/low] delegation will be raised off the cheap tier (at least mid).`
-      } else if (cfg.chiefSelfImpl && level === "low") {
+      } else if (chiefSelfImplOn(cfg) && level === "low") {
         next = `Low stakes and complexity low. Implement yourself for ${task}; do not send a worker.`
       } else if (level) {
         next = `Low stakes. ${implementNextLine(cfg, task, level, stakes)}`

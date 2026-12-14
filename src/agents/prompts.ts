@@ -134,7 +134,8 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
   const customBlock = extras.length ? `${extras.join("\n")}\n` : ""
   const passHint = extras.some((row) => row.includes("[agent/")) ? renderTemplate("prompts/chief/pass-hint.md") : ""
   const mapHint = parseDelegate(cfg.delegate).size ? renderTemplate("prompts/chief/map-hint.md") : ""
-  const role = cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity ? renderTemplate("prompts/chief/role-self.md") : renderTemplate("prompts/chief/role.md")
+  const chiefSelfImpl = cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity
+  const role = chiefSelfImpl ? renderTemplate("prompts/chief/role-self.md") : renderTemplate("prompts/chief/role.md")
   const sections = [
     role,
     renderTemplate("prompts/chief/delegating.md", {
@@ -221,12 +222,12 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
     {
       id: "chief",
       description:
-        cfg.chiefSelfImpl && cfg.complexity
+        cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity
           ? "Chief of staff. Triages, delegates, tracks status, reports. Implements simple (low complexity, low stakes) tasks itself; otherwise does not edit product code."
           : "Chief of staff. Triages, delegates, tracks status, reports. Never edits product code.",
       mode: "primary",
       permissions: [
-        ...(cfg.chiefSelfImpl && cfg.complexity ? [] : [deny("edit", "*")]),
+        ...(cfg.routing !== "profile" && cfg.chiefSelfImpl && cfg.complexity ? [] : [deny("edit", "*")]),
         allow("edit", `${state}/**`),
         allow("edit", `${cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")}/**`),
         ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),

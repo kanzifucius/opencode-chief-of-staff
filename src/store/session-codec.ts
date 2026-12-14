@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import type { Store } from "./paths.ts"
 import { formatSeams, loadTask, type Seams, type TaskFile } from "./tasks.ts"
+import { stripDoneWhenPrefix } from "../policy/brief.ts"
 import { readTemplate } from "../templates.ts"
 
 // One durable session brief, stored under sessions/<key>.md.
@@ -229,7 +230,7 @@ export function applyDecisionLine(body: string, line: string): string {
 export function renderTaskEntry(entry: SessionTaskEntry) {
   const mark = entry.open ? " " : "x"
   const lines = [`- [${mark}] \`${entry.id}\` — ${entry.title}`]
-  if (entry.doneWhen) lines.push(`  Done when: ${entry.doneWhen}`)
+  if (entry.doneWhen) lines.push(`  Done when: ${stripDoneWhenPrefix(entry.doneWhen)}`)
   if (entry.ac) lines.push(`  AC: ${entry.ac}`)
   const seams = formatSeams(entry.seams)
   if (seams) lines.push(`  Seams: ${seams}`)
@@ -542,7 +543,7 @@ export function taskSliceText(brief: SessionBrief, entry: SessionTaskEntry) {
     ...(brief.pointers ? [`Pointers: ${brief.pointers}`] : []),
     ...(brief.ruledOut ? [`Ruled out: ${brief.ruledOut}`] : []),
     `Scope: ${brief.scope ?? ""}`,
-    ...(entry.doneWhen ? [`Done when: ${entry.doneWhen}`] : []),
+    ...(entry.doneWhen ? [`Done when: ${stripDoneWhenPrefix(entry.doneWhen)}`] : []),
     ...(entry.ac ? [`AC: ${entry.ac}`] : []),
     ...(formatSeams(entry.seams) ? [`Seams: ${formatSeams(entry.seams)}`] : []),
     "",

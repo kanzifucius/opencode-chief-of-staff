@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { upsertTask } from "../src/store/tasks.ts"
-import { commandsFromDoneWhen } from "../src/tools/verify.ts"
+import { commandsFromDoneWhen, ranNoChecks } from "../src/tools/verify.ts"
 import { fullHost } from "./harness.mjs"
 
 const known = { cause_known: true, design_choice: false }
@@ -38,4 +38,30 @@ test("task_verify refuses a missing worktree", async () => {
   const h = await fullHost()
   await h.brief("T-9", "# T-9\nDone when: `node -e \"process.exit(0)\"`\n")
   await assert.rejects(h.verify({ task: "T-9" }), /No worktree on disk/)
+})
+
+test("ranNoChecks matches a runner that skipped the suite", () => {
+  assert.equal(ranNoChecks("No unit-test-relevant changes; nothing to run"), true)
+  assert.equal(ranNoChecks("nothing to run"), true)
+  assert.equal(ranNoChecks("ok 12 tests"), false)
+  assert.equal(ranNoChecks(""), false)
+})
+
+test("task_verify does not record a pass when the command ran no checks", async () => {
+  const h = await fullHost({ verifyTimeoutMs: 15_000 })
+  await h.brief(
+    "T-skip",
+    '# T-skip\nGoal: x\nScope: x\nDone when: `node -e "console.log(\'No unit-test-relevant changes; nothing to run\')"`\n',
+  )
+  await h.worktree({ task: "T-skip", repo: "app" })
+  await assert.rejects(h.verify({ task: "T-skip" }), /ran no checks/)
+  assert.doesNotMatch(await h.taskFile("T-skip"), /^verify: pass$/m)
+})
+
+test("task_verify still records a pass when a real command exits 0", async () => {
+  const h = await fullHost({ verifyTimeoutMs: 15_000 })
+  await h.brief("T-ok", '# T-ok\nGoal: x\nScope: x\nDone when: `node -e "process.exit(0)"`\n')
+  await h.worktree({ task: "T-ok", repo: "app" })
+  assert.match(await h.verify({ task: "T-ok" }), /^Verify: pass/)
+  assert.match(await h.taskFile("T-ok"), /^verify: pass$/m)
 })

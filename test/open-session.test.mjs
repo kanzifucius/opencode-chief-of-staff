@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { resolveTaskBrief, loadSessionBrief } from "../src/store/sessions.ts"
+import { renderTaskEntry, taskSliceText } from "../src/store/session-codec.ts"
 import { loadTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
@@ -47,6 +48,47 @@ test("task_open requires doneWhen and ac", async () => {
   assert.match(out, /Opened complete-open/)
   assert.match(await h.taskFile("complete-open"), /^done_when: `npm test`$/m)
   assert.match(await h.taskFile("complete-open"), /^ac: WHEN opened/m)
+})
+
+test("task_open strips a leading Done when prefix before storing", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Prefix sprint", session: "ses_prefix" })
+  await h.open({
+    title: "Prefixed check",
+    task: "prefixed-check",
+    session: "ses_prefix",
+    doneWhen: "Done when: `npm test`",
+    ac: "WHEN opened, the task SHALL keep one Done when prefix.",
+  })
+  assert.match(await h.taskFile("prefixed-check"), /^done_when: `npm test`$/m)
+  const store = openStore(h.home, h.stateDir)
+  const brief = await loadSessionBrief(store, "ses_prefix")
+  assert.equal(brief?.tasks[0].doneWhen, "`npm test`")
+  const checklist = await readFile(h.state("sessions/ses_prefix.md"), "utf8")
+  assert.match(checklist, /^  Done when: `npm test`$/m)
+  assert.doesNotMatch(checklist, /Done when: Done when:/)
+  const resolved = await resolveTaskBrief(store, "prefixed-check", "ses_prefix")
+  assert.match(resolved?.text ?? "", /^Done when: `npm test`$/m)
+  assert.doesNotMatch(resolved?.text ?? "", /Done when: Done when:/)
+})
+
+test("checklist and task slice keep one Done when prefix for an already prefixed value", () => {
+  const entry = {
+    id: "old-task",
+    title: "Old",
+    open: true,
+    doneWhen: "Done when: `npm test`",
+    ac: "WHEN x, the system SHALL y.",
+  }
+  const rendered = renderTaskEntry(entry)
+  assert.match(rendered, /^  Done when: `npm test`$/m)
+  assert.doesNotMatch(rendered, /Done when: Done when:/)
+  const slice = taskSliceText(
+    { title: "Sprint", goal: "g", scope: "s", decisions: [], tasks: [entry], body: "", session: "ses", sessions: ["ses"], status: "open", updated: "" },
+    entry,
+  )
+  assert.match(slice, /^Done when: `npm test`$/m)
+  assert.doesNotMatch(slice, /Done when: Done when:/)
 })
 
 test("task_open with a session requires brief_ensure then appends the checklist", async () => {
