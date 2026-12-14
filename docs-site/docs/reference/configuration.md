@@ -55,7 +55,7 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 7. `[review/standards]` and `[review/spec]`, then `task_findings`.
 8. `task_verify`, then `task_pr`.
 9. `task_close`. High close needs a `Red:` line.
-10. `brief_retro` with one proposal, or with `none` and a reason, then `brief_close`.
+10. `brief_retro` with one proposal, or with `none` and a reason, then `brief_close`. Close copies settled decisions and `## Terms` into the wiki.
 
 Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.seams`, `features.reviewAxes`, `features.prototype`, `features.frontier`, `features.bugLoop`, or `close.retro`.
 

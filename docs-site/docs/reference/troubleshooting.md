@@ -68,7 +68,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`task_pr` refused because the task is `needs-decision`.** A finished review reads the last status line in the implement report and does not write `needs-decision` back. If the refusal remains, replace that status line with `status: done`, call `task_status`, then call `task_pr` again. Ask the user before you pass `force`.
 
-**`brief_close` refused.** Close or force the remaining checklist tasks. `close.retro` is on by default, so call `brief_retro` first. `none` with a reason is enough. Force still archives and reports that the retro was skipped. Set `close.retro` to `false` to archive without a retro.
+**`brief_close` refused.** Close or force the remaining checklist tasks. `close.retro` is on by default, so call `brief_retro` first. `none` with a reason is enough. Force still archives and reports that the retro was skipped. Set `close.retro` to `false` to archive without a retro. A successful close copies settled decisions and `## Terms` into the wiki. It does not copy the transcript.
 
 ## FAQ
 

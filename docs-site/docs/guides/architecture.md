@@ -62,7 +62,7 @@ erDiagram
 | `<stateDir>/worktrees/<id>.json` | Worktree record |
 | `<stateDir>/profiles/<session-id>.json` | Session profile override from `/profile` |
 
-Committed, outside the state folder: `paths.wiki/closed-tasks.md`, `paths.wiki/maps/<repo>.md`, and `paths.areas/*.md`.
+Committed, outside the state folder: `paths.wiki/closed-tasks.md`, `paths.wiki/decisions.md`, `paths.wiki/terms.md`, `paths.wiki/maps/<repo>.md`, and `paths.areas/*.md`. `brief_close` appends the last two from the session brief.
 
 Tasks are the checklist source of truth. The block between `<!-- chief:tasks:begin -->` and `<!-- chief:tasks:end -->` is regenerated from task records.
 
@@ -165,7 +165,7 @@ stateDiagram-v2
 
 `src/policy/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `task_pr` uses those review, findings, and verify checks. A blocked `[pr]` report does not make a finished task blocked. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
 
-`brief_close` sets `status: closed` and keeps the file. It removes `sessions/<key>.md.bak` when that checklist backup exists. Open checklist tasks refuse unless `force`. `close.retro` is on by default, so a missing `Retro:` line also refuses unless `force`. Set `close.retro` to `false` to archive without that line. A refused close leaves the backup. Task close does not require a retro. Closing the last task does not archive the brief. `task_close` deletes `reports/<id>-pr.md` with the other per-task files, and only after the worktree gates pass.
+`brief_close` sets `status: closed` and keeps the file. It removes `sessions/<key>.md.bak` when that checklist backup exists. Open checklist tasks refuse unless `force`. `close.retro` is on by default, so a missing `Retro:` line also refuses unless `force`. Set `close.retro` to `false` to archive without that line. A refused close leaves the backup. Before the archive, it copies settled decisions and `## Terms` into the wiki. A second close leaves those lines unchanged. Task close does not require a retro. Closing the last task does not archive the brief. `task_close` deletes `reports/<id>-pr.md` with the other per-task files, and only after the worktree gates pass.
 
 ## The session move
 
