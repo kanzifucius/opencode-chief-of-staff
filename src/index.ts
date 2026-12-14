@@ -1,21 +1,14 @@
 import { Plugin } from "@opencode/plugin"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { agentSpecs } from "./agents.ts"
 import { areaStartupWarnings, indexTool, loadAreas } from "./areas.ts"
 import { closeCommand, closeOf, closeTool, type CloseChoice } from "./close.ts"
 import { discoverableAgents, PACKAGE, parseDelegate, resolveConfig, stateDirOf } from "./config.ts"
-import { applyContextHandoff, WRITE_TOOLS } from "./context.ts"
-import { decideContinuation, exhaustReport } from "./continuation.ts"
-import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "./cost.ts"
+import { registerBeforeHook } from "./hook-before.ts"
+import { registerContextHook, registerLiveCapture } from "./hook-context.ts"
+import { registerIdleHook } from "./hook-idle.ts"
+import { registerPromptHook } from "./hook-prompt.ts"
 import { awaitFormAnswer, type FormDef } from "./forms.ts"
-import {
-  certifyModel,
-  formatModelRef,
-  listedModelIndex,
-  pickActualModel,
-  sessionModelFrom,
-  type ListedModel,
-} from "./model-cert.ts"
+import { sessionModelFrom } from "./model-cert.ts"
 import { formatInit, initAt, initCommand, initHome, SCOPE_FORM, scopeOf, type ScopeChoice } from "./init.ts"
 import { PERMISSION_FORM, permissionChoiceOf } from "./init-permissions.ts"
 import { mapTool } from "./maps.ts"
@@ -34,38 +27,20 @@ import {
   briefResumeTool,
   closeBriefCommand,
   closeBriefOf,
-  resolveTaskBrief,
   type CloseBriefChoice,
 } from "./sessions.ts"
-import { axisReportName, isReviewLabel, lastAssistantText, reviewAxisOf } from "./review.ts"
+import { axisReportName, reviewAxisOf } from "./review.ts"
 import { missingProfileModels, profileProviders } from "./profiles.ts"
-import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, REF, type Job } from "./routing.ts"
+import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
-import { exists, findHome, fromHome, openStore, real, resolveStateDir } from "./state.ts"
+import { findHome, openStore, resolveStateDir } from "./state.ts"
 import { statusTool } from "./status.ts"
-import { formatSeams, frontierRefusal, listTasks, loadTask, statusAfterRun, taskForSession, titleFromBrief, upsertTask } from "./tasks.ts"
-import { applyWorktreeLock, installHighStakesHook } from "./lockdown.ts"
+import { loadTask, taskForSession } from "./tasks.ts"
+import { installHighStakesHook } from "./lockdown.ts"
 import { prTool } from "./pr.ts"
 import { verifyTool } from "./verify.ts"
-import { worktreeRemoveTool, worktreeTool, type Worktree } from "./worktrees.ts"
+import { worktreeRemoveTool, worktreeTool } from "./worktrees.ts"
 
-// `git push`, allowing for git's own options before the subcommand (git -C dir push), but not `git stash push`.
-function editTarget(input: unknown) {
-  if (!input || typeof input !== "object") return ""
-  const row = input as Record<string, unknown>
-  for (const key of ["path", "filePath", "file"]) {
-    if (typeof row[key] === "string" && row[key]) return row[key] as string
-  }
-  return ""
-}
-
-function protectedChiefPath(store: { stateDir: string }, cfg: { wikiPath: string; areaRoot: string }, target: string) {
-  const abs = target.replace(/\\/g, "/")
-  const roots = [store.stateDir, cfg.wikiPath, cfg.areaRoot].map((root) => root.replace(/\\/g, "/").replace(/\/+$/, ""))
-  return roots.some((root) => root && (abs === root || abs.startsWith(`${root}/`) || abs.includes(`/${root}/`)))
-}
-
-const PUSH = /(?:^|[\s;&|(])git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+push(?:\s|$)/
 
 type RunningTool = {
   name: string
@@ -448,52 +423,7 @@ export default Plugin.define({
         if (cfg.areas) add(indexTool(cfg, store))
       })
 
-      // A new child's first prompt carries the reference the router put there. This runs before the child's first
-      // model request, so a child moved here starts with its worktree's AGENTS.md and skills.
-      await ctx.session.hook("prompt", async (event) => {
-        const ref = REF.exec(JSON.stringify(event.prompt))?.[1]
-        const job = ref ? pending.get(ref) : undefined
-        if (!ref || !job) return
-        pending.delete(ref)
-        let dir = here
-        let error: string | undefined
-        if (job.worktree) {
-          error = await ctx.session.move({ sessionID: event.sessionID, directory: job.worktree }).then(() => undefined, (e) => String(e))
-          const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
-          if (info) dir = await real(info.location.directory)
-        }
-        jobs.set(event.sessionID, error ? { ...job, moveError: error } : job)
-        let locked: "locked" | "missing" | "skipped" | undefined
-        if (!error && job.worktree) {
-          const record = await store.load<Worktree>("worktrees", job.task).catch(() => undefined)
-          locked = await applyWorktreeLock(ctx, {
-            sessionID: event.sessionID,
-            home: store.home,
-            worktree: job.worktree,
-            clone: record?.clone,
-          })
-        }
-        if (activity && job.call) {
-          const lines = activity.get(job.call) ?? []
-          lines.push(
-            error
-              ? `Could not move ${job.task} into ${job.worktree}: ${error}`
-              : job.worktree
-                ? `Bound ${job.task} to ${fromHome(store.home, job.worktree)}.`
-                : `Started ${job.task} (${job.label}) in ${fromHome(store.home, dir)}.`,
-          )
-          if (locked === "locked" && job.worktree)
-            lines.push(`Locked edits to ${fromHome(store.home, job.worktree)}.`)
-          activity.set(job.call, lines)
-        }
-        await upsertTask(store, job.task, {
-          status: isReviewLabel(job.label) ? "in-review" : "running",
-          label: job.label,
-          worktree: job.worktree,
-          session: event.sessionID,
-          title: await titleFromBrief(store, job.task),
-        })
-      })
+      await registerPromptHook({ ctx, store, here, pending, jobs, activity })
     }
 
     const route = store && atHome
@@ -512,290 +442,16 @@ export default Plugin.define({
         )
       : undefined
 
-    await ctx.tool.hook("execute.before", async (event) => {
-      if (event.tool === "shell" && PUSH.test(String((event.input as { command?: unknown }).command ?? ""))) {
-        const command = String((event.input as { command?: unknown }).command ?? "")
-        if (cfg.push === "deny")
-          throw new Error("Pushing is left to the user. Say which branch is ready to push instead.")
-        if (cfg.push === "ask") {
-          await ctx.permission.assert({
-            sessionID: event.sessionID,
-            agent: event.agent,
-            action: "shell",
-            resources: [command],
-            save: ["git push *"],
-            metadata: { reason: "Pushing leaves the machine. Approve only if this branch should go to the remote." },
-            source: { type: "tool", messageID: event.messageID, id: event.id },
-          })
-        }
-      }
-      if (cfg.worktrees) {
-        // A child bound to a worktree does nothing anywhere else: not before it is moved, and not if it moves away.
-        const job = await jobOf(event.sessionID)
-        if (job?.worktree && job.worktree !== here && event.tool !== "opencode_session_move")
-          throw new Error(`This session must work in ${job.worktree}, not ${here}. Call opencode_session_move with that directory, then continue.`)
-        if (atHome && event.tool === "opencode_worktree_create")
-          throw new Error("From the home repo this tool makes a worktree of the home repo itself. For a sub-repo, call task_worktree with the task id and the sub-repo.")
-      }
-      if (route && event.tool === "subagent") await route(event)
-      // Self-impl is a chief product edit, not a delegation. Refuse it while that task's blocker is open.
-      if (store && cfg.frontier && event.agent === "chief" && (WRITE_TOOLS as readonly string[]).includes(event.tool)) {
-        const target = editTarget(event.input)
-        if (target && !protectedChiefPath(store, cfg, target)) {
-          const files = await listTasks(store)
-          const abs = target.replace(/\\/g, "/")
-          const hit = files.find((file) => {
-            const tree = file.worktree?.replace(/\\/g, "/").replace(/\/+$/, "")
-            if (!tree) return false
-            return abs === tree || abs.startsWith(`${tree}/`)
-          })
-          // A path inside a worktree belongs to that task. A home product edit is refused while any open task is still waiting.
-          const waitingIds = hit ? [hit.task] : files.filter((file) => file.status !== "done").map((file) => file.task)
-          for (const id of waitingIds) {
-            const blocked = await frontierRefusal(store, id)
-            if (blocked) throw new Error(blocked)
-          }
-        }
-      }
-    })
+    await registerBeforeHook({ ctx, cfg, store, here, atHome, route, jobOf, activity })
 
-    if (activity)
-      await ctx.tool.hook("execute.after", async (event) => {
-        if (event.tool !== "subagent" || event.status !== "completed") return
-        const lines = activity.get(event.id)
-        if (!lines?.length) return
-        const result = event.result as { content?: unknown; metadata?: Record<string, unknown> }
-        const text = lines.map((line) => `Chief of staff: ${line}`).join("\n")
-        result.metadata = { ...result.metadata, title: lines.at(-1), activity: [...lines] }
-        if (typeof result.content === "string") result.content = `${text}\n\n${result.content}`
-        else if (Array.isArray(result.content)) result.content = [{ type: "text", text }, ...result.content]
-        activity.delete(event.id)
-      })
-
-    // When a child finishes, record where it actually ran and whether it left its report.
-    // When continuation is on, steer a still-open bound task (or mark needs-decision after the retry cap).
     if (store)
-      await ctx.session.hook("experimental.idle", async (event) => {
-        const job = await jobOf(event.sessionID)
-        if (!job) return
-        const task = await loadTask(store, job.task)
-        const stored = task?.worktree ?? job.worktree
-        // The home instance's directory stays the home repo after a successful move. That instance is
-        // not the run. A mismatch is this run's directory differing from the worktree on the task.
-        const homeWatching = Boolean(atHome && stored && here !== stored && !job.moveError)
-        const mismatch = Boolean(stored) && here !== stored
-        const axisEarly = reviewAxisOf(job.label)
-        if (axisEarly && cfg.reviewAxes && job.report && !(await exists(job.report))) {
-          const messages = await ctx.session.context?.({ sessionID: event.sessionID }).catch(() => undefined)
-          const reply = lastAssistantText(messages)
-          if (reply) {
-            await mkdir(store.file("reports"), { recursive: true })
-            await writeFile(job.report, reply.endsWith("\n") ? reply : `${reply}\n`)
-          }
-        }
-        const report = job.report ? await exists(job.report) : undefined
-        if (activity && job.call && activity.has(job.call)) {
-          const warn = !homeWatching && mismatch && stored
-            ? ` Warning: ${job.task} ran in ${fromHome(store.home, here)}, not the worktree on its task (${fromHome(store.home, stored)}).`
-            : ""
-          activity.get(job.call)!.push(
-            `${job.task} (${job.label}) finished.${warn}${job.report ? (report ? " Report written." : " No report file.") : ""}`,
-          )
-        }
-        let status = task?.status
-        if (!homeWatching) {
-          const axis = reviewAxisOf(job.label)
-          const axisDone = Boolean(axis && cfg.reviewAxes && !mismatch)
-          const standardsDone = axis === "standards" ? axisDone || task?.reviewStandards === "finished" : task?.reviewStandards === "finished"
-          const specDone = axis === "spec" ? axisDone || task?.reviewSpec === "finished" : task?.reviewSpec === "finished"
-          const finishingReview =
-            (job.label === "review" && !mismatch) || (axisDone && Boolean(standardsDone) && Boolean(specDone))
-          const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
-          const claimed = /\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.exec(text)?.[1]?.toLowerCase()
-          status = statusAfterRun(task, claimed, job.label, finishingReview, cfg.routing === "profile")
-          // Host session cost (Session.Info.cost / tokens). Skip quietly when the host does not expose it.
-          const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
-          const sessionSpend = sessionSpendFrom(info)
-          const spend = sessionSpend
-            ? upsertSessionSpend(task?.spend, event.sessionID, sessionSpend)
-            : undefined
-          if (activity && job.call && activity.has(job.call) && spend)
-            activity.get(job.call)!.push(`Spend for ${job.task}: ${formatSpend(spend)}.`)
+      await registerIdleHook({ ctx, cfg, store, here, atHome, activity, continuationSteers, liveModels, jobOf })
 
-          // Certify requested vs actual model (live capture, then assistant messages, then session selection).
-          let listed: ListedModel[] = []
-          try {
-            listed = ((await ctx.model.list()).data ?? []) as ListedModel[]
-          } catch {
-            listed = []
-          }
-          const messages = await ctx.session.context?.({ sessionID: event.sessionID }).catch(() => undefined)
-          const actual = pickActualModel({
-            live: liveModels.get(event.sessionID),
-            messages,
-            sessionInfo: info,
-          })
-          const cert = certifyModel({
-            requested: task?.model,
-            actual,
-            listed: listedModelIndex(listed),
-          })
-          liveModels.delete(event.sessionID)
-          if (activity && job.call && activity.has(job.call) && (cert.actual || cert.match !== "unknown")) {
-            const via = cert.resolved && cert.resolved !== cert.actual ? ` (resolved ${cert.resolved})` : ""
-            activity.get(job.call)!.push(
-              cert.match === "mismatch"
-                ? `Model mismatch for ${job.task}: requested ${cert.requested ?? "(none)"}, actual ${cert.actual ?? "(unknown)"}${via}.`
-                : `Model for ${job.task}: ${cert.actual ?? "(unknown)"}${via} (${cert.match}).`,
-            )
-          }
-          const strictFlag =
-            cert.match === "mismatch" && (cfg.strictActual === "flag" || cfg.strictActual === "refuse")
-          if (strictFlag) status = "needs-decision"
-          await upsertTask(store, job.task, {
-            status,
-            session: event.sessionID,
-            ...(stored ? { worktree: stored } : {}),
-            ...(axis === "standards" && axisDone ? { reviewStandards: "finished" as const } : {}),
-            ...(axis === "spec" && axisDone ? { reviewSpec: "finished" as const } : {}),
-            ...(finishingReview && (job.label === "review" || axisDone)
-              ? { review: "finished" as const, findings: "pending" as const }
-              : {}),
-            ...(spend ? { spend } : {}),
-            ...(cert.actual ? { modelActual: cert.actual } : {}),
-            ...(cert.resolved ? { modelResolved: cert.resolved } : {}),
-            modelMatch: cert.match,
-            ...(strictFlag
-              ? {
-                  corrected: [
-                    task?.corrected,
-                    `model mismatch: requested ${cert.requested ?? "(none)"}, actual ${cert.actual ?? "(unknown)"}`,
-                  ]
-                    .filter(Boolean)
-                    .join("; "),
-                }
-              : {}),
-          })
-        }
-
-        const decision = decideContinuation({
-          enabled: cfg.continuation,
-          homeWatching,
-          status,
-          label: job.label,
-          task: job.task,
-          steersSoFar: continuationSteers.get(event.sessionID) ?? 0,
-          maxRetries: cfg.continuationRetries,
-          background: event.background,
-          sessionID: event.sessionID,
-        })
-        switch (decision.action) {
-          case "skip":
-            if (decision.reason === "terminal-or-waiting") continuationSteers.delete(event.sessionID)
-            break
-          case "steer":
-            continuationSteers.set(event.sessionID, decision.attempt)
-            await ctx.session.synthetic({ sessionID: event.sessionID, text: decision.text })
-            break
-          case "exhaust": {
-            continuationSteers.delete(event.sessionID)
-            const reportPath = store.file("reports", `${job.task}.md`)
-            const existing = await readFile(reportPath, "utf8").catch(() => "")
-            if (!/\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.test(existing)) {
-              await mkdir(store.file("reports"), { recursive: true })
-              await writeFile(reportPath, exhaustReport(job.task, status!, cfg.continuationRetries))
-            }
-            await upsertTask(store, job.task, {
-              status: decision.status,
-              session: event.sessionID,
-              ...(stored ? { worktree: stored } : {}),
-            })
-            await ctx.session.synthetic({
-              sessionID: event.sessionID,
-              text: decision.text,
-              resume: false,
-            })
-            break
-          }
-          default: {
-            const never: never = decision
-            throw new Error(never)
-          }
-        }
-      })
-
-    // Outgoing model requests for bound children: inject the brief excerpt, strip write tools for
-    // review/scout, and trim oversized assistant text / tool results. Changes the request only.
     if (store)
-      await ctx.session.hook("context", async (event) => {
-        const job = await jobOf(event.sessionID)
-        let briefPath: string | undefined
-        let briefText: string | undefined
-        let source: "session" | "legacy" | undefined
-        let ac: string | undefined
-        let seams: string | undefined
-        if (cfg.briefs && job?.task) {
-          const taskFile = await loadTask(store, job.task)
-          const resolved = await resolveTaskBrief(store, job.task, taskFile?.briefSession)
-          if (resolved) {
-            briefPath = resolved.path
-            briefText = resolved.text
-            source = resolved.source
-            ac = resolved.entry?.ac
-            seams = formatSeams(taskFile?.seams ?? resolved.entry?.seams)
-          }
-        }
-        applyContextHandoff(event, {
-          cfg,
-          bound: Boolean(job),
-          label: job?.label,
-          briefPath,
-          briefText,
-          taskId: job?.task,
-          source,
-          ac,
-          seams,
-        })
-      })
+      await registerContextHook({ ctx, cfg, store, liveModels, jobOf })
 
-    // Live capture: remember the model OpenCode resolves for a bound child's primary request.
-    // Default on. A missing hook warns once and leaves certification on messages and the session model.
-    if (store && cfg.liveCapture) {
-      const capture = async (event: {
-        sessionID: string
-        kind?: string
-        model: { providerID: string; id: string; variant?: string }
-      }) => {
-        if (event.kind && event.kind !== "primary") return
-        const job = await jobOf(event.sessionID)
-        if (!job) return
-        const ref = formatModelRef(event.model)
-        if (ref) liveModels.set(event.sessionID, ref)
-      }
-      const hook = ctx.session.hook
-      let warned = false
-      for (const name of ["experimental.model.resolve", "model.request"] as const) {
-        if (typeof hook !== "function") {
-          if (!warned) {
-            console.warn(
-              "opencode-chief-of-staff: live model capture hooks are missing, so certification uses assistant messages and the session model.",
-            )
-            warned = true
-          }
-          break
-        }
-        try {
-          await hook(name, capture)
-        } catch (error) {
-          if (!warned) {
-            console.warn(
-              `opencode-chief-of-staff: could not register live model capture (${error instanceof Error ? error.message : String(error)}), so certification uses assistant messages and the session model.`,
-            )
-            warned = true
-          }
-        }
-      }
-    }
+    if (store && cfg.liveCapture)
+      await registerLiveCapture({ ctx, cfg, store, liveModels, jobOf })
   },
 })
 
