@@ -5,7 +5,7 @@ import { promisify } from "node:util"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
-import { resolveTaskBrief } from "../store/sessions.ts"
+import { findSessionBrief, resolveTaskBrief } from "../store/sessions.ts"
 import { exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
 import { factsFor, isPrLabel, loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
@@ -23,7 +23,15 @@ export type PrRun = {
 
 export type PrRunner = (command: string, args: readonly string[], cwd: string) => Promise<PrRun>
 
-export type PrAsk = (detail: { command: string; title: string; body: string; branch: string; base: string }) => Promise<void>
+export type PrAsk = (detail: {
+  command: string
+  title: string
+  body: string
+  branch: string
+  base: string
+  sessionID?: string
+  agent?: string
+}) => Promise<void>
 
 export type PrOptions = {
   git?: typeof defaultGit
@@ -43,6 +51,13 @@ export type PrInput = {
   ready?: boolean
   // Skip verify/review/findings gates (still refuses dirty trees, default-branch push, force).
   force?: boolean
+  // Optional OpenCode session id. Prefer omitting this so the tool uses the calling session.
+  session?: string
+}
+
+export type PrContext = {
+  sessionID?: string
+  agent?: string
 }
 
 export type PrResult = {
@@ -194,6 +209,32 @@ export function assertSafePushArgs(args: readonly string[]) {
   }
 }
 
+function hostSessionId(value: string | undefined) {
+  const id = value?.trim() ?? ""
+  return id.startsWith("ses") ? id : ""
+}
+
+// OpenCode permission prompts need a Session.ID (starts with "ses"). Prefer the caller,
+// then the task's bound child, then a ses-prefixed brief key or the last attached brief session.
+export async function resolvePrSession(
+  store: Store,
+  task: Pick<TaskFile, "session" | "briefSession">,
+  inputSession?: string,
+  contextSession?: string,
+) {
+  const fromInput = hostSessionId(inputSession)
+  if (fromInput) return fromInput
+  const fromContext = hostSessionId(contextSession)
+  if (fromContext) return fromContext
+  const fromBound = hostSessionId(task.session)
+  if (fromBound) return fromBound
+  const fromBriefKey = hostSessionId(task.briefSession)
+  if (fromBriefKey) return fromBriefKey
+  if (!task.briefSession) return ""
+  const brief = await findSessionBrief(store, task.briefSession)
+  return [...(brief?.sessions ?? [])].reverse().map(hostSessionId).find(Boolean) ?? ""
+}
+
 export function refuseDefaultBranch(branch: string, extra: readonly string[] = []) {
   const name = branch.replace(/^refs\/heads\//, "").trim()
   const blocked = new Set([...DEFAULT_BRANCHES, ...extra.map((item) => item.trim()).filter(Boolean)])
@@ -248,6 +289,7 @@ export async function runTaskPr(
   store: Store,
   input: PrInput,
   options: PrOptions = {},
+  context?: PrContext,
 ): Promise<PrResult> {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
   const git = options.git ?? defaultGit
@@ -353,7 +395,16 @@ export async function runTaskPr(
         'prPush is "ask" but no approval hook is available. Approve in the host UI, or set prPush to "allow".',
       )
     }
-    await options.ask({ command: commands[0], title, body, branch, base: baseRef })
+    const sessionID = await resolvePrSession(store, task, input.session, context?.sessionID)
+    await options.ask({
+      command: commands[0],
+      title,
+      body,
+      branch,
+      base: baseRef,
+      sessionID: sessionID || undefined,
+      agent: context?.agent,
+    })
   }
 
   const pushArgs = ["push", "-u", "origin", "HEAD"]
@@ -527,11 +578,27 @@ export function prTool(
           type: "boolean",
           description: renderTemplate("tools/pr-force.md"),
         },
+        session: {
+          type: "string",
+          description: renderTemplate("tools/pr-session.md"),
+        },
       },
       required: ["task"],
       additionalProperties: false,
     },
-    async execute(raw: { task?: unknown; title?: unknown; body?: unknown; dryRun?: unknown; ready?: unknown; force?: unknown }) {
+    options: { codemode: false },
+    async execute(
+      raw: {
+        task?: unknown
+        title?: unknown
+        body?: unknown
+        dryRun?: unknown
+        ready?: unknown
+        force?: unknown
+        session?: unknown
+      },
+      context?: PrContext,
+    ) {
       const result = await runTaskPr(
         cfg,
         store,
@@ -542,8 +609,10 @@ export function prTool(
           dryRun: Boolean(raw.dryRun),
           ready: Boolean(raw.ready),
           force: Boolean(raw.force),
+          session: raw.session === undefined ? undefined : String(raw.session),
         },
         options,
+        context,
       )
       return { content: formatPr(result) }
     },

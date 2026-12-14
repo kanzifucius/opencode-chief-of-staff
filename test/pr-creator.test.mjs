@@ -32,6 +32,29 @@ test("prCreator false omits the agent and the default map entry", () => {
   assert.doesNotMatch(agentSpecs(cfg).find((spec) => spec.id === "chief").prompt, /\[pr\]/)
 })
 
+test("pr-creator can call task_pr and task_verify as direct tools", async () => {
+  const h = await fullHost()
+  assert.equal(h.tools.task_pr?.options?.codemode, false)
+  assert.equal(h.tools.task_verify?.options?.codemode, false)
+  assert.ok(h.agents["pr-creator"])
+  const { requiredToolWarnings } = await import("../src/index.ts")
+  assert.deepEqual(
+    requiredToolWarnings(resolveConfig({}), h.tools),
+    [],
+  )
+})
+
+test("startup warns once when a mapped agent's required tool stays in the Code Mode catalog", async () => {
+  const { requiredToolWarnings } = await import("../src/index.ts")
+  const warnings = requiredToolWarnings(resolveConfig({}), {
+    task_pr: { name: "task_pr" },
+    task_verify: { name: "task_verify", options: { codemode: false } },
+  })
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /pr-creator/)
+  assert.match(warnings[0], /task_pr/)
+})
+
 test("chief prompt and routing send [pr] to pr-creator", async () => {
   const h = await fullHost()
   assert.match(h.agents.chief.system, /\[pr\]/)

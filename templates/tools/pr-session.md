@@ -1,0 +1,1 @@
+Optional OpenCode session id. Prefer omitting this so the tool uses the calling session, then the task's bound session, then the session brief. Pass only when the host context has no session id. Dry-run does not need a session.

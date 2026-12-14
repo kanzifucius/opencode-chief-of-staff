@@ -97,7 +97,7 @@ An agent file with the same name as a registered agent is applied on top of it. 
 | `git.statusBase` | `"main"` | Fallback branch `task_status` compares with when the task has no stored base. |
 | `git.worktrees` | `"git"` | `"git"` or `"worktrunk"`. Worktrunk needs `wt` on `PATH`, or `git.worktrunk`. It does not fall back to git. |
 | `git.worktrunk` | `""` (means `wt`) | Path or command for the Worktrunk binary. |
-| `pr.push` | `"ask"` | How `task_pr` may push. Independent of `git.push`. |
+| `pr.push` | `"ask"` | How `task_pr` may push. Independent of `git.push`. Ask uses a real OpenCode session id, never a placeholder. |
 | `pr.draft` | `true` | Create a draft unless the caller passes `ready`. |
 | `pr.closes` | `false` | Allow a `Closes` line in the default PR body. |
 

@@ -225,6 +225,46 @@ test("task_pr tool is registered and dryRun works through the host", async () =>
   assert.match(out.content, /PR \(dry-run\): T-5/)
 })
 
+test("task_pr dryRun without a context sessionID still returns a body", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-6", "# T-6 Body\nGoal: body\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-6", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-6")
+  await writeFile(path.join(tree, "c.txt"), "c\n")
+  git(tree, "add", "c.txt")
+  git(tree, "commit", "-q", "-m", "c")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-6", { status: "done", session: "ses_bound", briefSession: "ope-sprint" })
+  const missing = await h.tools.task_pr.execute({ task: "T-6", dryRun: true }, {})
+  assert.match(missing.content, /PR \(dry-run\): T-6/)
+  assert.match(missing.content, /## Summary/)
+  const explicit = await h.tools.task_pr.execute({ task: "T-6", dryRun: true, session: "ses_explicit" }, {})
+  assert.match(explicit.content, /PR \(dry-run\): T-6/)
+})
+
+test("task_pr ask uses a ses-prefixed session, falling back to the bound session", async () => {
+  const h = await fullHost({ prPush: "ask" })
+  await h.brief("T-7")
+  await h.worktree({ task: "T-7", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-7")
+  await writeFile(path.join(tree, "d.txt"), "d\n")
+  git(tree, "add", "d.txt")
+  git(tree, "commit", "-q", "-m", "d")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-7", { status: "done", session: "ses_bound" })
+  h.world.askDenied = true
+  await assert.rejects(
+    () => h.tools.task_pr.execute({ task: "T-7" }, { sessionID: "ses_chief" }),
+    /Permission denied/,
+  )
+  assert.equal(h.world.asks.at(-1)?.sessionID, "ses_chief")
+  await assert.rejects(
+    () => h.tools.task_pr.execute({ task: "T-7" }, {}),
+    /Permission denied/,
+  )
+  assert.equal(h.world.asks.at(-1)?.sessionID, "ses_bound")
+})
+
 test("global push deny still blocks shell git push while task_pr can run dryRun", async () => {
   const h = await fullHost({ push: "deny", prPush: "allow" })
   await assert.rejects(h.use(h.at, "anyone", "shell", { command: "git push origin HEAD" }), /Pushing is left to the user/)

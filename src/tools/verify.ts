@@ -130,6 +130,7 @@ export function verifyTool(cfg: Config, store: Store) {
       required: ["task"],
       additionalProperties: false,
     },
+    options: { codemode: false },
     async execute(input: { task?: unknown }) {
       const task = String(input.task ?? "").trim()
       const result = await runVerify(cfg, store, task)
