@@ -418,7 +418,8 @@ test("the worktree's own plugin instance lets the child work and records where i
   const worktree = await ready(h)
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
   const there = await h.boot(worktree)
-  assert.deepEqual(Object.keys(there.tools), [])
+  assert.deepEqual(Object.keys(there.tools), h.toolNames)
+  assert.ok(there.tools.task_pr, "the worktree instance must expose task_pr")
   assert.deepEqual(Object.keys(there.agents), ["chief", "scout", "worker", "reviewer", "pr-creator"])
   await h.use(there, child, "edit", { path: "src/invoice.ts" })
   await h.use(there, child, "subagent", { agent: "worker", description: "no label" })
@@ -939,7 +940,8 @@ test("subRepoRoot accepts more than one folder", async () => {
     assert.match(await h.worktree({ task: "T-1", repo: "svc" }), new RegExp(made.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
     assert.equal(git(made, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1")
     const there = await h.boot(made)
-    assert.deepEqual(Object.keys(there.tools), [])
+    assert.deepEqual(Object.keys(there.tools), h.toolNames)
+    assert.ok(there.tools.task_pr)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

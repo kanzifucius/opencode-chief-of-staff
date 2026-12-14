@@ -4,13 +4,13 @@ description: "Every plugin tool, what it does, and when it is registered."
 keywords: ["tools", "task_open", "brief_ensure", "task_close"]
 ---
 
-Tools register only on the home-repo plugin instance. `task_seams`, `task_prototype`, and `task_bug_loop` stay registered when their flags are off. The matching gates fire only when the flag is on.
+Tools register on the home-repo plugin instance and on each worktree instance that can find the home store. A child moved into a worktree is served by that instance, so `pr-creator` can call `task_pr` from there. Routing stays on the home instance. `task_seams`, `task_prototype`, and `task_bug_loop` stay registered when their flags are off. The matching gates fire only when the flag is on.
 
-Every home-repo tool, including `task_verify` and `task_pr`, is a direct tool. Agents call them by name. They are not Code Mode catalog tools. At startup the plugin warns once if a mapped `pr-creator` or `[pr]` target cannot reach `task_pr` or `task_verify` that way.
+Every plugin tool, including `task_verify` and `task_pr`, is a direct tool. Agents call them by name. They are not Code Mode catalog tools. At startup the plugin warns once if a mapped `pr-creator` or `[pr]` target cannot reach `task_pr` or `task_verify` that way.
 
 When `features.narrate` is on, each tool updates the row title while it runs.
 
-## Always registered at home
+## Always registered
 
 | Tool | What it does |
 | --- | --- |

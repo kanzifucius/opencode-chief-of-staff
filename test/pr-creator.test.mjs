@@ -1,8 +1,12 @@
 import assert from "node:assert/strict"
+import { writeFile } from "node:fs/promises"
+import path from "node:path"
 import { test } from "node:test"
 import { agentSpecs } from "../src/agents/prompts.ts"
 import { parseDelegate, resolveConfig } from "../src/config/resolve.ts"
-import { fullHost, routingHost } from "./harness.mjs"
+import { openStore } from "../src/store/paths.ts"
+import { upsertTask } from "../src/store/tasks.ts"
+import { fullHost, git, routingHost } from "./harness.mjs"
 
 const PROVIDER = "github-copilot"
 
@@ -42,6 +46,25 @@ test("pr-creator can call task_pr and task_verify as direct tools", async () => 
     requiredToolWarnings(resolveConfig({}), h.tools),
     [],
   )
+})
+
+test("a worktree instance registers task_pr so pr-creator can call it after the move", async () => {
+  const h = await fullHost({ "pr.push": "allow" })
+  await h.brief("T-8")
+  await h.worktree({ task: "T-8", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-8")
+  const there = await h.boot(tree)
+  assert.ok(there.tools.task_pr, "pr-creator starts in the worktree, which loads its own plugin instance")
+  assert.equal(there.tools.task_pr.options?.codemode, false)
+  assert.equal(there.tools.task_verify?.options?.codemode, false)
+  const { requiredToolWarnings } = await import("../src/index.ts")
+  assert.deepEqual(requiredToolWarnings(resolveConfig({}), there.tools), [])
+  await writeFile(path.join(tree, "pr.txt"), "ready\n")
+  git(tree, "add", "pr.txt")
+  git(tree, "commit", "-q", "-m", "ready for pr")
+  await upsertTask(openStore(h.home, h.stateDir), "T-8", { status: "done" })
+  const out = await there.tools.task_pr.execute({ task: "T-8", dryRun: true })
+  assert.match(out.content, /PR \(dry-run\): T-8/)
 })
 
 test("startup warns once when a mapped agent's required tool stays in the Code Mode catalog", async () => {
