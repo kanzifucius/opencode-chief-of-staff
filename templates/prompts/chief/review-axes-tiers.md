@@ -1,0 +1,1 @@
+Send reviewer `[review/standards] <id>` and `[review/spec] <id>` after every `[impl/high]`, each as a new session. Do not send `[review]`. A high task is not done until both axes have finished. The two reports stay separate. Do not merge or rerank findings across the axes.

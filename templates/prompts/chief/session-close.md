@@ -1,0 +1,1 @@
+Session close. When the chat is finished and checklist tasks are closed, call `brief_close` or `/chief-close-brief` to archive the session brief (status closed; file kept on disk). `brief_resume` no longer offers it as open. It refuses while checklist tasks are still open unless force. It does not auto-fold when the last task closes.

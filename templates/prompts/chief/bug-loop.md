@@ -1,0 +1,1 @@
+Bug loop. Before `[impl/*]` on a `kind: bug` task, call `task_verify` and let Done when fail, or run one Done when command yourself and call `task_bug_loop` with that command. The command must be one of the Done when commands. `[impl/*]` is refused until that fail is on the task. `task_verify` does not mark the task done.

@@ -1,0 +1,1 @@
+Scout evidence. Treat a scout path as real only when the reply shows a grep-verified hit (or an equivalent search) for that path — not a guessed or map-only path. If a path is not grep-verified, send scout `[lookup]` again before sizing, rating, or implementing from it.

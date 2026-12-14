@@ -1,0 +1,1 @@
+ With `installDeps` on, the plugin then installs dependencies in that worktree (per-repo `settings.install`, or a lockfile default) and records pass/fail on the task; a failed install refuses `[impl/*]` and `[review]` until you fix it and call `task_worktree` again.

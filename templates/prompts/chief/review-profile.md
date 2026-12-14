@@ -1,0 +1,1 @@
+Send reviewer `[review] <id>` after every implement, always as a new session. A task is not done until that review has finished and `task_verify` has passed.

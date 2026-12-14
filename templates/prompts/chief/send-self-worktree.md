@@ -1,0 +1,1 @@
+ A worker session is moved into the worktree for you.

@@ -1,0 +1,1 @@
+ Do not write new `{{state}}/briefs/<id>.md` files; call `brief_migrate` once if open legacy briefs remain.

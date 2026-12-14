@@ -22,6 +22,7 @@ flowchart TB
   Home --> Store["openStore"]
   Server --> Cfg["resolveConfig"]
   Cfg --> Agents["chief, scout, worker, reviewer, pr-creator"]
+  Agents --> PromptFiles["templates/prompts filled by src/templates.ts"]
   Cfg --> Tools["plugin tools"]
   Cfg --> Cmds["/profile, /chief-init, /chief-close, /chief-close-brief, /chief"]
   Server --> Hooks["execute.before, session.prompt, idle, context"]
@@ -30,6 +31,8 @@ flowchart TB
 ```
 
 A session moved into a sub-repo worktree gets a second plugin instance whose directory is the worktree. Both instances register agents and guards. Only the instance whose directory is the home repo registers tools, routes `subagent` calls, and runs the chief write gate.
+
+Agent prompts and the review-axis prompts are filled from `templates/prompts/` by `renderTemplate` in `src/templates.ts`. Flag branches stay in `src/agents/prompts.ts` and `src/policy/review.ts` and choose which template to include. `scripts/render.mjs` writes `examples/agents/*.md` from that same filler. Refusal strings stay in the modules that throw them.
 
 ## State and storage
 

@@ -1,0 +1,1 @@
+Read a sub-repo's AGENTS.md as a file before you search in it.

@@ -1,0 +1,1 @@
+ Pass `task` only when you must choose the id yourself. Optional `blockedBy` lists task ids that must finish first; they are stored and shown, and a cycle, an unknown id, or a blocker on another brief is refused. Do not rename an id once files exist. Opaque ids such as `T-12` remain valid.

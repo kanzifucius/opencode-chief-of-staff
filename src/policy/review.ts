@@ -2,6 +2,7 @@ import { access } from "node:fs/promises"
 import path from "node:path"
 import { git } from "../store/paths.ts"
 import type { TaskFile } from "../store/tasks.ts"
+import { renderTemplate } from "../templates.ts"
 
 export const REVIEW_AXES = ["standards", "spec"] as const
 export type ReviewAxis = (typeof REVIEW_AXES)[number]
@@ -107,16 +108,14 @@ export function standardsPrompt(input: {
   report: string
 }) {
   const standards = input.files.length
-    ? `Standards files: ${input.files.join(", ")}.`
-    : "No repo standard was found. Use the smell list only, and say that no repo standard was found."
-  return [
-    `Review axis: Standards. Fixed point: ${input.baseCommit}. Diff that commit against HEAD, including untracked files.`,
+    ? renderTemplate("prompts/review/standards-files.md", { files: input.files.join(", ") })
+    : renderTemplate("prompts/review/standards-none.md")
+  return renderTemplate("prompts/review/standards.md", {
+    baseCommit: input.baseCommit,
     standards,
-    "A documented repo standard wins over the smell list. Smells are judgement calls, never hard violations. Skip anything tooling already enforces.",
-    `Smell list: ${REVIEW_SMELLS.join(" ")}`,
-    "Report every documented-standard breach with the standard file and the rule, and every smell by name with the hunk quoted. Do not review whether the change matches the spec.",
-    `Write ${input.report}. Do not write the spec report.`,
-  ].join(" ")
+    smells: REVIEW_SMELLS.join(" "),
+    report: input.report,
+  })
 }
 
 export function specPrompt(input: {
@@ -129,14 +128,13 @@ export function specPrompt(input: {
   report: string
 }) {
   const lines = [
-    `Review axis: Spec. Fixed point: ${input.baseCommit}. Diff that commit against HEAD, including untracked files.`,
-    input.goal ? `Goal: ${input.goal}` : undefined,
-    input.scope ? `Scope: ${input.scope}` : undefined,
-    input.doneWhen ? `Done when: ${input.doneWhen}` : undefined,
-    input.ac ? `AC: ${input.ac}` : undefined,
-    input.seams ? `Seams: ${input.seams}` : undefined,
-    "Report requirements that are missing or partial, behaviour the task did not ask for, and requirements that look implemented but wrong. Quote the spec line or the AC sentence for each finding. Do not review coding standards.",
-    `Write ${input.report}. Do not write the standards report.`,
+    renderTemplate("prompts/review/spec.md", { baseCommit: input.baseCommit }),
+    input.goal ? renderTemplate("prompts/review/spec-goal.md", { goal: input.goal }) : undefined,
+    input.scope ? renderTemplate("prompts/review/spec-scope.md", { scope: input.scope }) : undefined,
+    input.doneWhen ? renderTemplate("prompts/review/spec-done.md", { doneWhen: input.doneWhen }) : undefined,
+    input.ac ? renderTemplate("prompts/review/spec-ac.md", { ac: input.ac }) : undefined,
+    input.seams ? renderTemplate("prompts/review/spec-seams.md", { seams: input.seams }) : undefined,
+    renderTemplate("prompts/review/spec-report.md", { report: input.report }),
   ]
   return lines.filter(Boolean).join(" ")
 }

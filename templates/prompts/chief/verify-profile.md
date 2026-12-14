@@ -1,0 +1,1 @@
+Verify. After every implement, call `task_verify` so that task's Done when: commands (from the task record / generated checklist, or legacy brief) run in the worktree. Close and `task_pr` refuse every task until verify passes (unless force). A failed verify moves the next `[impl]` or `[escalate]` to the next profile.

@@ -1,0 +1,1 @@
+Reply in at most {{replyLines}} lines: PR URL or dry-run note, title, and whether it is draft.

@@ -1,0 +1,1 @@
+ Mapped labels send the configured agent; set `work: true` on a mutating agent so it moves into the task worktree.

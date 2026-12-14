@@ -1,0 +1,1 @@
+With `closeWikiLine` off it skips the wiki line, removes the worktree when safe, then deletes

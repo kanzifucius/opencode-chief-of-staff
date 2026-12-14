@@ -1,0 +1,1 @@
+What must outlast this session goes in files: `{{state}}/`, `{{wikiPath}}/` and `{{areaRoot}}/` (area files only). Session briefs live under `{{state}}/sessions/`; task records under `{{state}}/tasks/`. Those are the only places you may edit.

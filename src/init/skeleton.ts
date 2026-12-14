@@ -3,22 +3,22 @@ import path from "node:path"
 import { stateDirOf, type Config } from "../config/resolve.ts"
 import { SESSION_BRIEF_TEMPLATE } from "../store/sessions.ts"
 import { exists, type Store } from "../store/paths.ts"
-import { fill, readTemplate } from "../templates.ts"
+import { renderTemplate } from "../templates.ts"
 import { backupThenWrite, emptyResult, type InitMode, type InitResult } from "./result.ts"
 
-const WIKI_INDEX = readTemplate("init/wiki-index.md")
-const BRIEF_TEMPLATE = readTemplate("init/legacy-brief.md")
+const WIKI_INDEX = renderTemplate("init/wiki-index.md")
+const BRIEF_TEMPLATE = renderTemplate("init/legacy-brief.md")
 
 function agentsPointers(wikiPath: string, stateDir: string) {
-  return fill(readTemplate("init/agents-layout.md"), { stateDir, wikiPath })
+  return renderTemplate("init/agents-layout.md", { stateDir, wikiPath })
 }
 
 // Written into the repo where /chief-init actually runs, when that is not the home repo.
 function localAgents(home: string | undefined, stateDir: string) {
   const where = home
-    ? fill(readTemplate("init/agents-local-home.md"), { home, stateDir })
+    ? renderTemplate("init/agents-local-home.md", { home, stateDir })
     : ""
-  return fill(readTemplate("init/agents-local.md"), { where })
+  return renderTemplate("init/agents-local.md", { where })
 }
 
 const CHIEF_SECTION = "## Chief of staff\n"
@@ -38,7 +38,7 @@ function withDefaultAgent(text: string): { text: string; changed: boolean; unusa
   return { text: `${text.slice(0, brace + 1)}\n  "default_agent": "chief",${text.slice(brace + 1)}`, changed: true, unusable: false }
 }
 
-const AREA_TEMPLATE = readTemplate("init/area.md")
+const AREA_TEMPLATE = renderTemplate("init/area.md")
 
 const GITIGNORE_LINES = ["repos/", ".opencode/node_modules/"]
 
@@ -184,7 +184,7 @@ export async function writeHomeAgents(
   const withAreas = cfg?.areas !== false
   const file = path.join(home, "AGENTS.md")
   const pointers = agentsPointers(wikiPath, stateDir)
-  const areas = withAreas && sampleArea ? fill(readTemplate("init/areas-pointers.md"), { areaRoot }) : ""
+  const areas = withAreas && sampleArea ? renderTemplate("init/areas-pointers.md", { areaRoot }) : ""
   const mode = result.mode
   try {
     if (!(await exists(file))) {

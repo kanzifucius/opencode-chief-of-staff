@@ -1,0 +1,1 @@
+It folds Done when and a short outcome into one line under `{{wikiPath}}/closed-tasks.md`, removes the worktree when safe, then deletes
