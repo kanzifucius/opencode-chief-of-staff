@@ -1,5 +1,6 @@
 import { resolveTaskBrief } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
+import { renderTemplate } from "../templates.ts"
 import { loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
 import { commandsFromDoneWhen } from "./verify.ts"
 
@@ -30,15 +31,14 @@ function oneLine(raw: unknown): string {
 export function bugLoopTool(store: Store) {
   return {
     name: "task_bug_loop",
-    description:
-      `Record that one Done when command already failed for a bug task. Writes bug_loop on ${store.stateDir}/tasks/<id>.md. The command must be one of that task's Done when commands. Use this after you have run the command yourself. task_verify can record the same fail. Neither tool marks the task done.`,
+    description: renderTemplate("tools/bug.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
-        task: { type: "string", description: "Task id, for example billing-fix-invoice" },
+        task: { type: "string", description: renderTemplate("tools/bug-task.md") },
         command: {
           type: "string",
-          description: "One Done when command that already failed. Stored as bug_loop.",
+          description: renderTemplate("tools/bug-command.md"),
         },
       },
       required: ["task", "command"],

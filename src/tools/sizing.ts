@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { exists, isTaskId, type Store } from "../store/paths.ts"
 import { axisCitationOk, reviewComplete, type ReviewAxis } from "../policy/review.ts"
 import { isFindings, isStakes, loadTask, upsertTask, type Findings, type Stakes } from "../store/tasks.ts"
@@ -114,7 +115,7 @@ export async function rate(cfg: Config, home: string, rubric: Rubric, size: Size
   }
 }
 
-const taskId = { type: "string", description: "Task id, for example T-12" } as const
+const taskId = { type: "string", description: renderTemplate("tools/task-id.md") } as const
 const checked = (task: string) => {
   if (!isTaskId(task)) throw new Error(`"${task}" is not a task id.`)
   return task
@@ -123,11 +124,10 @@ const checked = (task: string) => {
 export function sizeTool(cfg: Config, store: Store) {
   return {
     name: "task_size",
-    description:
-      "Record the reading load of a task and get the routing decision for it. Pass the task id and the candidate files: every file the task might change or must be checked against, and the docs that define what it must do. Do not rule candidates out. Files only, not directories.",
+    description: renderTemplate("tools/size.md"),
     input: {
       type: "object",
-      properties: { task: taskId, paths: { type: "array", items: { type: "string" }, description: "Absolute file paths" } },
+      properties: { task: taskId, paths: { type: "array", items: { type: "string" }, description: renderTemplate("tools/size-paths.md") } },
       required: ["task", "paths"],
       additionalProperties: false,
     },
@@ -156,15 +156,14 @@ export function sizeTool(cfg: Config, store: Store) {
 export function complexityTool(cfg: Config, store: Store) {
   return {
     name: "task_complexity",
-    description:
-      "Record a task's complexity from factual answers and get the label to delegate it with. Answer from what you have read, not from how hard the task feels. If you cannot answer, find out first.",
+    description: renderTemplate("tools/complexity.md"),
     input: {
       type: "object",
       properties: {
         task: taskId,
-        files: { type: "array", items: { type: "string" }, description: "Absolute paths of the files you expect the change to edit or create" },
-        cause_known: { type: "boolean", description: "True if you can say what has to change in each of those files. False if the cause of the problem, or the place to change, is still unknown." },
-        design_choice: { type: "boolean", description: "True only if the implementer must choose between approaches and neither the task nor the docs settle which." },
+        files: { type: "array", items: { type: "string" }, description: renderTemplate("tools/complexity-files.md") },
+        cause_known: { type: "boolean", description: renderTemplate("tools/complexity-cause.md") },
+        design_choice: { type: "boolean", description: renderTemplate("tools/complexity-choice.md") },
       },
       required: ["task", "files", "cause_known", "design_choice"],
       additionalProperties: false,
@@ -194,13 +193,12 @@ export const stakesLine = (stakes: Stakes) => `Stakes: ${stakes}`
 export function stakesTool(cfg: Config, store: Store) {
   return {
     name: "task_stakes",
-    description:
-      "Record a task's stakes: low or high. High means a mistake is costly (production path, auth, payments, secrets, schema, or irreversible). Separate from size and complexity. A high-stakes task is refused on the cheap implement tier.",
+    description: renderTemplate("tools/stakes.md"),
     input: {
       type: "object",
       properties: {
         task: taskId,
-        stakes: { type: "string", enum: ["low", "high"], description: "low when a mistake is cheap to reverse; high when it is not" },
+        stakes: { type: "string", enum: ["low", "high"], description: renderTemplate("tools/stakes-value.md") },
       },
       required: ["task", "stakes"],
       additionalProperties: false,
@@ -238,9 +236,7 @@ export const findingsLine = (findings: Findings, citations?: string) =>
 export function findingsTool(cfg: Config, store: Store) {
   return {
     name: "task_findings",
-    description: cfg.reviewAxes
-      ? "Record whether review findings were confirmed. After both review axes finish, findings are pending. Call with confirmed and a citation (file:line plus the standard name, or the AC sentence), not-reproduced, or none when both axes had nothing to repair. Optional axis names standards or spec. Read the axis reports before calling."
-      : "Record whether review or scout findings were confirmed. After a review finishes, findings are pending. Call with confirmed (and file:line citations), not-reproduced, or none (approve / nothing to repair) before [escalate] or a follow-up [impl/*].",
+    description: renderTemplate(cfg.reviewAxes ? "tools/findings-axes.md" : "tools/findings.md"),
     input: {
       type: "object",
       properties: {
@@ -248,16 +244,16 @@ export function findingsTool(cfg: Config, store: Store) {
         findings: {
           type: "string",
           enum: ["confirmed", "not-reproduced", "none"],
-          description: "confirmed if the finding holds; not-reproduced if it does not; none when the review approved or there is nothing to repair",
+          description: renderTemplate("tools/findings-value.md"),
         },
         citations: {
           type: "string",
-          description: "Required when confirmed: file:line references that were re-read or cheap-checked",
+          description: renderTemplate("tools/findings-citations.md"),
         },
         axis: {
           type: "string",
           enum: ["standards", "spec"],
-          description: "Optional review axis when features.reviewAxes is on.",
+          description: renderTemplate("tools/findings-axis.md"),
         },
       },
       required: ["task", "findings"],

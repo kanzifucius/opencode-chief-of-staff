@@ -1,0 +1,1 @@
+When true, the chief says this prototype task's verdict is the implementation. Required before task_pr on a prototype task.

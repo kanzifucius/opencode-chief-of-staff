@@ -1,0 +1,1 @@
+Optional chief OpenCode session id. Prefer omitting so the calling session is used.

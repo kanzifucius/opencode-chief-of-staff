@@ -1,0 +1,1 @@
+Test-first: write one failing test at a recorded seam, run it, then change product code, then run Done when. The report must include a Red: line naming the failing command and a Green: line naming the passing command.

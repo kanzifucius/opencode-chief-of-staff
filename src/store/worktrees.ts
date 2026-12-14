@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { ensureClone, loadAreas, type RepoPointer } from "../tools/areas.ts"
 import { branchName, repoRoots, type Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { installInWorktree, installLine, type InstallResult } from "./install.ts"
 import { covers, exists, git, inside, isTaskId, real, type Store } from "./paths.ts"
 import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
@@ -276,30 +277,24 @@ export async function worktreeFor(cfg: Config, store: Store, task: string, touch
   return record
 }
 
-const taskId = { type: "string", description: "Task id, for example T-12" } as const
+const taskId = { type: "string", description: renderTemplate("tools/task-id.md") } as const
 
 export function worktreeTool(cfg: Config, store: Store) {
   return {
     name: "task_worktree",
     description:
-      cfg.worktreeBackend === "worktrunk"
-        ? "Give a task its own worktree of a sub-repo (created with the Worktrunk `wt` CLI), or adopt one that exists, and record it."
-        : "Give a task its own worktree of a sub-repo (created with git worktree add), or adopt one that exists, and record it."
-      + " Every [impl/*] and [review] for the task then runs with its session inside that worktree, so the sub-repo's AGENTS.md and skills are loaded. Call it once per task, before delegating."
-      + (cfg.areas && cfg.cloneMissing
-        ? " If the clone is missing, it is cloned from the repo's recorded area pointer URL only (never from an arbitrary URL)."
-        : "")
-      + (cfg.installDeps
-        ? " When installDeps is on, runs a dependency install in the worktree (per-repo settings.install, or a lockfile default) and records pass/fail on the task."
-        : ""),
+      renderTemplate(cfg.worktreeBackend === "worktrunk" ? "tools/worktree-worktrunk.md" : "tools/worktree-git.md")
+      + renderTemplate("tools/worktree-run.md")
+      + (cfg.areas && cfg.cloneMissing ? renderTemplate("tools/worktree-clone.md") : "")
+      + (cfg.installDeps ? renderTemplate("tools/worktree-install.md") : ""),
     input: {
       type: "object",
       properties: {
         task: taskId,
-        repo: { type: "string", description: `Name of the sub-repo's clone under ${repoRoots(cfg).join(" or ")}/, or the name in an area pointer. For example payments-api` },
-        base: { type: "string", description: "Commit or branch the new branch starts from. Leave out to fetch origin and branch from its default branch. Passing base skips the fetch." },
-        branch: { type: "string", description: `Branch name. Defaults to ${(cfg.branchTemplate.trim() || cfg.branch).replaceAll("{task}", "<task>").replaceAll("{wi}", "<work item>").replaceAll("{repo}", "<repo>")}.` },
-        path: { type: "string", description: "An existing worktree to adopt, or where to create the new one. Leave out for the default place." },
+        repo: { type: "string", description: renderTemplate("tools/worktree-repo.md", { roots: repoRoots(cfg).join(" or ") }) },
+        base: { type: "string", description: renderTemplate("tools/worktree-base.md") },
+        branch: { type: "string", description: renderTemplate("tools/worktree-branch.md", { branch: (cfg.branchTemplate.trim() || cfg.branch).replaceAll("{task}", "<task>").replaceAll("{wi}", "<work item>").replaceAll("{repo}", "<repo>") }) },
+        path: { type: "string", description: renderTemplate("tools/worktree-path.md") },
       },
       required: ["task", "repo"],
       additionalProperties: false,
@@ -354,8 +349,7 @@ export function worktreeTool(cfg: Config, store: Store) {
 export function worktreeRemoveTool(cfg: Config, store: Store) {
   return {
     name: "task_worktree_remove",
-    description:
-      "Remove a task's worktree once its branch is merged or dropped. Refuses if the worktree has uncommitted changes. Deletes the branch only if it is merged.",
+    description: renderTemplate("tools/worktree-remove.md"),
     input: { type: "object", properties: { task: taskId }, required: ["task"], additionalProperties: false },
     options: { codemode: false },
     execute: async (raw: unknown) => {

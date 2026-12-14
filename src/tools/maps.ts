@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { findPointer } from "./areas.ts"
 import { repoRoots, type Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import { exists, type Store } from "../store/paths.ts"
 
 export const MAP_MAX_LINES = 300
@@ -123,18 +124,17 @@ export function mapTool(cfg: Config, store: Store) {
   const wiki = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
   return {
     name: "repo_map",
-    description:
-      `Write a compact sub-repo map to ${wiki}/maps/<repo>.md (at most ${cap} lines: layout and entry points, no code dumps). Refuses when over the line cap. Used after scout "[map] <repo>"; gather does not require a map.`,
+    description: renderTemplate("tools/map.md", { wiki, cap }),
     input: {
       type: "object",
       properties: {
         repo: {
           type: "string",
-          description: "Sub-repo name (clone folder or area pointer name), for example app",
+          description: renderTemplate("tools/map-repo.md"),
         },
         content: {
           type: "string",
-          description: `Compact markdown map, at most ${cap} lines. Layout and entry points only; no code dumps.`,
+          description: renderTemplate("tools/map-content.md", { cap }),
         },
       },
       required: ["repo", "content"],

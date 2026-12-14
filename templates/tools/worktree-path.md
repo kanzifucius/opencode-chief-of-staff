@@ -1,0 +1,1 @@
+An existing worktree to adopt, or where to create the new one. Leave out for the default place.

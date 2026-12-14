@@ -1,0 +1,1 @@
+ With features.spec on, a second task on that brief refuses until spec_write has written a spec with at least one seam, and until ticket_approve has accepted a draft whose title and blockedBy match this open. The first task of a session may open without a draft.

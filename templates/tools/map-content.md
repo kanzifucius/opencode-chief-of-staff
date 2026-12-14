@@ -1,0 +1,1 @@
+Compact markdown map, at most {{cap}} lines. Layout and entry points only; no code dumps.

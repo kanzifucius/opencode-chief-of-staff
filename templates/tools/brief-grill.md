@@ -1,0 +1,1 @@
+Mark the session grill confirmed or skipped. Confirmed is refused when ## Decisions is empty, unless the reason says the user confirmed there was nothing to decide. Skipped requires a one-line reason. When features.grill is on, task_open refuses until this mark is confirmed or skipped.

@@ -1,0 +1,1 @@
+Append one settled decision to the session brief under ## Decisions. Call this after each answered grill round so a later brief_resume can read what was settled. Does not mark the grill confirmed.

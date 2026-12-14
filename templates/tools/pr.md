@@ -1,0 +1,1 @@
+Open a draft pull request for a finished task: gate on review/findings/verify when required, push the task branch (never force, never main/master), then gh pr create. Global agent push stays denied; only this tool may push, controlled by prPush (ask/allow/deny). Pass dryRun to print the body and commands without touching the remote.

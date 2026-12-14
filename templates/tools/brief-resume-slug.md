@@ -1,0 +1,1 @@
+Durable brief slug to resume. Omit to resume the most recently updated open brief.

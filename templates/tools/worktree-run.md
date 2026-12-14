@@ -1,0 +1,1 @@
+ Every [impl/*] and [review] for the task then runs with its session inside that worktree, so the sub-repo's AGENTS.md and skills are loaded. Call it once per task, before delegating.

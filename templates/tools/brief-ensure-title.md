@@ -1,0 +1,1 @@
+Short session outcome title used when creating the brief. Ignored when the brief already exists.

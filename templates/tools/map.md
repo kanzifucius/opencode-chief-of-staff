@@ -1,0 +1,1 @@
+Write a compact sub-repo map to {{wiki}}/maps/<repo>.md (at most {{cap}} lines: layout and entry points, no code dumps). Refuses when over the line cap. Used after scout "[map] <repo>"; gather does not require a map.

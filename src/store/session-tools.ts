@@ -1,6 +1,7 @@
 import { readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { briefHeadings } from "../policy/context.ts"
 import type { Store } from "./paths.ts"
+import { renderTemplate } from "../templates.ts"
 import { listTasks, upsertTask } from "./tasks.ts"
 import {
   applyDecisionLine,
@@ -244,23 +245,21 @@ export type BriefEnsureContext = {
 export function briefEnsureTool(store: Store) {
   return {
     name: "brief_ensure",
-    description: `Create or load a session brief under ${store.stateDir}/sessions/<key>.md for the current chief OpenCode session. Idempotent for that chat. Regenerates the ## Tasks checklist from bound task records. Optional slug names the file and lets later chief chats attach with the same slug (or brief_resume) so the checklist spans multiple transcripts.`,
+    description: renderTemplate("tools/brief-ensure.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
         title: {
           type: "string",
-          description: "Short session outcome title used when creating the brief. Ignored when the brief already exists.",
+          description: renderTemplate("tools/brief-ensure-title.md"),
         },
         slug: {
           type: "string",
-          description:
-            "Optional durable brief id (lowercase letters, digits, hyphens). When set on create, the file is sessions/<slug>.md. Pass the same slug from a new chief chat to attach instead of starting a fresh brief.",
+          description: renderTemplate("tools/brief-ensure-slug.md"),
         },
         session: {
           type: "string",
-          description:
-            "Optional OpenCode session id. Prefer omitting this so the tool uses the calling session. Pass only when the host context has no session id (tests).",
+          description: renderTemplate("tools/brief-ensure-session.md"),
         },
       },
       additionalProperties: false,
@@ -340,27 +339,25 @@ export function formatDecide(result: DecideResult) {
 export function briefDecideTool(store: Store) {
   return {
     name: "brief_decide",
-    description:
-      "Append one settled decision to the session brief under ## Decisions. Call this after each answered grill round so a later brief_resume can read what was settled. Does not mark the grill confirmed.",
+    description: renderTemplate("tools/brief-decide.md"),
     input: {
       type: "object",
       properties: {
         question: {
           type: "string",
-          description: "The question the user answered.",
+          description: renderTemplate("tools/brief-decide-question.md"),
         },
         answer: {
           type: "string",
-          description: "The answer the user confirmed.",
+          description: renderTemplate("tools/brief-decide-answer.md"),
         },
         date: {
           type: "string",
-          description: "Optional date as yyyy-mm-dd. Defaults to today in UTC.",
+          description: renderTemplate("tools/brief-decide-date.md"),
         },
         session: {
           type: "string",
-          description:
-            "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/brief-session.md"),
         },
       },
       required: ["question", "answer"],
@@ -432,24 +429,21 @@ export function formatGrill(result: GrillResult) {
 export function briefGrillTool(store: Store) {
   return {
     name: "brief_grill",
-    description:
-      "Mark the session grill confirmed or skipped. Confirmed is refused when ## Decisions is empty, unless the reason says the user confirmed there was nothing to decide. Skipped requires a one-line reason. When features.grill is on, task_open refuses until this mark is confirmed or skipped.",
+    description: renderTemplate("tools/brief-grill.md"),
     input: {
       type: "object",
       properties: {
         status: {
           type: "string",
-          description: 'confirmed or skipped.',
+          description: renderTemplate("tools/brief-grill-status.md"),
         },
         reason: {
           type: "string",
-          description:
-            "Required for skipped. Required for confirmed when ## Decisions is empty. One line.",
+          description: renderTemplate("tools/brief-grill-reason.md"),
         },
         session: {
           type: "string",
-          description:
-            "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/brief-session.md"),
         },
       },
       required: ["status"],
@@ -478,18 +472,17 @@ export function briefGrillTool(store: Store) {
 export function briefResumeTool(store: Store) {
   return {
     name: "brief_resume",
-    description: `Attach the current chief OpenCode session to an existing open session brief so work continues across chats without growing one transcript forever. Regenerates the ## Tasks checklist from bound task records. Pass slug to pick a brief; omit slug to attach to the latest open brief. Creates nothing — use brief_ensure to start a new brief.`,
+    description: renderTemplate("tools/brief-resume.md"),
     input: {
       type: "object",
       properties: {
         slug: {
           type: "string",
-          description: "Durable brief slug to resume. Omit to resume the most recently updated open brief.",
+          description: renderTemplate("tools/brief-resume-slug.md"),
         },
         session: {
           type: "string",
-          description:
-            "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/brief-session.md"),
         },
       },
       additionalProperties: false,
@@ -637,21 +630,21 @@ export function formatMigrate(result: MigrateResult, stateDir = ".chief") {
 export function briefMigrateTool(store: Store) {
   return {
     name: "brief_migrate",
-    description: `One-shot migrate: create or load the session brief for this chief session, link open tasks that still use ${store.stateDir}/briefs/<id>.md, copy Goal/Scope onto the session brief and Done when onto the task record, then regenerate the checklist. Does not delete legacy files unless cleanup is true. Closed tasks left alone.`,
+    description: renderTemplate("tools/brief-migrate.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
         session: {
           type: "string",
-          description: "Optional OpenCode session id. Prefer omitting so the calling session is used.",
+          description: renderTemplate("tools/brief-session.md"),
         },
         title: {
           type: "string",
-          description: "Title when creating the session brief.",
+          description: renderTemplate("tools/brief-migrate-title.md"),
         },
         cleanup: {
           type: "boolean",
-          description: "When true, delete each legacy briefs/<id>.md after linking it.",
+          description: renderTemplate("tools/brief-migrate-cleanup.md"),
         },
       },
       additionalProperties: false,

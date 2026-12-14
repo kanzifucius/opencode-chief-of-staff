@@ -1,0 +1,1 @@
+Archive even when checklist tasks are still open.

@@ -1,0 +1,1 @@
+When true, delete each legacy briefs/<id>.md after linking it.

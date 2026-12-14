@@ -1,0 +1,1 @@
+Commit or branch the new branch starts from. Leave out to fetch origin and branch from its default branch. Passing base skips the fetch.

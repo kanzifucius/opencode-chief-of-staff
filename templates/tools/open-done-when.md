@@ -1,0 +1,1 @@
+Required Done when line stored on the task record and rendered into the session checklist. Accepted form: {{doneWhen}}

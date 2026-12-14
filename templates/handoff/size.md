@@ -1,0 +1,1 @@
+Task id: {{task}}. Reply with the paths you read, what you found, and what you ruled out. Do not choose the repo, the size, or the next step.

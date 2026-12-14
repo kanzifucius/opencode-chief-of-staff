@@ -1,5 +1,6 @@
 import { areaForRepo, formatAreaIssues, loadAreas } from "./areas.ts"
 import type { Config } from "../config/resolve.ts"
+import { renderTemplate } from "../templates.ts"
 import type { Store } from "../store/paths.ts"
 import { displayModel, factsFor, listTasks, loadTask, readyTaskIds, statusFrom, statusLine, titleFromBrief, upsertTask } from "../store/tasks.ts"
 import type { Worktree } from "../store/worktrees.ts"
@@ -17,14 +18,12 @@ export function statusTool(cfg: Config, store: Store) {
   const tasksPath = `${store.stateDir}/tasks`
   return {
     name: "task_status",
-    description:
-      `Refresh each task's status from git (and from its report, when it has one). Writes ${tasksPath}/<id>.md and prints one line per task (id, title, status, agent, …), decisions first. Pass a task id to refresh one task; omit it for every recorded worktree and task file. Closed tasks are absent: task_close deletes their files.`
-      + (cfg.areas ? " When area files exist, groups the board by area." : ""),
+    description: renderTemplate("tools/status.md", { tasksPath }) + (cfg.areas ? renderTemplate("tools/status-areas.md") : ""),
     input: {
       type: "object",
       properties: {
-        task: { type: "string", description: "Optional task id. Leave out to refresh every task." },
-        base: { type: "string", description: `Branch to compare with. Leave out to use the commit the task started from (stored when the worktree was created). Falls back to ${cfg.statusBase} when that was not recorded.` },
+        task: { type: "string", description: renderTemplate("tools/status-task.md") },
+        base: { type: "string", description: renderTemplate("tools/status-base.md", { statusBase: cfg.statusBase }) },
       },
       additionalProperties: false,
     },

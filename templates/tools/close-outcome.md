@@ -1,0 +1,1 @@
+Short outcome for the wiki line when closeWikiLine is on. Leave out to take a line from the report when present.

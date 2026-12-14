@@ -1,0 +1,1 @@
+Optional seam string, or a list of { name, catches, misses }, when tasks have none yet.

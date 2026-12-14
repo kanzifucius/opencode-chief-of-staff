@@ -1,0 +1,1 @@
+Record the reading load of a task and get the routing decision for it. Pass the task id and the candidate files: every file the task might change or must be checked against, and the docs that define what it must do. Do not rule candidates out. Files only, not directories.

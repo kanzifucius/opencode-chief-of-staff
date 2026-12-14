@@ -1,0 +1,1 @@
+Attach the current chief OpenCode session to an existing open session brief so work continues across chats without growing one transcript forever. Regenerates the ## Tasks checklist from bound task records. Pass slug to pick a brief; omit slug to attach to the latest open brief. Creates nothing — use brief_ensure to start a new brief.

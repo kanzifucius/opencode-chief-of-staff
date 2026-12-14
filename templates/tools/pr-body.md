@@ -1,0 +1,1 @@
+Optional Matt-style PR body. Defaults to a Summary / Evidence / Merge Danger scaffold from the brief and verify result.

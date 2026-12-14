@@ -1,0 +1,1 @@
+How the session will be checked. Seams already on the brief's tasks are quoted above this text.
