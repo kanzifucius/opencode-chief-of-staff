@@ -1,0 +1,1 @@
+ The agency home is `{{home}}`. Briefs, reports and task files are in that repo under `{{stateDir}}`.

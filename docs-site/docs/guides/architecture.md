@@ -50,7 +50,7 @@ erDiagram
 | `<stateDir>/tasks/<id>.md` | Task record |
 | `<stateDir>/sessions/<key>.md` | Session brief and generated checklist |
 | `<stateDir>/sessions/<key>.spec.md` | Spec written by `spec_write` |
-| `<stateDir>/sessions/_template.md` | Written by `/chief-init` |
+| `<stateDir>/sessions/_template.md` | Copied by `/chief-init` from `templates/init/session-brief.md` |
 | `<stateDir>/briefs/<id>.md` | Legacy per-task brief, dual-read only |
 | `<stateDir>/reports/<id>.md` | Worker report |
 | `<stateDir>/reports/<id>-standards.md` and `<id>-spec.md` | Review-axis reports |

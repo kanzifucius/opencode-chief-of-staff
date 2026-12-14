@@ -21,6 +21,7 @@
   },
   "files": [
     "src",
+    "templates",
     "examples",
     "README.md",
     "LICENSE"
