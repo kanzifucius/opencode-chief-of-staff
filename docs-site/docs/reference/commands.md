@@ -19,7 +19,7 @@ Prompt args skip the pick lists. Every exit path still replies, including cancel
 
 The slash commands run in the server plugin, which cannot show a toast. Live feedback is a session notice. OpenCode shows that notice only when `description` is set, and the notice row shows the description. `/chief-init` posts `Starting /chief-init.` immediately. A bare run then notices detection, each wizard form, the plan preview, and the write. A flagged run keeps the earlier notices for the home write, the install form, agent writes, project detection, and the permission form. The final report follows. A form wait is not silent: the asking notice stays on the timeline until the form is answered or times out. Progress notices set `resume: false`, so they do not start a model turn. The final reply still wakes the session. `/chief-close` and `/chief-close-brief` do the same before a long close or archive, and before the pick-list form. `/profile` is a short reply and does not need step notices. A failure is posted as its own notice, including a form that could not be shown.
 
-The TUI install prompt asks the same local-or-global question as `/chief-init`. It cannot switch the live default agent, so a new session picks up `chief`.
+The TUI install prompt asks the same choices as `/chief-init` with dialogs: the detected project, permissions, scope, mode, pr-creator, profile, areas, and paths. It shows the file plan, then writes only after you confirm. Cancel writes nothing. A toast shows the final report. It cannot switch the live default agent, so a new session picks up `chief`. The slash command stays the full wizard, including the agent multiselect.
 
 ## Task panel
 

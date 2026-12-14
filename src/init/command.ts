@@ -308,7 +308,7 @@ export async function initAt(
   return result
 }
 
-async function writeWizardOptions(here: string, answers: WizardAnswers, result: InitResult) {
+export async function writeWizardOptions(here: string, answers: WizardAnswers, result: InitResult) {
   const names = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"]
   let file: string | undefined
   for (const rel of names) {
