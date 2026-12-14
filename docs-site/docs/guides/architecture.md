@@ -149,7 +149,7 @@ stateDiagram-v2
   Archive --> [*]
 ```
 
-In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
+`src/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
 
 `brief_close` sets `status: closed` and keeps the file. Open checklist tasks refuse unless `force`. When `close.retro` is on, a missing `Retro:` line also refuses unless `force`. Task close does not require a retro. Closing the last task does not archive the brief.
 

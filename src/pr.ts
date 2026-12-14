@@ -7,7 +7,7 @@ import { reviewComplete } from "./review.ts"
 import { resolveTaskBrief } from "./sessions.ts"
 import { exists, git as defaultGit, isTaskId, type Store } from "./state.ts"
 import { factsFor, loadTask, upsertTask, type TaskFile } from "./tasks.ts"
-import { verifyRequired } from "./verify.ts"
+import { finishVerifyRequired, reviewRequired } from "./finish.ts"
 import type { Worktree } from "./worktrees.ts"
 
 const runFile = promisify(execFile)
@@ -214,7 +214,7 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean, profi
       `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a draft anyway.`,
     )
   }
-  const needsReview = profileRouting || task.complexity?.level === "high"
+  const needsReview = reviewRequired(task, profileRouting)
   if (needsReview && !reviewComplete(task) && !force) {
     const send = reviewAxes ? `[review/standards] ${task.task} and [review/spec] ${task.task}` : `[review] ${task.task}`
     throw new Error(
@@ -223,7 +223,7 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean, profi
         : `${task.task} is rated high and its review has not finished. Send ${send}, then call task_pr.`,
     )
   }
-  const needsVerify = profileRouting || verifyRequired(task)
+  const needsVerify = finishVerifyRequired(task, profileRouting)
   if (!force && needsVerify && task.verify !== "pass") {
     throw new Error(
       profileRouting

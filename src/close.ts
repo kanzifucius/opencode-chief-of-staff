@@ -12,7 +12,7 @@ import {
 import { pendingAxes, reviewComplete } from "./review.ts"
 import { exists, git, isTaskId, type Store } from "./state.ts"
 import { listTasks, loadTask, openBlockers, type TaskFile } from "./tasks.ts"
-import { verifyRequired } from "./verify.ts"
+import { finishVerifyRequired, reviewRequired } from "./finish.ts"
 import { unbind, type Worktree } from "./worktrees.ts"
 
 export type CloseInput = {
@@ -138,7 +138,7 @@ function gateClose(task: TaskFile | undefined, id: string, force: boolean, revie
     throw new Error(
       `${id} is ${task.status}, not done. Finish the work (or pass force to abandon), then call task_close. Close does not delete before the task is done.`,
     )
-  const needsReview = profileRouting || task.complexity?.level === "high"
+  const needsReview = reviewRequired(task, profileRouting)
   if (needsReview && !reviewComplete(task)) {
     const axes = reviewAxes ? pendingAxes(task) : []
     const send = reviewAxes
@@ -153,7 +153,7 @@ function gateClose(task: TaskFile | undefined, id: string, force: boolean, revie
     throw new Error(
       `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
     )
-  const needsVerify = profileRouting || verifyRequired(task)
+  const needsVerify = finishVerifyRequired(task, profileRouting)
   if (!force && needsVerify && task.verify !== "pass")
     throw new Error(
       profileRouting
