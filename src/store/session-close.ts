@@ -17,6 +17,7 @@ import {
 } from "./session-codec.ts"
 import { syncSessionChecklist } from "./session-checklist.ts"
 import { openBriefForWrite, replaceBriefBody, type BriefEnsureContext } from "./session-tools.ts"
+import { carryBriefIntoWiki, type BriefWiki, type WikiCarry } from "./session-wiki.ts"
 
 export type CloseBriefResult = {
   session: string
@@ -26,6 +27,7 @@ export type CloseBriefResult = {
   alreadyClosed: boolean
   openTasks: string[]
   retroSkipped?: boolean
+  wiki?: WikiCarry
 }
 
 const RETRO_LINE = /^Retro:\s+\S.*$/m
@@ -60,19 +62,21 @@ function applyRetroLine(body: string, line: string) {
 export async function closeSessionBrief(
   store: Store,
   sessionID: string,
-  input: { force?: boolean; retro?: boolean } = {},
+  input: { force?: boolean; retro?: boolean; wiki?: BriefWiki } = {},
 ): Promise<CloseBriefResult> {
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
   const brief = await findSessionBrief(store, sessionID)
   if (!brief) throw new Error(`No session brief for ${sessionID}.`)
   const path = sessionBriefPath(store, brief.session)
   if (brief.status === "closed") {
+    const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
     return {
       session: brief.session,
       path,
       archived: false,
       alreadyClosed: true,
       openTasks: [],
+      wiki,
     }
   }
   const openTasks = brief.tasks.filter((task) => task.open).map((task) => task.id)
@@ -87,6 +91,7 @@ export async function closeSessionBrief(
       `Session brief ${brief.session} has no retro. Call brief_retro with one environment change, or with none and a reason, then call brief_close. Pass force to archive without a retro.`,
     )
   }
+  const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
   const closed = await saveSessionBrief(store, { ...brief, status: "closed" })
   return {
     session: closed.session,
@@ -95,6 +100,7 @@ export async function closeSessionBrief(
     alreadyClosed: false,
     openTasks,
     retroSkipped: retroMissing || undefined,
+    wiki,
   }
 }
 
@@ -108,10 +114,13 @@ export function formatBriefClose(result: CloseBriefResult, stateDir = ".chief") 
       ? ` Forced with open tasks still listed: ${result.openTasks.join(", ")}.`
       : ""
   const skipped = result.retroSkipped ? " Retro skipped." : ""
-  return `Archived session brief ${result.session} at ${rel} (kept on disk; status closed).${forced}${skipped} brief_resume will not offer it as open. Session close is explicit; task_close alone never archives the session brief.`
+  const wiki = result.wiki?.files.length
+    ? ` Wiki: ${result.wiki.files.join(", ")}.`
+    : ""
+  return `Archived session brief ${result.session} at ${rel} (kept on disk; status closed).${forced}${skipped}${wiki} brief_resume will not offer it as open. Session close is explicit; task_close alone never archives the session brief.`
 }
 
-export function briefCloseTool(store: Store, retro = false) {
+export function briefCloseTool(store: Store, retro = false, wiki?: BriefWiki) {
   return {
     name: "brief_close",
     description: renderTemplate(retro ? "tools/brief-close-retro.md" : "tools/brief-close.md", { stateDir: store.stateDir }),
@@ -140,7 +149,7 @@ export function briefCloseTool(store: Store, retro = false) {
           "No OpenCode session id is available. Call brief_close from the chief session, or pass session explicitly.",
         )
       }
-      const result = await closeSessionBrief(store, sessionID, { force: input.force === true, retro })
+      const result = await closeSessionBrief(store, sessionID, { force: input.force === true, retro, wiki })
       return { content: formatBriefClose(result, store.stateDir) }
     },
   }
@@ -363,6 +372,7 @@ export function closeBriefCommand(
   ask: (sessionID: string, form: FormDef) => Promise<CloseBriefChoice>,
   retro = false,
   note: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void> = say,
+  wiki?: BriefWiki,
 ) {
   return {
     name: "chief-close-brief",
@@ -371,7 +381,7 @@ export function closeBriefCommand(
       + "Pass the slug or session key (`/chief-close-brief <slug>`, also `/chief close-brief <slug>`); without an argument a pick list of open briefs asks. "
       + "Refuses while checklist tasks are still open unless force. "
       + (retro ? "When close.retro is on, also refuses until brief_retro has written a Retro: line. force archives and reports that the retro was skipped. " : "")
-      + "brief_resume no longer offers a closed brief.",
+      + "brief_resume no longer offers a closed brief. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
       try {
@@ -420,7 +430,7 @@ export function closeBriefCommand(
         }
         try {
           await note(sessionID, `Archiving session brief ${choice.brief}.`, delivery)
-          const result = await closeSessionBrief(store, choice.brief, { force: choice.force, retro })
+          const result = await closeSessionBrief(store, choice.brief, { force: choice.force, retro, wiki })
           await say(sessionID, formatBriefClose(result, store.stateDir), delivery)
         } catch (error) {
           await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
