@@ -81,7 +81,7 @@ test("design_choice false is unaffected when features.prototype is on", async ()
 })
 
 test("an open design choice still implements when features.prototype is off", async () => {
-  const h = await routingHost()
+  const h = await routingHost({ prototype: false })
   await openProduct(h, "flag-off")
   await rate(h, "flag-off", openChoice)
   const sent = await h.delegate("worker", "[impl/high] flag-off x")

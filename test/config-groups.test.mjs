@@ -7,15 +7,16 @@ import {
   resolveConfig,
 } from "../src/config/resolve.ts"
 
-test("features.frontier defaults off and has no flat alias", () => {
+test("features.frontier defaults on, explicit false wins, and has no flat alias", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
-  assert.equal(resolveConfig({}, { warn: (message) => warnings.push(message) }).frontier, false)
+  assert.equal(resolveConfig({}, { warn: (message) => warnings.push(message) }).frontier, true)
+  assert.equal(resolveConfig({ features: { frontier: false } }, { warn: (message) => warnings.push(message) }).frontier, false)
   const grouped = resolveConfig({ features: { frontier: true } }, { warn: (message) => warnings.push(message) })
   assert.equal(grouped.frontier, true)
   assert.equal(warnings.length, 0)
-  const flat = resolveConfig({ frontier: true }, { warn: (message) => warnings.push(message) })
-  assert.equal(flat.frontier, false)
+  const flat = resolveConfig({ frontier: false }, { warn: (message) => warnings.push(message) })
+  assert.equal(flat.frontier, true)
 })
 
 test("grouped options flatten into the internal Config fields", () => {
@@ -122,21 +123,24 @@ test("pr.draft defaults off so a pull request is ready for review", () => {
   assert.equal(resolveConfig({ prDraft: true }).prDraft, true)
 })
 
-test("features.seams defaults off and accepts the grouped name", () => {
+test("features.seams defaults on, explicit false wins, and accepts the grouped name", () => {
   resetConfigDeprecationWarnings()
-  assert.equal(resolveConfig({}).seams, false)
+  assert.equal(resolveConfig({}).seams, true)
+  assert.equal(resolveConfig({ features: { seams: false } }).seams, false)
   assert.equal(resolveConfig({ features: { seams: true } }).seams, true)
 })
 
-test("features.prototype defaults off and accepts the grouped name", () => {
+test("features.prototype defaults on, explicit false wins, and accepts the grouped name", () => {
   resetConfigDeprecationWarnings()
-  assert.equal(resolveConfig({}).prototype, false)
+  assert.equal(resolveConfig({}).prototype, true)
+  assert.equal(resolveConfig({ features: { prototype: false } }).prototype, false)
   assert.equal(resolveConfig({ features: { prototype: true } }).prototype, true)
 })
 
-test("features.bugLoop defaults off and accepts the grouped name", () => {
+test("features.bugLoop defaults on, explicit false wins, and accepts the grouped name", () => {
   resetConfigDeprecationWarnings()
-  assert.equal(resolveConfig({}).bugLoop, false)
+  assert.equal(resolveConfig({}).bugLoop, true)
+  assert.equal(resolveConfig({ features: { bugLoop: false } }).bugLoop, false)
   assert.equal(resolveConfig({ features: { bugLoop: true } }).bugLoop, true)
 })
 

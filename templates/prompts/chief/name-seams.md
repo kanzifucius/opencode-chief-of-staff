@@ -1,1 +1,1 @@
- Pass `seams` on `task_open`, or call `task_seams` later, with the public boundary a new test observes. Prefer one existing seam. A high task needs seams before `[impl/high]`.
+ Pass `seams` on `task_open`, or call `task_seams` later, with the public boundary a new test observes. Prefer one existing seam. A low or normal task can implement with no seams. A high task needs seams before `[impl/high]` in tier routing. High close still needs a `Red:` line in either routing mode.

@@ -105,7 +105,7 @@ export function installForm(cfg: Config | undefined, mode: InitMode, areasExist:
         key: "scope",
         type: "string",
         title: "Where should default_agent and AGENTS.md be written?",
-        description: "Confirm, or leave this as local, to write only in this repo.",
+        description: "Confirm, or leave this as local, to write only in this repo. Workflow flags grill, spec, seams, reviewAxes, frontier, bugLoop, prototype, and close.retro stay on unless the config sets them to false.",
         default: "local",
         options: [
           { value: "local", label: "This repo", description: "This repo's config, AGENTS.md, and .opencode/agents/." },

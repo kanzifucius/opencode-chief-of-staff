@@ -88,7 +88,7 @@ Set `models.routing` to `"tiers"` for the older label-to-tier router.
 | `[impl/normal]` | mid | worker |
 | `[impl/high]` | strong | worker |
 | `[review]` | strong, or `models.tiers.review` when that list has a live model | reviewer |
-| `[review/standards]`, `[review/spec]` | same as `[review]`, only when `features.reviewAxes` is on | reviewer |
+| `[review/standards]`, `[review/spec]` | same as `[review]`. Default. Set `features.reviewAxes` to `false` to send `[review]` instead | reviewer |
 | `[escalate]` | strong, unless `agents.map.escalate` sets another tier | follow-up, needs `sessionID` |
 
 `[escalate]` without `sessionID` is refused. `[review]` with a `sessionID` is refused. Review always starts a fresh session.

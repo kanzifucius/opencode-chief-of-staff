@@ -10,15 +10,28 @@ const OPEN = {
   ac: "WHEN opened, the task SHALL exist.",
 }
 
-test("features.grill defaults off and a flat grill key is ignored", () => {
-  assert.equal(resolveConfig({}).grill, false)
+test("features.grill defaults on, explicit false wins, and a flat grill key is ignored", () => {
+  assert.equal(resolveConfig({}).grill, true)
+  assert.equal(resolveConfig({ features: { grill: false } }).grill, false)
   assert.equal(resolveConfig({ features: { grill: true } }).grill, true)
-  assert.equal(resolveConfig({ grill: true }).grill, false)
-  assert.equal(resolveConfig({ features: { grill: null } }).grill, false)
+  assert.equal(resolveConfig({ grill: false }).grill, true)
+  assert.equal(resolveConfig({ features: { grill: null } }).grill, true)
+})
+
+test("product defaults refuse an unmarked grill, and a one-line skip opens the task", async () => {
+  const h = await fullHost({ useDefaultWorkflow: true })
+  await h.briefEnsure({ title: "Default grill", session: "ses_default" })
+  await assert.rejects(
+    () => h.open({ title: "Too soon", task: "default-too-soon", session: "ses_default", ...OPEN }),
+    /Call brief_grill/,
+  )
+  await h.briefGrill({ session: "ses_default", status: "skipped", reason: "single known fix" })
+  const skipped = await h.open({ title: "Skipped", task: "default-skipped", session: "ses_default", ...OPEN })
+  assert.match(skipped, /Opened default-skipped/)
 })
 
 test("with the flag off, task_open succeeds with no grill mark", async () => {
-  const h = await fullHost()
+  const h = await fullHost({ features: { grill: false } })
   await h.briefEnsure({ title: "Flag off", session: "ses_off" })
   const out = await h.open({ title: "Flag off", task: "flag-off", session: "ses_off", ...OPEN })
   assert.match(out, /Opened flag-off/)

@@ -94,6 +94,18 @@ async function gitFixture() {
   return { home, put, invoice, tax, contract, note, app: path.join(home, "repos/app") }
 }
 
+const WORKFLOW_FLAGS = ["grill", "spec", "seams", "reviewAxes", "frontier", "bugLoop", "prototype"]
+
+function isolateWorkflow(options) {
+  const features = { ...(options.features && typeof options.features === "object" ? options.features : {}) }
+  for (const key of WORKFLOW_FLAGS) {
+    if (!(key in features) && !(key in options)) features[key] = false
+  }
+  const close = { ...(options.close && typeof options.close === "object" ? options.close : {}) }
+  if (!("retro" in close) && !("closeRetro" in options)) close.retro = false
+  return { ...options, features, close }
+}
+
 // Loads one instance of the plugin at a directory. `world` is what instances of one server share.
 async function boot(directory, options, world) {
   const tools = {}
@@ -269,18 +281,23 @@ async function host(fx, options, models) {
     modelMeta: _modelMeta,
     liveHookFails: _liveHookFails,
     useDefaultRouting: _useDefaultRouting,
+    useDefaultWorkflow: _useDefaultWorkflow,
     ...pluginOptions
   } = options ?? {}
   // Existing tests document the label table. Pin them to models.routing "tiers" unless the
   // test sets routing itself or asks for the new default with useDefaultRouting.
   const configuredModels = pluginOptions.models
-  const routed =
+  const routedBase =
     options?.useDefaultRouting === true || (configuredModels && typeof configuredModels === "object" && configuredModels.routing)
       ? pluginOptions
       : {
           ...pluginOptions,
           models: { ...(configuredModels && typeof configuredModels === "object" ? configuredModels : {}), routing: "tiers" },
         }
+  // Existing tests open a session task without a grill mark and review with [review].
+  // Pin the optional workflow flags off unless the test sets one, or asks for the
+  // product defaults with useDefaultWorkflow.
+  const routed = options?.useDefaultWorkflow === true ? routedBase : isolateWorkflow(routedBase)
   const stateDir = await resolveStateDir(fx.home, { stateDir: routed.stateDir ?? "" })
   const at = await boot(fx.home, routed, world)
   const call = (name) => async (input) => {

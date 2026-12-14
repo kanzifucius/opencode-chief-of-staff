@@ -21,15 +21,16 @@ async function finishedBrief(h, session) {
   return store
 }
 
-test("close.retro defaults off and a flat closeRetro key is ignored", () => {
-  assert.equal(resolveConfig({}).closeRetro, false)
+test("close.retro defaults on, explicit false wins, and a flat closeRetro key is ignored", () => {
+  assert.equal(resolveConfig({}).closeRetro, true)
+  assert.equal(resolveConfig({ close: { retro: false } }).closeRetro, false)
   assert.equal(resolveConfig({ close: { retro: true } }).closeRetro, true)
-  assert.equal(resolveConfig({ closeRetro: true }).closeRetro, false)
-  assert.equal(resolveConfig({ close: { retro: null } }).closeRetro, false)
+  assert.equal(resolveConfig({ closeRetro: false }).closeRetro, true)
+  assert.equal(resolveConfig({ close: { retro: null } }).closeRetro, true)
 })
 
 test("flag off brief_close archives with no retro line", async () => {
-  const h = await fullHost()
+  const h = await fullHost({ close: { retro: false } })
   const store = await finishedBrief(h, "ses_retro_off")
   assert.match(await h.briefClose({ session: "ses_retro_off" }), /Archived session brief ses_retro_off/)
   assert.equal((await loadSessionBrief(store, "ses_retro_off"))?.status, "closed")

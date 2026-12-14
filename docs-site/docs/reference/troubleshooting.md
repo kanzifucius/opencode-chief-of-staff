@@ -36,7 +36,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Light task refuses gather.** Call `task_size` again only if the paths were wrong. A light task does not gather.
 
-**High task waits on seams or a prototype.** Call `task_seams`, or settle the design choice and call `task_prototype`. Those gates are off by default.
+**High task waits on seams or a prototype.** Call `task_seams`, or settle the design choice and call `task_prototype`. Those gates are on by default. Set `features.seams` or `features.prototype` to `false` to turn one off.
 
 **Bug implement refused.** Call `task_verify`, or run one Done when command and call `task_bug_loop`.
 
@@ -52,7 +52,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 ## Open, review, close
 
-**`task_open` refused for grill or spec.** Call `brief_grill`, then `spec_write` and `ticket_approve` when those flags are on. A first task on a brief is not spec-gated.
+**`task_open` refused for grill or spec.** Call `brief_grill`. A single known fix can skip with a one-line reason. For a second task, call `spec_write` and `ticket_approve`. Those flags are on by default. A first task on a brief is not spec-gated. Set `features.grill` or `features.spec` to `false` to turn one off.
 
 **Checklist shows `Done when: Done when:`.** `task_open` strips a leading `Done when:` from `doneWhen`. Re-open is not required for a stored prefix: the checklist renderer also drops it. Pass the check itself, for example `` `npm test` ``.
 
@@ -68,7 +68,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`task_pr` refused because the task is `needs-decision`.** A finished review reads the last status line in the implement report and does not write `needs-decision` back. If the refusal remains, replace that status line with `status: done`, call `task_status`, then call `task_pr` again. Ask the user before you pass `force`.
 
-**`brief_close` refused.** Close or force the remaining checklist tasks. When `close.retro` is on, call `brief_retro` first. Force still archives and reports that the retro was skipped. A successful close copies settled decisions and `## Terms` into the wiki. It does not copy the transcript.
+**`brief_close` refused.** Close or force the remaining checklist tasks. `close.retro` is on by default, so call `brief_retro` first. `none` with a reason is enough. Force still archives and reports that the retro was skipped. Set `close.retro` to `false` to archive without a retro. A successful close copies settled decisions and `## Terms` into the wiki. It does not copy the transcript.
 
 ## FAQ
 

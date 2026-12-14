@@ -8,7 +8,10 @@
         // Profile routing is the default and uses the four aliases below.
         // Start the chief session on github-copilot/tier-strong.
         // Set models.routing to "tiers" to keep the label table.
-        // Every part is on by default. Switch one off with false.
+        // Every part is on by default, including grill, spec, seams, reviewAxes,
+        // frontier, bugLoop, prototype, and close.retro. Switch one off with false.
+        // "features": { "grill": false },
+        // "close": { "retro": false },
         // "sizing": false,
         // "complexity": false,
         // "briefs": false,

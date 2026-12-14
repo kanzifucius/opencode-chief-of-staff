@@ -37,8 +37,8 @@ export const DEFAULTS = {
   // An [impl/*] or [review] needs Goal/Scope/Done when from the session brief task entry (or a legacy briefs/<id>.md until migrated).
   briefs: true,
   // When true, task_open from a chief session refuses until the session brief grill is confirmed or skipped.
-  // Off by default. Needs features.briefs. Set only with features.grill.
-  grill: false,
+  // On by default. Needs features.briefs. An explicit false still wins.
+  grill: true,
   // task_worktree, and the move of each [impl/*] and [review] child into its task's worktree.
   worktrees: true,
   // Registers the chief, scout, worker and reviewer agents.
@@ -82,18 +82,24 @@ export const DEFAULTS = {
   // When complexity is low and stakes are low, the chief skips the worker and implements in the worktree itself.
   // Requires features.complexity. Lifts the chief's blanket product-edit deny; the router refuses [impl/*] for those tasks.
   chiefSelfImpl: true,
-  reviewAxes: false,
+  // When true, [review] is refused and the chief sends [review/standards] and [review/spec].
+  // On by default. An explicit false still wins.
+  reviewAxes: true,
   // When true, a high [impl] needs seams on the task, and high close needs a Red: line in the report.
-  seams: false,
+  // On by default. An explicit false still wins. The implement refusal is in tier routing.
+  seams: true,
   // When true, a second task on a session brief needs a spec file with at least one seam.
-  // Off by default. Needs features.briefs. Set only with features.spec.
-  spec: false,
+  // On by default. Needs features.briefs. An explicit false still wins.
+  spec: true,
   // When true, an open design choice refuses [impl/*] until task_prototype records a verdict.
-  prototype: false,
+  // On by default. An explicit false still wins.
+  prototype: true,
   // When true, [impl/*], [review], and chief self-impl refuse while a blockedBy id is still open.
-  frontier: false,
+  // On by default. An explicit false still wins.
+  frontier: true,
   // When true, a task opened with kind: bug refuses [impl/*] until Done when has failed once.
-  bugLoop: false,
+  // On by default. An explicit false still wins.
+  bugLoop: true,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -196,7 +202,9 @@ export const DEFAULTS = {
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
   // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
   closeWikiLine: true,
-  closeRetro: false,
+  // When true, brief_close refuses until brief_retro writes a Retro: line.
+  // On by default. An explicit false still wins. brief_retro may record none and a reason.
+  closeRetro: true,
   // Hard line budget for wiki/maps/<repo>.md written by repo_map after scout "[map] <repo>".
   mapMaxLines: 300,
   // The reply cap written into each child's prompt, and the line budget the context hook

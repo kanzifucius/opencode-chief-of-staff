@@ -32,7 +32,7 @@ async function taskNames(h) {
 }
 
 test("ticket tools are registered only when features.spec is on", async () => {
-  const off = await fullHost()
+  const off = await fullHost({ features: { spec: false } })
   assert.equal(off.tools.ticket_draft, undefined)
   assert.equal(off.tools.ticket_approve, undefined)
   assert.doesNotMatch(off.agents.chief.system, /ticket_draft/)
@@ -45,7 +45,7 @@ test("ticket tools are registered only when features.spec is on", async () => {
 })
 
 test("with the flag off, a second task still opens with a blocker and no draft", async () => {
-  const h = await fullHost()
+  const h = await fullHost({ features: { spec: false } })
   await h.briefEnsure({ title: "Flag off", session: "ses_ticket_off" })
   await h.open({ title: "Fix rounding", task: "ticket-off-one", session: "ses_ticket_off", ...OPEN })
   const second = await h.open({
