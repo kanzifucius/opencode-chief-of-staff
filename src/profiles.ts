@@ -1,4 +1,5 @@
 import type { Config } from "./config.ts"
+import { findListedModel, type Listed } from "./model-list.ts"
 import type { TaskFile } from "./tasks.ts"
 
 export const PROFILE_ROLES = ["chief", "scout", "worker", "reviewer", "prCreator"] as const
@@ -6,8 +7,6 @@ export const REQUIRED_PROFILE_ROLES = ["chief", "scout", "worker", "reviewer"] a
 export type ProfileRole = (typeof PROFILE_ROLES)[number]
 export type RoleProfile = Record<(typeof REQUIRED_PROFILE_ROLES)[number], string> & { prCreator?: string }
 export type ProfileMap = Record<string, RoleProfile>
-
-type Listed = { providerID: string; id: string; modelID?: string; variants: readonly { id: string }[] }
 
 const REF = /^[^/\s]+\/[^/\s#]+(?:#[^/\s#]+)?$/
 
@@ -117,7 +116,7 @@ export function missingProfileModels(
     for (const role of PROFILE_ROLES) {
       const ref = profileModelRef(profile, role)
       const [id] = ref.split("#")
-      if (!findListed(listed, id)) missing.push(`${name}.${role} (${ref})`)
+      if (!findListedModel(listed, id)) missing.push(`${name}.${role} (${ref})`)
     }
   }
   return missing
@@ -150,7 +149,7 @@ export function nextProfile(
 
 export function resolveProfileModel(listed: readonly Listed[], ref: string) {
   const [id, variant] = ref.split("#")
-  const found = findListed(listed, id)
+  const found = findListedModel(listed, id)
   if (!found) {
     const ids = listed.map((model) => `${model.providerID}/${model.id}`).sort()
     const shown = ids.slice(0, 12).join(", ") || "none listed"
@@ -166,13 +165,4 @@ export function resolveProfileModel(listed: readonly Listed[], ref: string) {
   }
   const base = `${found.providerID}/${found.id}`
   return variant ? `${base}#${variant}` : base
-}
-
-function findListed(listed: readonly Listed[], providerSlashId: string) {
-  const byPicker = listed.find((model) => `${model.providerID}/${model.id}` === providerSlashId)
-  if (byPicker) return byPicker
-  return listed.find((model) => {
-    const underlying = model.modelID && String(model.modelID).trim()
-    return Boolean(underlying) && `${model.providerID}/${underlying}` === providerSlashId
-  })
 }
