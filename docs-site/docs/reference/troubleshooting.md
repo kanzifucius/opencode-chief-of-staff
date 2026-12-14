@@ -16,6 +16,8 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Init did not change permissions.** A non-interactive run keeps the current rules unless you pass `--permissions accept`, `--permissions strict`, or `--yes`. `--no-ask` without one of those permission values writes nothing. `skip` does not rewrite permission rules on agent files that already exist. An existing `permissions` object with no `source` is left alone. A warning that `permissions.source` must be `detected`, `strict`, or `kept` means the plugin ignored the block and kept the built-in rules.
 
+**`/chief-init` looks idle.** The command posts `Starting /chief-init.` as soon as it runs, then a notice for each step. While a form is open, the asking notice stays on the timeline. The final report is a notice whose description is the same text the model receives. If the timeline stays empty, OpenCode hid a synthetic row that had no description, or the session never received the notice. Restart after upgrading so the command is re-registered.
+
 **Worker cannot run the project tests.** Detection grants a command only after you accept the proposal. Strict and ambiguous detections grant no project commands. An unclassified script is an ask, not an allow. See [project type detection](../guides/project-detection.md).
 
 **`pr-creator` still cannot `git push`.** The accepted proposal allows `git push *`, and it denies force-push and pushes to the status base, `main`, and `master`. When `git.push` is `deny`, the plugin appends `deny` for `git push *` after that list, and the later rule wins. `task_pr` uses `pr.push`, not the agent shell.

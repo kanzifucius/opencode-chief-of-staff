@@ -527,6 +527,7 @@ export function closeCommand(
   cfg: Config | undefined,
   say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
   ask: (sessionID: string, form: FormDef) => Promise<CloseChoice>,
+  note: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void> = say,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   const wikiBit =
@@ -550,6 +551,7 @@ export function closeCommand(
         const fromPrompt = parseCloseArgs(input.prompt?.text)
         if (fromPrompt) {
           try {
+            await note(sessionID, `Closing ${fromPrompt.task}.`, delivery)
             const result = await closeTask(cfg, store, fromPrompt)
             await say(sessionID, formatClose(result), delivery)
           } catch (error) {
@@ -557,6 +559,7 @@ export function closeCommand(
           }
           return
         }
+        await note(sessionID, "Checking for tasks to close.", delivery)
         const open = await listCloseableTasks(store)
         if (!open.length) {
           await say(sessionID, CLOSE_NO_OPEN_TASKS_MESSAGE, delivery)
@@ -593,8 +596,14 @@ export function closeCommand(
         }
         const outcome = choice.tasks.length === 1 ? choice.outcome : undefined
         const attempts: CloseAttempt[] = []
-        for (const task of choice.tasks) {
+        await note(
+          sessionID,
+          choice.tasks.length === 1 ? `Closing ${choice.tasks[0]}.` : `Closing ${choice.tasks.length} tasks.`,
+          delivery,
+        )
+        for (const [index, task] of choice.tasks.entries()) {
           try {
+            if (choice.tasks.length > 1) await note(sessionID, `Closing ${task} (${index + 1} of ${choice.tasks.length}).`, delivery)
             const result = await closeTask(cfg, store, { task, outcome, force: choice.force })
             attempts.push({ task, ok: true, result })
           } catch (error) {

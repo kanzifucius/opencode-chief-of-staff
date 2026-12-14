@@ -28,7 +28,7 @@ A strict proposal, or a detection that was strict or ambiguous, gives the worker
 
 ## How you confirm
 
-An interactive `/chief-init` prints the proposal, then asks: accept the proposal, accept the strict default, or keep the current permission rules. The form defaults to keep. Cancel counts as keep.
+An interactive `/chief-init` posts a notice that it is asking about permissions, then shows the form: accept the proposal, accept the strict default, or keep the current permission rules. The form defaults to keep. Cancel counts as keep. The proposal itself is in the final report.
 
 | Choice | What is written |
 | --- | --- |

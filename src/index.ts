@@ -285,8 +285,14 @@ export default Plugin.define({
     // description rather than text. Command replies pass the same report in both fields so the TUI
     // shows what was detected, written, skipped, or failed, and the model still receives the text.
     // delivery must match the slash/command invocation or the reply stays off the command path.
+    // A described synthetic is projected as a pending notice as soon as it is admitted, so progress
+    // notices do not need to wake the model. resume: false keeps a mid-command step from starting a turn.
+    // The slash-command handler cannot toast: toasts belong to the TUI plugin.
     const say = async (sessionID: string, text: string, delivery?: "steer" | "queue") => {
       await ctx.session.synthetic({ sessionID, text, description: text, delivery })
+    }
+    const note = async (sessionID: string, text: string, delivery?: "steer" | "queue") => {
+      await ctx.session.synthetic({ sessionID, text, description: text, delivery, resume: false })
     }
 
     // /profile is a routing control, so it registers even when features.init is off.
@@ -339,17 +345,17 @@ export default Plugin.define({
           })
           if (result.kind === "cancelled") return "cancel"
           return permissionChoiceOf(result.answer.permissions)
-        })
+        }, note)
         const close = closeCommand(store, cfg, say, async (sessionID, form): Promise<CloseChoice> => {
           const result = await askForm(sessionID, form)
           if (result.kind === "cancelled") return "cancel"
           return closeOf(result.answer as { task?: unknown; outcome?: unknown; force?: unknown })
-        })
+        }, note)
         const closeBrief = closeBriefCommand(store, say, async (sessionID, form): Promise<CloseBriefChoice> => {
           const result = await askForm(sessionID, form)
           if (result.kind === "cancelled") return "cancel"
           return closeBriefOf(result.answer as { brief?: unknown; force?: unknown })
-        }, cfg.closeRetro)
+        }, cfg.closeRetro, note)
         editor.add(init)
         editor.add(close)
         editor.add(closeBrief)

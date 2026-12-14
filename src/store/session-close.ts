@@ -362,6 +362,7 @@ export function closeBriefCommand(
   say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
   ask: (sessionID: string, form: FormDef) => Promise<CloseBriefChoice>,
   retro = false,
+  note: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void> = say,
 ) {
   return {
     name: "chief-close-brief",
@@ -383,6 +384,7 @@ export function closeBriefCommand(
         if (fromPrompt) {
           choice = fromPrompt
         } else {
+          await note(sessionID, "Checking for session briefs to archive.", delivery)
           const open = await listCloseableBriefs(store)
           if (!open.length) {
             await say(sessionID, CLOSE_BRIEF_NO_OPEN_MESSAGE, delivery)
@@ -417,6 +419,7 @@ export function closeBriefCommand(
           return
         }
         try {
+          await note(sessionID, `Archiving session brief ${choice.brief}.`, delivery)
           const result = await closeSessionBrief(store, choice.brief, { force: choice.force, retro })
           await say(sessionID, formatBriefClose(result, store.stateDir), delivery)
         } catch (error) {

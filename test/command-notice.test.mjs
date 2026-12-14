@@ -34,7 +34,7 @@ async function packedRoot() {
   return path.join(dest, "package")
 }
 
-async function boot(pluginFile) {
+async function boot(pluginFile, hooks = {}) {
   const { default: plugin } = await import(pathToFileURL(pluginFile).href)
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-notice-")))
   await writeFile(path.join(home, "opencode.jsonc"), "{}\n")
@@ -70,7 +70,7 @@ async function boot(pluginFile) {
       },
       form: {
         create: async () => ({ id: "frm" }),
-        get: async () => ({ state: { status: "answered", answer: { scope: "local", permissions: "keep" } } }),
+        get: hooks.form ?? (async () => ({ state: { status: "answered", answer: { scope: "local", permissions: "keep" } } })),
       },
     },
   })
@@ -126,6 +126,29 @@ test("packed /chief-init writes templates and posts a TUI-visible report", async
   await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "explode" }, delivery: "steer" })
   const failed = notice(synthetics.at(-1))
   assert.match(failed, /Unknown \/chief-init mode/)
+})
+
+test("packed /chief-init posts progress before the form and before the final report", async () => {
+  const packed = await packedRoot()
+  const { commands, synthetics } = await boot(path.join(packed, "src", "index.ts"), {
+    form: async () => {
+      assert.match(notice(synthetics[0]), /Starting \/chief-init/)
+      assert.ok(synthetics.some((item) => /Asking where to install/.test(item.text)))
+      assert.equal(synthetics.some((item) => /Chief of staff home initialised/.test(item.text)), false)
+      return { state: { status: "answered", answer: { scope: "local", permissions: "keep" } } }
+    },
+  })
+  await commands["chief-init"].execute({ sessionID: "ses_progress", prompt: { text: "" }, delivery: "steer" })
+  const texts = synthetics.map((item) => notice(item))
+  assert.match(texts[0], /Starting \/chief-init/)
+  assert.ok(texts.some((text) => /Writing the home skeleton/.test(text)))
+  assert.ok(texts.some((text) => /Asking where to install/.test(text)))
+  assert.ok(texts.some((text) => /Writing agent files/.test(text)))
+  assert.ok(texts.some((text) => /Detecting the project/.test(text)))
+  assert.match(texts.at(-1), /Chief of staff home initialised/)
+  for (const item of synthetics.slice(0, -1)) assert.equal(item.resume, false)
+  assert.equal(synthetics.at(-1).resume, undefined)
+  assert.equal(synthetics.at(-1).delivery, "steer")
 })
 
 test("packed slash commands post a TUI-visible notice", async () => {

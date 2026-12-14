@@ -51,6 +51,6 @@ Rust without Clippy prints that `cargo clippy` is not allowed.
 
 ## What you see
 
-`/chief-init --dry-run` prints the proposal and writes nothing. The same text is part of a normal init reply: the reason, ecosystems, marker file names, build, test, lint, install commands that were not granted, unclassified scripts, skipped clones, and the directory cap when it was hit.
+`/chief-init` posts a notice while detection reads the tree. `/chief-init --dry-run` prints the proposal and writes nothing. The same text is part of a normal init reply: the reason, ecosystems, marker file names, build, test, lint, install commands that were not granted, unclassified scripts, skipped clones, and the directory cap when it was hit.
 
 The proposal is the input to [role-permission confirmation](role-permissions.md). Accept writes `permissions.source` as `detected`. Strict writes `strict` and clears the project commands.
