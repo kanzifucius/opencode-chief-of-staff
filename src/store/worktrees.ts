@@ -205,6 +205,52 @@ function backendOf(record: Worktree, _cfg?: Pick<Config, "worktreeBackend">): Wo
   return "git"
 }
 
+async function treeOf(clone: string, ref: string) {
+  return git(clone, "rev-parse", "--verify", "--quiet", `${ref}^{tree}`).catch(() => "")
+}
+
+async function historyHasTree(clone: string, ref: string, tree: string, branch: string) {
+  const tip = await git(clone, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).catch(() => "")
+  if (!tip) return false
+  const branchTip = await git(clone, "rev-parse", "--verify", "--quiet", `${branch}^{commit}`).catch(() => "")
+  // Do not treat the task branch's own history as the landed base.
+  if (branchTip && tip === branchTip) return false
+  const trees = await git(clone, "log", "--format=%T", ref).catch(() => "")
+  return trees.split("\n").includes(tree)
+}
+
+// True when git already counts the branch as merged, or when a squash merge left that tree on the base.
+// `git branch --merged` only sees ancestor commits, so a squash-merged branch fails that check even after main is pulled.
+export async function branchLanded(clone: string, branch: string, base?: string) {
+  const merged = (await git(clone, "branch", "--merged").catch(() => ""))
+    .split("\n")
+    .map((line) => line.replace(/^[*+]?\s+/, "").trim())
+    .includes(branch)
+  if (merged) return true
+  const branchTree = await treeOf(clone, branch)
+  if (!branchTree) return false
+  const refs: string[] = []
+  if (base) refs.push(base)
+  const origin = await git(clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").catch(() => "")
+  if (origin) refs.push(origin)
+  refs.push("origin/main", "origin/master", "main", "master")
+  const seen = new Set<string>()
+  for (const ref of refs) {
+    if (seen.has(ref)) continue
+    seen.add(ref)
+    if (await historyHasTree(clone, ref, branchTree, branch)) return true
+  }
+  return false
+}
+
+async function deleteLandedBranch(clone: string, branch: string, base?: string) {
+  if (!(await branchLanded(clone, branch, base))) return false
+  const soft = await git(clone, "branch", "-d", branch).then(() => true, () => false)
+  if (soft) return true
+  // Squash merge: ancestry still says unmerged, but the tree is already on the base.
+  return git(clone, "branch", "-D", branch).then(() => true, () => false)
+}
+
 // Removes a worktree task_worktree created; one it adopted is only forgotten.
 // Uses the backend recorded on the worktree (matching create), falling back to git for legacy records.
 export async function unbind(cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand">, store: Store, task: string) {
@@ -224,18 +270,24 @@ export async function unbind(cfg: Pick<Config, "worktreeBackend" | "worktrunkCom
           target: record.path,
         })
         notes.push(`removed ${record.path} (via Worktrunk)`)
-        notes.push(branchNoteFromWt(record.branch, removed.branchOutcome))
+        const still = await git(record.clone, "rev-parse", "--verify", "--quiet", `refs/heads/${record.branch}`).then(
+          () => true,
+          () => false,
+        )
+        if (still && (await deleteLandedBranch(record.clone, record.branch, record.base)))
+          notes.push(`deleted the merged branch ${record.branch}`)
+        else notes.push(branchNoteFromWt(record.branch, removed.branchOutcome))
       } else {
         await git(record.clone, "worktree", "remove", record.path)
         await git(record.clone, "worktree", "prune")
         notes.push(`removed ${record.path}`)
-        const deleted = await git(record.clone, "branch", "-d", record.branch).then(() => true, () => false)
+        const deleted = await deleteLandedBranch(record.clone, record.branch, record.base)
         notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
       }
     } else {
       notes.push(`worktree path ${record.path} was already gone`)
       if (backendOf(record, cfg) === "git") await git(record.clone, "worktree", "prune").catch(() => undefined)
-      const deleted = await git(record.clone, "branch", "-d", record.branch).then(() => true, () => false)
+      const deleted = await deleteLandedBranch(record.clone, record.branch, record.base)
       notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
     }
   }
