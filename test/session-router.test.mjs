@@ -14,7 +14,7 @@ test("session-bound task gates and prompts from the checklist slice", async () =
     doneWhen: "`npm test`",
     ac: "WHEN tax is computed, the service SHALL round half-up.",
   })
-  const raw = await readFile(h.state("sessions/ses_route.md"), "utf8")
+  const raw = await readFile(await h.located("sessions/ses_route.md"), "utf8")
   await h.putState(
     "sessions/ses_route.md",
     raw
@@ -23,7 +23,7 @@ test("session-bound task gates and prompts from the checklist slice", async () =
   )
 
   const sent = await h.delegate("worker", "[impl/low] fix-tax x")
-  assert.match(sent.prompt, /Session brief: .*sessions\/ses_route\.md; Task: `fix-tax`/)
+  assert.match(sent.prompt, /Session brief: .*sessions\/ses_route\/brief\.md; Task: `fix-tax`/)
   assert.match(sent.prompt, /AC: WHEN tax is computed/)
   assert.doesNotMatch(sent.prompt, /Brief: .*briefs\/fix-tax/)
 
@@ -38,7 +38,7 @@ test("session-bound task gates and prompts from the checklist slice", async () =
   }
   await h.at.hooks.context(event)
   const note = event.system.at(-1)?.text ?? ""
-  assert.match(note, /Session brief: .*sessions\/ses_route\.md; Task: `fix-tax`/)
+  assert.match(note, /Session brief: .*sessions\/ses_route\/brief\.md; Task: `fix-tax`/)
   assert.match(note, /Goal: correct tax rounding/)
   assert.match(note, /Done when: `npm test`/)
   assert.match(note, /AC: WHEN tax is computed/)
@@ -80,7 +80,7 @@ test("non-runnable Done when names the accepted form", async () => {
     doneWhen: "`npm test`",
     ac: "WHEN checks run, the system SHALL report pass or fail.",
   })
-  const raw = await readFile(h.state("sessions/ses_fmt.md"), "utf8")
+  const raw = await readFile(await h.located("sessions/ses_fmt.md"), "utf8")
   await h.putState(
     "sessions/ses_fmt.md",
     raw

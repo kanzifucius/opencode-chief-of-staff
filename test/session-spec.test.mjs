@@ -54,7 +54,7 @@ test("with the flag on, the first task opens and the second refuses without a sp
   assert.match(first, /Opened spec-one/)
   await assert.rejects(
     () => h.open({ title: "Second", task: "spec-two", session: "ses_spec", ...OPEN }),
-    /Missing spec .*sessions\/ses_spec\.spec\.md/,
+    /Missing spec .*sessions\/ses_spec\/spec\.md/,
   )
 })
 
@@ -75,8 +75,8 @@ test("spec_write quotes brief decisions and task seams, then the second task ope
     ...OPEN,
   })
   const out = await h.specWrite({ ...SPEC, seams: undefined, session: "ses_write" })
-  assert.match(out, /sessions\/ses_write\.spec\.md/)
-  const spec = await readFile(h.state("sessions/ses_write.spec.md"), "utf8")
+  assert.match(out, /sessions\/ses_write\/spec\.md/)
+  const spec = await readFile(await h.located("sessions/ses_write.spec.md"), "utf8")
   assert.match(spec, /^## Problem$/m)
   assert.match(spec, /^## Solution$/m)
   assert.match(spec, /^## Implementation decisions$/m)
@@ -84,8 +84,8 @@ test("spec_write quotes brief decisions and task seams, then the second task ope
   assert.match(spec, /^## Testing decisions$/m)
   assert.match(spec, /^Seam: invoice total$/m)
   assert.match(spec, /^## Out of scope$/m)
-  const brief = await readFile(h.state("sessions/ses_write.md"), "utf8")
-  assert.match(brief, /Spec: .*sessions\/ses_write\.spec\.md/)
+  const brief = await readFile(await h.located("sessions/ses_write.md"), "utf8")
+  assert.match(brief, /Spec: .*sessions\/ses_write\/spec\.md/)
   await assert.rejects(
     () => h.open({ title: "Second", task: "spec-write-two", session: "ses_write", ...OPEN }),
     /no approved ticket draft/,
@@ -102,8 +102,8 @@ test("spec_write quotes brief decisions and task seams, then the second task ope
   assert.match(second, /Opened spec-write-two/)
   const resumed = await h.briefResume({ session: "ses_resume" })
   assert.match(resumed, /ses_write/)
-  const after = await readFile(h.state("sessions/ses_write.md"), "utf8")
-  assert.match(after, /Spec: .*sessions\/ses_write\.spec\.md/)
+  const after = await readFile(await h.located("sessions/ses_write.md"), "utf8")
+  assert.match(after, /Spec: .*sessions\/ses_write\/spec\.md/)
 })
 
 test("a spec with no seam in Testing decisions still blocks the second task", async () => {
@@ -114,7 +114,7 @@ test("a spec with no seam in Testing decisions still blocks the second task", as
     () => h.specWrite({ ...SPEC, seams: undefined, session: "ses_seam" }),
     /at least one seam/,
   )
-  const path = h.state("sessions/ses_seam.spec.md")
+  const path = await h.located("sessions/ses_seam.spec.md")
   await writeFile(path, "# Spec\n\n## Testing decisions\nNo seam here.\n")
   await assert.rejects(
     () => h.open({ title: "Second", task: "seam-two", session: "ses_seam", ...OPEN }),

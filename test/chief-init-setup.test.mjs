@@ -2,7 +2,7 @@
 // and the real command path must forward delivery so synthetic replies are visible.
 // Re-init modes (skip / merge / overwrite) are exercised through the same execute path.
 import assert from "node:assert/strict"
-import { access, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -215,9 +215,11 @@ test("chief-init overwrite replaces agent files after .bak and never touches wik
   const areaPath = path.join(home, "areas", "billing.md")
   const areaCustom = "---\nrepos: []\n---\n\n# Billing\n\nUser area note.\n"
   await writeFile(areaPath, areaCustom)
-  const briefPath = path.join(home, ".chief", "briefs", "my-task.md")
+  const briefPath = path.join(home, ".chief", "sessions", "_unbound", "briefs", "my-task.md")
+  await mkdir(path.dirname(briefPath), { recursive: true })
   await writeFile(briefPath, "# my-task\n\nUser brief.\n")
-  const templatePath = path.join(home, ".chief", "briefs", "_template.md")
+  const templatePath = path.join(home, ".chief", "sessions", "_legacy-brief.md")
+  await mkdir(path.dirname(templatePath), { recursive: true })
   await writeFile(templatePath, "# old template\n")
 
   await commands["chief-init"].execute({ sessionID: "ses_o", prompt: { text: "overwrite" }, delivery: "queue" })

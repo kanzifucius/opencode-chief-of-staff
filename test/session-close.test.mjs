@@ -23,7 +23,7 @@ test("task_verify runs Done when from the session checklist entry", async () => 
     doneWhen: '`node -e "process.exit(0)"`',
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
-  const raw = await readFile(h.state("sessions/ses_verify.md"), "utf8")
+  const raw = await readFile(await h.located("sessions/ses_verify.md"), "utf8")
   await h.putState(
     "sessions/ses_verify.md",
     raw
@@ -84,11 +84,11 @@ test("task_close deletes the pull-request body report with the other per-task fi
   const out = await h.close({ task: "pr-body", outcome: "Shipped" })
   assert.match(out, /Closed pr-body/)
   assert.match(out, /reports\/pr-body-pr\.md/)
-  assert.equal(existsSync(h.state("reports/pr-body.md")), false)
-  assert.equal(existsSync(h.state("reports/pr-body-pr.md")), false)
-  assert.equal(existsSync(h.state("reports/pr-body-standards.md")), false)
-  assert.equal(existsSync(h.state("reports/pr-body-spec.md")), false)
-  assert.equal(existsSync(h.state("tasks/pr-body.md")), false)
+  assert.equal(existsSync(await h.located("reports/pr-body.md")), false)
+  assert.equal(existsSync(await h.located("reports/pr-body-pr.md")), false)
+  assert.equal(existsSync(await h.located("reports/pr-body-standards.md")), false)
+  assert.equal(existsSync(await h.located("reports/pr-body-spec.md")), false)
+  assert.equal(existsSync(await h.located("tasks/pr-body.md")), false)
 })
 
 test("task_close refuses an unmerged worktree and leaves the pull-request body report", async () => {
@@ -108,10 +108,10 @@ test("task_close refuses an unmerged worktree and leaves the pull-request body r
     () => h.close({ task: "T-1" }),
     /is not merged[\s\S]*does not remove an unmerged worktree/,
   )
-  assert.equal(existsSync(h.state("tasks/T-1.md")), true)
-  assert.equal(existsSync(h.state("reports/T-1.md")), true)
-  assert.equal(existsSync(h.state("reports/T-1-pr.md")), true)
-  assert.equal(existsSync(h.state("worktrees/T-1.json")), true)
+  assert.equal(existsSync(await h.located("tasks/T-1.md")), true)
+  assert.equal(existsSync(await h.located("reports/T-1.md")), true)
+  assert.equal(existsSync(await h.located("reports/T-1-pr.md")), true)
+  assert.equal(existsSync(await h.located("worktrees/T-1.json")), true)
 })
 
 test("brief_close refuses open checklist tasks unless force, then archives in place", async () => {
@@ -193,15 +193,15 @@ test("task_close refuses when a worktree directory remains without a worktrees r
   await h.worktree({ task: "T-1", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")
   assert.equal(existsSync(worktree), true)
-  await rm(h.state("worktrees/T-1.json"))
+  await rm(await h.located("worktrees/T-1.json"))
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", { status: "done", findings: "none", review: "finished", verify: "pass" })
   await assert.rejects(
     () => h.close({ task: "T-1", outcome: "Should refuse" }),
-    /still exists.*worktrees\/T-1\.json is missing|worktrees record is missing/i,
+    /still exists.*worktree record is missing|worktree record is missing/i,
   )
   assert.equal(existsSync(worktree), true)
-  assert.equal(existsSync(h.state("tasks/T-1.md")), true)
+  assert.equal(existsSync(await h.located("tasks/T-1.md")), true)
 })
 
 test("formatClose prints checklist notes once and foldLine avoids a double full stop", () => {

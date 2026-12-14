@@ -70,7 +70,7 @@ test("brief_close copies ## Terms and leaves the rest of the brief out of the wi
     answer: "SQLite",
     date: "2026-12-12",
   })
-  const raw = await readFile(h.state("sessions/ses_terms.md"), "utf8")
+  const raw = await readFile(await h.located("sessions/ses_terms.md"), "utf8")
   await h.putState(
     "sessions/ses_terms.md",
     raw.replace(

@@ -12,9 +12,10 @@ import {
 } from "../store/sessions.ts"
 import { pendingAxes, reviewComplete } from "../policy/review.ts"
 import { exists, git, isTaskId, type Store } from "../store/paths.ts"
+import { legacyBriefPath, readIndex, removeIndex, reportPath, taskPath, worktreePath } from "../store/layout.ts"
 import { listTasks, loadTask, openBlockers, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
-import { branchLanded, unbind, type Worktree } from "../store/worktrees.ts"
+import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
 
 export type CloseInput = {
   task: string
@@ -95,13 +96,13 @@ async function removeWorktreeIfSafe(
   taskFile: TaskFile,
   id: string,
 ) {
-  const record = await store.load<Worktree>("worktrees", id)
+  const record = await loadWorktree(store, id)
   if (!record) {
     // A lost worktrees/<id>.json must not leave a live tree behind after task files are deleted.
     const orphan = taskFile.worktree?.trim()
     if (orphan && (await exists(orphan))) {
       throw new Error(
-        `${orphan} still exists but ${store.stateDir}/worktrees/${id}.json is missing. Recreate the worktree record (call task_worktree again, or remove the directory by hand), then call task_close again. Close does not leave an unrecorded worktree behind.`,
+        `${orphan} still exists but its worktree record is missing from the task folder. Recreate the worktree record (call task_worktree again, or remove the directory by hand), then call task_close again. Close does not leave an unrecorded worktree behind.`,
       )
     }
     return [] as string[]
@@ -151,22 +152,29 @@ function gateClose(task: TaskFile | undefined, id: string, force: boolean, revie
     )
 }
 
+// Deletes the task's files in its folder, then its index entry last, so a crash leaves an entry that
+// points at nothing rather than files nothing can find.
 async function deleteArtefacts(store: Store, task: string) {
   const deleted: string[] = []
-  for (const [kind, name] of [
-    ["briefs", `${task}.md`],
-    ["reports", `${task}.md`],
-    ["reports", `${task}-standards.md`],
-    ["reports", `${task}-spec.md`],
-    ["reports", `${task}-pr.md`],
-    ["tasks", `${task}.md`],
-    ["worktrees", `${task}.json`],
-  ] as const) {
-    const file = store.file(kind, name)
+  const folder = await readIndex(store, task)
+  const files = [
+    await legacyBriefPath(store, task),
+    await reportPath(store, task),
+    await reportPath(store, task, "-standards"),
+    await reportPath(store, task, "-spec"),
+    await reportPath(store, task, "-pr"),
+    await taskPath(store, task),
+    await worktreePath(store, task),
+  ]
+  for (const file of files) {
     if (await exists(file)) {
       await rm(file, { force: true })
-      deleted.push(`${store.stateDir}/${kind}/${name}`)
+      deleted.push(file.slice(store.home.length + 1))
     }
+  }
+  if (folder) {
+    await removeIndex(store, task)
+    deleted.push(`${store.stateDir}/index/${task}`)
   }
   return deleted
 }
@@ -230,10 +238,10 @@ export async function closeTask(
   const task = await loadTask(store, input.task)
   gateClose(task, input.task, Boolean(input.force), Boolean(cfg.reviewAxes))
   if (!input.force && cfg.seams && task?.complexity?.level === "high") {
-    const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+    const report = await readFile(await reportPath(store, input.task), "utf8").catch(() => "")
     if (!/^Red:\s*\S/m.test(report)) {
       throw new Error(
-        `${input.task} is rated high and the report has no Red: line. Write the failing test command as Red: in ${store.stateDir}/reports/${input.task}.md, then call task_close. Pass force to abandon.`,
+        `${input.task} is rated high and the report has no Red: line. Write the failing test command as Red: in the task report named in the delegation, then call task_close. Pass force to abandon.`,
       )
     }
   }
@@ -244,8 +252,8 @@ export async function closeTask(
   let wikiLine: string | undefined
   if (cfg.closeWikiLine !== false) {
     const resolved = await resolveTaskBrief(store, input.task, task?.briefSession)
-    const briefText = resolved?.text ?? (await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => ""))
-    const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+    const briefText = resolved?.text ?? (await readFile(await legacyBriefPath(store, input.task), "utf8").catch(() => ""))
+    const report = await readFile(await reportPath(store, input.task), "utf8").catch(() => "")
     const doneWhen = doneWhenOf(briefText)
     const outcome = outcomeOf(report, input.outcome)
     const title = titleOf(briefText, task)

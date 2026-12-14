@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
+import path from "node:path"
 import type { Config } from "../config/resolve.ts"
 import { decideContinuation, exhaustReport } from "../policy/continuation.ts"
 import { formatSpend, sessionSpendFrom, upsertSessionSpend } from "../store/cost.ts"
@@ -11,6 +12,7 @@ import {
 import { lastAssistantText, reviewAxisOf } from "../policy/review.ts"
 import type { Job } from "../routing/router.ts"
 import { exists, fromHome, type Store } from "../store/paths.ts"
+import { readIndex, reportPath } from "../store/layout.ts"
 import { isPrLabel, loadTask, reportClaim, statusAfterRun, upsertTask, type PrStatus } from "../store/tasks.ts"
 
 export type IdleHost = {
@@ -42,7 +44,7 @@ export async function registerIdleHook(host: IdleHost) {
           const messages = await ctx.session.context?.({ sessionID: event.sessionID }).catch(() => undefined)
           const reply = lastAssistantText(messages)
           if (reply) {
-            await mkdir(store.file("reports"), { recursive: true })
+            await mkdir(path.dirname(job.report), { recursive: true })
             await writeFile(job.report, reply.endsWith("\n") ? reply : `${reply}\n`)
           }
         }
@@ -63,7 +65,7 @@ export async function registerIdleHook(host: IdleHost) {
           const specDone = axis === "spec" ? axisDone || task?.reviewSpec === "finished" : task?.reviewSpec === "finished"
           const finishingReview =
             (job.label === "review" && !mismatch) || (axisDone && Boolean(standardsDone) && Boolean(specDone))
-          const text = await readFile(store.file("reports", `${job.task}.md`), "utf8").catch(() => "")
+          const text = await readFile(await reportPath(store, job.task), "utf8").catch(() => "")
           const claimed = reportClaim(text)
           status = statusAfterRun(task, claimed, job.label, finishingReview, true)
           const prStatus: PrStatus | undefined =
@@ -157,11 +159,14 @@ export async function registerIdleHook(host: IdleHost) {
             break
           case "exhaust": {
             continuationSteers.delete(event.sessionID)
-            const reportPath = store.file("reports", `${job.task}.md`)
-            const existing = await readFile(reportPath, "utf8").catch(() => "")
-            if (!/\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.test(existing)) {
-              await mkdir(store.file("reports"), { recursive: true })
-              await writeFile(reportPath, exhaustReport(job.task, status!, cfg.continuationRetries))
+            // A task closed meanwhile has no index entry; do not recreate its report.
+            if (await readIndex(store, job.task)) {
+              const report = await reportPath(store, job.task)
+              const existing = await readFile(report, "utf8").catch(() => "")
+              if (!/\bstatus\s*:\s*(done|blocked|needs-decision)\b/i.test(existing)) {
+                await mkdir(path.dirname(report), { recursive: true })
+                await writeFile(report, exhaustReport(job.task, status!, cfg.continuationRetries))
+              }
             }
             await upsertTask(store, job.task, {
               status: decision.status,

@@ -122,7 +122,7 @@ async function planHome(store: Store, cfg: Config | undefined, mode: InitMode, p
         return
       }
       plan.skipped.push(rel)
-      if (rel === `${wikiPath}/index.md` || rel.includes("/briefs/") || rel.startsWith(`${areaRoot}/`))
+      if (rel === `${wikiPath}/index.md` || rel.startsWith(`${stateDir}/sessions/`) || rel.startsWith(`${areaRoot}/`))
         plan.untouched.push(rel)
       return
     }
@@ -131,16 +131,15 @@ async function planHome(store: Store, cfg: Config | undefined, mode: InitMode, p
 
   for (const dir of [
     stateDir,
-    `${stateDir}/briefs`,
     `${stateDir}/sessions`,
-    `${stateDir}/reports`,
-    `${stateDir}/tasks`,
-    `${stateDir}/worktrees`,
+    `${stateDir}/sessions/_unbound`,
+    `${stateDir}/archive`,
+    `${stateDir}/index`,
     "repos",
   ])
     await ensureDir(dir)
 
-  await ensureFile(`${stateDir}/briefs/_template.md`, true)
+  await ensureFile(`${stateDir}/sessions/_legacy-brief.md`, true)
   await ensureFile(`${stateDir}/sessions/_template.md`, true)
 
   if (await exists(path.join(home, wikiPath))) plan.skipped.push(`${wikiPath}/`)

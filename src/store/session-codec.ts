@@ -1,5 +1,12 @@
-import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
-import type { Store } from "./paths.ts"
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
+import { exists, type Store } from "./paths.ts"
+import {
+  FLAT_LAYOUT_MESSAGE,
+  briefFile,
+  flatLayoutPresent,
+  legacyBriefPath as legacyBriefFile,
+  listBriefFolders,
+} from "./layout.ts"
 import { formatSeams, loadTask, type Seams, type TaskFile } from "./tasks.ts"
 import { stripDoneWhenPrefix } from "../policy/brief.ts"
 import { readTemplate } from "../templates.ts"
@@ -382,24 +389,36 @@ export function renderSessionBrief(brief: SessionBrief) {
   return `${renderFrontMatter(brief)}${body.trimEnd()}\n`
 }
 
+// The brief lives at sessions/<key>/brief.md while open, and at archive/<key>/brief.md once brief_close moved it.
+// A brief that does not exist yet resolves to its sessions folder, where brief_ensure will write it.
 export function sessionBriefPath(store: Store, sessionID: string) {
-  return store.file("sessions", `${sessionID}.md`)
+  return store.file("sessions", sessionID, "brief.md")
+}
+
+export async function briefFolderOf(store: Store, sessionID: string) {
+  if (await exists(store.file("sessions", sessionID, "brief.md"))) return `sessions/${sessionID}`
+  if (await exists(store.file("archive", sessionID, "brief.md"))) return `archive/${sessionID}`
+  return `sessions/${sessionID}`
+}
+
+export async function sessionBriefFile(store: Store, sessionID: string) {
+  return briefFile(store, await briefFolderOf(store, sessionID))
 }
 
 export async function loadSessionBrief(store: Store, sessionID: string) {
   if (!isSessionId(sessionID)) return undefined
-  const text = await readFile(sessionBriefPath(store, sessionID), "utf8").catch(() => undefined)
+  if (await flatLayoutPresent(store)) throw new Error(`${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
+  const text = await readFile(await sessionBriefFile(store, sessionID), "utf8").catch(() => undefined)
   return text === undefined ? undefined : parseSessionBrief(sessionID, text)
 }
 
 export async function listSessionBriefs(store: Store): Promise<SessionBrief[]> {
-  const names = await readdir(store.file("sessions")).catch(() => [] as string[])
+  if (await flatLayoutPresent(store)) throw new Error(`${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
   const briefs: SessionBrief[] = []
-  for (const name of names) {
-    if (!name.endsWith(".md") || name.startsWith("_") || name.endsWith(".spec.md")) continue
-    const key = name.slice(0, -3)
-    const brief = await loadSessionBrief(store, key)
-    if (brief) briefs.push(brief)
+  for (const folder of await listBriefFolders(store)) {
+    const key = folder.split("/")[1] ?? ""
+    const text = await readFile(briefFile(store, folder), "utf8").catch(() => undefined)
+    if (text !== undefined && isSessionId(key)) briefs.push(parseSessionBrief(key, text))
   }
   return briefs
 }
@@ -486,7 +505,8 @@ export async function saveSessionBrief(
   const sessions =
     brief.sessions.length > 0 ? [...new Set(brief.sessions)] : [brief.session]
   const next = { ...brief, sessions, updated: new Date().toISOString() }
-  const path = sessionBriefPath(store, brief.session)
+  const path = await sessionBriefFile(store, brief.session)
+  await mkdir(store.file(...(await briefFolderOf(store, brief.session)).split("/")), { recursive: true })
   const existing = await readFile(path, "utf8").catch(() => undefined)
   let bodySource = next.body
   if (existing) {
@@ -578,7 +598,7 @@ export async function resolveTaskBrief(
       if (entry) {
         return {
           source: "session",
-          path: sessionBriefPath(store, sessionBrief.session),
+          path: await sessionBriefFile(store, sessionBrief.session),
           text: taskSliceText(sessionBrief, entry),
           entry,
           sessionBrief,
@@ -586,7 +606,7 @@ export async function resolveTaskBrief(
       }
     }
   }
-  const legacyPath = store.file("briefs", `${taskId}.md`)
+  const legacyPath = await legacyBriefFile(store, taskId)
   const text = await readFile(legacyPath, "utf8").catch(() => undefined)
   if (text === undefined) return undefined
   return { source: "legacy", path: legacyPath, text }

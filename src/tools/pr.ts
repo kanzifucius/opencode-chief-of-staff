@@ -7,9 +7,10 @@ import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
 import { findSessionBrief, resolveTaskBrief } from "../store/sessions.ts"
 import { exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
+import { legacyBriefPath, reportPath } from "../store/layout.ts"
 import { factsFor, isPrLabel, loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
-import type { Worktree } from "../store/worktrees.ts"
+import { loadWorktree, type Worktree } from "../store/worktrees.ts"
 
 const runFile = promisify(execFile)
 
@@ -600,7 +601,7 @@ export async function runTaskPr(
   if (!task) throw new Error(`No task record for ${input.task}. Call task_open first.`)
   await gatePr(task, force, Boolean(cfg.reviewAxes))
 
-  const tree = await store.load<Worktree>("worktrees", input.task)
+  const tree = await loadWorktree(store, input.task)
   if (!tree) throw new Error(`No worktree for ${input.task}. Call task_worktree first.`)
   if (!(await exists(tree.path))) throw new Error(`Worktree missing on disk: ${tree.path}`)
 
@@ -626,8 +627,8 @@ export async function runTaskPr(
   }
 
   const resolved = await resolveTaskBrief(store, input.task, task.briefSession)
-  const briefText = resolved?.text ?? (await readFile(store.file("briefs", `${input.task}.md`), "utf8").catch(() => ""))
-  const report = await readFile(store.file("reports", `${input.task}.md`), "utf8").catch(() => "")
+  const briefText = resolved?.text ?? (await readFile(await legacyBriefPath(store, input.task), "utf8").catch(() => ""))
+  const report = await readFile(await reportPath(store, input.task), "utf8").catch(() => "")
   const title = titleOf(task, briefText, input.title)
   const body =
     input.body?.trim() ||
@@ -667,7 +668,7 @@ export async function runTaskPr(
   }
 
   if (dryRun) {
-    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    const draftPath = await reportPath(store, input.task, "-pr")
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, `# ${title}\n\n${body}`)
     notes.push(`Wrote draft body to ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
@@ -718,7 +719,7 @@ export async function runTaskPr(
   await upsertTask(store, input.task, { branchPushed: true })
 
   if (!detected) {
-    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    const draftPath = await reportPath(store, input.task, "-pr")
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, `# ${title}\n\n${body}\n`)
     notes.push(`origin is ${forge}; no pull request tool recognised this remote. task_pr pushed the branch and wrote the body.`)
@@ -738,7 +739,7 @@ export async function runTaskPr(
   }
 
   if (detected.tool === "az" || detected.tool === "glab") {
-    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    const draftPath = await reportPath(store, input.task, "-pr")
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, body)
     const opened = detected.tool === "az"
@@ -833,7 +834,7 @@ export async function runTaskPr(
   const created = await run(gh, createArgs, tree.path)
   if (created.code !== 0) {
     notes.push(`gh pr create failed: ${created.stderr || created.stdout || `exit ${created.code}`}`)
-    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    const draftPath = await reportPath(store, input.task, "-pr")
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, `# ${title}\n\n${body}\n`)
     notes.push(`Branch is pushed; draft body at ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)

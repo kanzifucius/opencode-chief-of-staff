@@ -1,7 +1,7 @@
 // A stub host for the plugin: no OpenCode server and no model.
 // Needs Node 22.18 or later (it imports the TypeScript source directly).
 import { execFileSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -297,7 +297,51 @@ async function host(fx, options, models) {
     return (await tool.execute(input)).content
   }
   const state = (...parts) => path.join(fx.home, stateDir, ...parts)
-  const putState = (rel, content) => fx.put(`${stateDir}/${rel}`.replace(/\\/g, "/"), content)
+  const there = (file) => access(file).then(() => true, () => false)
+  // Map a former flat path onto the session-folder layout. Tests keep the old relative names;
+  // the helper finds the folder from the index, or from sessions/ and archive/ for a brief.
+  const located = async (...parts) => {
+    const rel = parts.join("/").replace(/\\/g, "/")
+    const brief = /^sessions\/([^/]+)\.md(\.bak)?$/.exec(rel)
+    if (brief && !brief[1].startsWith("_") && !brief[1].endsWith(".spec")) {
+      const name = brief[2] ? "brief.md.bak" : "brief.md"
+      const open = state("sessions", brief[1], name)
+      const closed = state("archive", brief[1], name)
+      if (await there(closed) && !(await there(open))) return closed
+      return open
+    }
+    const spec = /^sessions\/([^/]+)\.spec\.md$/.exec(rel)
+    if (spec) {
+      const open = state("sessions", spec[1], "spec.md")
+      const closed = state("archive", spec[1], "spec.md")
+      if (await there(closed) && !(await there(open))) return closed
+      return open
+    }
+    const flat = /^(tasks|reports|worktrees|briefs)\/(.+)$/.exec(rel)
+    if (flat) {
+      const kind = flat[1]
+      const name = flat[2]
+      const id = kind === "worktrees" ? name.replace(/\.json$/, "") : name.replace(/\.md$/, "").replace(/-(?:standards|spec|pr)$/, "")
+      let folder = "sessions/_unbound"
+      try { folder = (await readFile(state("index", id), "utf8")).trim() || folder } catch {}
+      const candidate = state(folder, kind, name)
+      if (await there(candidate)) return candidate
+      for (const root of ["sessions", "archive"]) {
+        for (const entry of await readdir(state(root)).catch(() => [])) {
+          const found = state(root, entry, kind, name)
+          if (await there(found)) return found
+        }
+      }
+      return candidate
+    }
+    return state(...parts)
+  }
+  const putLocated = async (rel, content) => {
+    const target = await located(rel)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, content)
+  }
+  const putState = (rel, content) => putLocated(rel, content)
   let children = 0
   // A tool call by a session, seen by the instance at the session's current directory.
   const use = async (instance, sessionID, tool, input = {}) => {
@@ -306,7 +350,7 @@ async function host(fx, options, models) {
     return event.input
   }
   return {
-    ...fx, world, at, state, stateDir, putState,
+    ...fx, world, at, state, located, stateDir, putState,
     tools: at.tools, toolNames: registeredToolNames(resolveConfig(routed)), agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
     seams: call("task_seams"),
@@ -344,8 +388,16 @@ async function host(fx, options, models) {
       return sessionID
     },
     idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
-    brief: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => putState(`briefs/${task}.md`, text),
-    taskFile: (task) => readFile(state("tasks", `${task}.md`), "utf8"),
+    brief: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => {
+      let folder = "sessions/_unbound"
+      try { folder = (await readFile(state("index", task), "utf8")).trim() || folder } catch {}
+      await putState(`${folder}/briefs/${task}.md`, text)
+    },
+    taskFile: async (task) => {
+      let folder = "sessions/_unbound"
+      try { folder = (await readFile(state("index", task), "utf8")).trim() || folder } catch {}
+      return readFile(state(folder, "tasks", `${task}.md`), "utf8")
+    },
   }
 }
 

@@ -52,7 +52,7 @@ test("the same high implement is accepted when features.seams is off", async () 
 test("task_seams records a seam and the next high implement includes it", async () => {
   const h = await routingHost({ seams: true, briefs: true })
   await h.briefEnsure({ title: "Seam sprint", session: "ses_seam" })
-  const raw = await readFile(h.state("sessions/ses_seam.md"), "utf8")
+  const raw = await readFile(await h.located("sessions/ses_seam.md"), "utf8")
   await h.putState(
     "sessions/ses_seam.md",
     raw.replace(/^Goal:.*$/m, "Goal: round invoices").replace(/^Scope:.*$/m, "Scope: billing"),
@@ -95,7 +95,7 @@ test("task_seams records a seam and the next high implement includes it", async 
   assert.doesNotMatch(note, /sibling secret seam/)
   const brief = await loadSessionBrief(openStore(h.home, h.stateDir), "ses_seam")
   assert.match(String(brief?.tasks[0].seams ?? ""), /invoice rounding/)
-  const checklist = await readFile(h.state("sessions/ses_seam.md"), "utf8")
+  const checklist = await readFile(await h.located("sessions/ses_seam.md"), "utf8")
   assert.match(checklist, /Seams: invoice rounding/)
 })
 

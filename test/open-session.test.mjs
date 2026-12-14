@@ -16,7 +16,7 @@ test("task_open without a session keeps the legacy path", async () => {
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   assert.match(out, /Opened legacy-open/)
-  assert.match(out, /do not write .*briefs\/legacy-open\.md/)
+  assert.match(out, /do not write a legacy brief file/)
   const task = await h.taskFile("legacy-open")
   assert.doesNotMatch(task, /brief_session:/)
 })
@@ -64,7 +64,7 @@ test("task_open strips a leading Done when prefix before storing", async () => {
   const store = openStore(h.home, h.stateDir)
   const brief = await loadSessionBrief(store, "ses_prefix")
   assert.equal(brief?.tasks[0].doneWhen, "`npm test`")
-  const checklist = await readFile(h.state("sessions/ses_prefix.md"), "utf8")
+  const checklist = await readFile(await h.located("sessions/ses_prefix.md"), "utf8")
   assert.match(checklist, /^  Done when: `npm test`$/m)
   assert.doesNotMatch(checklist, /Done when: Done when:/)
   const resolved = await resolveTaskBrief(store, "prefixed-check", "ses_prefix")
@@ -136,7 +136,7 @@ test("resolveTaskBrief dual-reads session slice then legacy file", async () => {
   })
   const store = openStore(h.home, h.stateDir)
   // Fill session Goal/Scope so the slice has them.
-  const raw = await readFile(h.state("sessions/ses_dual.md"), "utf8")
+  const raw = await readFile(await h.located("sessions/ses_dual.md"), "utf8")
   await h.putState(
     "sessions/ses_dual.md",
     raw

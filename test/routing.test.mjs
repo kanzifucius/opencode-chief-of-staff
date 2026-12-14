@@ -60,7 +60,7 @@ test("the rubric maps answers to a level", async () => {
   assert.equal(await level({ files: [h.invoice], design_choice: true }), "high")
   assert.equal(await level({ files: [h.invoice, h.orders[0], h.rounding] }), "high")
   assert.equal(await level({ files: [path.join(h.home, "repos/app/src/billing/new-file.ts")] }), "low")
-  const record = await readFile(h.state("tasks", "T-1.md"), "utf8")
+  const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
   assert.match(record, /"level":"low"/)
   assert.match(record, /"files":1/)
   assert.equal(await exists(h.state("complexity", "T-1.json")), false)
@@ -134,7 +134,7 @@ test("repeating a call records nothing new", async () => {
   assert.match(await h.size({ task: "T-1", paths: [...h.small].reverse() }), /Already recorded\./)
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   assert.match(await h.rate({ task: "T-1", files: [h.invoice], ...known }), /Already recorded\./)
-  const task = await readFile(h.state("tasks", "T-1.md"), "utf8")
+  const task = await readFile(await h.located("tasks", "T-1.md"), "utf8")
   assert.match(task, /"load":"light"/)
   assert.match(task, /"level":"low"/)
   assert.equal(await exists(h.state("routing.jsonl")), false)
@@ -168,7 +168,7 @@ test("a mapped [azdo] label sends that agent and keeps its model", async () => {
   assert.equal(sent.agent, "azdo")
   assert.equal(sent.model, undefined)
   assert.equal(sent.description, "[azdo] T-9 open the pull request · azdo (mapped)")
-  assert.match(await readFile(h.state("tasks", "T-9.md"), "utf8"), /agent: azdo/)
+  assert.match(await readFile(await h.located("tasks", "T-9.md"), "utf8"), /agent: azdo/)
   await assert.rejects(
     h.delegate("worker", "[fix] T-9"),
     /\[azdo\][\s\S]*delegate[\s\S]*allowAgents[\s\S]*discoverAgents/,
@@ -254,7 +254,7 @@ test("high stakes do not change the profile worker", async () => {
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.description, `[impl] T-1 x · ${PROVIDER}/tier-mid`)
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-  const record = await readFile(h.state("tasks", "T-1.md"), "utf8")
+  const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
   assert.match(record, /stakes: high/)
   assert.match(record, /tier: worker/)
   assert.match(record, new RegExp(`model: ${PROVIDER}/tier-mid`))
@@ -294,7 +294,7 @@ test("low stakes with normal complexity still sends the worker", async () => {
   await h.stakes({ task: "T-1", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/normal] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-  const record = await readFile(h.state("tasks", "T-1.md"), "utf8")
+  const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
   assert.match(record, /stakes: low/)
   assert.match(record, /tier: worker/)
   assert.match(record, /corrected: impl\/normal -> impl/)
@@ -306,7 +306,7 @@ test("a successful route records model, profile role and the impl rewrite", asyn
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/high] T-1 x")
-  const record = await readFile(h.state("tasks", "T-1.md"), "utf8")
+  const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
   assert.match(record, /tier: worker/)
   assert.match(record, new RegExp(`model: ${PROVIDER}/tier-mid`))
   assert.match(record, /corrected: impl\/high -> impl/)
@@ -342,7 +342,7 @@ test("a delegate map sends a custom label to that agent and keeps its model", as
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   assert.equal(sent.description, `[pr] T-9 open the pull request · pr (mapped) · ${PROVIDER}/tier-mid`)
   assert.equal(sent.prompt, "P")
-  const record = await readFile(h.state("tasks", "T-9.md"), "utf8")
+  const record = await readFile(await h.located("tasks", "T-9.md"), "utf8")
   assert.match(record, /agent: pr/)
   assert.match(record, /tier: prCreator/)
   assert.match(record, new RegExp(`model: ${PROVIDER}/tier-mid`))
@@ -353,7 +353,7 @@ test("a delegate map sends a custom label to that agent and keeps its model", as
   assert.equal(high.agent, "senior-worker")
   assert.equal(high.model, `${PROVIDER}/tier-mid`)
   assert.equal(high.description, `[impl] T-1 x · senior-worker (mapped) · ${PROVIDER}/tier-mid`)
-  assert.match(await readFile(h.state("tasks", "T-1.md"), "utf8"), /agent: senior-worker/)
+  assert.match(await readFile(await h.located("tasks", "T-1.md"), "utf8"), /agent: senior-worker/)
 })
 
 test("delegate work true attaches the brief and worktree notes like implement", async () => {
@@ -388,7 +388,7 @@ test("agent pass-through is allowlisted and leaves the model alone", async () =>
   assert.equal(sent.agent, "pr")
   assert.equal(sent.model, undefined)
   assert.equal(sent.description, "[agent/pr] T-8 draft the PR · pr (pass-through)")
-  assert.match(await readFile(h.state("tasks", "T-8.md"), "utf8"), /agent: pr/)
+  assert.match(await readFile(await h.located("tasks", "T-8.md"), "utf8"), /agent: pr/)
   await assert.rejects(h.delegate("scout", "[agent/build] T-8 x"), /not allowlisted/)
 })
 
@@ -415,7 +415,7 @@ test("a successful built-in route records the dispatched agent", async () => {
   await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
-  assert.match(await readFile(h.state("tasks", "T-1.md"), "utf8"), /agent: worker/)
+  assert.match(await readFile(await h.located("tasks", "T-1.md"), "utf8"), /agent: worker/)
 })
 
 test("startup warns when a mapped or allowlisted agent is missing from the agent list", async () => {

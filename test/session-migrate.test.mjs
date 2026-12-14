@@ -25,12 +25,12 @@ test("brief_migrate links open legacy briefs and leaves files unless cleanup", a
   assert.equal(brief.tasks.length, 2)
   assert.ok(brief.tasks.some((entry) => entry.id === "leg-a" && entry.doneWhen?.includes("npm test")))
   assert.match(await h.taskFile("leg-a"), /^brief_session: ses_mig$/m)
-  assert.equal(await readFile(h.state("briefs/leg-a.md"), "utf8").then(() => true, () => false), true)
+  assert.equal(await readFile(await h.located("briefs/leg-a.md"), "utf8").then(() => true, () => false), true)
 
   const cleaned = await h.briefMigrate({ session: "ses_mig", cleanup: true })
   assert.match(cleaned, /Linked: \(none\)/)
   // Already bound — cleanup on a second pass does not re-remove unless we migrate fresh.
-  assert.equal(await readFile(h.state("briefs/leg-a.md"), "utf8").then(() => true, () => false), true)
+  assert.equal(await readFile(await h.located("briefs/leg-a.md"), "utf8").then(() => true, () => false), true)
 })
 
 test("brief_migrate cleanup removes legacy files when linking", async () => {
@@ -40,7 +40,7 @@ test("brief_migrate cleanup removes legacy files when linking", async () => {
   const out = await h.briefMigrate({ session: "ses_clean", cleanup: true })
   assert.match(out, /Linked: leg-clean/)
   assert.match(out, /Removed legacy files: .*briefs\/leg-clean\.md/)
-  assert.equal(await readFile(h.state("briefs/leg-clean.md"), "utf8").then(() => true, () => false), false)
+  assert.equal(await readFile(await h.located("briefs/leg-clean.md"), "utf8").then(() => true, () => false), false)
   const store = openStore(h.home, h.stateDir)
   assert.equal((await loadTaskFile(store, "leg-clean"))?.briefSession, "ses_clean")
 })
@@ -53,8 +53,8 @@ test("brief_migrate binds brief_session to the slug file key, not the OpenCode s
 
   const out = await h.briefMigrate({ session: "ses_slug_mig" })
   assert.match(out, /Migrated legacy briefs onto session brief mig-sprint/)
-  assert.match(out, /\.chief\/sessions\/mig-sprint\.md/)
-  assert.doesNotMatch(out, /sessions\/ses_slug_mig\.md/)
+  assert.match(out, /\.chief\/sessions\/mig-sprint\/brief\.md/)
+  assert.doesNotMatch(out, /sessions\/ses_slug_mig/)
   assert.match(out, /Linked: leg-slug/)
 
   assert.match(await h.taskFile("leg-slug"), /^brief_session: mig-sprint$/m)

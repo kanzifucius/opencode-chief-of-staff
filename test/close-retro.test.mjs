@@ -48,7 +48,7 @@ test("flag on refuses brief_close until brief_retro, then archives", async () =>
     }),
     /Retro: Add a check/,
   )
-  const text = await readFile(h.state("sessions/ses_retro_on.md"), "utf8")
+  const text = await readFile(await h.located("sessions/ses_retro_on.md"), "utf8")
   const marker = text.indexOf("<!-- chief:tasks:end -->")
   assert.ok(marker >= 0)
   assert.ok(text.indexOf("Retro: Add a check") > marker)

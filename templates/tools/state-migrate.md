@@ -1,0 +1,1 @@
+Move a flat state folder into one folder per session brief. Call this once when {{stateDir}}/ still has sessions/<key>.md files, or a tasks/, reports/, worktrees/ or briefs/ folder. Close every running child first, and copy the folder as a backup. A store that is already on the folder layout is left alone, and the index is checked.

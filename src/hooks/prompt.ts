@@ -4,7 +4,7 @@ import { isReviewLabel } from "../policy/review.ts"
 import type { Store } from "../store/paths.ts"
 import { fromHome, real } from "../store/paths.ts"
 import { isPrLabel, titleFromBrief, upsertTask } from "../store/tasks.ts"
-import type { Worktree } from "../store/worktrees.ts"
+import { loadWorktree, type Worktree } from "../store/worktrees.ts"
 
 export type PromptHost = {
   ctx: any
@@ -33,7 +33,7 @@ export async function registerPromptHook(host: PromptHost) {
         jobs.set(event.sessionID, error ? { ...job, moveError: error } : job)
         let locked: "locked" | "missing" | "skipped" | undefined
         if (!error && job.worktree) {
-          const record = await store.load<Worktree>("worktrees", job.task).catch(() => undefined)
+          const record = await loadWorktree(store, job.task).catch(() => undefined)
           locked = await applyWorktreeLock(ctx, {
             sessionID: event.sessionID,
             home: store.home,

@@ -29,7 +29,9 @@ import {
   closeBriefOf,
   type CloseBriefChoice,
 } from "./store/sessions.ts"
-import { axisReportName, reviewAxisOf } from "./policy/review.ts"
+import { reviewAxisOf } from "./policy/review.ts"
+import { FLAT_LAYOUT_MESSAGE, flatLayoutPresent, reportPath } from "./store/layout.ts"
+import { stateMigrateTool } from "./store/migrate-layout.ts"
 import { profileCommand } from "./routing/profile-command.ts"
 import { missingProfileModels, profileProviders } from "./routing/profiles.ts"
 import { agentWarnings, makeRouter, type Job } from "./routing/router.ts"
@@ -63,7 +65,7 @@ export function registeredToolNames(cfg: Config): string[] {
   if (cfg.complexity) names.push("task_complexity")
   names.push("task_stakes", "task_findings", "task_verify", "task_pr", "repo_map")
   if (cfg.worktrees) names.push("task_worktree", "task_worktree_remove")
-  names.push("task_close")
+  names.push("task_close", "state_migrate")
   if (cfg.status) names.push("task_status")
   if (cfg.areas) names.push("repo_index")
   return names
@@ -138,6 +140,7 @@ export default Plugin.define({
     const cfg = { ...base, stateDir }
     const atHome = home === here
     const store = home ? openStore(home, stateDir) : undefined
+    if (store && (await flatLayoutPresent(store))) console.warn(`opencode-chief-of-staff: ${stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
     const pending = new Map<string, Job>()
     const jobs = new Map<string, Job | undefined>()
     // Idle steers already injected for a bound session (continuation enforcer).
@@ -393,9 +396,9 @@ export default Plugin.define({
               label: found.label ?? "",
               worktree: found.worktree,
               report: found.label?.startsWith("impl") || isPrLabel(found.label)
-                ? store.file("reports", `${found.task}.md`)
+                ? await reportPath(store, found.task)
                 : reviewAxisOf(found.label)
-                  ? store.file("reports", axisReportName(found.task, reviewAxisOf(found.label)!))
+                  ? await reportPath(store, found.task, `-${reviewAxisOf(found.label)!}`)
                   : undefined,
             }
           : undefined
@@ -477,6 +480,7 @@ export default Plugin.define({
           add(worktreeRemoveTool(cfg, store))
         }
         add(closeTool(cfg, store))
+        add(stateMigrateTool(store))
         if (cfg.status) add(statusTool(cfg, store))
         if (cfg.areas) add(indexTool(cfg, store))
         for (const warning of requiredToolWarnings(cfg, registered)) {

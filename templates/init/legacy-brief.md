@@ -13,4 +13,4 @@ Done when: the commands that must pass (for example `npm test`)
 An [impl] or [review] needs Goal:, Scope:, and a Done when: line that names at least one runnable check.
 When ## Phases has more than one open item, each [impl/*] must name one phase (phase N or phase <name>).
 The <id> is the stable key from task_open (readable slug, optionally work-item prefixed). Do not rename it once this file exists.
-Legacy per-task briefs under briefs/<id>.md remain valid until migration; prefer a session brief under sessions/<sessionID>.md (see sessions/_template.md).
+Legacy per-task briefs under briefs/<id>.md remain valid until migration; prefer a session brief under sessions/<key>/brief.md (see sessions/_template.md).

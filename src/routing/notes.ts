@@ -15,6 +15,7 @@ import type { ResolvedRoute, RouteInput } from "./labels.ts"
 import type { GateResult } from "./gates.ts"
 import { resolveTaskBrief } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
+import { reportPath } from "../store/layout.ts"
 import { formatSeams } from "../store/tasks.ts"
 import { worktreeFor } from "../store/worktrees.ts"
 import type { Job } from "./router.ts"
@@ -59,13 +60,13 @@ export async function handoffNotes(
     const job: Job = { parent, task, label: label!, call }
     const mine: string[] = []
     if (cfg.briefs) {
-      const legacyTemplate = store.file("briefs", "_template.md")
+      const legacyTemplate = store.file("sessions", "_legacy-brief.md")
       const sessionTemplate = store.file("sessions", "_template.md")
       const resolved = await resolveTaskBrief(store, task, recorded?.briefSession)
       if (!resolved) {
         const hint = recorded?.briefSession
           ? `Bind ${task} with task_open from that chief session (doneWhen / ac on the task; the ## Tasks checklist is generated), and ensure Goal:, Scope:, and a per-task Done when: are filled. See ${sessionTemplate}.`
-          : `Call brief_ensure + task_open (or brief_migrate for open legacy briefs). Do not write new ${store.file("briefs", `${task}.md`)} files. The task needs Goal:, Scope:, and a Done when: line that names the commands that must pass (see ${sessionTemplate}; legacy pattern ${legacyTemplate}).`
+          : `Call brief_ensure + task_open (or brief_migrate for open legacy briefs). Do not write new legacy brief files. The task needs Goal:, Scope:, and a Done when: line that names the commands that must pass (see ${sessionTemplate}; legacy pattern ${legacyTemplate}).`
         throw reject(`No brief for ${task}. ${hint}`)
       }
       const gaps = briefGaps(resolved.text)
@@ -131,7 +132,7 @@ export async function handoffNotes(
       })
     }
     if (cfg.briefs && kind !== "review") {
-      job.report = store.file("reports", `${task}.md`)
+      job.report = await reportPath(store, task)
       mine.push(renderTemplate("handoff/report.md", { report: job.report, replyLines: cfg.replyLines }))
       if (cfg.seams && kind === "impl" && rated?.level === "high") {
         mine.push(renderTemplate("handoff/test-first.md"))
@@ -144,7 +145,7 @@ export async function handoffNotes(
       }
     }
     if (axis && cfg.reviewAxes) {
-      const report = store.file("reports", axisReportName(task, axis))
+      const report = await reportPath(store, task, `-${axis}`)
       job.report = report
       if (axis === "standards") {
         const files = await standardsFiles([job.worktree ?? "", store.home])

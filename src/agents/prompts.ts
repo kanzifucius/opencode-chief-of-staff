@@ -65,7 +65,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     steps.push(renderTemplate("prompts/chief/tickets.md"))
   }
   let name = renderTemplate("prompts/chief/name.md")
-  if (cfg.briefs) name += renderTemplate("prompts/chief/name-briefs.md", { state })
+  if (cfg.briefs) name += renderTemplate("prompts/chief/name-briefs.md")
   name += renderTemplate("prompts/chief/name-rest.md")
   if (cfg.briefs) name += renderTemplate("prompts/chief/name-migrate.md", { state })
   name += renderTemplate("prompts/chief/name-end.md")
@@ -112,7 +112,7 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     : renderTemplate("prompts/chief/close-wiki-off.md")
   steps.push(renderTemplate("prompts/chief/close.md", { closeWiki }))
   if (cfg.briefs) steps.push(renderTemplate(cfg.closeRetro ? "prompts/chief/session-close-retro.md" : "prompts/chief/session-close.md"))
-  if (cfg.status) steps.push(renderTemplate("prompts/chief/status.md", { state }))
+  if (cfg.status) steps.push(renderTemplate("prompts/chief/status.md"))
 
   const extras = customRows(cfg, custom)
   const customBlock = extras.length ? `${extras.join("\n")}\n` : ""

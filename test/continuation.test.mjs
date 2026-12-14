@@ -126,7 +126,7 @@ test("idle steers a still-running worker and caps retries", async () => {
   assert.equal(there.messages.length, 3)
   assert.match(there.messages[2].text, /Marked needs-decision/)
   assert.equal(there.messages[2].resume, false)
-  const text = await readFile(h.state("reports", "T-1.md"), "utf8")
+  const text = await readFile(await h.located("reports", "T-1.md"), "utf8")
   assert.match(text, /status: needs-decision/)
   assert.match(text, /continuation enforcer stopped after 2 steers/)
 })

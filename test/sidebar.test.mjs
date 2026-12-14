@@ -225,9 +225,11 @@ test("buildSidebarModel uses a compact child view for bound sessions", () => {
 test("taskRows expose model, spend and session fields for the sidebar", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "chief-sidebar-"))
   const store = openStore(home)
-  await mkdir(store.file("tasks"), { recursive: true })
+  await mkdir(store.file("sessions", "_unbound", "tasks"), { recursive: true })
+  await mkdir(store.file("index"), { recursive: true })
+  await writeFile(store.file("index", "billing-fix"), "sessions/_unbound\n")
   await writeFile(
-    store.file("tasks", "billing-fix.md"),
+    store.file("sessions", "_unbound", "tasks", "billing-fix.md"),
     [
       "---",
       "status: running",
@@ -265,9 +267,11 @@ test("sidebar projection reads a real session brief from disk", async () => {
     open: true,
     doneWhen: "`npm test`",
   })
-  await mkdir(store.file("tasks"), { recursive: true })
+  await mkdir(store.file("sessions", "ses_chief", "tasks"), { recursive: true })
+  await mkdir(store.file("index"), { recursive: true })
+  await writeFile(store.file("index", "sidebar-ui"), "sessions/ses_chief\n")
   await writeFile(
-    store.file("tasks", "sidebar-ui.md"),
+    store.file("sessions", "ses_chief", "tasks", "sidebar-ui.md"),
     ["---", "status: queued", "title: Sidebar UI", "brief_session: ses_chief", "---", ""].join("\n"),
   )
   const rows = await taskRows(store)
@@ -288,13 +292,17 @@ test("sidebar filters slug-keyed briefs with briefKeysForSession", async () => {
     open: true,
     doneWhen: "`npm test`",
   })
-  await mkdir(store.file("tasks"), { recursive: true })
+  await mkdir(store.file("sessions", "ope-sprint-14", "tasks"), { recursive: true })
+  await mkdir(store.file("sessions", "_unbound", "tasks"), { recursive: true })
+  await mkdir(store.file("index"), { recursive: true })
+  await writeFile(store.file("index", "slug-task"), "sessions/ope-sprint-14\n")
+  await writeFile(store.file("index", "other-task"), "sessions/_unbound\n")
   await writeFile(
-    store.file("tasks", "slug-task.md"),
+    store.file("sessions", "ope-sprint-14", "tasks", "slug-task.md"),
     ["---", "status: queued", "title: Slug task", "brief_session: ope-sprint-14", "---", ""].join("\n"),
   )
   await writeFile(
-    store.file("tasks", "other-task.md"),
+    store.file("sessions", "_unbound", "tasks", "other-task.md"),
     ["---", "status: queued", "title: Other", "brief_session: other-brief", "---", ""].join("\n"),
   )
   const rows = await taskRows(store)

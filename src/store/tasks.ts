@@ -7,6 +7,18 @@ import type { Rating, Size } from "../tools/sizing.ts"
 import { reviewRequired } from "../policy/finish.ts"
 import { reviewComplete } from "../policy/review.ts"
 import { exists, git, type Store } from "./paths.ts"
+import {
+  assertFolderLayout,
+  folderForBrief,
+  folderPath,
+  legacyBriefPath,
+  listTaskFolders,
+  moveTaskFiles,
+  readIndex,
+  reportPath,
+  taskPath,
+  writeIndex,
+} from "./layout.ts"
 import type { Worktree } from "./worktrees.ts"
 
 export type TaskStatus = "queued" | "running" | "blocked" | "needs-decision" | "in-review" | "done"
@@ -410,7 +422,7 @@ function render(file: TaskFile) {
 }
 
 export async function loadTask(store: Store, task: string) {
-  const text = await readFile(store.file("tasks", `${task}.md`), "utf8").catch(() => undefined)
+  const text = await readFile(await taskPath(store, task), "utf8").catch(() => undefined)
   return text === undefined ? undefined : parse(task, text)
 }
 
@@ -419,12 +431,20 @@ export async function taskForSession(store: Store, sessionID: string) {
   return files.find((file) => file.session === sessionID)
 }
 
+// Walks every task folder. The folders are the source of truth; the index only speeds up single reads.
 export async function listTasks(store: Store) {
-  const names = await readdir(store.file("tasks")).catch(() => [] as string[])
-  const files = await Promise.all(
-    names.filter((n) => n.endsWith(".md")).map((n) => loadTask(store, n.slice(0, -3))),
-  )
-  return files.filter((f): f is TaskFile => f !== undefined).sort((a, b) => a.task.localeCompare(b.task))
+  await assertFolderLayout(store)
+  const files: TaskFile[] = []
+  for (const folder of await listTaskFolders(store)) {
+    const names = await readdir(folderPath(store, folder, "tasks")).catch(() => [] as string[])
+    for (const name of names) {
+      if (!name.endsWith(".md")) continue
+      const task = name.slice(0, -3)
+      const text = await readFile(folderPath(store, folder, "tasks", name), "utf8").catch(() => undefined)
+      if (text !== undefined) files.push(parse(task, text))
+    }
+  }
+  return files.sort((a, b) => a.task.localeCompare(b.task))
 }
 
 export type TaskWriteOptions = {
@@ -446,10 +466,17 @@ export function onTaskWrite(hook: TaskWriteHook) {
   writeHooks.push(hook)
 }
 
+// Writes the task into its brief's folder (or the unbound folder). A new task gets its index entry
+// first, so a crash between the two leaves an entry that points at nothing, which readers treat as missing.
+// A task whose brief binding moved is moved to the new folder before the write.
 export async function saveTask(store: Store, file: TaskFile) {
-  await mkdir(store.file("tasks"), { recursive: true })
+  const folder = await folderForBrief(store, file.briefSession)
+  const current = await readIndex(store, file.task)
+  if (!current) await writeIndex(store, file.task, folder)
+  else if (current !== folder) await moveTaskFiles(store, file.task, folder)
+  await mkdir(folderPath(store, folder, "tasks"), { recursive: true })
   const next = { ...file, updated: new Date().toISOString() }
-  await writeFile(store.file("tasks", `${file.task}.md`), render(next))
+  await writeFile(folderPath(store, folder, "tasks", `${file.task}.md`), render(next))
   return next
 }
 
@@ -497,7 +524,7 @@ export async function upsertTask(
 }
 
 export async function titleFromBrief(store: Store, task: string) {
-  const brief = await readFile(store.file("briefs", `${task}.md`), "utf8").catch(() => "")
+  const brief = await readFile(await legacyBriefPath(store, task), "utf8").catch(() => "")
   return /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
 }
 
@@ -591,7 +618,7 @@ export async function statusFrom(
   requireReview = false,
 ): Promise<TaskStatus> {
   if (!facts.exists) return "queued"
-  const report = await readFile(store.file("reports", `${facts.task}.md`), "utf8").catch(() => "")
+  const report = await readFile(await reportPath(store, facts.task), "utf8").catch(() => "")
   const claimed = reportClaim(report)
   if (isPrLabel(current?.label) && (current?.status === "done" || current?.status === "in-review")) return current.status
   if (claimed === "blocked") return "blocked"

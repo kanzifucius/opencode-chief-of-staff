@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
+import { taskPath } from "../src/store/layout.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
 
 test("task records round-trip pr_url, pr_number, pr_draft, branch_pushed and pr_status", async () => {
@@ -26,7 +27,7 @@ test("task records round-trip pr_url, pr_number, pr_draft, branch_pushed and pr_
   assert.equal(file?.branchPushed, true)
   assert.equal(file?.prStatus, "blocked")
   assert.equal(file?.status, "done")
-  const body = await readFile(store.file("tasks", "billing-fix.md"), "utf8")
+  const body = await readFile(await taskPath(store, "billing-fix"), "utf8")
   assert.match(body, /^pr_url: https:\/\/github.com\/org\/app\/pull\/9$/m)
   assert.match(body, /^pr_number: 9$/m)
   assert.match(body, /^pr_draft: true$/m)

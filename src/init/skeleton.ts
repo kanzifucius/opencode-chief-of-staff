@@ -3,6 +3,7 @@ import path from "node:path"
 import { stateDirOf, type Config } from "../config/resolve.ts"
 import { SESSION_BRIEF_TEMPLATE } from "../store/sessions.ts"
 import { exists, type Store } from "../store/paths.ts"
+import { migrateOnInit } from "../store/migrate-layout.ts"
 import { renderTemplate } from "../templates.ts"
 import { backupThenWrite, emptyResult, type InitMode, type InitResult } from "./result.ts"
 
@@ -127,17 +128,23 @@ export async function initHome(store: Store, cfg?: InitHomeOptions): Promise<Ini
 
   for (const dir of [
     stateDir,
-    `${stateDir}/briefs`,
     `${stateDir}/sessions`,
-    `${stateDir}/reports`,
-    `${stateDir}/tasks`,
-    `${stateDir}/worktrees`,
+    `${stateDir}/sessions/_unbound`,
+    `${stateDir}/archive`,
+    `${stateDir}/index`,
     "repos",
   ])
     await ensureDir(dir)
 
-  // Templates are plugin-managed; briefs/<id>.md content is never touched.
-  await ensureFile(`${stateDir}/briefs/_template.md`, BRIEF_TEMPLATE, { template: true })
+  // A store still on the flat layout is moved into the new folders, so the plugin can read it.
+  const migration = await migrateOnInit(store)
+  if (migration.migrated) {
+    result.notes.push(`Moved ${migration.moved.length} file(s) in ${stateDir}/ into one folder per session brief.`)
+    result.notes.push(...migration.notes)
+  }
+
+  // Templates are plugin-managed; brief content is never touched.
+  await ensureFile(`${stateDir}/sessions/_legacy-brief.md`, BRIEF_TEMPLATE, { template: true })
   await ensureFile(`${stateDir}/sessions/_template.md`, SESSION_BRIEF_TEMPLATE, { template: true })
 
   // Wiki and areas are never overwritten or merged into.
