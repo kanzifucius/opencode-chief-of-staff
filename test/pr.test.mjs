@@ -68,7 +68,7 @@ test("task_pr dryRun writes a draft and lists commands without pushing", async (
   git(tree, "add", "note.txt")
   git(tree, "commit", "-q", "-m", "work")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-1", { status: "done", stakes: "low" })
+  await upsertTask(store, "T-1", { status: "done", stakes: "low", review: "finished", findings: "none", verify: "pass" })
 
   const ran = []
   const result = await runTaskPr(
@@ -98,7 +98,7 @@ test("task_pr refuses dirty trees, default branch, pending findings and failed v
   const tree = path.join(h.home, "repos/app.wt/T-2")
   await writeFile(path.join(tree, "x.txt"), "x\n")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-2", { status: "done" })
+  await upsertTask(store, "T-2", { status: "done", review: "finished", findings: "none", verify: "pass" })
   await assert.rejects(
     runTaskPr({ prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" }, store, { task: "T-2", dryRun: true }),
     /uncommitted changes/,
@@ -113,17 +113,17 @@ test("task_pr refuses dirty trees, default branch, pending findings and failed v
   await upsertTask(store, "T-2", { findings: "none", stakes: "high", verify: "fail" })
   await assert.rejects(
     runTaskPr({ prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" }, store, { task: "T-2", dryRun: true }),
-    /Done when: has not passed/,
+    /needs a passing task_verify/,
   )
   await upsertTask(store, "T-2", {
     stakes: "low",
-    verify: undefined,
+    verify: "pass",
     complexity: { level: "high", paths: [], dirs: 1, causeKnown: true, designChoice: false },
     review: undefined,
   })
   await assert.rejects(
     runTaskPr({ prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" }, store, { task: "T-2", dryRun: true }),
-    /review has not finished/,
+    /needs a finished review/,
   )
 })
 
@@ -136,7 +136,7 @@ test("task_pr pushes and creates a draft PR, never force-pushing", async () => {
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-3", { status: "done" })
+  await upsertTask(store, "T-3", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const ran = []
   const result = await runTaskPr(
@@ -187,7 +187,7 @@ test("task_pr ask path prompts and respects denial; missing gh yields body-only 
   git(tree, "add", "a.txt")
   git(tree, "commit", "-q", "-m", "a")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-4", { status: "done" })
+  await upsertTask(store, "T-4", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   await assert.rejects(
     runTaskPr({ prPush: "ask", prDraft: true, prCloses: false, statusBase: "main" }, store, { task: "T-4" }, {
@@ -307,7 +307,7 @@ test("task_pr creates a ready-for-review GitHub PR by default", async () => {
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-12", { status: "done" })
+  await upsertTask(store, "T-12", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const result = await runTaskPr(
     { prPush: "allow", prDraft: false, prCloses: false, statusBase: "main" },
@@ -342,7 +342,7 @@ test("ready keeps a GitHub PR ready when prDraft is true", async () => {
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-13", { status: "done" })
+  await upsertTask(store, "T-13", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const result = await runTaskPr(
     { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
@@ -373,7 +373,7 @@ test("task_pr uses az without draft by default", async () => {
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-14", { status: "done" })
+  await upsertTask(store, "T-14", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const result = await runTaskPr(
     { prPush: "allow", prDraft: false, prCloses: false, statusBase: "main" },
@@ -424,7 +424,7 @@ test("task_pr uses glab without --draft by default, and with --draft when prDraf
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-15", { status: "done" })
+  await upsertTask(store, "T-15", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const gitlab = {
     git: async (cwd, ...args) => {
@@ -495,7 +495,7 @@ test("task_pr body-only fallback stays ready unless prDraft is true", async () =
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-16", { status: "done" })
+  await upsertTask(store, "T-16", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const ready = await runTaskPr(
     { prPush: "allow", prDraft: false, prCloses: false, statusBase: "main" },
@@ -545,7 +545,7 @@ test("task_pr on Azure DevOps pushes and does not call gh", async () => {
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-9", { status: "done" })
+  await upsertTask(store, "T-9", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const ran = []
   const result = await runTaskPr(
@@ -588,7 +588,7 @@ test("task_pr uses az when that tool can see an Azure DevOps remote", async () =
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-10", { status: "done" })
+  await upsertTask(store, "T-10", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const result = await runTaskPr(
     { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
@@ -640,7 +640,7 @@ test("a custom host uses gh when gh can see the remote", async () => {
   git(tree, "add", "ship.txt")
   git(tree, "commit", "-q", "-m", "ship")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-11", { status: "done" })
+  await upsertTask(store, "T-11", { status: "done", review: "finished", findings: "none", verify: "pass" })
   const result = await runTaskPr(
     { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
     store,

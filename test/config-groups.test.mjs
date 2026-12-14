@@ -24,13 +24,13 @@ test("grouped options flatten into the internal Config fields", () => {
   const warnings = []
   const cfg = resolveConfig(
     {
-      features: { registerAgents: false, installDeps: true, chiefSelfImpl: true, continuationRetries: 4 },
+      features: { registerAgents: false, installDeps: true, continuationRetries: 4 },
       models: { maxStrongPerSession: 1, liveCapture: true, strictActual: "flag", strictTiers: "refuse" },
       agents: {
         prCreator: false,
         allow: ["docs"],
         discover: false,
-        map: { docs: { agent: "docs", work: false, tier: "cheap" } },
+        map: { docs: { agent: "docs", work: false } },
       },
       git: { push: "ask", statusBase: "develop", worktrees: "worktrunk", worktrunk: "/usr/local/bin/wt" },
       pr: { push: "allow", draft: false, closes: true },
@@ -48,7 +48,6 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.equal(warnings.length, 0)
   assert.equal(cfg.agents, false)
   assert.equal(cfg.installDeps, true)
-  assert.equal(cfg.chiefSelfImpl, true)
   assert.equal(cfg.continuationRetries, 4)
   assert.equal(cfg.maxStrongPerSession, 1)
   assert.equal(cfg.liveCapture, true)
@@ -57,7 +56,7 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.equal(cfg.prCreator, false)
   assert.deepEqual(cfg.allowAgents, ["docs"])
   assert.equal(cfg.discoverAgents, false)
-  assert.deepEqual(parseDelegate(cfg.delegate).get("docs"), { agent: "docs", work: false, tier: "cheap" })
+  assert.deepEqual(parseDelegate(cfg.delegate).get("docs"), { agent: "docs", work: false })
   assert.equal(cfg.push, "ask")
   assert.equal(cfg.statusBase, "develop")
   assert.equal(cfg.worktreeBackend, "worktrunk")
@@ -200,10 +199,44 @@ test("models.routing profile flattens and stays grouped only", () => {
   assert.equal(cfg.profile, "economy")
   assert.deepEqual(cfg.profileOrder, ["economy", "balanced", "careful"])
   assert.equal(cfg.profiles.economy.worker, "github-copilot/tier-mid")
+  assert.match(warnings.join("\n"), /models\.routing is leftover/)
   const flat = resolveConfig({ routing: "tiers" }, { warn })
   assert.equal(flat.routing, "profile")
+  const before = warnings.length
   const tiers = resolveConfig({ models: { routing: "tiers" } }, { warn })
-  assert.equal(tiers.routing, "tiers")
+  assert.equal(tiers.routing, "profile")
+  assert.equal(warnings.length, before)
+})
+
+test("leftover routing, tiers, chiefSelfImpl and map tier warn once and stay ignored", () => {
+  resetConfigDeprecationWarnings()
+  const warnings = []
+  const warn = (message) => warnings.push(message)
+  const cfg = resolveConfig(
+    {
+      models: { routing: "tiers", tiers: { cheap: ["github-copilot/tier-strong"] } },
+      features: { chiefSelfImpl: true },
+      agents: { map: { docs: { agent: "docs", work: false, tier: "cheap" } } },
+    },
+    { warn },
+  )
+  assert.equal(cfg.routing, "profile")
+  assert.deepEqual(parseDelegate(cfg.delegate).get("docs"), { agent: "docs", work: false })
+  const leftover = warnings.filter((line) => /leftover/.test(line))
+  assert.equal(leftover.length, 4)
+  assert.match(leftover.join("\n"), /models\.routing is leftover/)
+  assert.match(leftover.join("\n"), /models\.tiers is leftover/)
+  assert.match(leftover.join("\n"), /features\.chiefSelfImpl is leftover/)
+  assert.match(leftover.join("\n"), /agents\.map tier is leftover/)
+  resolveConfig(
+    {
+      models: { routing: "profile", tiers: { mid: ["github-copilot/tier-cheap"] } },
+      chiefSelfImpl: false,
+      delegate: { docs: { agent: "docs", tier: "mid" } },
+    },
+    { warn },
+  )
+  assert.equal(warnings.filter((line) => /leftover/.test(line)).length, 4)
 })
 
 test("agents.prCreator seeds the default [pr] map unless map.pr is set", () => {
@@ -212,7 +245,6 @@ test("agents.prCreator seeds the default [pr] map unless map.pr is set", () => {
   assert.deepEqual(parseDelegate(on.delegate).get("pr"), {
     agent: "pr-creator",
     work: true,
-    tier: "mid",
   })
   const off = resolveConfig({
     agents: {
@@ -223,7 +255,6 @@ test("agents.prCreator seeds the default [pr] map unless map.pr is set", () => {
   assert.deepEqual(parseDelegate(off.delegate).get("pr"), {
     agent: "my-pr",
     work: true,
-    tier: "strong",
   })
 })
 

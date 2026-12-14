@@ -1,16 +1,11 @@
 import type { TaskFile } from "../store/tasks.ts"
 
-// Profile routing requires a finished review on every task. Tier routing requires it only for high complexity.
-export function reviewRequired(task: Pick<TaskFile, "complexity"> | undefined, profileRouting: boolean) {
-  return profileRouting || task?.complexity?.level === "high"
+// Review is required on every task before close or task_pr.
+export function reviewRequired(_task?: Pick<TaskFile, "complexity">) {
+  return true
 }
 
-// Profile routing requires a passing verify on every task. Tier routing requires it for high complexity or high stakes.
-export function tierVerifyRequired(task: Pick<TaskFile, "stakes" | "complexity"> | undefined) {
-  if (!task) return false
-  return task.stakes === "high" || task.complexity?.level === "high"
-}
-
-export function finishVerifyRequired(task: TaskFile | undefined, profileRouting: boolean) {
-  return profileRouting || tierVerifyRequired(task)
+// A passing verify is required on every task before close or task_pr.
+export function finishVerifyRequired(_task?: TaskFile) {
+  return true
 }

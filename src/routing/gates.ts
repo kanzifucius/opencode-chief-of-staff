@@ -4,9 +4,9 @@ import { renderTemplate } from "../templates.ts"
 import { bugReproduced } from "../tools/bug.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "../tools/maps.ts"
 import { reviewComplete } from "../policy/review.ts"
-import { isSimpleSelfImpl, loadLine } from "../tools/sizing.ts"
+import { loadLine } from "../tools/sizing.ts"
 import type { Store } from "../store/paths.ts"
-import { frontierRefusal, loadTask, seamsEmpty, type TaskFile } from "../store/tasks.ts"
+import { frontierRefusal, loadTask, type TaskFile } from "../store/tasks.ts"
 import type { ResolvedRoute, RouteInput } from "./labels.ts"
 
 export type GateResult = {
@@ -68,28 +68,9 @@ export async function applyRouteGates(
     if (maps.length)
       notes.push(renderTemplate("handoff/maps.md", { maps: maps.map((m) => m.rel).join(", ") }))
   }
-  if (kind === "impl" && cfg.routing === "profile" && route.label !== "impl") {
+  if (kind === "impl" && route.label !== "impl") {
     route.relabel("impl")
     route.applyMapped(delegates.get(route.label!), true)
-  }
-  if (kind === "impl" && cfg.complexity && cfg.routing !== "profile") {
-    if (!rated) throw reject(`No complexity recorded for ${task}. Call task_complexity with the task id and your answers.`)
-    if (recorded?.stakes !== "low" && recorded?.stakes !== "high")
-      throw reject(`No stakes recorded for ${task}. Call task_stakes with low or high.`)
-    if (isSimpleSelfImpl(cfg, recorded)) {
-      throw reject(
-        `${task} is simple (complexity low, stakes low). Implement it yourself in the worktree; do not send a worker.`,
-      )
-    }
-    if (route.label !== `impl/${rated.level}`) {
-      route.relabel(`impl/${rated.level}`)
-      route.applyMapped(delegates.get(route.label!), true)
-    }
-    if (cfg.seams && rated.level === "high" && seamsEmpty(recorded?.seams)) {
-      throw reject(
-        `No test seams recorded for ${task}. Call task_seams (or task_open with seams) with the public boundary a new test observes, then send [impl/high] again.`,
-      )
-    }
   }
   if (kind === "impl" && cfg.prototype && recorded?.complexity?.design_choice && !recorded.prototype?.trim()) {
     throw reject(
@@ -125,7 +106,6 @@ export async function applyRouteGates(
     description: input.description,
     spend: recorded?.spend,
     budgetUsd: cfg.taskBudgetUsd,
-    profileRouting: cfg.routing === "profile",
   })
   if (overBudget) throw reject(overBudget)
   if (

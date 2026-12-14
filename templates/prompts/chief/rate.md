@@ -1,1 +1,0 @@
-Rate. Call `task_complexity` with the task id, the files you expect the change to edit, and two facts: whether you know what has to change in each, and whether a design choice is still open. Answer from {{sizeHint}}what you have read. If you cannot answer, send scout `[lookup]` first.

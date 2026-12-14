@@ -135,7 +135,7 @@ test("chief-init re-run reports already initialised and how to choose a mode", a
   assert.match(rerun.at(-1).text, /Re-run modes/)
 })
 
-test("formatInit says profile routing is the default and names the tiers opt-in", () => {
+test("formatInit says profile routing is the default", () => {
   const text = formatInit({
     created: ["wiki/index.md"],
     updated: [],
@@ -144,7 +144,7 @@ test("formatInit says profile routing is the default and names the tiers opt-in"
     notes: [],
   })
   assert.match(text, /Profile routing is the default/)
-  assert.match(text, /models\.routing to "tiers"/)
+  assert.doesNotMatch(text, /models\.routing to "tiers"/)
   assert.match(text, /github-copilot\/tier-strong/)
 })
 

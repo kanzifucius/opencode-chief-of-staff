@@ -40,8 +40,7 @@ export function labelHelp(cfg: Config, allow: readonly string[]) {
   const mapped = [...parseDelegate(cfg.delegate).keys()].map((key) => `[${key}]`)
   const pass = allow.length ? " [agent/<name>]" : ""
   const axes = cfg.reviewAxes ? " [review/standards] [review/spec]" : ""
-  const impl = cfg.routing === "profile" ? " [impl]" : ""
-  return `${[...Object.keys(ROUTES).map((k) => `[${k}]`), ...mapped].join(" ")}${impl}${axes}${pass}`
+  return `${[...Object.keys(ROUTES).map((k) => `[${k}]`), ...mapped].join(" ")} [impl]${axes}${pass}`
 }
 
 function unknownLabelMessage(cfg: Config, allow: readonly string[]) {
@@ -85,7 +84,7 @@ export function resolveRouteLabel(
     )
   const builtin =
     label !== undefined &&
-    (label in ROUTES || Boolean(axis && cfg.reviewAxes) || (cfg.routing === "profile" && label === "impl"))
+    (label in ROUTES || Boolean(axis && cfg.reviewAxes) || label === "impl")
   if (label === undefined || (label === "escalate" && !followUp) || (!builtin && !mapped && !pass))
     throw reject(unknownLabelMessage(cfg, [...allow]))
   if (pass && !allow.has(pass[1]))
@@ -103,7 +102,7 @@ export function resolveRouteLabel(
       input.agent = entry.agent
       work = entry.work
       pinnedModel = entry.model
-      tier = entry.tier ?? (asBuiltin ? ROUTES[label!] : undefined)
+      tier = asBuiltin ? ROUTES[label!] : undefined
       if (!asBuiltin) {
         kind = "custom"
         repair = entry.work

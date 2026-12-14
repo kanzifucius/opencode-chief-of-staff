@@ -1,1 +1,0 @@
-Verify. For high or high-stakes tasks, call `task_verify` so that task's Done when: commands (from the task record / generated checklist, or legacy brief) run in the worktree. Close refuses those tasks until verify passes (unless force).

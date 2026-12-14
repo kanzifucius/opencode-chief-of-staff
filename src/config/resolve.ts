@@ -79,8 +79,7 @@ export const DEFAULTS = {
   // After task_worktree succeeds, run a dependency install in the worktree before the first [impl/*].
   // Off by default: installs need network and can be long. Prefer per-repo settings.install; else lockfile detection.
   installDeps: false,
-  // When complexity is low and stakes are low, the chief skips the worker and implements in the worktree itself.
-  // Requires features.complexity. Lifts the chief's blanket product-edit deny; the router refuses [impl/*] for those tasks.
+  // Leftover. Profile routing ignores this key. The chief never edits product code.
   chiefSelfImpl: true,
   // When true, [review] is refused and the chief sends [review/standards] and [review/spec].
   // On by default. An explicit false still wins.
@@ -106,8 +105,7 @@ export const DEFAULTS = {
   // How many idle steers to inject before marking needs-decision. 0 means mark on the first idle.
   continuationRetries: 2,
 
-  // Ordered preferences per tier. The first entry that exists in the live model list wins.
-  // Entry 1 is the alias from opencode.jsonc; the rest are fallbacks for when policy removes it.
+  // Leftover tier lists. Profile routing does not walk them. Kept on the resolved config until the schema drop.
   tiers: {
     cheap: [
       "github-copilot/tier-cheap",
@@ -154,9 +152,9 @@ export const DEFAULTS = {
   // Route time already fails closed once every entry in that tier's list is missing.
   // Default refuse: opt out with "off" for the older soft behaviour.
   strictTiers: "refuse" as StrictTiers,
-  // "profile" pins scout, worker and reviewer models from models.profiles. "tiers" is the explicit opt-in to the label table.
+  // Always "profile". A leftover models.routing value warns once and is ignored.
   routing: "profile" as "tiers" | "profile",
-  // Starting profile when models.routing is "profile". The person sets this; the chief does not switch it per task.
+  // Starting profile. The person sets this; the chief does not switch it per task.
   profile: "balanced",
   // Order used after a failed verify. The next implement or escalate moves one step along this list.
   profileOrder: ["economy", "balanced", "careful"] as string[],
@@ -241,16 +239,16 @@ export const DEFAULTS = {
   ...KEY_FLAT_DEFAULTS,
 }
 
-// A map entry: agent id, optional worktree move, optional tier, optional pinned model.
-// Precedence at route time: explicit model > tier > agent model.
+// A map entry: agent id, optional worktree move, optional pinned model.
+// A leftover `tier` warns once and is ignored. A pin still wins. With no pin, a label
+// that has a profile role uses that role model; a custom label keeps the agent model.
 export type DelegateOption = { agent: string; work?: boolean; tier?: string; model?: string }
-export type DelegateEntry = { agent: string; work: boolean; tier?: string; model?: string }
+export type DelegateEntry = { agent: string; work: boolean; model?: string }
 // Key defaults are literals in DEFAULTS. Resolved binds are any configured string.
 type ConfigKeys = { [K in keyof typeof KEY_FLAT_DEFAULTS]: string }
 export type Config = Omit<typeof DEFAULTS, keyof ConfigKeys> & ConfigKeys
 
 const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-creator"])
-const TIER_NAMES = new Set(["cheap", "wide", "mid", "strong", "review"])
 
 // Public nested groups and flat deprecation paths come from config-schema.ts.
 
@@ -369,12 +367,51 @@ function subRepoRootOf(value: unknown): Config["subRepoRoot"] {
   return DEFAULTS.subRepoRoot
 }
 
+function mapHasTier(delegate: unknown) {
+  if (!delegate || typeof delegate !== "object" || Array.isArray(delegate)) return false
+  return Object.values(delegate as Record<string, unknown>).some(
+    (entry) => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry) && "tier" in (entry as object),
+  )
+}
+
+function warnLeftoverKeys(given: Record<string, unknown>, warn: (message: string) => void) {
+  if (given.routing !== undefined && given.routing !== null && given.routing !== "") {
+    emitDeprecation(
+      "leftover:models.routing",
+      'models.routing is leftover and is ignored. Profile routing is the only router.',
+      warn,
+    )
+  }
+  if (given.tiers !== undefined && given.tiers !== null) {
+    emitDeprecation(
+      "leftover:models.tiers",
+      "models.tiers is leftover and is ignored. Profile routing is the only router.",
+      warn,
+    )
+  }
+  if (given.chiefSelfImpl !== undefined && given.chiefSelfImpl !== null) {
+    emitDeprecation(
+      "leftover:features.chiefSelfImpl",
+      "features.chiefSelfImpl is leftover and is ignored. The chief never edits product code.",
+      warn,
+    )
+  }
+  if (mapHasTier(given.delegate)) {
+    emitDeprecation(
+      "leftover:agents.map.tier",
+      "agents.map tier is leftover and is ignored. A pin still wins. A map with no pin uses the profile role model for that label, or the agent model for a custom label.",
+      warn,
+    )
+  }
+}
+
 export function resolveConfig(
   options: Record<string, unknown> | undefined,
   resolveOptions: ResolveConfigOptions = {},
 ): Config {
   const warn = resolveOptions.warn ?? console.warn
   const given = flattenOptions(options, warn) as Partial<Config>
+  warnLeftoverKeys(given as Record<string, unknown>, warn)
   const allowAgents = Array.isArray(given.allowAgents)
     ? [...new Set(given.allowAgents.map((id) => String(id).trim()).filter(Boolean))]
     : DEFAULTS.allowAgents
@@ -412,7 +449,7 @@ export function resolveConfig(
     sidebarSections,
     strictActual: parseStrictActual(given.strictActual, DEFAULTS.strictActual),
     strictTiers: parseStrictTiers(given.strictTiers, DEFAULTS.strictTiers),
-    routing: parseRouting(given.routing, DEFAULTS.routing, warn),
+    routing: parseRouting(given.routing, DEFAULTS.routing),
     profile: typeof given.profile === "string" && given.profile.trim() ? given.profile.trim() : DEFAULTS.profile,
     profileOrder: parseProfileOrder(given.profileOrder, DEFAULTS.profileOrder),
     profiles,
@@ -474,7 +511,7 @@ function mergePrDelegate(delegate: Config["delegate"], prCreator: boolean): Conf
   if (keys.includes("pr")) return { ...delegate }
   return {
     ...delegate,
-    pr: { agent: "pr-creator", work: true, tier: "mid" },
+    pr: { agent: "pr-creator", work: true },
   }
 }
 
@@ -491,7 +528,7 @@ function parseSidebarSections(raw: unknown): SidebarSection[] {
   return [...new Set(raw.map((item) => String(item).trim()).filter((item): item is SidebarSection => allowed.has(item)))]
 }
 
-// Normalise plugin options into label -> entry. Unknown tiers are dropped so the agent model wins.
+// Normalise plugin options into label -> entry. A leftover map `tier` is ignored.
 // A non-empty `model` is kept as a pin; the router validates it against the live list (fail-closed).
 export function parseDelegate(delegate: Config["delegate"]): Map<string, DelegateEntry> {
   const out = new Map<string, DelegateEntry>()
@@ -502,7 +539,6 @@ export function parseDelegate(delegate: Config["delegate"]): Map<string, Delegat
     const builtinWork = kind === "impl" || kind === "review"
     let agent = ""
     let work = builtinWork
-    let tier: string | undefined
     let model: string | undefined
     if (typeof raw === "string") {
       agent = raw.trim()
@@ -510,12 +546,11 @@ export function parseDelegate(delegate: Config["delegate"]): Map<string, Delegat
       agent = String(raw.agent ?? "").trim()
       // Custom labels need an explicit work: true for the worktree move; remapped impl/review keep it unless false.
       work = raw.work === undefined ? builtinWork : raw.work === true
-      tier = raw.tier && TIER_NAMES.has(raw.tier) ? raw.tier : undefined
       const pinned = typeof raw.model === "string" ? raw.model.trim() : ""
       model = pinned || undefined
     } else continue
     if (!agent || !/^[a-z][\w-]*$/.test(agent)) continue
-    out.set(key, model ? { agent, work, tier, model } : { agent, work, tier })
+    out.set(key, model ? { agent, work, model } : { agent, work })
   }
   return out
 }

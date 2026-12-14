@@ -1,1 +1,0 @@
-Stakes. Call `task_stakes` with low or high before `[impl/*]`. The router refuses an implement route until stakes are recorded. High when a mistake is costly: production path, auth, payments, secrets, schema, or irreversible. Stakes is separate from size and complexity; high stakes refuses cheap-tier implement work.

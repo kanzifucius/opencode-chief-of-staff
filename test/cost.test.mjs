@@ -45,14 +45,13 @@ test("upsertSessionSpend replaces a session and sums across children", () => {
 
 test("budgetBlocks profile implement labels and [escalate], and honour budget-ok", () => {
   const spend = { cost: 1.5, tokens: tokens(1, 1), sessions: {} }
-  const profile = { profileRouting: true }
-  assert.match(budgetBlocks({ label: "impl", description: "[impl] T-1 x", spend, budgetUsd: 1, ...profile }), /soft budget/)
-  assert.match(budgetBlocks({ label: "impl/low", description: "[impl/low] T-1", spend, budgetUsd: 1, ...profile }), /soft budget/)
-  assert.match(budgetBlocks({ label: "impl/high", description: "[impl/high] T-1 x", spend, budgetUsd: 1, ...profile }), /soft budget/)
-  assert.match(budgetBlocks({ label: "escalate", description: "[escalate] T-1", spend, budgetUsd: 1, ...profile }), /soft budget/)
-  assert.equal(budgetBlocks({ label: "lookup", description: "[lookup] T-1", spend, budgetUsd: 1, ...profile }), undefined)
-  assert.equal(budgetBlocks({ label: "impl", description: "[impl] T-1 budget-ok", spend, budgetUsd: 1, ...profile }), undefined)
-  assert.equal(budgetBlocks({ label: "impl", description: "[impl] T-1", spend, budgetUsd: 0, ...profile }), undefined)
+  assert.match(budgetBlocks({ label: "impl", description: "[impl] T-1 x", spend, budgetUsd: 1 }), /soft budget/)
+  assert.match(budgetBlocks({ label: "impl/low", description: "[impl/low] T-1", spend, budgetUsd: 1 }), /soft budget/)
+  assert.match(budgetBlocks({ label: "impl/high", description: "[impl/high] T-1 x", spend, budgetUsd: 1 }), /soft budget/)
+  assert.match(budgetBlocks({ label: "escalate", description: "[escalate] T-1", spend, budgetUsd: 1 }), /soft budget/)
+  assert.equal(budgetBlocks({ label: "lookup", description: "[lookup] T-1", spend, budgetUsd: 1 }), undefined)
+  assert.equal(budgetBlocks({ label: "impl", description: "[impl] T-1 budget-ok", spend, budgetUsd: 1 }), undefined)
+  assert.equal(budgetBlocks({ label: "impl", description: "[impl] T-1", spend, budgetUsd: 0 }), undefined)
 })
 
 test("idle upserts cumulative cost and tokens onto the task file", async () => {

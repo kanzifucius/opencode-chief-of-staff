@@ -57,19 +57,51 @@ test("default routing is profile and a config with no models block uses the buil
   assert.match(sent.description, /^\[impl\] T-1/)
 })
 
-test("models.routing tiers stays the label table, and a low rating still uses the cheap tier", async () => {
-  const h = await host({ chiefSelfImpl: false, models: { routing: "tiers" } })
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
-  await h.stakes({ task: "T-1", stakes: "low" })
-  const sent = await h.delegate("worker", "[impl/low] T-1 x")
-  assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
+test("a leftover models.routing of tiers warns and still uses the profile worker", async () => {
+  const { resetConfigDeprecationWarnings } = await import("../src/config/resolve.ts")
+  resetConfigDeprecationWarnings()
+  const heard = []
+  const original = console.warn
+  console.warn = (...args) => {
+    heard.push(args.map(String).join(" "))
+  }
+  try {
+    const h = await host({ chiefSelfImpl: false, models: { routing: "tiers" } })
+    assert.match(heard.join("\n"), /models\.routing is leftover and is ignored/)
+    await h.size({ task: "T-1", paths: h.small })
+    await h.rate({ task: "T-1", files: [h.invoice], ...known })
+    await h.stakes({ task: "T-1", stakes: "low" })
+    const sent = await h.delegate("worker", "[impl/low] T-1 x")
+    assert.equal(sent.model, `${PROVIDER}/tier-mid`)
+    assert.match(sent.description, /^\[impl\] T-1/)
+  } finally {
+    console.warn = original
+  }
+})
+
+test("a leftover models.tiers warns and does not choose the model", async () => {
+  const { resetConfigDeprecationWarnings } = await import("../src/config/resolve.ts")
+  resetConfigDeprecationWarnings()
+  const heard = []
+  const original = console.warn
+  console.warn = (...args) => {
+    heard.push(args.map(String).join(" "))
+  }
+  try {
+    const h = await host({ models: { tiers: { cheap: [`${PROVIDER}/tier-strong`] } } })
+    assert.match(heard.join("\n"), /models\.tiers is leftover and is ignored/)
+    await h.size({ task: "T-1", paths: h.small })
+    const sent = await h.delegate("worker", "[impl] T-1 x")
+    assert.equal(sent.model, `${PROVIDER}/tier-mid`)
+  } finally {
+    console.warn = original
+  }
 })
 
 test("default profile routing refuses setup when a tier alias is missing", async () => {
   await assert.rejects(
     host({}, ["tier-cheap", "tier-mid"]),
-    /models\.strictTiers is refuse.*models\.routing to "tiers"/,
+    /models\.strictTiers is refuse.*profile models are not live/,
   )
 })
 
@@ -84,11 +116,12 @@ test("default profile chief mismatch warns on a read-only lookup and still names
   try {
     const sent = await h.delegate("scout", "[lookup] T-1 x")
     assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
-    assert.match(heard.join("\n"), /Chief model mismatch.*tier-strong.*run \/profile.*models\.routing to "tiers"/)
+    assert.match(heard.join("\n"), /Chief model mismatch.*tier-strong.*run \/profile/)
+    assert.doesNotMatch(heard.join("\n"), /models\.routing to "tiers"/)
     await h.size({ task: "T-1", paths: h.small })
     await assert.rejects(
       h.delegate("worker", "[impl] T-1 x"),
-      /Chief model mismatch.*tier-strong.*run \/profile.*models\.routing to "tiers"/,
+      /Chief model mismatch.*tier-strong.*run \/profile/,
     )
   } finally {
     console.warn = original

@@ -1,1 +1,0 @@
-Send worker `[impl/low]`, `[impl/normal]` or `[impl/high]`.

@@ -32,7 +32,7 @@ import {
 import { axisReportName, reviewAxisOf } from "./policy/review.ts"
 import { profileCommand } from "./routing/profile-command.ts"
 import { missingProfileModels, profileProviders } from "./routing/profiles.ts"
-import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, type Job } from "./routing/router.ts"
+import { agentWarnings, makeRouter, type Job } from "./routing/router.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./tools/sizing.ts"
 import { findHome, openStore, resolveStateDir } from "./store/paths.ts"
 import { briefWikiOf } from "./store/session-wiki.ts"
@@ -154,68 +154,37 @@ export default Plugin.define({
         const listedProviders =
           [...new Set(listed.map((model: { providerID?: string }) => model.providerID).filter(Boolean))].sort().join(", ") ||
           "none"
-        if (cfg.routing === "profile") {
-          // Profile routing does not walk models.tiers. Warn or refuse on the profile models themselves.
-          // An empty list, or a list with none of the profile providers, stays a warning.
-          const profileReady = [...profileProviders(cfg)].some((provider) =>
-            listed.some((model: { providerID?: string }) => model.providerID === provider),
+        // Warn or refuse on the profile models. An empty list, or a list with none of the
+        // profile providers, stays a warning.
+        const profileReady = [...profileProviders(cfg)].some((provider) =>
+          listed.some((model: { providerID?: string }) => model.providerID === provider),
+        )
+        const missingProfiles = missingProfileModels(cfg, listed)
+        if (!listed.length) {
+          modelNotes = ["Could not validate profile models: the live model list is empty."]
+        } else if (!profileReady) {
+          modelNotes = [
+            `Profile providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${listedProviders}). Define the github-copilot tier aliases.`,
+          ]
+        } else if (missingProfiles.length) {
+          modelNotes = [
+            `These profile models are not live: ${missingProfiles.join(", ")}. Define the github-copilot tier aliases, or change models.profiles.`,
+          ]
+        }
+        if (
+          cfg.strictTiers === "refuse" &&
+          listed.length > 0 &&
+          profileReady &&
+          missingProfiles.length > 0
+        ) {
+          throw new Error(
+            `models.strictTiers is refuse and these profile models are not live: ${missingProfiles.join(", ")}. Define the github-copilot tier aliases, or change models.profiles. Set models.strictTiers to off to warn instead.`,
           )
-          const missingProfiles = missingProfileModels(cfg, listed)
-          if (!listed.length) {
-            modelNotes = [
-              "Could not validate profile models: the live model list is empty. Profile routing is the default; set models.routing to \"tiers\" to use the label table.",
-            ]
-          } else if (!profileReady) {
-            modelNotes = [
-              `Profile providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${listedProviders}). Define the github-copilot tier aliases, or set models.routing to "tiers".`,
-            ]
-          } else if (missingProfiles.length) {
-            modelNotes = [
-              `These profile models are not live: ${missingProfiles.join(", ")}. Define the github-copilot tier aliases, change models.profiles, or set models.routing to "tiers".`,
-            ]
-          }
-          if (
-            cfg.strictTiers === "refuse" &&
-            listed.length > 0 &&
-            profileReady &&
-            missingProfiles.length > 0
-          ) {
-            throw new Error(
-              `models.strictTiers is refuse and these profile models are not live: ${missingProfiles.join(", ")}. Define the github-copilot tier aliases, change models.profiles, or set models.routing to "tiers". Set models.strictTiers to off to warn instead.`,
-            )
-          }
-        } else {
-          const checked = modelWarnings(cfg, listed)
-          modelNotes = checked.warnings
-          // Refuse only when the live list is non-empty, at least one configured tier provider is
-          // present (so we are not looking at an unrelated partial load), and a *required* tier
-          // (cheap/wide/mid/strong — not optional review) has no live model.
-          // An empty list, or a list with none of the tier providers, stays a warning.
-          const providersReady = tierProvidersPresent(cfg, listed)
-          if (!providersReady && listed.length > 0) {
-            modelNotes = [
-              ...modelNotes,
-              `Tier providers are not in the live model list yet, so models.strictTiers did not refuse (available providers: ${listedProviders}).`,
-            ]
-          }
-          if (
-            cfg.strictTiers === "refuse" &&
-            listed.length > 0 &&
-            providersReady &&
-            checked.emptyRequiredTiers.length > 0
-          ) {
-            const detail = checked.emptyRequiredTiers
-              .map((tier) => `"${tier}" (${(cfg.tiers[tier] ?? []).join(", ") || "no entries"})`)
-              .join("; ")
-            throw new Error(
-              `models.strictTiers is refuse and these tiers have no live models: ${detail}. Fix models.tiers / provider aliases, or set models.strictTiers to off.`,
-            )
-          }
         }
       } catch (error) {
         if (cfg.strictTiers === "refuse" && error instanceof Error && error.message.includes("models.strictTiers is refuse"))
           throw error
-        modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so tier names were not checked.`]
+        modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so profile models were not checked.`]
       }
       for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
       if (cfg.areas && home) {
