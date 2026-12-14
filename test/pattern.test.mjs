@@ -12,6 +12,7 @@ import {
   worktreeLockRules,
 } from "../src/agents/lockdown.ts"
 import { openStore } from "../src/store/paths.ts"
+import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
@@ -579,6 +580,26 @@ test("task_status refreshes from git and orders decisions first", async () => {
   assert.match(await h.status({ task: "T-1" }), /^task\ttitle[\s\S]*\nT-1\t-\tqueued\t-\t-\t-\t/)
 })
 
+test("task_status prints brief_session, brief path and pr_url", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "Status sprint", slug: "status-sprint", session: "ses_status" })
+  await h.open({
+    title: "Print brief link",
+    task: "print-brief",
+    session: "ses_status",
+    doneWhen: "`npm test`",
+    ac: "WHEN status is read, the system SHALL name the brief.",
+  })
+  const unbound = await h.status({ task: "print-brief" })
+  assert.match(unbound, /\tbrief_session\tbrief_path\tpr_url/)
+  assert.match(unbound, /print-brief\t[\s\S]*\tstatus-sprint\tsessions\/status-sprint\.md\t-/)
+  await upsertTask(openStore(h.home, h.stateDir), "print-brief", {
+    prUrl: "https://github.com/org/app/pull/7",
+  })
+  const withPr = await h.status({ task: "print-brief" })
+  assert.match(withPr, /\tstatus-sprint\tsessions\/status-sprint\.md\thttps:\/\/github.com\/org\/app\/pull\/7/)
+})
+
 test("/chief-init creates the home skeleton without overwriting", async () => {
   const h = await fullHost()
   const msg = await h.runCommand("chief-init")
@@ -1058,7 +1079,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   await writeFile(path.join(h.home, "repos/app.wt/T-1", "new.ts"), "x")
   git(path.join(h.home, "repos/app.wt/T-1"), "add", "-A")
   git(path.join(h.home, "repos/app.wt/T-1"), "commit", "-q", "-m", "work")
-  await assert.rejects(h.close({ task: "T-1" }), /is not merged[\s\S]*does not remove an unmerged worktree/)
+  await assert.rejects(h.close({ task: "T-1" }), /is not merged[\s\S]*stays open until the branch is merged[\s\S]*does not remove an unmerged worktree/)
   assert.equal(await exists(h.state("tasks/T-1.md")), true)
   assert.equal(await exists(h.state("briefs/T-1.md")), true)
 

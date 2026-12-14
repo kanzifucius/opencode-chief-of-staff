@@ -173,6 +173,8 @@ test("task_pr pushes and creates a draft PR, never force-pushing", async () => {
   assert.match(file, /^pr_number: 42$/m)
   assert.match(file, /^pr_draft: true$/m)
   assert.match(file, /^branch_pushed: true$/m)
+  assert.match(file, /^status: done$/m)
+  assert.match(formatPr(result), /The task stays open until the branch is merged\. Then call task_close\./)
   assert.ok(ran.some((item) => item.command === "git" && item.args.includes("push")))
 })
 

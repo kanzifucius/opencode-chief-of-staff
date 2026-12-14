@@ -14,6 +14,14 @@ const URGENCY: Record<string, number> = {
   "done": 5,
 }
 
+const STATUS_HEADER =
+  "task\ttitle\tstatus\tagent\tmodel\tmatch\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\tbrief_session\tbrief_path\tpr_url"
+
+function briefAndPr(task: { briefSession?: string; prUrl?: string } | undefined) {
+  const key = task?.briefSession?.trim()
+  return [key || "-", key ? `sessions/${key}.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
+}
+
 export function statusTool(cfg: Config, store: Store) {
   const tasksPath = `${store.stateDir}/tasks`
   return {
@@ -65,7 +73,7 @@ export function statusTool(cfg: Config, store: Store) {
             status,
             area,
             line: withBlockers(
-              `${task}\t${label}\t${status}\t${agent}\t${model}\t${match}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)`,
+              `${task}\t${label}\t${status}\t${agent}\t${model}\t${match}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)\t${briefAndPr(before)}`,
               before?.blockedBy,
             ),
           })
@@ -85,10 +93,10 @@ export function statusTool(cfg: Config, store: Store) {
           status,
           area,
           line: withBlockers(
-            statusLine(facts, status, title, before?.agent, {
+            `${statusLine(facts, status, title, before?.agent, {
               display: displayModel(before),
               match: before?.modelMatch,
-            }),
+            })}\t${briefAndPr(before)}`,
             before?.blockedBy,
           ),
         })
@@ -112,13 +120,13 @@ export function statusTool(cfg: Config, store: Store) {
           lines.push(row.line)
         }
         return {
-          content: `task\ttitle\tstatus\tagent\tmodel\tmatch\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${lines.join("\n")}\nUpdated ${tasksPath}/. Grouped by area; report decisions and blocked tasks first.${readyLine}${suffix}`,
+          content: `${STATUS_HEADER}\n${lines.join("\n")}\nUpdated ${tasksPath}/. Grouped by area; report decisions and blocked tasks first.${readyLine}${suffix}`,
         }
       }
 
       rows.sort((a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
       return {
-        content: `task\ttitle\tstatus\tagent\tmodel\tmatch\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\n${rows.map((r) => r.line).join("\n")}\nUpdated ${tasksPath}/. Report decisions and blocked tasks first.${readyLine}${suffix}`,
+        content: `${STATUS_HEADER}\n${rows.map((r) => r.line).join("\n")}\nUpdated ${tasksPath}/. Report decisions and blocked tasks first.${readyLine}${suffix}`,
       }
     },
   }
