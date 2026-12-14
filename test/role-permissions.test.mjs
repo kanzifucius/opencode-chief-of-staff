@@ -77,11 +77,12 @@ test("an unclassified command asks, and a classified command left off the allow 
   assert.equal(has(roles.worker, "shell", "npm publish *", "ask"), false)
 })
 
-test("pr-creator may push and open a pull request, and force or default-branch pushes stay denied", () => {
+test("pr-creator may push, and force or default-branch pushes stay denied", () => {
   const roles = rolePermissions(detection(), cfg)
   const rules = roles["pr-creator"]
   assert.equal(has(rules, "shell", "git push *", "allow"), true)
-  assert.equal(has(rules, "shell", "gh pr create *", "allow"), true)
+  assert.equal(has(rules, "shell", "gh pr create *", "allow"), false)
+  assert.equal(has(rules, "shell", "gh pr view *", "allow"), false)
   assert.equal(has(rules, "shell", "git push --force *", "deny"), true)
   assert.equal(has(rules, "shell", "git push origin main", "deny"), true)
   assert.equal(has(rules, "shell", "git push origin master", "deny"), true)

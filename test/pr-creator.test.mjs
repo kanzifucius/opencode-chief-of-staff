@@ -19,6 +19,8 @@ test("prCreator defaults map [pr] to pr-creator on mid with worktree", () => {
   assert.ok(specs.some((spec) => spec.id === "pr-creator"))
   const creator = specs.find((spec) => spec.id === "pr-creator")
   assert.match(creator.prompt, /task_pr/)
+  assert.doesNotMatch(creator.prompt, /gh pr create/)
+  assert.match(creator.prompt, /which pull request command can see this remote/)
   assert.match(creator.prompt, /## Summary/)
   assert.match(creator.prompt, /Merge Danger/)
   assert.ok(creator.permissions.some((rule) => rule.action === "shell" && rule.resource === "git push *" && rule.effect === "deny"))

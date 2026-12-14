@@ -106,8 +106,6 @@ function prCreatorRules(cfg: Pick<Config, "push" | "stateDir" | "statusBase">): 
     deny("shell", "*"),
     ...inspectAllows(),
     allow("shell", "git push *"),
-    allow("shell", "gh pr create *"),
-    allow("shell", "gh pr view *"),
     deny("shell", "git push --force *"),
     deny("shell", "git push -f *"),
     deny("shell", "git push --force-with-lease *"),

@@ -45,7 +45,7 @@ export type PrInput = {
   task: string
   title?: string
   body?: string
-  // When true, only check gates and print the commands / draft body — no push or gh.
+  // When true, only check gates and print the commands / draft body. No push, and no host create.
   dryRun?: boolean
   // Open as ready-for-review even when prDraft is true in config.
   ready?: boolean
@@ -209,6 +209,184 @@ export function assertSafePushArgs(args: readonly string[]) {
   }
 }
 
+export type Forge = "github" | "azure" | "gitlab" | "bitbucket" | "other"
+
+export function remoteHost(url: string) {
+  const value = url.trim()
+  if (!value) return ""
+  try {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return new URL(value).hostname.toLowerCase()
+  } catch {
+    return ""
+  }
+  const scp = /^(?:[^@\s]+@)?([^:/\s]+):/.exec(value)
+  return scp?.[1]?.toLowerCase() ?? ""
+}
+
+export function forgeOf(url: string): Forge {
+  const host = remoteHost(url)
+  if (host === "github.com" || host === "www.github.com" || host.endsWith(".ghe.com")) return "github"
+  if (host === "dev.azure.com" || host === "ssh.dev.azure.com" || host.endsWith(".visualstudio.com")) return "azure"
+  if (host === "gitlab.com" || host.endsWith(".gitlab.com") || host.startsWith("gitlab.")) return "gitlab"
+  if (host === "bitbucket.org" || host === "altssh.bitbucket.org") return "bitbucket"
+  return "other"
+}
+
+function trimGitSuffix(value: string) {
+  return value.replace(/\.git$/i, "").replace(/\/+$/, "")
+}
+
+function azureParts(url: string) {
+  const value = url.trim()
+  const https = /^https?:\/\/(?:[^@/]+@)?([^/]+)\/(.+)$/i.exec(value)
+  if (https) {
+    const host = https[1].toLowerCase()
+    const parts = trimGitSuffix(https[2]).split("/").filter(Boolean)
+    const gitAt = parts.indexOf("_git")
+    if (gitAt >= 1 && parts[gitAt + 1]) {
+      const repo = parts[gitAt + 1]
+      const project = parts[gitAt - 1]
+      const org = host.endsWith(".visualstudio.com") ? host.slice(0, -".visualstudio.com".length) : parts[0]
+      if (org && project && repo) return { host, org, project, repo }
+    }
+  }
+  const ssh = /^git@ssh\.dev\.azure\.com:v3\/([^/]+)\/([^/]+)\/([^/]+?)(?:\.git)?$/i.exec(value)
+  if (ssh) return { host: "dev.azure.com", org: ssh[1], project: ssh[2], repo: ssh[3] }
+  return undefined
+}
+
+function pathParts(url: string) {
+  const value = url.trim()
+  try {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+      const parsed = new URL(value)
+      return { host: parsed.hostname.toLowerCase(), parts: trimGitSuffix(parsed.pathname).split("/").filter(Boolean) }
+    }
+  } catch {
+    return undefined
+  }
+  const scp = /^(?:[^@\s]+@)?([^:/\s]+):(.+)$/.exec(value)
+  if (!scp) return undefined
+  return { host: scp[1].toLowerCase(), parts: trimGitSuffix(scp[2]).split("/").filter(Boolean) }
+}
+
+// A page where a person can open the request. Not a created pull request URL.
+export function pullRequestCreateUrl(url: string, branch: string, base: string) {
+  const forge = forgeOf(url)
+  if (forge === "azure") {
+    const parts = azureParts(url)
+    if (!parts) return ""
+    const host = parts.host.endsWith(".visualstudio.com") ? parts.host : "dev.azure.com"
+    const prefix = host === "dev.azure.com" ? `https://dev.azure.com/${parts.org}/${parts.project}` : `https://${host}/${parts.project}`
+    return `${prefix}/_git/${parts.repo}/pullrequestcreate?sourceRef=${encodeURIComponent(branch)}&targetRef=${encodeURIComponent(base)}`
+  }
+  if (forge === "gitlab" || forge === "bitbucket") {
+    const parsed = pathParts(url)
+    if (!parsed || parsed.parts.length < 2) return ""
+    const repo = parsed.parts.join("/")
+    if (forge === "gitlab") {
+      return `https://${parsed.host}/${repo}/-/merge_requests/new?merge_request[source_branch]=${encodeURIComponent(branch)}&merge_request[target_branch]=${encodeURIComponent(base)}`
+    }
+    return `https://bitbucket.org/${repo}/pull-requests/new?source=${encodeURIComponent(branch)}&dest=${encodeURIComponent(base)}`
+  }
+  return ""
+}
+
+export type PrTool = "gh" | "az" | "glab"
+
+export function toolOrder(forge: Forge): PrTool[] {
+  switch (forge) {
+    case "azure":
+      return ["az", "gh", "glab"]
+    case "gitlab":
+      return ["glab", "gh", "az"]
+    case "github":
+    case "bitbucket":
+    case "other":
+      return ["gh", "az", "glab"]
+    default: {
+      const never: never = forge
+      return never
+    }
+  }
+}
+
+function repositoryName(origin: string) {
+  return azureParts(origin)?.repo ?? pathParts(origin)?.parts.at(-1) ?? ""
+}
+
+async function probeTool(
+  tool: PrTool,
+  origin: string,
+  cwd: string,
+  run: PrRunner,
+  which: (command: string) => Promise<string | undefined>,
+) {
+  const bin = await which(tool)
+  if (!bin) return undefined
+  switch (tool) {
+    case "gh": {
+      const seen = await run(bin, ["repo", "view", "--json", "url"], cwd)
+      return seen.code === 0 ? bin : undefined
+    }
+    case "az": {
+      const repo = repositoryName(origin)
+      if (!repo) return undefined
+      const seen = await run(bin, ["repos", "show", "--repository", repo, "--detect", "true", "--output", "json"], cwd)
+      return seen.code === 0 ? bin : undefined
+    }
+    case "glab": {
+      const seen = await run(bin, ["repo", "view", "--output", "json"], cwd)
+      return seen.code === 0 ? bin : undefined
+    }
+    default: {
+      const never: never = tool
+      return never
+    }
+  }
+}
+
+export async function detectPullRequestTool(
+  origin: string,
+  cwd: string,
+  run: PrRunner,
+  which: (command: string) => Promise<string | undefined>,
+) {
+  for (const tool of toolOrder(forgeOf(origin))) {
+    const bin = await probeTool(tool, origin, cwd, run, which)
+    if (bin) return { tool, bin }
+  }
+  return undefined
+}
+
+function createCommand(tool: PrTool, draft: boolean, branch: string, base: string, title: string) {
+  switch (tool) {
+    case "gh":
+      return `gh pr create --draft=${draft ? "true" : "false"} --base ${base} --head ${branch} --title ${JSON.stringify(title)} --body-file <draft>`
+    case "az":
+      return `az repos pr create --detect true --source-branch ${branch} --target-branch ${base} --title ${JSON.stringify(title)} --draft ${draft ? "true" : "false"}`
+    case "glab":
+      return `glab mr create --source-branch ${branch} --target-branch ${base} --title ${JSON.stringify(title)} --description-file <draft> --yes --push=false${draft ? " --draft" : ""}`
+    default: {
+      const never: never = tool
+      return never
+    }
+  }
+}
+
+function azurePrUrl(parsed: { pullRequestId?: number; repository?: { webUrl?: string } }, origin: string) {
+  const id = parsed.pullRequestId
+  const web = parsed.repository?.webUrl?.replace(/\/+$/, "")
+  if (typeof id === "number" && web) return { url: `${web}/pullrequest/${id}`, number: id }
+  const parts = azureParts(origin)
+  if (typeof id === "number" && parts) {
+    const host = parts.host.endsWith(".visualstudio.com") ? parts.host : "dev.azure.com"
+    const prefix = host === "dev.azure.com" ? `https://dev.azure.com/${parts.org}/${parts.project}` : `https://${host}/${parts.project}`
+    return { url: `${prefix}/_git/${parts.repo}/pullrequest/${id}`, number: id }
+  }
+  return { url: "", number: typeof id === "number" ? id : undefined }
+}
+
 function hostSessionId(value: string | undefined) {
   const id = value?.trim() ?? ""
   return id.startsWith("ses") ? id : ""
@@ -242,6 +420,123 @@ export function refuseDefaultBranch(branch: string, extra: readonly string[] = [
     throw new Error(
       `Refusing to push default branch "${name}". task_pr only pushes the task feature branch.`,
     )
+  }
+}
+
+type OpenedPr = {
+  url: string
+  number?: number
+  draft: boolean
+  existing: boolean
+  note: string
+}
+
+async function openAzurePr(
+  az: string,
+  run: PrRunner,
+  cwd: string,
+  input: { branch: string; base: string; title: string; body: string; draft: boolean; origin: string },
+): Promise<OpenedPr> {
+  const listed = await run(
+    az,
+    ["repos", "pr", "list", "--detect", "true", "--source-branch", input.branch, "--status", "active", "--output", "json"],
+    cwd,
+  )
+  if (listed.code === 0 && listed.stdout.trim()) {
+    try {
+      const rows = JSON.parse(listed.stdout) as Array<{ pullRequestId?: number; isDraft?: boolean; repository?: { webUrl?: string } }>
+      const row = Array.isArray(rows) ? rows[0] : undefined
+      if (row) {
+        const found = azurePrUrl(row, input.origin)
+        if (found.url) return { url: found.url, number: found.number, draft: Boolean(row.isDraft), existing: true, note: "" }
+      }
+    } catch {
+      // Create when the list payload is not JSON.
+    }
+  }
+  const created = await run(
+    az,
+    [
+      "repos",
+      "pr",
+      "create",
+      "--detect",
+      "true",
+      "--source-branch",
+      input.branch,
+      "--target-branch",
+      input.base,
+      "--title",
+      input.title,
+      "--description",
+      input.body,
+      "--draft",
+      input.draft ? "true" : "false",
+      "--output",
+      "json",
+    ],
+    cwd,
+  )
+  if (created.code !== 0) {
+    return { url: "", draft: input.draft, existing: false, note: `az repos pr create failed: ${created.stderr || created.stdout || `exit ${created.code}`}` }
+  }
+  try {
+    const parsed = JSON.parse(created.stdout) as { pullRequestId?: number; isDraft?: boolean; repository?: { webUrl?: string } }
+    const found = azurePrUrl(parsed, input.origin)
+    return { url: found.url, number: found.number, draft: parsed.isDraft ?? input.draft, existing: false, note: found.url ? "" : "az repos pr create finished without a URL" }
+  } catch {
+    return { url: "", draft: input.draft, existing: false, note: "az repos pr create finished without JSON" }
+  }
+}
+
+async function openGitlabMr(
+  glab: string,
+  run: PrRunner,
+  cwd: string,
+  input: { branch: string; base: string; title: string; draftPath: string; draft: boolean },
+): Promise<OpenedPr> {
+  const listed = await run(glab, ["mr", "list", "--source-branch", input.branch, "--output", "json"], cwd)
+  if (listed.code === 0 && listed.stdout.trim()) {
+    try {
+      const rows = JSON.parse(listed.stdout) as Array<{ web_url?: string; iid?: number; draft?: boolean }>
+      const row = Array.isArray(rows) ? rows[0] : undefined
+      if (row?.web_url) {
+        return { url: row.web_url, number: typeof row.iid === "number" ? row.iid : undefined, draft: Boolean(row.draft), existing: true, note: "" }
+      }
+    } catch {
+      // Create when the list payload is not JSON.
+    }
+  }
+  const created = await run(
+    glab,
+    [
+      "mr",
+      "create",
+      "--source-branch",
+      input.branch,
+      "--target-branch",
+      input.base,
+      "--title",
+      input.title,
+      "--description-file",
+      input.draftPath,
+      "--yes",
+      "--push=false",
+      ...(input.draft ? ["--draft"] : []),
+    ],
+    cwd,
+  )
+  if (created.code !== 0) {
+    return { url: "", draft: input.draft, existing: false, note: `glab mr create failed: ${created.stderr || created.stdout || `exit ${created.code}`}` }
+  }
+  const url = created.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1) || ""
+  const fromUrl = /\/merge_requests\/(\d+)\s*$/.exec(url)
+  return {
+    url,
+    number: fromUrl ? Number(fromUrl[1]) : undefined,
+    draft: input.draft,
+    existing: false,
+    note: url ? "" : "glab mr create finished without a URL",
   }
 }
 
@@ -342,11 +637,15 @@ export async function runTaskPr(
     })
   const draft = input.ready === true ? false : cfg.prDraft !== false
   const baseRef = (tree.base ?? task.base ?? cfg.statusBase ?? "main").replace(/^origin\//, "")
-  const commands = [
-    `git -C ${tree.path} push -u origin HEAD`,
-    `gh pr create --draft=${draft ? "true" : "false"} --base ${baseRef} --head ${branch} --title ${JSON.stringify(title)} --body-file <draft>`,
-  ]
+  const origin = await git(tree.path, "remote", "get-url", "origin").catch(() => "")
+  const forge = forgeOf(origin)
+  const detected = await detectPullRequestTool(origin, tree.path, run, which)
+  const createUrl = detected ? "" : pullRequestCreateUrl(origin, branch, baseRef)
+  const commands = [`git -C ${tree.path} push -u origin HEAD`]
+  if (detected) commands.push(createCommand(detected.tool, draft, branch, baseRef, title))
+  else if (createUrl) commands.push(createUrl)
   const notes: string[] = []
+  if (detected) notes.push(`Pull request tool: ${detected.tool}`)
 
   if (task.prUrl && !dryRun) {
     notes.push(`Existing PR recorded: ${task.prUrl}`)
@@ -370,7 +669,7 @@ export async function runTaskPr(
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, `# ${title}\n\n${body}`)
     notes.push(`Wrote draft body to ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
-    notes.push("dryRun: no push and no gh pr create")
+    notes.push(detected ? `dryRun: no push and no ${detected.tool} create` : "dryRun: no push and no pull request tool recognised this remote")
     return {
       task: input.task,
       mode: "dry-run",
@@ -416,15 +715,13 @@ export async function runTaskPr(
   notes.push("Pushed branch to origin")
   await upsertTask(store, input.task, { branchPushed: true })
 
-  const gh = await which("gh")
-  if (!gh) {
+  if (!detected) {
     const draftPath = store.file("reports", `${input.task}-pr.md`)
     await mkdir(path.dirname(draftPath), { recursive: true })
-    await writeFile(
-      draftPath,
-      `# ${title}\n\n${body}\n\n---\n\n\`\`\`sh\n${commands.join("\n")}\n\`\`\`\n`,
-    )
-    notes.push("gh not found on PATH; wrote body and commands for the user")
+    await writeFile(draftPath, `# ${title}\n\n${body}\n`)
+    notes.push(`origin is ${forge}; no pull request tool recognised this remote. task_pr pushed the branch and wrote the body.`)
+    if (createUrl) notes.push(`Open it at ${createUrl}`)
+    notes.push(`Draft body at ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
     return {
       task: input.task,
       mode: "body-only",
@@ -437,6 +734,53 @@ export async function runTaskPr(
       notes,
     }
   }
+
+  if (detected.tool === "az" || detected.tool === "glab") {
+    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    await mkdir(path.dirname(draftPath), { recursive: true })
+    await writeFile(draftPath, body)
+    const opened = detected.tool === "az"
+      ? await openAzurePr(detected.bin, run, tree.path, { branch, base: baseRef, title, body, draft, origin })
+      : await openGitlabMr(detected.bin, run, tree.path, { branch, base: baseRef, title, draftPath, draft })
+    if (!opened.url) {
+      notes.push(opened.note)
+      notes.push(`Branch is pushed; draft body at ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
+      return {
+        task: input.task,
+        mode: "body-only",
+        title,
+        body,
+        branch,
+        base: baseRef,
+        draft,
+        commands,
+        notes,
+      }
+    }
+    await upsertTask(store, input.task, {
+      prUrl: opened.url,
+      prNumber: opened.number,
+      prDraft: opened.draft,
+      prAt: now(),
+      branchPushed: true,
+    })
+    notes.push(opened.existing ? `Attached existing PR ${opened.url}` : `Opened ${opened.draft ? "draft " : ""}PR ${opened.url}`)
+    return {
+      task: input.task,
+      mode: opened.existing ? "existing" : "created",
+      title,
+      body,
+      branch,
+      base: baseRef,
+      draft: opened.draft,
+      prUrl: opened.url,
+      prNumber: opened.number,
+      commands,
+      notes,
+    }
+  }
+
+  const gh = detected.bin
 
   // Prefer attaching to an existing PR for this head.
   const existing = await run(gh, ["pr", "view", branch, "--json", "url,number,isDraft"], tree.path)
