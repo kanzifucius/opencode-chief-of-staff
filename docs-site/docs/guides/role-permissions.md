@@ -6,7 +6,7 @@ keywords: ["permissions", "chief-init", "pr-creator", "accept", "strict", "keep"
 
 After [project type detection](project-detection.md), `/chief-init` proposes a permission list for each role. Nothing is stored until you accept that list, choose the strict default, or pass a flag that means the same thing. Keeping the current rules is the default.
 
-The proposal is built in `src/role-permissions.ts`. Init asks, then writes, in `src/init-permissions.ts` and `src/init.ts`. Registered agents read an accepted block in `src/agents.ts`.
+The proposal is built in `src/role-permissions.ts`. Init asks in `src/init-permissions.ts` and writes the accepted rules from `src/init-agents.ts`. `src/init.ts` runs the install command. Registered agents read an accepted block in `src/agents.ts`.
 
 ## The roles
 
