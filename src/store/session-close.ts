@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises"
 import type { FormDef, FormStringField } from "../tools/forms.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
@@ -56,8 +57,15 @@ function applyRetroLine(body: string, line: string) {
   return `${nextBefore}${block}${nextAfter.startsWith("\n") ? nextAfter : `\n${nextAfter}`}`
 }
 
+// Checklist sync copies `<key>.md` to `<key>.md.bak` before it rewrites a legacy unmarked
+// `## Tasks` section. The bak stays while the brief is open so that unmarked text can be
+// restored. Once the brief is archived, that recovery copy is no longer needed.
+async function removeChecklistBackup(briefPath: string) {
+  await rm(`${briefPath}.bak`, { force: true })
+}
+
 // Explicit session close only — never auto-fold when the last task closes.
-// Marks status closed and keeps the file; never deletes. Sweep nothing else.
+// Marks status closed and keeps the brief file. Removes the checklist migration bak.
 // `sessionID` may be a file key, slug, or attached OpenCode session id.
 export async function closeSessionBrief(
   store: Store,
@@ -70,6 +78,7 @@ export async function closeSessionBrief(
   const path = sessionBriefPath(store, brief.session)
   if (brief.status === "closed") {
     const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
+    await removeChecklistBackup(path)
     return {
       session: brief.session,
       path,
@@ -93,6 +102,7 @@ export async function closeSessionBrief(
   }
   const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
   const closed = await saveSessionBrief(store, { ...brief, status: "closed" })
+  await removeChecklistBackup(path)
   return {
     session: closed.session,
     path,
@@ -377,7 +387,7 @@ export function closeBriefCommand(
   return {
     name: "chief-close-brief",
     description:
-      "Archive a session brief: mark status closed and keep the file on disk (never delete). "
+      "Archive a session brief: mark status closed and keep the file on disk (never delete). Removes the checklist migration .bak if one exists. "
       + "Pass the slug or session key (`/chief-close-brief <slug>`, also `/chief close-brief <slug>`); without an argument a pick list of open briefs asks. "
       + "Refuses while checklist tasks are still open unless force. "
       + (retro ? "When close.retro is on, also refuses until brief_retro has written a Retro: line. force archives and reports that the retro was skipped. " : "")

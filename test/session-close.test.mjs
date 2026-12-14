@@ -1,5 +1,6 @@
 // task_verify / task_close / brief_close against session brief checklist entries.
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { readFile, rm } from "node:fs/promises"
 import path from "node:path"
@@ -60,6 +61,55 @@ test("task_close checks off the session entry and keeps the session brief", asyn
   assert.equal(brief.tasks[0].open, false)
   assert.equal(brief.tasks[0].status, "done")
   await assert.rejects(() => h.taskFile("closable-1"), /ENOENT|no such file/i)
+})
+
+test("task_close deletes the pull-request body report with the other per-task files", async () => {
+  const h = await fullHost()
+  await h.briefEnsure({ title: "PR close", session: "ses_pr_close" })
+  await h.open({
+    title: "Close pr body",
+    task: "pr-body",
+    session: "ses_pr_close",
+    doneWhen: "`true`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
+  })
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "pr-body", { status: "done", findings: "none", briefSession: "ses_pr_close" })
+  await h.putState("reports/pr-body.md", "status: done\nShipped.\n")
+  await h.putState("reports/pr-body-pr.md", "# Pull request body\n")
+  await h.putState("reports/pr-body-standards.md", "Standards: approve.\n")
+  await h.putState("reports/pr-body-spec.md", "Spec: approve.\n")
+  const out = await h.close({ task: "pr-body", outcome: "Shipped" })
+  assert.match(out, /Closed pr-body/)
+  assert.match(out, /reports\/pr-body-pr\.md/)
+  assert.equal(existsSync(h.state("reports/pr-body.md")), false)
+  assert.equal(existsSync(h.state("reports/pr-body-pr.md")), false)
+  assert.equal(existsSync(h.state("reports/pr-body-standards.md")), false)
+  assert.equal(existsSync(h.state("reports/pr-body-spec.md")), false)
+  assert.equal(existsSync(h.state("tasks/pr-body.md")), false)
+})
+
+test("task_close refuses an unmerged worktree and leaves the pull-request body report", async () => {
+  const h = await fullHost()
+  await h.size({ task: "T-1", paths: [h.invoice] })
+  await h.rate({ task: "T-1", files: [h.invoice], cause_known: true, design_choice: false })
+  await h.brief("T-1")
+  await h.worktree({ task: "T-1", repo: "app" })
+  await upsertTask(openStore(h.home, h.stateDir), "T-1", { status: "done", findings: "none" })
+  const tree = path.join(h.home, "repos/app.wt/T-1")
+  await h.putState("reports/T-1.md", "status: done\nWork.\n")
+  await h.putState("reports/T-1-pr.md", "# unmerged body\n")
+  await h.put("repos/app.wt/T-1/new.ts", "x")
+  execFileSync("git", ["-C", tree, "add", "-A"])
+  execFileSync("git", ["-C", tree, "commit", "-q", "-m", "work"])
+  await assert.rejects(
+    () => h.close({ task: "T-1" }),
+    /is not merged[\s\S]*does not remove an unmerged worktree/,
+  )
+  assert.equal(existsSync(h.state("tasks/T-1.md")), true)
+  assert.equal(existsSync(h.state("reports/T-1.md")), true)
+  assert.equal(existsSync(h.state("reports/T-1-pr.md")), true)
+  assert.equal(existsSync(h.state("worktrees/T-1.json")), true)
 })
 
 test("brief_close refuses open checklist tasks unless force, then archives in place", async () => {
