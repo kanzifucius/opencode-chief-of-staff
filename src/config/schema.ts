@@ -91,6 +91,7 @@ const COMPLEXITY_FIELDS: ConfigField[] = [
 ]
 
 const VERIFY_FIELDS: ConfigField[] = [
+  { group: "completion", nested: "requirements", flat: "completionRequirements" },
   { group: "verify", nested: "timeoutMs", flat: "verifyTimeoutMs", legacy: true },
 ]
 

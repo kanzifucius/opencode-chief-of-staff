@@ -2,10 +2,10 @@ import { execFile } from "node:child_process"
 import path from "node:path"
 import { promisify } from "node:util"
 import { exists } from "./paths.ts"
+import type { InstallStatus } from "./task-domain.ts"
+export { isInstallStatus, type InstallStatus } from "./task-domain.ts"
 
 const run = promisify(execFile)
-
-export type InstallStatus = "pass" | "fail" | "skipped"
 
 export type InstallResult = {
   status: InstallStatus
@@ -101,6 +101,3 @@ export function installLine(result: InstallResult) {
     return `Install: fail (${result.command}). ${result.detail ?? ""}`.trim()
   return `Install: skipped. ${result.detail ?? ""}`.trim()
 }
-
-export const isInstallStatus = (value: string): value is InstallStatus =>
-  value === "pass" || value === "fail" || value === "skipped"

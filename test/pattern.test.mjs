@@ -139,7 +139,7 @@ test("each part can be switched off", async () => {
   assert.equal(spec.toolNames.includes("spec_write"), true)
   assert.equal(spec.toolNames.includes("ticket_draft"), true)
   assert.equal(spec.toolNames.includes("ticket_approve"), true)
-  assert.deepEqual(Object.keys(installed.commands).sort(), ["chief", "chief-close", "chief-close-brief", "chief-init", "profile"])
+  assert.deepEqual(Object.keys(installed.commands).sort(), ["chief", "chief-check", "chief-close", "chief-close-brief", "chief-init", "profile"])
   const narrowed = await fullHost({ status: false, init: false, areas: false })
   assert.deepEqual(Object.keys(narrowed.tools), narrowed.toolNames)
   assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), ["profile"])

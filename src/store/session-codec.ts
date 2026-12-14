@@ -1,3 +1,4 @@
+import { parseBriefId, parseSessionId, type BriefId, type SessionId } from "./identifiers.ts"
 import { listOptional, readOptional } from "./optional.ts"
 import { copyFile, mkdir } from "node:fs/promises"
 import { writeAtomic } from "./atomic.ts"
@@ -69,21 +70,13 @@ const GRILL_MARKS: readonly GrillMark[] = ["confirmed", "skipped"]
 export const isGrillMark = (value: string): value is GrillMark =>
   (GRILL_MARKS as readonly string[]).includes(value)
 
-// OpenCode session ids and human slugs share path-safety rules (typically ses_… or ope-sprint-14).
-export function isSessionId(id: string) {
-  const trimmed = id.trim()
-  return (
-    trimmed.length > 0 &&
-    trimmed.length < 200 &&
-    !trimmed.startsWith("_") &&
-    !/[\/\\\0]/.test(trimmed) &&
-    !trimmed.includes("..")
-  )
+export function isSessionId(id: string): id is SessionId {
+  return parseSessionId(id) !== undefined
 }
 
 // Human slug for a durable brief: lowercase letters, digits, and hyphens (e.g. ope-sprint-14).
-export function isBriefSlug(id: string) {
-  return /^[a-z][a-z0-9-]{0,80}$/.test(id.trim())
+export function isBriefSlug(id: string): id is BriefId {
+  return parseBriefId(id) !== undefined
 }
 
 function parseSessionsField(raw: string | undefined, fallback: string): string[] {

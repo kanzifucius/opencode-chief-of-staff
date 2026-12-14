@@ -1,10 +1,10 @@
 import { builtinAgentIds, parseDelegate, type Config } from "../config/resolve.ts"
 import type { Store } from "../store/paths.ts"
-import { upsertTask } from "../store/tasks.ts"
-import { applyRouteGates } from "./gates.ts"
-import { parseRouteLabel, resolveRouteLabel, type RouteInput } from "./labels.ts"
-import { availableSample, selectRouteModel, type Listed } from "./model.ts"
-import { handoffNotes } from "./notes.ts"
+import { type RouteInput } from "./labels.ts"
+import { parseDelegationId, type DelegationId } from "../store/identifiers.ts"
+import { availableSample, type Listed } from "./model.ts"
+import { makeDelegateTask, type Job, type RouterCustoms } from "../application/delegate.ts"
+export type { Job, RouterCustoms } from "../application/delegate.ts"
 
 export { ROUTES } from "./labels.ts"
 export { availableSample, findListedModel, pickerRef, titleWithAgent, titleWithModel } from "./model.ts"
@@ -41,24 +41,7 @@ export function agentWarnings(cfg: Config, listed: readonly { id: string }[]) {
 
 type Call = { sessionID: string; id?: string; input: unknown }
 
-// What the plugin knows about a child session it started: enough to move it and to check it afterwards.
-// `call` is the parent tool call, so the narration of this child can be attached to that result.
-export type Job = {
-  parent: string
-  task: string
-  label: string
-  worktree?: string
-  report?: string
-  call?: string
-  // Set when this instance tried to move the child and the move failed. Not written to a file.
-  moveError?: string
-}
 export const REF = /Ref: (cos-[0-9a-f]{8})/
-
-export type RouterCustoms = {
-  // Allowlisted ids for `[agent/<name>]`. Mapped agents are always accepted from config.
-  allow: readonly string[]
-}
 
 export function makeRouter(
   cfg: Config,
@@ -70,40 +53,21 @@ export function makeRouter(
   customs: RouterCustoms = { allow: [] },
   sessionModel?: (sessionID: string) => Promise<string | undefined>,
 ) {
-  const strong = new Map<string, number>()
-  const delegates = parseDelegate(cfg.delegate)
-  const allow = new Set([...cfg.allowAgents, ...customs.allow])
+  const delegate = makeDelegateTask(cfg, store, models, customs, sessionModel)
   let told = false
-  let chiefUnread = false
 
   // Runs before every `subagent` call in the home repo. Rejects by throwing; otherwise rewrites the call.
   return async (event: Call) => {
-    const input: Input = { ...(event.input as Input) }
-    const parsed = parseRouteLabel(input.description, input.sessionID)
-    const reject = (message: string) => new Error(message)
-    // Drop any model the caller passed. Built-in and mapped profile roles set one below; pass-through leaves the agent model.
-    delete input.model
-    // New delegations need a label. A follow-up may omit it to keep the child's model.
-    if (parsed.label !== undefined || !parsed.followUp) {
-      const route = resolveRouteLabel(cfg, input, allow, delegates, parsed, reject)
-      const gate = await applyRouteGates(cfg, store, input, route, delegates, reject)
-      const handoff = await handoffNotes(cfg, store, input, route, gate, event.sessionID, event.id, reject)
-      const choice = await selectRouteModel(
-        cfg,
-        store,
-        input,
-        route,
-        gate,
-        models,
-        strong,
-        event.sessionID,
-        sessionModel,
-        chiefUnread,
-        reject,
-      )
-      chiefUnread = choice.chiefUnread
-      if (handoff.track) pending.set(handoff.track.ref, handoff.track.job)
-      input.prompt = (input.prompt ?? "") + handoff.notes.map((note) => `\n\n${note}`).join("")
+    const delegation = parseDelegationId(event.id)
+    const { input, route, choice, tracking, notes } = await delegate({ ...event, input: event.input as Input })
+    if (!told && warnings.length) {
+      told = true
+      remember(activity, delegation, warnings.join(" "))
+    }
+    if (route) {
+      if (tracking) pending.set(tracking.ref, tracking.job)
+      const { task, label } = route
+      input.prompt = (input.prompt ?? "") + notes.map((note) => `\n\n${note}`).join("")
       const noteParts = [
         route.corrected && `Corrected ${route.corrected}.`,
         choice.raised && `Raised ${choice.raised}.`,
@@ -111,45 +75,24 @@ export function makeRouter(
         choice.chiefMismatch,
       ].filter(Boolean)
       const correctedNote = noteParts.length ? ` ${noteParts.join(" ")}` : ""
-      const routeNote = [route.corrected, choice.raised, choice.independence].filter(Boolean).join("; ")
-      const task = route.task
-      const kind = route.kind
-      const label = route.label
-      if (task && kind !== "map") {
-        await upsertTask(store, task, {
-          ...(choice.tier ? { tier: choice.tier } : {}),
-          ...(choice.pickedModel ? { model: choice.pickedModel } : {}),
-          agent: input.agent,
-          corrected: routeNote || undefined,
-          ...(handoff.phaseRecord ? { phase: handoff.phaseRecord } : {}),
-        })
-      }
       const namedTask = task && (/^(size|gather|impl|review|map)/.test(String(label)) || String(label).startsWith("agent/") || Boolean(route.mapped))
         ? ` ${task}`
         : ""
-      if (!told && warnings.length) {
-        told = true
-        remember(activity, event.id, warnings.join(" "))
-      }
       const via = route.pinnedModel && choice.pickedModel
         ? `on pinned model (${choice.pickedModel})`
         : choice.pickedModel
           ? `on profile ${choice.profileUsed || cfg.profile} (${choice.pickedModel})`
           : "on its agent model"
       const agentTag = choice.routeKind ? ` (${choice.routeKind})` : ""
-      remember(activity, event.id, `Routed [${label}]${namedTask} via ${input.agent}${agentTag} ${via}.${correctedNote}`)
+      remember(activity, delegation, `Routed [${label}]${namedTask} via ${input.agent}${agentTag} ${via}.${correctedNote}`)
     } else {
-      if (!told && warnings.length) {
-        told = true
-        remember(activity, event.id, warnings.join(" "))
-      }
-      remember(activity, event.id, `Continued ${input.agent} on its current model.`)
+      remember(activity, delegation, `Continued ${input.agent} on its current model.`)
     }
     event.input = input
   }
 }
 
-function remember(activity: Map<string, string[]> | undefined, id: string | undefined, line: string) {
+function remember(activity: Map<string, string[]> | undefined, id: DelegationId | undefined, line: string) {
   if (!activity || !id) return
   const lines = activity.get(id) ?? []
   lines.push(line)

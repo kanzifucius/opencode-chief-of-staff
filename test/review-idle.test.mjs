@@ -2,7 +2,16 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { independentStores } from "./harness.mjs"
 import { registerIdleHook } from "../src/hooks/idle.ts"
+import { axisVerdict, lastAssistantText } from "../src/policy/review.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
+
+test("only an unambiguous decision from the current axis counts", () => {
+  for (const output of ["", "Spec: approve", "Verdict: passed\nVerdict: unclear", "No report available"]) {
+    assert.equal(axisVerdict("standards", undefined, output), "inconclusive")
+  }
+  assert.equal(lastAssistantText([{ role: "assistant", content: "Verdict: passed" },
+    { role: "assistant", parts: [{ type: "reasoning", text: "Verdict: passed" }] }]), undefined)
+})
 
 for (const first of ["standards", "spec", "concurrent"]) {
   test(`review idle: ${first} completion and duplicate notifications`, async () => {
@@ -13,7 +22,7 @@ for (const first of ["standards", "spec", "concurrent"]) {
     const observations = { standards: { cost: 1, tokens: tokens(10) }, spec: { cost: 2, tokens: tokens(20) } }
     await registerIdleHook({
       ctx: {
-        session: { hook(name, fn) { assert.equal(name, "experimental.idle"); idle = fn }, get: async ({ sessionID }) => observations[sessionID] },
+        session: { context: async () => [{ role: "assistant", content: "Verdict: passed" }], hook(name, fn) { assert.equal(name, "experimental.idle"); idle = fn }, get: async ({ sessionID }) => observations[sessionID] },
         model: { list: async () => ({ data: [] }) },
       },
       cfg: { reviewAxes: true, continuation: false }, store, here: store.home, atHome: true,
@@ -37,7 +46,7 @@ for (const first of ["standards", "spec", "concurrent"]) {
     observations.spec = { cost: 4, tokens: tokens(40) }
     delete observations.standards
     assert.deepEqual([saved.reviewStandards, saved.reviewSpec, saved.review, saved.findings],
-      ["finished", "finished", "finished", "pending"])
+      ["passed", "passed", "finished", "pending"])
     for (const findings of ["confirmed", "not-reproduced", "none"]) {
       await upsertTask(store, "shared", { findings, status: "done" })
       await both()

@@ -1,0 +1,125 @@
+import type { Check } from "../policy/evidence.ts"
+import { implementationRevision } from "./revision.ts"
+import { createHash } from "node:crypto"
+import { mkdir, stat } from "node:fs/promises"
+import type { Job } from "../routing/router.ts"
+import { withFileLock, writeAtomic } from "./atomic.ts"
+import { sessionSpendFrom, type SessionSpend } from "./cost.ts"
+import { parseRunId, type RunId } from "./identifiers.ts"
+import type { Store } from "./paths.ts"
+
+export type RunResult = {
+  status: "done" | "blocked" | "needs-decision"
+  summary: string
+  evidence: string[]
+  checks?: Check[]
+  changedFiles: string[]
+  issues: string[]
+}
+
+export type Run = Job & {
+  result?: RunResult
+  runId: RunId
+  agent: string
+  routedAt: string
+  child?: string
+  startedAt?: string
+  finishedAt?: string
+  actual?: string
+  outcome?: string
+  reportWritten?: boolean
+  spend?: SessionSpend
+  duplicatePrompts?: number
+  duplicateIdles?: number
+}
+
+const sessionKey = (child: string) => createHash("sha256").update(child).digest("hex")
+const now = () => new Date().toISOString()
+
+async function locked<T>(store: Store, ref: string, change: (run?: Run) => Promise<T>) {
+  if (!/^cos-[a-f0-9]{8}$/.test(ref)) throw new Error("Invalid run reference")
+  await mkdir(store.file("runs"), { recursive: true })
+  return withFileLock(store.file("runs", `${ref}.lock`), "run", async () =>
+    change(await store.load<Run>("runs", ref)))
+}
+
+export function routeRun(store: Store, ref: string, job: Job, agent: string, requested?: string) {
+  return locked(store, ref, async existing => {
+    if (existing) throw new Error(`Run ${ref} already exists`)
+    const run: Run = { ...job, runId: parseRunId(ref)!, agent, requested, routedAt: now() }
+    await store.save("runs", ref, run)
+    return run
+  })
+}
+
+export async function reportStamp(file: string) {
+  const data = await stat(file, { bigint: true }).catch(error => {
+    if (error.code !== "ENOENT") throw error
+  })
+  return data ? `${data.ino}:${data.mtimeNs}` : undefined
+}
+
+export function bindRun(store: Store, ref: string, child: string) {
+  return locked(store, ref, async run => {
+    if (!run) return
+    if (run.child) {
+      run.duplicatePrompts = (run.duplicatePrompts ?? 0) + 1
+      await store.save("runs", ref, run)
+      return
+    }
+    if (run.report && run.label.startsWith("review/")) run.previousReport = await reportStamp(run.report)
+    if (run.worktree && (run.label === "review" || run.label.startsWith("review/")))
+      run.reviewRevision = await implementationRevision(store, run.worktree)
+    run.child = child
+    run.startedAt = now()
+    await store.save("run-sessions", sessionKey(child), { ref })
+    await store.save("runs", ref, run)
+    return run
+  })
+}
+
+export async function runForSession(store: Store, child: string) {
+  const index = await store.load<{ ref: string }>("run-sessions", sessionKey(child))
+  if (!index) return
+  const run = await store.load<Run>("runs", index.ref)
+  return run?.child === child ? run : undefined
+}
+
+export async function submitRun(store: Store, child: string, task: string, result: RunResult, markdown: string) {
+  const bound = await runForSession(store, child)
+  if (!bound) throw new Error("task_submit requires a routed child session.")
+  return locked(store, bound.runId, async run => {
+    if (!run || run.child !== child || run.task !== task) throw new Error("Task does not match this run.")
+    if (run.result) {
+      if (JSON.stringify(run.result) === JSON.stringify(result)) return `Already submitted ${run.runId}.`
+      throw new Error(`Conflicting result for ${run.runId}.`)
+    }
+    if (run.finishedAt) throw new Error(`Run ${run.runId} has finished.`)
+    await mkdir(store.file("reports"), { recursive: true })
+    await writeAtomic(run.report ?? store.file("reports", `${task}.md`), markdown)
+    run.result = result
+    await store.save("runs", run.runId, run)
+    return `Submitted ${run.runId}.`
+  })
+}
+
+export function observeRun(store: Store, ref: RunId, child: string, observation: {
+  actual?: string; info: unknown; reportWritten?: boolean; outcome?: string
+}, commit?: (duplicate: boolean, result?: RunResult) => Promise<string | undefined>) {
+  return locked(store, ref, async run => {
+    if (!run || run.child !== child) return
+    const outcome = commit ? await commit(Boolean(run.finishedAt), run.result) : observation.outcome
+    run.spend = sessionSpendFrom(observation.info, run.spend) ?? run.spend
+    if (run.finishedAt) {
+      run.duplicateIdles = (run.duplicateIdles ?? 0) + 1
+    } else {
+      run.actual = observation.actual ?? run.actual
+      run.reportWritten = run.result ? true : observation.reportWritten
+      if (outcome) {
+        run.finishedAt = now()
+        run.outcome = outcome
+      }
+    }
+    await store.save("runs", ref, run)
+  })
+}

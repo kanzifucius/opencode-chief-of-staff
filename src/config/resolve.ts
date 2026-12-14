@@ -170,6 +170,7 @@ export const DEFAULTS = {
   // uses when trimming prior assistant text on a bound child's outgoing request.
   replyLines: 10,
   // Per-command timeout for task_verify (Done when: checks in the worktree).
+  completionRequirements: {} as import("../policy/completion.ts").Requirements,
   verifyTimeoutMs: 120_000,
   // Fallback branch task_status compares with when a task record has no stored base.
   statusBase: "main",

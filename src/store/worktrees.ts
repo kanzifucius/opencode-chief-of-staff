@@ -4,7 +4,8 @@ import { ensureClone, loadAreas, type RepoPointer } from "../tools/areas.ts"
 import { branchName, repoRoots, type Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { installInWorktree, installLine, type InstallResult } from "./install.ts"
-import { covers, exists, git, inside, isTaskId, real, type Store } from "./paths.ts"
+import { covers, exists, git, inside, real, type Store } from "./paths.ts"
+import { parseWorktreeId } from "./identifiers.ts"
 import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
 import {
   branchNoteFromWt,
@@ -105,7 +106,8 @@ async function markHome(worktree: string, home: string) {
 
 // Creates the task's worktree with `git worktree add`, or adopts an existing one, and records it.
 export async function bind(cfg: Config, store: Store, input: Request) {
-  if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
+  const worktreeId = parseWorktreeId(input.task)
+  if (!worktreeId) throw new Error(`"${input.task}" is not a task id.`)
   const containers = await containerRoots(cfg, store.home)
   const root = containers[0]
   let cloned = false
@@ -195,7 +197,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     ...(base && baseCommit ? { base, baseCommit } : {}),
   }
   const same = before !== undefined && before.path === at && before.branch === head
-  if (!same) await store.save("worktrees", input.task, worktree)
+  if (!same) await store.save("worktrees", worktreeId, worktree)
   return { worktree, same, cloned, pointer }
 }
 
@@ -412,16 +414,20 @@ export function worktreeRemoveTool(cfg: Config, store: Store) {
     options: { codemode: false },
     execute: async (raw: unknown) => {
       const input = raw as { task: string }
-      const notes = await unbind(cfg, store, input.task)
+      const notes: string[] = []
+      const remove = async () => notes.push(...await unbind(cfg, store, input.task))
       if (cfg.tasks) {
-        const task = await loadTask(store, input.task)
-        const open = task?.complexity?.level === "high" && task.review !== "finished"
-        await upsertTask(store, input.task, {
-          status: open ? (task?.status ?? "in-review") : "done",
-          worktree: undefined,
-          branch: undefined,
+        // Validate the reviewed revision under the task lock before removing its checkout.
+        await upsertTask(store, input.task, async task => {
+          await remove()
+          const open = task?.reviewStale || (task?.complexity?.level === "high" && task.review !== "finished")
+          return {
+            status: open ? (task?.status ?? "in-review") : "done",
+            worktree: undefined,
+            branch: undefined,
+          }
         })
-      }
+      } else await remove()
       return { content: `${input.task}: ${notes.join("; ")}.` }
     },
   }

@@ -1,3 +1,4 @@
+import { acceptanceBlock } from "../policy/completion.ts"
 import { listTaskHistory } from "../store/history.ts"
 import { areaForRepo, formatAreaIssues, loadAreas } from "./areas.ts"
 import type { Config } from "../config/resolve.ts"
@@ -116,7 +117,13 @@ export function statusTool(cfg: Config, store: Store) {
       const deps = await dependencyIndex(store, refreshed)
       const byId = new Map(refreshed.map(file => [file.task, file]))
       for (const row of rows) {
-        const edges = deps.describe(byId.get(row.task))
+        const file = byId.get(row.task)
+        const pending = file && acceptanceBlock(file)
+        if (pending) row.line += `\t${pending}`
+        if (file?.reviewStale) row.line += "\tstale review: implementation changed or cannot be checked; repeat the stale review"
+        if (file?.reviewStandards || file?.reviewSpec)
+          row.line += `\tstandards=${file.reviewStandards ?? "pending"}\tspec=${file.reviewSpec ?? "pending"}`
+        const edges = deps.describe(file)
         if (edges.length) row.line += `\tdependencies=${edges.map(e => `${e.id}:${e.state}`).join(",")}`
         if (edges.some(e => e.state === "missing")) row.line += ` ${missingAdvice}`
       }

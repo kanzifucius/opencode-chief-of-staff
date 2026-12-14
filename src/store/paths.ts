@@ -1,3 +1,4 @@
+import { parseTaskId, type TaskId } from "./identifiers.ts"
 import { listOptional, readOptional } from "./optional.ts"
 import { execFile } from "node:child_process"
 import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises"
@@ -9,7 +10,7 @@ import { repoRoots, type Config } from "../config/resolve.ts"
 const run = promisify(execFile)
 
 export const exists = (p: string) => stat(p).then(() => true, () => false)
-export const isTaskId = (id: string) => /^[A-Za-z0-9][\w.-]*$/.test(id)
+export const isTaskId = (id: string): id is TaskId => parseTaskId(id) !== undefined
 // Cap for derived ids so branch names, worktree folders and wiki lines stay readable.
 export const TASK_ID_MAX = 48
 export const real = (p: string) => realpath(p).catch(() => path.resolve(p))

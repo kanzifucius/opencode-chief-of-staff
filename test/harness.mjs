@@ -140,7 +140,8 @@ async function boot(directory, options, world) {
   const agents = {}
   const commands = {}
   const messages = []
-  await plugin.setup({
+  const order = []
+  const context = {
     location: { directory },
     options,
     model: {
@@ -268,8 +269,18 @@ async function boot(directory, options, world) {
         },
       },
     },
-  })
-  return { tools, hooks, agents, commands, messages, directory }
+  }
+  for (const api of ["command", "agent", "permission", "tool", "session"]) {
+    for (const method of ["transform", "hook"]) {
+      const register = context[api][method]
+      if (register) context[api][method] = (...args) => {
+        order.push(`${api}.${method === "hook" ? args[0] : method}`)
+        return register(...args)
+      }
+    }
+  }
+  await plugin.setup(context)
+  return { tools, hooks, agents, commands, messages, directory, order }
 }
 
 async function host(fx, options, models) {

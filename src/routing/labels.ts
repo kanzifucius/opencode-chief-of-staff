@@ -1,5 +1,6 @@
 import { parseDelegate, type Config, type DelegateEntry } from "../config/resolve.ts"
 import { reviewAxisOf } from "../policy/review.ts"
+import { parseTaskId, type TaskId } from "../store/identifiers.ts"
 
 // Class label at the start of a delegation's description -> tier.
 export const ROUTES: Record<string, string> = {
@@ -19,7 +20,7 @@ export type RouteInput = { agent: string; description?: string; prompt?: string;
 
 export type LabelResolution = {
   label: string | undefined
-  task: string
+  task: TaskId | ""
   followUp: boolean
   corrected: string
   pass: RegExpExecArray | null
@@ -51,7 +52,7 @@ export function parseRouteLabel(description: string | undefined, sessionID: stri
   const match = /^\[([a-z][a-z0-9/-]*)\](?:\s+([A-Za-z0-9][\w.-]*))?/.exec(description ?? "")
   return {
     label: match?.[1],
-    task: match?.[2] ?? "",
+    task: parseTaskId(match?.[2]) ?? ("" as const),
     followUp: sessionID !== undefined,
   }
 }

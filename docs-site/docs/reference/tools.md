@@ -4,11 +4,54 @@ description: "Every plugin tool, what it does, and when it is registered."
 keywords: ["tools", "task_open", "brief_ensure", "task_close"]
 ---
 
+## Check completion readiness
+
+Run `/chief-check <task-id>` to see criteria, reported checks, review verdicts, findings and the next action. It applies the same completion and worktree checks as `/chief-close` without changing files. Close checks again when you run it.
+
+An active task takes precedence over an older task with the same ID. Otherwise the command shows the latest archived outcome and retained evidence. Older archives may lack criteria or checks.
+
 Tools register on the home-repo plugin instance and on each worktree instance that can find the home store. A child moved into a worktree is served by that instance, so `pr-creator` can call `task_pr` from there. Routing stays on the home instance. `task_seams`, `task_prototype`, and `task_bug_loop` stay registered when their flags are off. The matching gates fire only when the flag is on.
 
 Every plugin tool, including `task_verify` and `task_pr`, is a direct tool. Agents call them by name. They are not Code Mode catalog tools. At startup the plugin warns once if a mapped `pr-creator` or `[pr]` target cannot reach `task_pr` or `task_verify` that way.
 
 When `features.narrate` is on, each tool updates the row title while it runs.
+
+## `task_submit`
+
+Optional `checks` record agent claims for this task and run. For example, `[{"kind":"tests","name":"npm test","outcome":"failed"}]`. Use `tests`, `types`, `criterion`, `review`, `revision` or `manual` and either `passed` or `failed`. Keep the name stable across attempts.
+
+To require independent verification, set `task_open.ac` to one line such as `@criteria: SAVE: saves changes | READ: loads changes`. Use unique stable IDs starting with a letter, then letters, digits, underscores or hyphens. Plain text keeps its previous behaviour.
+
+The latest successful `[review/spec]` or combined `[review]` must report every item together, for example `{"kind":"criterion","name":"SAVE: saves changes","outcome":"passed"}`. Copy the entire trimmed item exactly and describe the verification in `evidence`. These are reviewer reports, not observed tests. Implementation and standards checks cannot substitute. Reordering preserves matches; editing an item requires fresh evidence for it. New work clears review evidence. `task_status` lists pending IDs. Configured completion checks still apply.
+
+The host separately records the revision captured at review start and the resulting axis verdict. A reported check cannot supply a host observation. Evidence matching distinguishes missing checks from failures; a conflicting failure prevents success for the same source, kind and name within a run. Free text remains available but does not prove success. Checks are optional by default.
+
+#### Completion requirements
+
+Set `completion.requirements` in the plugin options. For example:
+
+```json
+{
+  "completion": {
+    "requirements": {
+      "implementation": { "low": [{ "kind": "tests", "name": "unit" }], "high": [{ "kind": "types", "name": "typecheck" }] },
+      "bug": { "low": [{ "kind": "tests", "name": "regression" }] },
+      "research": { "low": [{ "kind": "criterion", "name": "sources" }] },
+      "documentation": { "low": [{ "kind": "manual", "name": "links" }] },
+      "design": { "high": [{ "kind": "criterion", "name": "alternatives" }] },
+      "review": { "low": [{ "kind": "criterion", "name": "scope" }] }
+    }
+  }
+}
+```
+
+`low` applies to all runs, including unrated tasks. High **stakes** add `high` checks regardless of model or complexity. Implementation covers `impl` and `escalate`; a bug uses `bug` instead. Research covers `lookup`, `gather` and `research`. Use mapped labels `docs` or `documentation`, and `design` for specialist work. Each review axis must supply its own checks.
+
+Give the worker the exact names in the brief. Missing or failed reported checks prevent done, normal PR creation and completed closure. Repeat the indicated delegation with passing `task_submit` checks. The latest tracked run per category replaces earlier evidence; new work clears review evidence. Legacy records without tracked completion runs retain their existing gates. Review verdicts and `task_verify` remain separate requirements.
+
+A routed child can call `task_submit` once before idle with its `task`, `status` (`done`, `blocked` or `needs-decision`), `summary`, `evidence`, `changedFiles` and `issues`. The last three are arrays of non-blank single-line strings; use `[]` when there are none. Keep the summary to one line.
+
+The caller's session selects the run. Submission replaces its Markdown report (including a dedicated review-axis report where configured). Retrying the same result is harmless; conflicting results and first submissions after completion are refused. At idle the saved result takes precedence over Markdown and the usual review and verification gates apply. Without a submission, idle still reads the task report.
 
 ## Task history
 
@@ -27,7 +70,7 @@ When several workers update tasks on the same brief, checklist regeneration runs
 | `task_prototype` | Records a prototype verdict and the question it settled. Optional `prototypeTask` marks the throwaway branch. `implements: true` on that prototype task records that the verdict is the implementation, which `task_pr` requires before it will open a pull request for that branch. |
 | `task_bug_loop` | Records that one Done when command already failed. The command must be one of that task's Done when commands. Writes `bug_loop`. Does not mark the task done. |
 | `task_stakes` | Records `low` or `high`. Stakes do not choose the model. After a low complexity and low stakes rating, the tool tells the chief to send `[impl]`. |
-| `task_findings` | Records `confirmed` (with citations), `not-reproduced`, or `none`. Required after a review before `[escalate]` or a repair implement. With `features.reviewAxes` on, both axes must finish first. A confirmed finding then needs `file:line` plus the standard name, or the AC sentence. Optional `axis` is `standards` or `spec`. |
+| `task_findings` | Supply only `task` to list individual findings. Resolve one with `findingId` and `resolution` (`fixed` or `exception`, which requires a non-blank `reason`). Separately records `confirmed` (with citations), `not-reproduced`, or `none`. Required after a review before `[escalate]` or a repair implement. With `features.reviewAxes` on, both axes must finish first. A confirmed finding then needs `file:line` plus the standard name, or the AC sentence. Optional `axis` is `standards` or `spec`. |
 | `task_verify` | Runs this task's Done when commands in the worktree and records `pass` or `fail`. A command that exits 0 and reports that it ran no checks, for example `nothing to run`, is refused and is not recorded as `pass`. Timeout is `verify.timeoutMs`. A fail on a `kind: bug` task also stores the failing command as `bug_loop`. Verify does not mark the task done. In profile routing a later implement or escalate can move to the next profile after a fail. |
 | `task_pr` | Opens a pull request ready for review. Set `pr.draft` to `true` to create a draft, or pass `ready` to stay ready for review when that flag is on. Refuses a throwaway prototype unless the chief recorded that the verdict is the implementation, even with `force`. Also refuses dirty trees, default-branch push, force-push, pending findings, unfinished required review, a missing required verify pass, and a status that is not ready, unless `force`. Ask the user before you pass `force`. If the task is `needs-decision`, replace the status line in the task report with `status: done`, call `task_status`, then call `task_pr` again. It checks those gates, not a later `[pr]` report. A `[pr]` child may call it while that step is open. Pushes via `pr.push`. It then asks `gh`, `az`, and `glab` which one can see this remote. The host only chooses the order: GitHub tries `gh` first, Azure DevOps tries `az` first, and GitLab tries `glab` first. The first tool that can see the remote creates the pull request. If none can, it writes the body under `<stateDir>/reports/<id>-pr.md` and returns a create link when the host is known. Bitbucket has no official create command. `dryRun` writes the body and skips the push and the create. The detect step only asks whether a tool can see the remote. When `pr.push` is `"ask"`, the tool uses the caller session, an optional `session` argument, the task's bound session, or the session brief. After it opens or attaches a PR, the task stays open until the branch is merged. Call `task_close` only after that merge. |
 | `repo_map` | Writes a compact sub-repo map to `paths.wiki/maps/<repo>.md`. Refuses over `context.mapMaxLines`. Used after scout `[map] <repo>`. |
@@ -69,3 +112,29 @@ When several workers update tasks on the same brief, checklist regeneration runs
 `task_status` and board cards show each `blockedBy` outcome. On the same brief, an active task takes precedence over earlier uses of its ID: `done` counts as completed and every other status is pending. Otherwise the latest history record applies. Only `completed` satisfies an edge. A forced close defaults to `abandoned`; `cancelled` and `superseded` also keep dependants waiting. Use a fresh ID for unrelated work.
 
 `task_open` accepts pending and completed dependencies. A missing record is not proof of success: legacy closes deleted the task without keeping history. Check the old brief, reports or merge evidence before restoring a record or correcting `blocked_by` in the dependent task file. Replace unsuccessful dependencies with the intended task ID.
+
+## Delegated run history
+
+Each fresh delegation carrying a `Ref: cos-…` writes `runs/<ref>.json` under the state directory. The record links the task, parent, agent, label and requested model to the child session, actual model, report path and presence, outcome and cumulative session spend when available. `run-sessions/` indexes child sessions across plugin restarts and worktree moves. Parallel reviews and fresh retries keep separate records.
+
+Compare `routedAt`, `startedAt` and `finishedAt` to locate a possible interruption: a missing start means no child bound, and a missing finish means no final idle was recorded. Check whether the child is still active. A failed move or a missing required implementation report at final idle records `interrupted`. Replayed prompts and subsequent idles increment duplicate counters; later spend replaces the session total. Once a run finishes, repeated idle events preserve its model certification and review decisions. Continuation uses the saved task status.
+
+## Task lifecycle
+
+Opening creates a `queued` task. Delegating work (including changes after review or a decision) sets `running`; delegating review sets `in-review`. PR runs preserve task status.
+
+The workflow evaluates task updates, child reports and close requests before writing state. A refused close leaves the task active and tells you which action to take next.
+
+Task files retain `execution` beneath an `intervention` or active review (`assurance`). The board shows one `status`: a block or decision first, then active review, otherwise execution. Clearing the intervention reveals the underlying state. Delivery uses `pr_status` and PR metadata independently. Older files load from `status`; where a pause or review hid execution, it defaults to `queued` rather than assuming completion.
+
+A `blocked` report pauses work even after review. `needs-decision` pauses work only until review finishes; afterwards that claim falls through to the usual status rules. Without an applicable claim, a review run or a task already in review stays `in-review`; other worker runs return to `running`.
+
+A `done` claim leads to `in-review` until a single review or both review axes finish, then `done`. The legacy `requireReview` argument has no effect. A finishing review counts immediately for run completion. On refresh, `task_status` uses recorded review and requires a clean worktree to accept `done`. A missing worktree yields `queued`. Otherwise PR-labelled tasks already `done` or `in-review` retain that status before claims are considered. Without an applicable claim, refresh preserves `in-review`, then prefers `running` for dirty, ahead or running tasks, otherwise keeps `done` or returns `queued`.
+
+Only `done` can close normally, with passing verification. Force allows other statuses and skips verification, but cannot record `completed`. Neither route permits missing review or pending findings. Closing archives the task as `completed` (default), `cancelled`, `abandoned` (force default) or `superseded`. These outcomes are invalid as active statuses.
+
+### Individual review findings
+
+In a review, submit one `task_submit` issue per finding, for example `mandatory | correctness | src/main.ts:42 | Missing empty input check`. Use `advisory` for optional work. Plain issues default to mandatory. IDs combine the review run and issue number. All submitted issues still request changes on an axis; resolving one does not approve that axis. Repeat the review after repairs.
+
+Aggregate triage, a later pass and force cannot clear mandatory findings. Resolve each before completion, close or pull request delivery. Exceptions and their reasons remain in task history. Legacy reports without submitted issues retain aggregate triage.

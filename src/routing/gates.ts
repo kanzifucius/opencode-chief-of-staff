@@ -3,7 +3,7 @@ import type { Config, DelegateEntry } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { bugReproduced } from "../tools/bug.ts"
 import { mapMaxLines, mapsForPaths, resolveMapRepo } from "../tools/maps.ts"
-import { reviewComplete } from "../policy/review.ts"
+import { reviewSettled } from "../policy/review.ts"
 import { loadLine } from "../tools/sizing.ts"
 import type { Store } from "../store/paths.ts"
 import { frontierRefusal, loadTask, type TaskFile } from "../store/tasks.ts"
@@ -82,8 +82,9 @@ export async function applyRouteGates(
       `Bug ${task} has no failing Done when command yet. Call task_verify so Done when fails, or run one Done when command and call task_bug_loop with that command, then send [impl] again.`,
     )
   }
+  if (repair && recorded?.reviewStale) throw reject(`Stale review for ${task}. Implementation changed or cannot be checked. Repeat the review before repair.`)
   const axesStarted = Boolean(recorded?.reviewStandards || recorded?.reviewSpec || recorded?.status === "in-review")
-  if (cfg.reviewAxes && repair && axesStarted && !reviewComplete(recorded))
+  if (cfg.reviewAxes && repair && axesStarted && !reviewSettled(recorded))
     throw reject(
       `Review axes for ${task} are still open. Send the missing [review/standards] or [review/spec], then call task_findings before a repair [impl/*].`,
     )

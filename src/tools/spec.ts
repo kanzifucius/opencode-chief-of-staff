@@ -8,7 +8,8 @@ import {
   type SessionBrief,
 } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
-import { formatSeams, listTasks, parseSeamsInput, type Seams, type TaskFile } from "../store/tasks.ts"
+import { formatSeams, parseSeamsInput, type Seams, type TaskFile } from "../store/tasks.ts"
+import { markdownTasks, type TaskRepository } from "../store/task-repository.ts"
 
 // Session spec at sessions/<key>.spec.md. spec_write synthesises it from the caller and the brief.
 // It does not read the repo and does not run git. The second task_open gate reads this one file.
@@ -58,8 +59,8 @@ function boundToBrief(task: TaskFile, brief: SessionBrief) {
   )
 }
 
-export async function specGateRefusal(store: Store, brief: SessionBrief): Promise<string | undefined> {
-  const tasks = await listTasks(store)
+export async function specGateRefusal(store: Store, brief: SessionBrief, repository: Pick<TaskRepository, "list"> = markdownTasks(store)): Promise<string | undefined> {
+  const tasks = await repository.list()
   const bound = tasks.filter((task) => boundToBrief(task, brief))
   if (bound.length === 0) return undefined
   const path = sessionSpecPath(store, brief.session)
@@ -143,7 +144,7 @@ export async function writeSessionSpec(store: Store, sessionID: string, input: S
   const implementation = required("implementation", input.implementation)
   const testing = required("testing", input.testing)
   const outOfScope = required("outOfScope", input.outOfScope)
-  const tasks = (await listTasks(store)).filter((task) => boundToBrief(task, brief))
+  const tasks = (await markdownTasks(store).list()).filter((task) => boundToBrief(task, brief))
   const seamLines = collectSeams(input.seams, tasks)
   if (seamLines.length === 0) {
     throw new Error(

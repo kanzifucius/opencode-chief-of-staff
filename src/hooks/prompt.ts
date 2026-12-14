@@ -1,6 +1,8 @@
+import { bindRun } from "../store/runs.ts"
 import { applyWorktreeLock } from "../agents/lockdown.ts"
 import { REF, type Job } from "../routing/router.ts"
-import { isReviewLabel } from "../policy/review.ts"
+import { isReviewLabel, reviewAxisOf } from "../policy/review.ts"
+import { delegationPatch } from "../policy/task-lifecycle.ts"
 import type { Store } from "../store/paths.ts"
 import { fromHome, real } from "../store/paths.ts"
 import { isPrLabel, titleFromBrief, upsertTask } from "../store/tasks.ts"
@@ -20,9 +22,10 @@ export async function registerPromptHook(host: PromptHost) {
   const { ctx, store, here, pending, jobs, activity } = host
       await ctx.session.hook("prompt", async (event: any) => {
         const ref = REF.exec(JSON.stringify(event.prompt))?.[1]
-        const job = ref ? pending.get(ref) : undefined
-        if (!ref || !job) return
+        if (!ref) return
+        const job = await bindRun(store, ref, event.sessionID)
         pending.delete(ref)
+        if (!job) return
         let dir = here
         let error: string | undefined
         if (job.worktree) {
@@ -54,12 +57,20 @@ export async function registerPromptHook(host: PromptHost) {
             lines.push(`Locked edits to ${fromHome(store.home, job.worktree)}.`)
           activity.set(job.call, lines)
         }
-        await upsertTask(store, job.task, {
-          ...(isPrLabel(job.label) ? {} : { status: isReviewLabel(job.label) ? "in-review" : "running" }),
+        const axis = reviewAxisOf(job.label)
+        const title = await titleFromBrief(store, job.task)
+        await upsertTask(store, job.task, task => ({
+          ...(axis ? {
+            review: undefined,
+            reviewStandards: axis === "standards" ? "running" : task?.reviewStandards ?? "pending",
+            reviewSpec: axis === "spec" ? "running" : task?.reviewSpec ?? "pending",
+            ...(axis === "standards" ? { reviewStandardsSession: event.sessionID } : { reviewSpecSession: event.sessionID }),
+          } : {}),
+          ...delegationPatch(isPrLabel(job.label), isReviewLabel(job.label)),
           label: job.label,
           worktree: job.worktree,
           session: event.sessionID,
-          title: await titleFromBrief(store, job.task),
-        })
+          title,
+        }))
       })
 }

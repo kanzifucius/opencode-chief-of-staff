@@ -1,3 +1,5 @@
+import { completionBlock } from "../policy/completion.ts"
+import { mandatoryBlock } from "../policy/finish.ts"
 import { readOptional } from "../store/optional.ts"
 import { execFile } from "node:child_process"
 import { mkdir, writeFile } from "node:fs/promises"
@@ -555,6 +557,9 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
       `${task.task} is a throwaway prototype for ${task.prototypeOf}. Do not open a pull request unless the chief records that the verdict is the implementation. Call task_prototype with implements true.`,
     )
   }
+  const block = mandatoryBlock(task)
+  if (block) throw new Error(block)
+  if (task.reviewStale && !force) throw new Error(`${task.task}: stale review. Implementation changed or cannot be checked. Repeat the review before task_pr.`)
   if (task.findings === "pending" && !force) {
     throw new Error(
       `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a pull request anyway.`,
@@ -583,7 +588,7 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
 }
 
 export async function runTaskPr(
-  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase" | "reviewAxes">,
+  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase" | "reviewAxes" | "completionRequirements">,
   store: Store,
   input: PrInput,
   options: PrOptions = {},
@@ -600,6 +605,8 @@ export async function runTaskPr(
   const task = await loadTask(store, input.task)
   if (!task) throw new Error(`No task record for ${input.task}. Call task_open first.`)
   await gatePr(task, force, Boolean(cfg.reviewAxes))
+  const missing = !force && completionBlock(task, cfg.completionRequirements)
+  if (missing) throw new Error(missing)
 
   const tree = await store.load<Worktree>("worktrees", input.task)
   if (!tree) throw new Error(`No worktree for ${input.task}. Call task_worktree first.`)

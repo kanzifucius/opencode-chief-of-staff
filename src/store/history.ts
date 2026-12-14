@@ -2,13 +2,12 @@ import { createHash } from "node:crypto"
 import { mkdir, open } from "node:fs/promises"
 import { withFileLock } from "./atomic.ts"
 import type { Store } from "./paths.ts"
-import type { TaskFile } from "./tasks.ts"
+import { terminalStates, type TerminalState, type TaskFile } from "./task-domain.ts"
 
-export const terminalStates = ["completed", "cancelled", "abandoned", "superseded"] as const
-export type TerminalState = typeof terminalStates[number]
+export { terminalStates, type TerminalState } from "./task-domain.ts"
 
-export type TerminalTask = Pick<TaskFile, "task" | "session" | "briefSession" | "updated" | "review" |
-  "reviewStandards" | "reviewSpec" | "reviewStandardsSession" | "reviewSpecSession" | "findings" | "verify" | "spend"> & {
+export type TerminalTask = Pick<TaskFile, "ac" | "completionRuns" | "reviewStale" | "task" | "session" | "briefSession" | "updated" | "review" |
+  "reviewStandards" | "reviewSpec" | "reviewStandardsSession" | "reviewSpecSession" | "findings" | "reviewFindings" | "verify" | "spend"> & {
   title: string
   terminal: TerminalState
   closedAt: string
@@ -38,20 +37,27 @@ export async function taskGeneration(store: Store, task: string) {
   return { key, revision }
 }
 
-export async function archiveTask(store: Store, file: TaskFile, terminal: TerminalState, outcome?: string, commit?: string) {
+export function terminalRecord(file: TaskFile, revision: string, terminal: TerminalState, outcome?: string, commit?: string): TerminalTask {
   const { task, title, session, briefSession, updated, review, reviewStandards, reviewSpec,
-    reviewStandardsSession, reviewSpecSession, findings, verify, spend } = file
+    reviewStandardsSession, reviewSpecSession, findings, reviewFindings, verify, spend } = file
+  return { task, title: title || task, session, briefSession, updated, review,
+    ac: file.ac, completionRuns: file.completionRuns, reviewStale: file.reviewStale,
+    reviewStandards, reviewSpec, reviewStandardsSession, reviewSpecSession, findings, reviewFindings, verify, spend,
+    terminal, outcome, commit, revision, closedAt: new Date().toISOString() }
+}
+
+export async function archiveTask(store: Store, file: TaskFile, terminal: TerminalState, outcome?: string, commit?: string) {
+  const { task } = file
   const { key, revision } = await taskGeneration(store, task)
   await mkdir(store.file("history"), { recursive: true })
-  await withFileLock(store.file("history", `${key}.lock`), "history", async () => {
+  return withFileLock(store.file("history", `${key}.lock`), "history", async () => {
     const previous = await store.load<TerminalTask>("history", key)
     if (previous) {
       if (previous.terminal !== terminal) throw new Error(`${task} already archived as ${previous.terminal}.`)
-      return
+      return previous
     }
-    const record: TerminalTask = { task, title: title || task, session, briefSession, updated, review,
-      reviewStandards, reviewSpec, reviewStandardsSession, reviewSpecSession, findings, verify, spend,
-      terminal, outcome, commit, revision, closedAt: new Date().toISOString() }
+    const record = terminalRecord(file, revision, terminal, outcome, commit)
     await store.save("history", key, record)
+    return record
   })
 }

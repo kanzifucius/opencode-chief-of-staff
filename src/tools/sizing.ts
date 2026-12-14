@@ -1,9 +1,11 @@
+import { completionBlock } from "../policy/completion.ts"
+import { mandatoryBlock } from "../policy/finish.ts"
 import { stat } from "node:fs/promises"
 import path from "node:path"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { exists, isTaskId, type Store } from "../store/paths.ts"
-import { axisCitationOk, reviewComplete, type ReviewAxis } from "../policy/review.ts"
+import { axisCitationOk, reviewComplete, reviewSettled, type ReviewAxis } from "../policy/review.ts"
 import { isFindings, isStakes, loadTask, upsertTask, type Findings, type Stakes } from "../store/tasks.ts"
 
 export type Size = {
@@ -227,6 +229,9 @@ export function findingsTool(cfg: Config, store: Store) {
       type: "object",
       properties: {
         task: taskId,
+        findingId: { type: "string", description: "Resolve one issue. Supply only task to list IDs." },
+        resolution: { type: "string", enum: ["fixed", "exception"] },
+        reason: { type: "string", description: "Required for an exception." },
         findings: {
           type: "string",
           enum: ["confirmed", "not-reproduced", "none"],
@@ -242,13 +247,29 @@ export function findingsTool(cfg: Config, store: Store) {
           description: renderTemplate("tools/findings-axis.md"),
         },
       },
-      required: ["task", "findings"],
+      required: ["task"],
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
-      const input = raw as { task: string; findings: string; citations?: string; axis?: string }
+      const input = raw as { task: string; findingId?: string; resolution?: string; reason?: string; findings: string; citations?: string; axis?: string }
       const task = checked(input.task)
+      const { findingId, resolution } = input
+      if (findingId !== undefined || resolution !== undefined || input.reason !== undefined) {
+        if (!findingId || (resolution !== "fixed" && resolution !== "exception") || input.findings !== undefined)
+          throw new Error("Supply findingId and resolution separately from aggregate findings.")
+        const reason = input.reason?.trim()
+        if (resolution === "exception" && !reason) throw new Error("An exception requires a reason.")
+        const saved = await upsertTask(store, task, current => {
+          if (current?.reviewStale) throw new Error("Repeat the stale review before task_findings.")
+          if (!current?.reviewFindings?.some(item => item.id === findingId)) throw new Error(`Unknown finding: ${findingId}`)
+          const reviewFindings = current.reviewFindings.map(item => item.id === findingId ? { ...item, resolution, reason } as const : item)
+          const finished = reviewComplete(current) && current.status === "in-review" && current.execution === "done" && !mandatoryBlock({ reviewFindings }) && !completionBlock(current, cfg.completionRequirements)
+          return { reviewFindings, ...(finished ? { status: "done" as const } : {}) }
+        })
+        return { content: JSON.stringify(saved.reviewFindings) }
+      }
+      if (input.findings === undefined) return { content: JSON.stringify((await loadTask(store, task))?.reviewFindings ?? []) }
       if (!isFindings(input.findings) || input.findings === "pending")
         throw new Error(`Findings must be "confirmed", "not-reproduced" or "none", not "${input.findings}".`)
       const findings: Findings = input.findings
@@ -262,9 +283,10 @@ export function findingsTool(cfg: Config, store: Store) {
           `Confirmed findings need a citation: file:line plus the standard name, or the AC sentence. Re-read the axis report, then call again.`,
         )
       const before = await loadTask(store, task)
+      if (before?.reviewStale) throw new Error(`Stale review for ${task}. Implementation changed or cannot be checked. Repeat the stale review before task_findings.`)
       if (
         cfg.reviewAxes &&
-        !reviewComplete(before) &&
+        !reviewSettled(before) &&
         (before?.findings === "pending" || before?.reviewStandards || before?.reviewSpec || before?.complexity?.level === "high")
       )
         throw new Error(

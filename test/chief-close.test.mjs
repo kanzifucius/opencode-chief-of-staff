@@ -1,7 +1,7 @@
 // Regression: /chief-close and /chief-close-brief must always reply (delivery forwarded),
 // accept prompt args that skip the pick list, and /chief <sub> must dispatch.
 import assert from "node:assert/strict"
-import { access, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -31,6 +31,7 @@ async function boot(options = {}, formState = { status: "answered", answer: {} }
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-close-")))
   await writeFile(path.join(home, "opencode.jsonc"), "{}\n")
   const commands = {}
+  const tools = {}
   const synthetics = []
   const forms = []
   let pendingGets = 0
@@ -49,7 +50,7 @@ async function boot(options = {}, formState = { status: "answered", answer: {} }
         }),
     },
     tool: {
-      transform: async (edit) => edit({ add: () => {} }),
+      transform: async (edit) => edit({ add: (tool) => (tools[tool.name] = tool) }),
       hook: async () => {},
     },
     command: {
@@ -78,8 +79,55 @@ async function boot(options = {}, formState = { status: "answered", answer: {} }
       },
     },
   })
-  return { home, commands, synthetics, forms, pendingGets: () => pendingGets }
+  return { home, commands, tools, synthetics, forms, pendingGets: () => pendingGets }
 }
+
+test("chief-check matches close refusals and leaves active and archived files intact", async () => {
+  const { home, commands, tools, synthetics } = await boot()
+  const task = "billing-fix"
+  async function snapshot() {
+    const entries = await readdir(home, { recursive: true, withFileTypes: true })
+    return Promise.all(entries.map(async entry => {
+      const file = path.join(entry.parentPath, entry.name)
+      return [file, entry.isFile() && await readFile(file)]
+    }))
+  }
+  async function check() {
+    const before = await snapshot()
+    await commands["chief-check"].execute({ sessionID: "chief", prompt: { text: task } })
+    assert.deepEqual(await snapshot(), before)
+    return synthetics.at(-1).text
+  }
+  for (const status of ["queued", "done"]) {
+    await seedTask(home, task, { status, title: "Billing\nac: @criteria: A: saves" })
+    const text = await check()
+    assert.match(text, /Pending criteria: A/)
+    await assert.rejects(tools.task_close.execute({ task }), error => text.includes(`Blocked. Next: ${error.message}`))
+  }
+  await seedTask(home, task, { status: "done", title: "Billing\nac: saves" })
+  assert.match(await check(), /Ready \(completed\).*chief-close billing-fix/)
+  await tools.task_close.execute({ task })
+  assert.match(await check(), /archived \(completed\).*Criteria: saves.*verify pass.*Review: finished.*Findings: none.*no close needed/s)
+})
+
+test("chief-close and task_close agree on refusal and forced abandonment", async () => {
+  const command = await boot()
+  const tool = await boot()
+  const task = "billing-fix"
+  for (const { home } of [command, tool]) await seedTask(home, task)
+  for (const force of [false, true]) {
+    if (force) for (const { home } of [command, tool]) await seedTask(home, task, { status: "done" })
+    await command.commands["chief-close"].execute({ sessionID: "chief", prompt: { text: force ? `${task} force` : task } })
+    const reply = command.synthetics.at(-1).text
+    if (force) {
+      assert.match(reply, /^Closed billing-fix/)
+      assert.equal((await tool.tools.task_close.execute({ task, force })).content, reply)
+    } else {
+      assert.match(reply, /Finish the work/)
+      await assert.rejects(tool.tools.task_close.execute({ task, force }), { message: reply })
+    }
+  }
+})
 
 async function seedTask(home, id, { title = id, status = "queued" } = {}) {
   const dir = path.join(home, ".chief", "tasks")
@@ -163,6 +211,7 @@ test("chief-close and chief-close-brief register alongside chief dispatcher", as
   const { commands } = await boot()
   assert.deepEqual(Object.keys(commands).sort(), [
     "chief",
+    "chief-check",
     "chief-close",
     "chief-close-brief",
     "chief-init",
