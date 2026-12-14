@@ -70,8 +70,8 @@ const PUSH = /(?:^|[\s;&|(])git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+push
 type RunningTool = {
   name: string
   execute: (
-    input: unknown,
-    context?: { progress?: (update: { title: string }) => Promise<void> },
+    input: any,
+    context?: any,
   ) => Promise<{ content?: string; metadata?: Record<string, unknown> }>
 }
 
@@ -395,7 +395,10 @@ export default Plugin.define({
 
     if (store && atHome) {
       await ctx.tool.transform((editor) => {
-        const add = <T extends RunningTool>(tool: T) => editor.add(cfg.narrate ? withActivity(tool) : tool)
+        // Host tool typings require a schema input and a required context. These tools already
+        // accept the runtime call; the assertion keeps registration behaviour unchanged.
+        const add = <T extends RunningTool>(tool: T) =>
+          editor.add((cfg.narrate ? withActivity(tool) : tool) as unknown as Parameters<typeof editor.add>[0])
         add(openTool(store, cfg))
         add(seamsTool(store))
         add(prototypeTool(store))

@@ -1,3 +1,4 @@
+import type { Renderable } from "@opentui/core"
 import {
   DIALOG_KEY_PRIORITY,
   KEY_COMMANDS,
@@ -42,7 +43,7 @@ function command(id: string, title: string, bind: string, run: () => void) {
 export function sidebarKeyLayer(
   keys: KeyBag,
   handlers: SidebarKeyHandlers,
-  target: () => unknown,
+  target: () => Renderable | null | undefined,
 ) {
   const k = { ...KEY_FLAT_DEFAULTS, ...keys }
   return {

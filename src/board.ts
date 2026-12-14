@@ -229,7 +229,10 @@ export function filterRowsBySession(
 ) {
   if (!sessionID) return [...rows]
   const keys = briefKeys ?? new Set([sessionID])
-  return rows.filter((row) => Boolean(row.briefSession) && keys.has(row.briefSession))
+  return rows.filter((row) => {
+    const session = row.briefSession
+    return Boolean(session) && keys.has(session ?? "")
+  })
 }
 
 export { briefKeysForSession }
