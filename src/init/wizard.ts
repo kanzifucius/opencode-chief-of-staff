@@ -268,12 +268,19 @@ export function answersOf(
   }
 }
 
+function markerSummary(markers: readonly string[]) {
+  if (!markers.length) return "none"
+  const names = [...new Set(markers.map((marker) => marker.split(/[/\\]/).pop() || marker))]
+  return `${markers.length} (${names.join(", ")})`
+}
+
 export function detectionSummary(detection: ProjectDetection) {
   const commands = [...detection.commands.build, ...detection.commands.test, ...detection.commands.lint]
+  const commandText = commands.length > 12 ? `${commands.length} commands` : commands.join(", ") || "none"
   const lines = [
     `Detected ${detection.status}. Ecosystems: ${detection.ecosystems.join(", ") || "none"}.`,
-    `Markers: ${detection.markers.join(", ") || "none"}.`,
-    `Commands: ${commands.join(", ") || "none"}.`,
+    `Markers: ${markerSummary(detection.markers)}.`,
+    `Commands: ${commandText}.`,
   ]
   if (detection.status !== "found") lines.push("Project commands stay off unless you add rules later.")
   return lines.join(" ")
