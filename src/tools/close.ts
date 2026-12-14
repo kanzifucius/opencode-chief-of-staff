@@ -15,6 +15,7 @@ import { exists, git, isTaskId, type Store } from "../store/paths.ts"
 import { listTasks, loadTask, openBlockers, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
 import { branchLanded, unbind, type Worktree } from "../store/worktrees.ts"
+import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "./pr-state.ts"
 
 export type CloseInput = {
   task: string
@@ -22,6 +23,10 @@ export type CloseInput = {
   outcome?: string
   // Skip the status=done requirement (abandon). Review and findings gates, and worktree safety, still apply.
   force?: boolean
+}
+
+export type CloseOptions = {
+  lookupPr?: PrLookup
 }
 
 export type CloseResult = {
@@ -87,6 +92,27 @@ export async function foldIntoWiki(
   return { file, line }
 }
 
+function hasRecordedPr(task: TaskFile) {
+  return Boolean(task.prUrl?.trim() || task.prNumber !== undefined)
+}
+
+function unmergedRefusal(branch: string, pr: string | undefined, state: Exclude<PrMerge, { kind: "merged" }> | undefined) {
+  const tail = "The task stays open until the branch is merged or dropped, then call task_close again. Close does not remove an unmerged worktree."
+  if (!pr || !state) return `Branch ${branch} is not merged. ${tail}`
+  switch (state.kind) {
+    case "open":
+      return `${pr} is still open. ${tail}`
+    case "closed":
+      return `${pr} was closed without being merged. ${tail}`
+    case "unchecked":
+      return `Could not check whether ${pr} is merged (${state.reason}). ${tail}`
+    default: {
+      const never: never = state
+      return never
+    }
+  }
+}
+
 // Refuses a dirty worktree or an unmerged branch before any delete. Adopted trees are only forgotten.
 // Removal goes through the same backend that created the worktree (git or Worktrunk); #47 orphan gate unchanged.
 async function removeWorktreeIfSafe(
@@ -94,6 +120,7 @@ async function removeWorktreeIfSafe(
   store: Store,
   taskFile: TaskFile,
   id: string,
+  lookupPr: PrLookup,
 ) {
   const record = await store.load<Worktree>("worktrees", id)
   if (!record) {
@@ -106,6 +133,7 @@ async function removeWorktreeIfSafe(
     }
     return [] as string[]
   }
+  let prLanded = false
   if (record.created) {
     if (await exists(record.path)) {
       const dirty = await git(record.path, "status", "--porcelain").catch(() => "x")
@@ -118,12 +146,27 @@ async function removeWorktreeIfSafe(
       () => true,
       () => false,
     )
-    if (hasBranch && !(await branchLanded(record.clone, record.branch, record.base)))
-      throw new Error(
-        `Branch ${record.branch} is not merged. The task stays open until the branch is merged or dropped, then call task_close again. Close does not remove an unmerged worktree.`,
-      )
+    const locallyLanded = !hasBranch || (await branchLanded(record.clone, record.branch, record.base))
+    if (!locallyLanded) {
+      if (!hasRecordedPr(taskFile)) {
+        throw new Error(unmergedRefusal(record.branch, undefined, undefined))
+      }
+      const origin = await git(record.clone, "remote", "get-url", "origin").catch(() => "")
+      const state = await lookupPr({
+        url: taskFile.prUrl,
+        number: taskFile.prNumber,
+        cwd: record.clone,
+        origin,
+      })
+      if (state.kind !== "merged") {
+        throw new Error(unmergedRefusal(record.branch, recordedPrLabel(taskFile.prUrl, taskFile.prNumber), state))
+      }
+      prLanded = true
+    }
   }
-  return unbind(cfg, store, id)
+  const notes = await unbind(cfg, store, id, prLanded)
+  if (prLanded) notes.unshift(`${recordedPrLabel(taskFile.prUrl, taskFile.prNumber)} is merged, so the branch counts as landed`)
+  return notes
 }
 
 function gateClose(task: TaskFile | undefined, id: string, force: boolean, reviewAxes: boolean) {
@@ -225,6 +268,7 @@ export async function closeTask(
   cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams" | "frontier">,
   store: Store,
   input: CloseInput,
+  options: CloseOptions = {},
 ): Promise<CloseResult> {
   if (!isTaskId(input.task)) throw new Error(`"${input.task}" is not a task id.`)
   const task = await loadTask(store, input.task)
@@ -238,7 +282,7 @@ export async function closeTask(
     }
   }
 
-  const notes = await removeWorktreeIfSafe(cfg, store, task!, input.task)
+  const notes = await removeWorktreeIfSafe(cfg, store, task!, input.task, options.lookupPr ?? lookupPrMerge)
 
   let wikiFile: string | undefined
   let wikiLine: string | undefined
@@ -335,7 +379,7 @@ function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "seam
   return renderTemplate("tools/close.md", { wiki, red })
 }
 
-export function closeTool(cfg: Config, store: Store) {
+export function closeTool(cfg: Config, store: Store, options: CloseOptions = {}) {
   return {
     name: "task_close",
     description: closeDescription(cfg),
@@ -362,7 +406,7 @@ export function closeTool(cfg: Config, store: Store) {
         task: input.task,
         outcome: input.outcome,
         force: input.force === true,
-      })
+      }, options)
       return { content: formatClose(result) }
     },
   }
@@ -517,6 +561,7 @@ export function closeCommand(
   say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
   ask: (sessionID: string, form: FormDef) => Promise<CloseChoice>,
   note: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void> = say,
+  options: CloseOptions = {},
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   const wikiBit =
@@ -528,7 +573,7 @@ export function closeCommand(
     description:
       `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, reports, task record and worktree state. `
       + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a multi-select form of open tasks asks. "
-      + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. No task archive; a reopen needs a new task id.",
+      + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. A merged recorded pull request counts as landed. No task archive; a reopen needs a new task id.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
@@ -541,7 +586,7 @@ export function closeCommand(
         if (fromPrompt) {
           try {
             await note(sessionID, `Closing ${fromPrompt.task}.`, delivery)
-            const result = await closeTask(cfg, store, fromPrompt)
+            const result = await closeTask(cfg, store, fromPrompt, options)
             await say(sessionID, formatClose(result), delivery)
           } catch (error) {
             await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
@@ -593,7 +638,7 @@ export function closeCommand(
         for (const [index, task] of choice.tasks.entries()) {
           try {
             if (choice.tasks.length > 1) await note(sessionID, `Closing ${task} (${index + 1} of ${choice.tasks.length}).`, delivery)
-            const result = await closeTask(cfg, store, { task, outcome, force: choice.force })
+            const result = await closeTask(cfg, store, { task, outcome, force: choice.force }, options)
             attempts.push({ task, ok: true, result })
           } catch (error) {
             attempts.push({
