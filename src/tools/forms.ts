@@ -24,9 +24,22 @@ export type FormStringField = {
   options?: FormOption[]
 }
 
+export type FormMultiselectField = {
+  key: string
+  type: "multiselect"
+  title: string
+  description?: string
+  options: FormOption[]
+  default?: string[]
+  minItems?: number
+  maxItems?: number
+}
+
+export type FormField = FormStringField | FormMultiselectField
+
 export type FormDef = {
   title: string
-  fields: [FormStringField, ...FormStringField[]]
+  fields: [FormField, ...FormField[]]
 }
 
 /**
