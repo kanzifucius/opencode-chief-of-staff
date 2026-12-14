@@ -1,4 +1,4 @@
-import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT } from "../policy/brief.ts"
+import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT, stripDoneWhenPrefix } from "../policy/brief.ts"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { findSessionBrief, syncSessionChecklist, type SessionBrief } from "../store/sessions.ts"
@@ -119,7 +119,7 @@ export async function openTask(
   } else {
     task = deriveTaskId({ title, workItem: input.workItem, taken })
   }
-  const doneWhen = input.doneWhen?.trim() || ""
+  const doneWhen = stripDoneWhenPrefix(input.doneWhen ?? "")
   const ac = input.ac?.trim() || ""
   if (!doneWhen) {
     throw new Error(

@@ -17,6 +17,11 @@ export function doneWhenRunnable(line: string) {
   return RUNNABLE.test(line.trim())
 }
 
+// task_open stores the check text. Renderers add one `Done when:` prefix.
+export function stripDoneWhenPrefix(value: string) {
+  return value.replace(/^(?:done when:\s*)+/i, "").trim()
+}
+
 // Missing or blank Goal / Scope / Done when, or a Done when that names no runnable check.
 export function briefGaps(text: string | undefined): string[] {
   const gaps: string[] = []

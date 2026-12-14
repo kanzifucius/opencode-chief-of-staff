@@ -10,6 +10,14 @@ const run = promisify(execFile)
 
 export type VerifyStatus = "pass" | "fail"
 
+// A command that exits 0 can still have skipped the suite. Those phrases are the runner saying it ran nothing.
+const NO_CHECKS =
+  /\bnothing to run\b|\bno unit-test-relevant changes\b|\bno tests? (?:found|to run|were run|ran)\b|\bran no (?:tests|checks)\b|\bno checks? (?:ran|were run|to run)\b/i
+
+export function ranNoChecks(output: string) {
+  return NO_CHECKS.test(output)
+}
+
 export type VerifyRun = {
   status: VerifyStatus
   commands: { command: string; code: number; output: string }[]
@@ -86,6 +94,11 @@ export async function runVerify(
   for (const command of commands) {
     results.push({ command, ...(await shell(command, cwd, timeoutMs)) })
   }
+  const skipped = results.find((item) => item.code === 0 && ranNoChecks(item.output))
+  if (skipped)
+    throw new Error(
+      `${skipped.command} exited 0 but reported that it ran no checks. task_verify does not record a pass until a check actually runs.`,
+    )
   const status: VerifyStatus = results.every((item) => item.code === 0) ? "pass" : "fail"
   const runAt = new Date().toISOString()
   const failed = results.find((item) => item.code !== 0)

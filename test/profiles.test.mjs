@@ -304,3 +304,23 @@ test("chief self-impl does not refuse a low rating in profile mode", async () =>
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
+
+test("profile routing tells the chief to send [impl] for a low low-stakes task", async () => {
+  const h = await fullHost({ useDefaultRouting: true, chiefSelfImpl: true, discoverAgents: false })
+  assert.match(h.agents.chief.description, /Never edits product code/)
+  assert.doesNotMatch(h.agents.chief.description, /Implements simple/)
+  assert.equal(
+    h.agents.chief.permissions.some((rule) => rule.action === "edit" && rule.resource === "*" && rule.effect === "deny"),
+    true,
+  )
+  assert.match(h.agents.chief.system, /never edit product code/i)
+  assert.doesNotMatch(h.agents.chief.system, /skip the worker and implement/)
+  await h.size({ task: "T-1", paths: [h.invoice] })
+  const rated = await h.rate({ task: "T-1", files: [h.invoice], ...known })
+  assert.match(rated, /Next: call task_stakes for T-1/)
+  assert.doesNotMatch(rated, /implement yourself/i)
+  const stakes = await h.stakes({ task: "T-1", stakes: "low" })
+  assert.match(stakes, /worker "\[impl\] T-1"/)
+  assert.doesNotMatch(stakes, /implement yourself/i)
+  assert.doesNotMatch(stakes, /do not send a worker/i)
+})

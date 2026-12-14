@@ -1,1 +1,1 @@
-Required Done when line stored on the task record and rendered into the session checklist. Accepted form: {{doneWhen}}
+Required Done when check stored on the task record and rendered into the session checklist. A leading Done when: prefix is stripped. Accepted form: {{doneWhen}}

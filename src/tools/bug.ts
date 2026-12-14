@@ -2,11 +2,12 @@ import { resolveTaskBrief } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
 import { renderTemplate } from "../templates.ts"
 import { loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
+import { stripDoneWhenPrefix } from "../policy/brief.ts"
 import { commandsFromDoneWhen } from "./verify.ts"
 
 // Commands named by this task's Done when line. Task record first, then the resolved brief.
 export async function doneWhenCommands(store: Store, task: TaskFile): Promise<string[]> {
-  if (task.doneWhen?.trim()) return commandsFromDoneWhen(`Done when: ${task.doneWhen}`)
+  if (task.doneWhen?.trim()) return commandsFromDoneWhen(`Done when: ${stripDoneWhenPrefix(task.doneWhen)}`)
   const resolved = await resolveTaskBrief(store, task.task, task.briefSession)
   return resolved ? commandsFromDoneWhen(resolved.text) : []
 }
