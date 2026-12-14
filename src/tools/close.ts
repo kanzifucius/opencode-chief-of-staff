@@ -170,6 +170,7 @@ async function deleteArtefacts(store: Store, task: string) {
     ["reports", `${task}.md`],
     ["reports", `${task}-standards.md`],
     ["reports", `${task}-spec.md`],
+    ["reports", `${task}-pr.md`],
     ["tasks", `${task}.md`],
     ["worktrees", `${task}.json`],
   ] as const) {
@@ -537,7 +538,7 @@ export function closeCommand(
   return {
     name: "chief-close",
     description:
-      `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, report, task record and worktree state. `
+      `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the brief, reports, task record and worktree state. `
       + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a multi-select form of open tasks asks. "
       + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. No task archive; a reopen needs a new task id.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.
