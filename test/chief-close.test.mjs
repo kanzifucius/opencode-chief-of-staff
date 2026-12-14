@@ -145,6 +145,7 @@ test("chief-close and chief-close-brief register alongside chief dispatcher", as
     "chief-close",
     "chief-close-brief",
     "chief-init",
+    "profile",
   ])
 })
 

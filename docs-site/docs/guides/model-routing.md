@@ -12,7 +12,7 @@ The plugin does not set the chief session model. Built-in agent specs set descri
 
 Profile routing is the default. Set `models.routing` to `"tiers"` if you want the older label-to-tier router.
 
-The person names the starting profile in `models.profile` (default name `"balanced"`). The chief cannot switch the profile per task.
+The person names the starting profile in `models.profile` (default name `"balanced"`). `/profile` with no argument shows the active profile for this session. The reply lists the chief, scout, worker, reviewer, and prCreator models, and `models.profileOrder`. `/profile <name>` switches the active profile for this session only. Another chief session stays on `models.profile` until that session runs `/profile`. The choice is stored under the state folder as `profiles/<session-id>.json`. A missing or stale file falls back to `models.profile`. A task that has not yet recorded a route profile starts on the session profile. A task that already has a route profile keeps that cursor, including any step after a failed verify. A task label does not pick the profile.
 
 Each profile names four required models: `chief`, `scout`, `worker`, and `reviewer`. `prCreator` is optional. An omitted `prCreator` uses that profile's worker model. Refs are `provider/id` or `provider/id#variant`. A missing model or variant refuses the route. Profile routing does not drop `#variant` and send the base model.
 
@@ -26,11 +26,11 @@ Size still decides whether a heavy task gathers. A light task still refuses gath
 
 If the reviewer model is the same listed model as the worker, narration says independence is unverified. The route still runs.
 
-The plugin checks the chief session model against the profile chief model when `session.get` returns a model. A known mismatch refuses the route. A missing session model warns once and the route continues.
+The plugin checks the chief session model against the chief model of the profile this route uses. That profile is the session profile from `/profile`, or `models.profile` when the session has no override, unless the task already recorded a later route profile. A known mismatch refuses the route. The refusal tells you to switch the session model or run `/profile`. A missing session model warns once and the route continues.
 
 ### Failed verify
 
-`task_verify` records `fail`. The next new `[impl]` or `[escalate]` for that task uses the next name in `models.profileOrder`. A later implement stays on that profile until the next verify. A follow-up with no label keeps the child model. Send `[escalate]` with the existing `sessionID` to move that session. After the last profile has already failed, the next implement or escalate is refused and the chief is told to ask the user.
+`task_verify` records `fail`. The next new `[impl]` or `[escalate]` for that task uses the next name in `models.profileOrder` after the profile the task is on. A task with no recorded route profile starts from the session profile. A later implement stays on that profile until the next verify. A follow-up with no label keeps the child model. Send `[escalate]` with the existing `sessionID` to move that session. After the last profile has already failed, the next implement or escalate is refused and the chief is told to ask the user.
 
 ### Close in profile mode
 
@@ -73,7 +73,7 @@ That example is the built-in profile set. Point each alias at a model you have. 
 
 If `models.profiles` is omitted, the built-in `economy`, `balanced`, and `careful` profiles are used. If you set `models.profiles`, `models.profile` and every name in `profileOrder` must be complete profiles. Any `models.routing` value other than `"tiers"` or `"profile"` warns and stays `"profile"`. Those names are grouped only. A top-level `routing` or `profiles` key is ignored.
 
-When `budget.taskUsd` is greater than 0, profile-mode `[impl]`, `[impl/*]`, and `[escalate]` refuse after the limit unless the description contains `budget-ok`. When `models.maxStrongPerSession` is greater than 0, profile mode counts `[impl]` and `[escalate]` only while the task is on the last profile in `profileOrder`.
+When `budget.taskUsd` is greater than 0, profile-mode `[impl]`, `[impl/*]`, and `[escalate]` refuse after the limit unless the description contains `budget-ok`. The budget is the task spend. It does not change when `/profile` switches the session. When `models.maxStrongPerSession` is greater than 0, profile mode counts `[impl]` and `[escalate]` only while the task is on the last profile in `profileOrder`. That check uses the profile the route selected, which starts from the session profile.
 
 ## Tier routing
 

@@ -41,11 +41,11 @@ Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `age
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `models.routing` | `"profile"` | `"profile"` uses `models.profiles`. `"tiers"` keeps the label table and is the opt-in. Grouped name only. Any other value warns and stays `"profile"`. |
-| `models.profile` | `"balanced"` | Starting profile when routing is `"profile"`. |
+| `models.profile` | `"balanced"` | Starting profile when routing is `"profile"`. `/profile` can override it for one session. A session with no override uses this name. |
 | `models.profileOrder` | `economy`, `balanced`, `careful` | Order used after a failed verify. |
 | `models.profiles` | built-in `economy`, `balanced`, `careful` | Map of profile name to required `chief`, `scout`, `worker`, and `reviewer`, plus optional `prCreator`. An omitted `prCreator` uses that profile's worker model. Omitted profiles use the built-in alias set. An explicit incomplete map refuses setup. |
 | `models.tiers` | four `github-copilot/tier-*` lists plus empty `review` | Ordered preferences for tier routing. |
-| `models.maxStrongPerSession` | `0` | Strong-tier delegations per chief session. `0` means unlimited. |
+| `models.maxStrongPerSession` | `0` | Strong-tier delegations per chief session. `0` means unlimited. In profile routing the count applies only while the route is on the last name in `models.profileOrder`. |
 | `models.liveCapture` | `true` | Record the model from the resolve and request hooks. |
 | `models.strictActual` | `"refuse"` | Mismatch marks `needs-decision` and blocks further routed work. `"flag"` marks only. `"off"` records only. |
 | `models.strictTiers` | `"refuse"` | Startup abort when a required tier, or a required profile model, is missing and the live list is ready. `"off"` warns only. |

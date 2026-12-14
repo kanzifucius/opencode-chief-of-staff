@@ -30,6 +30,7 @@ import {
   type CloseBriefChoice,
 } from "./sessions.ts"
 import { axisReportName, reviewAxisOf } from "./review.ts"
+import { profileCommand } from "./profile-command.ts"
 import { missingProfileModels, profileProviders } from "./profiles.ts"
 import { agentWarnings, makeRouter, modelWarnings, tierProvidersPresent, type Job } from "./routing.ts"
 import { complexityTool, findingsTool, sizeTool, stakesTool } from "./sizing.ts"
@@ -222,6 +223,15 @@ export default Plugin.define({
       typeof rawFormTimeout === "number" && Number.isFinite(rawFormTimeout) && rawFormTimeout > 0
         ? rawFormTimeout
         : 60_000
+    // /profile is a routing control, so it registers even when features.init is off.
+    await ctx.command.transform((editor) => {
+      editor.add(
+        profileCommand(cfg, store, async (sessionID, text, delivery) => {
+          await ctx.session.synthetic({ sessionID, text, delivery })
+        }),
+      )
+    })
+
     if (cfg.init)
       await ctx.command.transform((editor) => {
         // delivery must match the slash/command invocation or the synthetic reply stays invisible.

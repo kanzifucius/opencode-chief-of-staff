@@ -122,6 +122,18 @@ export function missingProfileModels(
   return missing
 }
 
+/** Names `/profile` may switch to: complete profiles in `profileOrder`, plus `models.profile` when it is complete. */
+export function switchableProfiles(cfg: Pick<Config, "profile" | "profileOrder" | "profiles">) {
+  const names: string[] = []
+  const add = (name: string) => {
+    if (!name || names.includes(name) || !cfg.profiles[name]) return
+    names.push(name)
+  }
+  for (const name of cfg.profileOrder) add(name)
+  add(cfg.profile)
+  return names
+}
+
 export function roleForLabel(label: string): ProfileRole | undefined {
   if (label === "lookup" || label === "size" || label === "map" || label === "gather" || label === "gather/deep")
     return "scout"

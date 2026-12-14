@@ -40,7 +40,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Last profile already failed.** Ask the user before another implement or escalate.
 
-**Chief model mismatch.** Switch the session model to the profile chief model, or change `models.profile`.
+**Chief model mismatch.** Switch the session model to the profile chief model, or run `/profile` to pick a profile whose chief model matches this session. Changing `models.profile` affects sessions that have not run `/profile`.
 
 ## Open, review, close
 
