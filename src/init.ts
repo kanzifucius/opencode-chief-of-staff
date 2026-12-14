@@ -318,7 +318,13 @@ async function backupThenWrite(file: string, content: string, result: InitResult
   result.updated.push(label)
 }
 
-export type InitHomeOptions = Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir"> & { mode?: InitMode }
+export type InitHomeOptions = {
+  areas?: boolean
+  areaRoot?: string
+  wikiPath?: string
+  stateDir?: string
+  mode?: InitMode
+}
 
 // Creates the home-repo skeleton the pattern expects.
 // skip: never overwrites. merge: same for wiki/areas/briefs; still creates missing dirs/files.

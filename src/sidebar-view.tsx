@@ -1,4 +1,5 @@
 /** @jsxImportSource @opentui/solid */
+import type { Renderable } from "@opentui/core"
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
 import { usePlugin } from "@opencode/plugin/tui"
 import type { SidebarModel, SidebarTaskLine } from "./sidebar.ts"
@@ -68,7 +69,7 @@ function SidebarBody(props: SidebarViewProps) {
   }
   const [cursor, setCursor] = createSignal(0)
   // Layer is limited to this renderable so Enter / letters do not steal the prompt or dialogs.
-  let root: { focusable?: boolean } | undefined
+  let root: Renderable | undefined
 
   createEffect(() => {
     const n = focusables().length

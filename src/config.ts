@@ -235,7 +235,9 @@ export const DEFAULTS = {
 // Precedence at route time: explicit model > tier > agent model.
 export type DelegateOption = { agent: string; work?: boolean; tier?: string; model?: string }
 export type DelegateEntry = { agent: string; work: boolean; tier?: string; model?: string }
-export type Config = typeof DEFAULTS
+// Key defaults are literals in DEFAULTS. Resolved binds are any configured string.
+type ConfigKeys = { [K in keyof typeof KEY_FLAT_DEFAULTS]: string }
+export type Config = Omit<typeof DEFAULTS, keyof ConfigKeys> & ConfigKeys
 
 const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-creator"])
 const TIER_NAMES = new Set(["cheap", "wide", "mid", "strong", "review"])
@@ -745,7 +747,7 @@ export function repoRoots(cfg: Config): string[] {
 }
 
 // New-install / prompt label when disk has not been consulted. Empty config means `.chief`.
-export function stateDirOf(cfg: Pick<Config, "stateDir">): string {
+export function stateDirOf(cfg: { stateDir?: string }): string {
   const given = (cfg.stateDir ?? "").trim().replace(/\\/g, "/").replace(/\/$/, "")
   return given || ".chief"
 }
