@@ -211,7 +211,7 @@ async function expandGlobs(root: string, globs: readonly string[]) {
   return dirs
 }
 
-async function inspectNode(dir: string, found: Found, opts: { workspaceMember: boolean; rootManager?: NodeManager }) {
+async function inspectNode(dir: string, found: Found, opts: { workspaceMember: boolean; rootManager?: NodeManager; scanRoot: string }) {
   const pkgPath = path.join(dir, "package.json")
   if (!(await existsFile(pkgPath))) return
   if (found.seenPackages.has(pkgPath)) return
@@ -233,9 +233,12 @@ async function inspectNode(dir: string, found: Found, opts: { workspaceMember: b
   if (!field && managers.length > 1) {
     found.conflicts.push(`two Node lockfiles in ${dir} and no packageManager field`)
   }
-  if (!field && !opts.rootManager && managers.length === 0) {
+  // A nested package with no lockfile is not the project being classified. Only the scan root needs a manager.
+  const nestedWithoutManager = !field && !opts.rootManager && managers.length === 0 && path.resolve(dir) !== path.resolve(opts.scanRoot)
+  if (!field && !opts.rootManager && managers.length === 0 && !nestedWithoutManager) {
     found.conflicts.push(`no Node lockfile and no packageManager field in ${dir}`)
   }
+  if (nestedWithoutManager) return
   const manager: NodeManager = field ?? opts.rootManager ?? (managers[0] as NodeManager | undefined) ?? "npm"
   if (!opts.workspaceMember) {
     const install = locks.find((lock) => lock.manager === manager)?.install ?? locks[0]?.install
@@ -265,7 +268,7 @@ async function inspectNode(dir: string, found: Found, opts: { workspaceMember: b
   const globs = workspaceGlobs(pkg, yaml)
   if (!globs.length) return
   for (const member of await expandGlobs(dir, globs)) {
-    await inspectNode(member, found, { workspaceMember: true, rootManager: manager })
+    await inspectNode(member, found, { workspaceMember: true, rootManager: manager, scanRoot: opts.scanRoot })
   }
 }
 
@@ -487,8 +490,8 @@ async function inspectDotnet(dir: string, names: readonly string[], found: Found
   found.commands.test.push("dotnet test")
 }
 
-async function inspectDir(dir: string, found: Found, names: readonly string[]) {
-  await inspectNode(dir, found, { workspaceMember: false })
+async function inspectDir(dir: string, found: Found, names: readonly string[], scanRoot: string) {
+  await inspectNode(dir, found, { workspaceMember: false, scanRoot })
   await inspectCargo(dir, found)
   const goWorkHere = names.includes("go.work")
   await inspectGo(dir, found, false)
@@ -524,7 +527,7 @@ async function walk(root: string, found: Found, skip: Set<string>, maxDirs: numb
     } catch {
       continue
     }
-    const goWorkHere = await inspectDir(dir, found, names)
+    const goWorkHere = await inspectDir(dir, found, names, rootReal)
     for (const name of names) {
       if (skip.has(name) || name === "." || name === "..") continue
       const full = path.join(dir, name)

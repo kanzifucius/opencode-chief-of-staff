@@ -204,11 +204,17 @@ export async function detectForInit(here: string, home: string | undefined, cfg:
   return detectProject(here, { skipDirNames, clonePaths })
 }
 
+function markerSummary(markers: readonly string[]) {
+  if (!markers.length) return "none"
+  const names = [...new Set(markers.map((marker) => path.basename(marker)))]
+  return `${markers.length} (${names.join(", ")})`
+}
+
 export function proposalText(detection: ProjectDetection, roles: RolePermissionSet) {
   const lines = [
     `Permission proposal: ${detection.reason}`,
     `Ecosystems: ${detection.ecosystems.join(", ") || "none"}.`,
-    `Markers: ${detection.markers.map((marker) => path.basename(marker)).join(", ") || "none"}.`,
+    `Markers: ${markerSummary(detection.markers)}.`,
     `Build: ${detection.commands.build.join(", ") || "none"}.`,
     `Test: ${detection.commands.test.join(", ") || "none"}.`,
     `Lint: ${detection.commands.lint.join(", ") || "none"}.`,

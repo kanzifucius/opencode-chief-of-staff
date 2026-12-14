@@ -4,6 +4,8 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import { detectProject } from "../src/detect/project.ts"
+import { proposalText } from "../src/init/permissions-write.ts"
+import { detectionSummary } from "../src/init/wizard.ts"
 
 async function tree() {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "project-detect-")))
@@ -167,6 +169,44 @@ test("the directory cap stops the walk and is reported", async () => {
   await put("b/c/d/package.json", JSON.stringify({ name: "d", scripts: { test: "node --test" } }))
   const found = await detectProject(root, { maxDirs: 1 })
   assert.equal(found.capped, true)
+})
+
+test("a nested package.json with no lockfile does not make a clone ambiguous", async () => {
+  const { root, put } = await tree()
+  await put("README.md", "home\n")
+  await put("repos/app/package.json", JSON.stringify({ name: "app", scripts: { test: "node --test" } }))
+  await put("repos/app/package-lock.json", "{}\n")
+  await put("repos/app/scripts/tool/package.json", JSON.stringify({ name: "tool" }))
+  await put("repos/other/go.mod", "module example.com/other\n")
+  const found = await detectProject(root, {
+    skipDirNames: ["repos"],
+    clonePaths: [path.join(root, "repos/app"), path.join(root, "repos/other")],
+  })
+  assert.equal(found.status, "found")
+  assert.deepEqual(found.commands.test, ["npm test", "go test ./..."])
+  assert.ok(found.markers.some((marker) => marker.endsWith(path.join("scripts", "tool", "package.json"))))
+})
+
+test("the init summary counts markers and does not list every path", async () => {
+  const detection = {
+    status: "found",
+    reason: "Found node.",
+    ecosystems: ["node"],
+    markers: ["/tmp/home/repos/app/package.json", "/tmp/home/repos/app/scripts/tool/package.json", "/tmp/home/repos/other/go.mod"],
+    commands: { build: [], test: ["npm test"], lint: [] },
+    install: [],
+    unclassified: [],
+    unclassifiedCommands: [],
+    skippedClones: [],
+    capped: false,
+    elapsedMs: 1,
+  }
+  const summary = detectionSummary(detection)
+  assert.match(summary, /Markers: 3 \(package\.json, go\.mod\)\./)
+  assert.equal(summary.includes("/tmp/home"), false)
+  const proposal = proposalText(detection, {})
+  assert.match(proposal, /Markers: 3 \(package\.json, go\.mod\)\./)
+  assert.equal(proposal.includes("/tmp/home"), false)
 })
 
 test("detecting this repository stays under 500 ms", async () => {
