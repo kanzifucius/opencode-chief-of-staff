@@ -60,6 +60,8 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`task_pr` refused after `pr-creator` said blocked.** Check review, findings, and verify. A `[pr]` report that says blocked sets `pr_status`, not implementation `status`. Call `task_pr` again without `force` once those gates pass.
 
+**`task_pr` refused because the task is `needs-decision`.** A finished review reads the last status line in the implement report and does not write `needs-decision` back. If the refusal remains, replace that status line with `status: done`, call `task_status`, then call `task_pr` again. Ask the user before you pass `force`.
+
 **`brief_close` refused.** Close or force the remaining checklist tasks. When `close.retro` is on, call `brief_retro` first. Force still archives and reports that the retro was skipped.
 
 ## FAQ

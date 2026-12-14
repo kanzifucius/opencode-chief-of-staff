@@ -1,1 +1,1 @@
-Skip review/findings/verify/status gates. Still refuses dirty trees, force-push, and default-branch push.
+Skip review, findings, verify, and status gates. Ask the user before you pass force. Still refuses dirty trees, force-push, and default-branch push.

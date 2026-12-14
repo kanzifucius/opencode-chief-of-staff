@@ -34,7 +34,7 @@ The plugin checks the chief session model against the chief model of the profile
 
 ### Close in profile mode
 
-Every task needs a finished review and a passing `task_verify` before `task_close` or `task_pr`. Force can skip a missing or failed verify. Force cannot skip an unfinished review.
+Every task needs a finished review and a passing `task_verify` before `task_close` or `task_pr`. On `task_pr`, force can skip a missing or failed verify, an unfinished review, pending findings, and a status that is not ready. Force cannot skip a dirty tree, a default-branch push, or a force-push. Ask the user before you pass force.
 
 ### Example profile config
 
