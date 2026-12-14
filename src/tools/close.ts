@@ -14,7 +14,7 @@ import { pendingAxes, reviewComplete } from "../policy/review.ts"
 import { exists, git, isTaskId, type Store } from "../store/paths.ts"
 import { listTasks, loadTask, openBlockers, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
-import { unbind, type Worktree } from "../store/worktrees.ts"
+import { branchLanded, unbind, type Worktree } from "../store/worktrees.ts"
 
 export type CloseInput = {
   task: string
@@ -118,17 +118,10 @@ async function removeWorktreeIfSafe(
       () => true,
       () => false,
     )
-    if (hasBranch) {
-      // `git branch` marks the current branch with * and other worktree checkouts with +.
-      const merged = (await git(record.clone, "branch", "--merged").catch(() => ""))
-        .split("\n")
-        .map((line) => line.replace(/^[*+]?\s+/, "").trim())
-        .includes(record.branch)
-      if (!merged)
-        throw new Error(
-          `Branch ${record.branch} is not merged. The task stays open until the branch is merged or dropped, then call task_close again. Close does not remove an unmerged worktree.`,
-        )
-    }
+    if (hasBranch && !(await branchLanded(record.clone, record.branch, record.base)))
+      throw new Error(
+        `Branch ${record.branch} is not merged. The task stays open until the branch is merged or dropped, then call task_close again. Close does not remove an unmerged worktree.`,
+      )
   }
   return unbind(cfg, store, id)
 }
