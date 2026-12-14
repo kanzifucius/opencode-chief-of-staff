@@ -112,6 +112,8 @@ A mapped `agents.map` pin still wins and still fails closed when that model is m
 
 The home router is `src/routing.ts`. It calls label resolution in `src/route-label.ts`, the ordered gates in `src/route-gates.ts`, hand-off notes in `src/route-notes.ts`, and model selection in `src/route-model.ts`.
 
+Tier and profile pickers look up a listed model in `src/model-list.ts`. After a profile route, the task `tier` field stores the profile role (`scout`, `worker`, `reviewer`, or `prCreator`).
+
 ## Gates
 
 Brief readiness (Goal, Scope, and a runnable `Done when:`) is decided in `src/brief.ts`. The board shows those gaps. Routing and `task_open` refuse from the same check.

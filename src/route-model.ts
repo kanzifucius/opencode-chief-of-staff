@@ -1,12 +1,14 @@
 import type { Config } from "./config.ts"
 import { compareModels, listedModelIndex } from "./model-cert.ts"
+import { findListedModel, pickerRef, type Listed } from "./model-list.ts"
 import { nextProfile, profileModelRef, resolveProfileModel, roleForLabel } from "./profiles.ts"
 import type { ResolvedRoute, RouteInput } from "./route-label.ts"
 import type { GateResult } from "./route-gates.ts"
 import type { Store } from "./state.ts"
 import { upsertTask } from "./tasks.ts"
 
-export type Listed = { providerID: string; id: string; modelID?: string; variants: readonly { id: string }[] }
+export type { Listed } from "./model-list.ts"
+export { findListedModel, pickerRef } from "./model-list.ts"
 
 const AVAILABLE_SAMPLE = 12
 
@@ -16,26 +18,6 @@ export function availableSample(ids: readonly string[], limit = AVAILABLE_SAMPLE
   const shown = ids.slice(0, limit)
   const more = ids.length > limit ? `, … (+${ids.length - limit} more)` : ""
   return `${shown.join(", ")}${more}`
-}
-
-/**
- * Resolve a `provider/id` (no variant) against the live list: picker id first, then underlying
- * `Model.Info.modelID` so a tier entry can name either the alias or the real model id.
- * When matched via modelID, returns the picker id OpenCode expects.
- */
-export function findListedModel(listed: readonly Listed[], providerSlashId: string) {
-  const byPicker = listed.find((model) => `${model.providerID}/${model.id}` === providerSlashId)
-  if (byPicker) return byPicker
-  return listed.find((model) => {
-    const underlying = model.modelID && String(model.modelID).trim()
-    return Boolean(underlying) && `${model.providerID}/${underlying}` === providerSlashId
-  })
-}
-
-/** Picker ref to send to OpenCode for a listed model (`provider/id` or `provider/id#variant`). */
-export function pickerRef(model: Listed, variant?: string) {
-  const base = `${model.providerID}/${model.id}`
-  return variant ? `${base}#${variant}` : base
 }
 
 // OpenCode's child-session Composer omits the model row (anomalyco/opencode#50795). The subagent
