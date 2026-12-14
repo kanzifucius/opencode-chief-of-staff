@@ -50,5 +50,5 @@ home/
 
 - [Quick start](quickstart.md) — install, add a minimal config, and run `/chief-init`.
 - [How a task flows](guides/how-a-task-flows.md) — the steps the chief takes, in order.
-- [Project type detection](guides/project-detection.md) — how init finds build, test, and lint commands.
+- [Standing tools](guides/project-detection.md) — the shell tools init can grant a worker and a reviewer.
 - [Role-permission confirmation](guides/role-permissions.md) — the rules init proposes, including `pr-creator`.

@@ -2,64 +2,53 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { agentSpecs } from "../src/agents/prompts.ts"
 import { resolveConfig } from "../src/config/resolve.ts"
-import { rolePermissions } from "../src/agents/permissions.ts"
+import { STANDING_TOOLS, rolePermissions } from "../src/agents/permissions.ts"
+import { lastMatch } from "../src/init/permissions-write.ts"
 
 const cfg = resolveConfig({})
-
-function detection(overrides = {}) {
-  return {
-    status: "found",
-    reason: "Found node.",
-    ecosystems: ["node"],
-    markers: ["package.json"],
-    commands: { build: ["npm run build"], test: ["npm test"], lint: ["npm run lint"] },
-    install: ["npm ci"],
-    unclassified: [],
-    unclassifiedCommands: [],
-    skippedClones: [],
-    capped: false,
-    elapsedMs: 1,
-    ...overrides,
-  }
-}
 
 function has(rules, action, resource, effect) {
   return rules.some((rule) => rule.action === action && rule.resource === resource && rule.effect === effect)
 }
 
 test("scout and reviewer deny edit, and the worker does not", () => {
-  const roles = rolePermissions(detection(), cfg)
+  const roles = rolePermissions(cfg)
   assert.equal(has(roles.scout, "edit", "*", "deny"), true)
   assert.equal(has(roles.reviewer, "edit", "*", "deny"), true)
   assert.equal(has(roles.worker, "edit", "*", "deny"), false)
   assert.equal(has(roles["pr-creator"], "edit", "*", "deny"), true)
 })
 
-test("worker allows each detected command and denies an unpublished command", () => {
-  const roles = rolePermissions(detection(), cfg)
-  assert.equal(has(roles.worker, "shell", "npm test *", "allow"), true)
-  assert.equal(has(roles.worker, "shell", "npm run build *", "allow"), true)
-  assert.equal(has(roles.worker, "shell", "npm run lint *", "allow"), true)
-  assert.equal(has(roles.worker, "shell", "npm publish *", "allow"), false)
+test("worker and reviewer allow the standing tools", () => {
+  const roles = rolePermissions(cfg)
+  assert.ok(STANDING_TOOLS.includes("npm *"))
+  assert.ok(STANDING_TOOLS.includes("pytest *"))
+  assert.ok(STANDING_TOOLS.includes("./gradlew *"))
+  for (const tool of STANDING_TOOLS) {
+    assert.equal(has(roles.worker, "shell", tool, "allow"), true, tool)
+    assert.equal(has(roles.reviewer, "shell", tool, "allow"), true, tool)
+  }
   assert.equal(has(roles.worker, "shell", "*", "deny"), true)
+  assert.equal(has(roles.scout, "shell", "npm *", "allow"), false)
+  const host = [{ action: "*", resource: "*", effect: "allow" }]
+  assert.equal(lastMatch([...host, ...roles.worker], "shell", "npm test"), "allow")
+  assert.equal(lastMatch([...host, ...roles.worker], "shell", "npm publish"), "allow")
+  assert.equal(lastMatch([...host, ...roles.worker], "shell", "pytest tests"), "allow")
+  assert.equal(lastMatch([...host, ...roles.reviewer], "shell", "cargo test"), "allow")
+  assert.equal(lastMatch([...host, ...roles.worker], "shell", "curl https://example.test"), "deny")
+  assert.equal(lastMatch([...host, ...roles.worker], "shell", "rm -rf build"), "deny")
+  assert.equal(lastMatch([...host, ...roles.worker], "shell", "sudo npm test"), "deny")
 })
 
-test("reviewer allows detected test and lint commands and not build", () => {
-  const roles = rolePermissions(detection(), cfg)
-  assert.equal(has(roles.reviewer, "shell", "npm test *", "allow"), true)
-  assert.equal(has(roles.reviewer, "shell", "npm run lint *", "allow"), true)
-  assert.equal(has(roles.reviewer, "shell", "npm run build *", "allow"), false)
-})
-
-test("strict default omits project command allows and still allows worker commit", () => {
-  const roles = rolePermissions(detection({ status: "strict", commands: { build: [], test: [], lint: [] } }), cfg)
-  assert.equal(has(roles.worker, "shell", "npm test *", "allow"), false)
+test("strict default omits standing tools and still allows worker commit", () => {
+  const roles = rolePermissions(cfg, { strict: true })
+  assert.equal(has(roles.worker, "shell", "npm *", "allow"), false)
   assert.equal(has(roles.worker, "shell", "git commit *", "allow"), true)
-  assert.equal(has(roles.reviewer, "shell", "npm test *", "allow"), false)
+  assert.equal(has(roles.reviewer, "shell", "npm *", "allow"), false)
 })
 
 test("chief keeps the state, wiki and subagent rules from today's agent list", () => {
-  const roles = rolePermissions(detection(), cfg)
+  const roles = rolePermissions(cfg)
   const today = agentSpecs(cfg).find((spec) => spec.id === "chief").permissions
   for (const rule of today) {
     if (rule.action === "shell" && rule.resource.startsWith("git push")) continue
@@ -71,16 +60,11 @@ test("chief keeps the state, wiki and subagent rules from today's agent list", (
   }
 })
 
-test("an unclassified command asks, and a classified command left off the allow list stays denied", () => {
-  const roles = rolePermissions(detection({ unclassified: ["scripts.test: a && b"], unclassifiedCommands: ["npm test"] }), cfg)
-  assert.equal(has(roles.worker, "shell", "npm test *", "ask"), true)
-  assert.equal(has(roles.worker, "shell", "npm publish *", "ask"), false)
-})
-
 test("pr-creator may push, and force or default-branch pushes stay denied", () => {
-  const roles = rolePermissions(detection(), cfg)
+  const roles = rolePermissions(cfg)
   const rules = roles["pr-creator"]
   assert.equal(has(rules, "shell", "git push *", "allow"), true)
+  assert.equal(has(rules, "shell", "npm *", "allow"), false)
   assert.equal(has(rules, "shell", "gh pr create *", "allow"), false)
   assert.equal(has(rules, "shell", "gh pr view *", "allow"), false)
   assert.equal(has(rules, "shell", "git push --force *", "deny"), true)
@@ -95,7 +79,7 @@ test("pr-creator may push, and force or default-branch pushes stay denied", () =
 
 test("registered agent specs stay on today's rules until the runtime change", () => {
   const worker = agentSpecs(cfg).find((spec) => spec.id === "worker")
-  assert.equal(worker.permissions.some((rule) => rule.resource === "npm test *"), false)
+  assert.equal(worker.permissions.some((rule) => rule.resource === "npm *"), false)
   const creator = agentSpecs(cfg).find((spec) => spec.id === "pr-creator")
   assert.equal(creator.permissions.some((rule) => rule.resource === "gh pr create *"), false)
 })

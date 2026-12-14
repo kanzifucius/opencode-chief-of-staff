@@ -89,7 +89,7 @@ See [Model routing](../guides/model-routing.md) for full profile and tier exampl
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `permissions` | omitted | Written by `/chief-init` when you accept a proposal. `source` must be `detected`, `strict`, or `kept`. `ecosystems`, `commands`, and `roles` are stored with it. When a role list is present, registered agents use that list. A missing block, or any other `source`, keeps the built-in rules. See [role-permission confirmation](../guides/role-permissions.md). |
+| `permissions` | omitted | Written by `/chief-init` when you accept a proposal. `source` must be `detected`, `strict`, or `kept`. `commands` stores the standing tool list, and `roles` stores the rules. When a role list is present, registered agents use that list. A missing block, or any other `source`, keeps the built-in rules. See [role-permission confirmation](../guides/role-permissions.md). |
 
 ## Agents
 

@@ -53,13 +53,14 @@ function planFor(home, extra = {}) {
   })
 }
 
-test("a found project plans the skeleton and writes nothing", async () => {
+test("a plan lists the standing tools and writes nothing", async () => {
   const home = await freshHome("found")
   const before = await listing(home)
   const plan = await planFor(home)
-  assert.equal(plan.detection.status, "found")
-  assert.ok(plan.detection.commands.test.some((command) => command.includes("test")))
+  assert.equal(plan.detection, undefined)
   assert.match(plan.proposal, /Permission proposal/)
+  assert.match(plan.proposal, /npm \*/)
+  assert.doesNotMatch(formatInitPlan(plan), /Detection:/)
   assert.ok(plan.created.some((item) => item === ".chief/" || item.startsWith(".chief/")))
   assert.ok(plan.created.some((item) => item.includes("chief.md")))
   assert.ok(plan.untouched.some((item) => item.startsWith("wiki")))
@@ -70,22 +71,19 @@ test("a found project plans the skeleton and writes nothing", async () => {
   assert.match(text, /Untouched/)
 })
 
-test("a strict project plans no project commands", async () => {
+test("a strict permission choice plans no standing tools", async () => {
   const home = await freshHome("strict")
-  const plan = await planFor(home, { permissions: "accept" })
-  assert.equal(plan.detection.status, "strict")
-  assert.deepEqual(plan.detection.commands.build, [])
-  assert.deepEqual(plan.detection.commands.test, [])
+  const plan = await planFor(home, { permissions: "strict" })
   assert.match(plan.proposal, /strict default/)
+  assert.doesNotMatch(plan.proposal, /npm \*/)
   assert.match(formatInitPlan(plan), /Would create/)
 })
 
-test("an ambiguous Node lockfile plans the strict commands", async () => {
+test("two lockfiles do not change the standing tool proposal", async () => {
   const home = await freshHome("ambiguous")
   const plan = await planFor(home, { permissions: "accept" })
-  assert.equal(plan.detection.status, "ambiguous")
-  assert.deepEqual(plan.detection.commands.test, [])
-  assert.match(plan.proposal, /ambiguous/)
+  assert.match(plan.proposal, /npm \*/)
+  assert.doesNotMatch(plan.proposal, /ambiguous/)
 })
 
 test("skip leaves an existing agent file alone", async () => {

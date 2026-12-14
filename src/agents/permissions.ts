@@ -1,8 +1,7 @@
-// Maps a detection result to the permission rules init will propose for each profile role.
+// Maps the standing tool list to the permission rules init will propose for each profile role.
 // agentSpecs does not read this until the runtime pull request. Last match wins.
 import { allowedSubagents, type CustomAgents, type Rule } from "./prompts.ts"
 import { stateDirOf, type Config } from "../config/resolve.ts"
-import type { ProjectDetection } from "../detect/project.ts"
 
 export type PermissionRole = "chief" | "scout" | "worker" | "reviewer" | "pr-creator"
 
@@ -22,9 +21,29 @@ const INSPECT = [
   "pwd",
 ] as const
 
-function commandRule(command: string) {
-  return `${command} *`
-}
+/** Shell prefixes a worker and a reviewer may run after the proposal is accepted. */
+export const STANDING_TOOLS = [
+  "npm *",
+  "pnpm *",
+  "yarn *",
+  "bun *",
+  "npx *",
+  "cargo *",
+  "go *",
+  "python *",
+  "python3 *",
+  "pytest *",
+  "uv *",
+  "poetry *",
+  "pip *",
+  "ruff *",
+  "mypy *",
+  "make *",
+  "mvn *",
+  "gradle *",
+  "./gradlew *",
+  "dotnet *",
+] as const
 
 function inspectAllows() {
   return INSPECT.map((resource) => allow("shell", resource))
@@ -70,27 +89,29 @@ function scoutRules(cfg: Pick<Config, "push">): Rule[] {
   return [deny("edit", "*"), deny("shell", "*"), ...inspectAllows(), ...readAllows(), ...tail(cfg)]
 }
 
-function workerRules(detection: ProjectDetection, cfg: Pick<Config, "push">): Rule[] {
-  const detected = [...detection.commands.build, ...detection.commands.test, ...detection.commands.lint]
+function toolAllows(strict: boolean) {
+  if (strict) return []
+  return STANDING_TOOLS.map((resource) => allow("shell", resource))
+}
+
+function workerRules(strict: boolean, cfg: Pick<Config, "push">): Rule[] {
   return [
     deny("shell", "*"),
     ...inspectAllows(),
     allow("shell", "git add *"),
     allow("shell", "git commit *"),
-    ...detected.map((command) => allow("shell", commandRule(command))),
-    ...detection.unclassifiedCommands.map((command) => ask("shell", commandRule(command))),
+    ...toolAllows(strict),
     ...readAllows(),
     ...tail(cfg),
   ]
 }
 
-function reviewerRules(detection: ProjectDetection, cfg: Pick<Config, "push">): Rule[] {
-  const checks = [...detection.commands.test, ...detection.commands.lint]
+function reviewerRules(strict: boolean, cfg: Pick<Config, "push">): Rule[] {
   return [
     deny("edit", "*"),
     deny("shell", "*"),
     ...inspectAllows(),
-    ...checks.map((command) => allow("shell", commandRule(command))),
+    ...toolAllows(strict),
     ...readAllows(),
     ...tail(cfg),
   ]
@@ -124,16 +145,13 @@ function prCreatorRules(cfg: Pick<Config, "push" | "stateDir" | "statusBase">): 
   ]
 }
 
-/** Strict detections pass empty command lists, so the worker keeps edit and commit and no project command. */
+/** Strict proposals omit the standing tools. The worker keeps edit and commit. */
 export function rolePermissions(
-  detection: ProjectDetection,
   cfg: Config,
+  opts: { strict?: boolean } = {},
   custom: CustomAgents = { allow: [] },
 ): RolePermissionSet {
-  const strict: ProjectDetection =
-    detection.status === "found"
-      ? detection
-      : { ...detection, commands: { build: [], test: [], lint: [] }, unclassifiedCommands: [] }
+  const strict = opts.strict === true
   return {
     chief: chiefRules(cfg, custom),
     scout: scoutRules(cfg),

@@ -89,7 +89,7 @@ test("explicit headless flags install without a form", async () => {
 test("--dry-run --ask previews through the forms and writes nothing", async () => {
   const { home, commands, synthetics, titles } = await boot()
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "--dry-run --ask" }, delivery: "steer" })
-  assert.deepEqual(titles, ["Confirm the detected project", "Where and what to install"])
+  assert.deepEqual(titles, ["Permission rules", "Where and what to install"])
   assert.match(synthetics.at(-1).text, /Dry run/)
   assert.match(synthetics.at(-1).text, /Would create/)
   assert.equal(await exists(path.join(home, "wiki/index.md")), false)

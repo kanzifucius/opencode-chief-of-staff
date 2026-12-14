@@ -92,7 +92,7 @@ test("a non-interactive init prints the proposal and does not write new permissi
   const text = synthetics.at(-1).text
   assert.match(text, /Permission proposal/)
   const worker = await readFile(path.join(home, ".opencode/agents/worker.md"), "utf8")
-  assert.doesNotMatch(worker, /npm test \*/)
+  assert.doesNotMatch(worker, /npm \*/)
   const config = await readFile(path.join(home, "opencode.jsonc"), "utf8")
   assert.doesNotMatch(config, /"permissions"/)
 })
@@ -109,10 +109,11 @@ test("--permissions accept writes role rules and the permissions block without a
   const scout = await readFile(path.join(home, ".opencode/agents/scout.md"), "utf8")
   const reviewer = await readFile(path.join(home, ".opencode/agents/reviewer.md"), "utf8")
   const creator = await readFile(path.join(home, ".opencode/agents/pr-creator.md"), "utf8")
-  assert.match(worker, /npm test \*/)
+  assert.match(worker, /npm \*/)
   assert.match(scout, /action: edit, resource: "\*", effect: deny/)
-  assert.match(reviewer, /npm test \*/)
-  assert.doesNotMatch(reviewer, /npm run build \*/)
+  assert.match(reviewer, /npm \*/)
+  assert.match(reviewer, /cargo \*/)
+  assert.doesNotMatch(scout, /npm \*/)
   assert.doesNotMatch(creator, /gh pr create \*/)
   assert.match(creator, /git push --force \*/)
   const config = await readFile(path.join(home, "opencode.jsonc"), "utf8")
@@ -123,7 +124,8 @@ test("--permissions accept writes role rules and the permissions block without a
   const host = [{ action: "*", resource: "*", effect: "allow" }]
   const workerRules = [...host, ...agentSpecs(cfg).find((spec) => spec.id === "worker").permissions, ...rulesFromFile(worker)]
   assert.equal(lastMatch(workerRules, "shell", "npm test"), "allow")
-  assert.equal(lastMatch(workerRules, "shell", "npm publish"), "deny")
+  assert.equal(lastMatch(workerRules, "shell", "npm publish"), "allow")
+  assert.equal(lastMatch(workerRules, "shell", "curl https://example.test"), "deny")
   assert.equal(lastMatch(workerRules, "shell", "git commit -m done"), "allow")
   const creatorRules = [...host, ...agentSpecs(cfg).find((spec) => spec.id === "pr-creator").permissions, ...rulesFromFile(creator)]
   assert.equal(lastMatch(creatorRules, "shell", "git push origin feat/task"), "allow")
@@ -138,7 +140,8 @@ test("--dry-run writes nothing", async () => {
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "--dry-run" }, delivery: "steer" })
   assert.match(synthetics.at(-1).text, /Dry run/)
   assert.match(synthetics.at(-1).text, /Would create/)
-  assert.match(synthetics.at(-1).text, /Detection: found/)
+  assert.match(synthetics.at(-1).text, /npm \*/)
+  assert.doesNotMatch(synthetics.at(-1).text, /Detection:/)
   await assert.rejects(readFile(path.join(home, ".opencode/agents/chief.md"), "utf8"))
 })
 
