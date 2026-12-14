@@ -20,6 +20,14 @@ export type InitRequest = {
   permissions?: PermissionChoice
   yes: boolean
   noAsk: boolean
+  ask: boolean
+  ecosystem?: "accept" | "strict"
+  agents?: string[]
+  profile?: string
+  area?: "sample" | "keep" | "name"
+  namedArea?: { name: string; repo: string; path: string; clone: string }
+  repos?: string
+  worktree?: string
   error?: string
 }
 
@@ -39,12 +47,18 @@ export const PERMISSION_FORM = {
   },
 }
 
-const FLAGS = new Set(["--dry-run", "--yes", "--no-ask", "--scope", "--permissions", "--mode"])
+const FLAGS = new Set(["--dry-run", "--yes", "--no-ask", "--ask", "--scope", "--permissions", "--mode", "--ecosystem", "--agents", "--profile", "--area", "--repos", "--worktree"])
+const KNOWN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-creator"])
+
+function flagValue(tokens: string[], index: number, lower: string, name: string) {
+  if (lower.startsWith(`${name}=`)) return { value: tokens[index]!.slice(name.length + 1), next: index }
+  return { value: tokens[index + 1] ?? "", next: index + 1 }
+}
 
 export function parseInitRequest(text: unknown): InitRequest {
   const raw = String(text ?? "").trim()
   const tokens = raw ? raw.split(/\s+/).filter(Boolean) : []
-  const request: InitRequest = { modeExplicit: false, dryRun: false, yes: false, noAsk: false }
+  const request: InitRequest = { modeExplicit: false, dryRun: false, yes: false, noAsk: false, ask: false }
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index] ?? ""
     const lower = token.toLowerCase()
@@ -58,6 +72,71 @@ export function parseInitRequest(text: unknown): InitRequest {
     }
     if (lower === "--no-ask") {
       request.noAsk = true
+      continue
+    }
+    if (lower === "--ask") {
+      request.ask = true
+      continue
+    }
+    if (lower === "--ecosystem" || lower.startsWith("--ecosystem=")) {
+      const read = flagValue(tokens, index, lower, "--ecosystem")
+      index = read.next
+      const value = read.value.toLowerCase()
+      if (value !== "accept" && value !== "strict")
+        return { ...request, error: `Unknown --ecosystem "${value}". Use accept or strict.` }
+      request.ecosystem = value
+      continue
+    }
+    if (lower === "--agents" || lower.startsWith("--agents=")) {
+      const read = flagValue(tokens, index, lower, "--agents")
+      index = read.next
+      const agents = read.value.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean)
+      const unknown = agents.find((id) => !KNOWN_AGENTS.has(id))
+      if (!agents.length || unknown) return { ...request, error: `Unknown --agents "${read.value}". Use chief, scout, worker, reviewer, and pr-creator.` }
+      if (!agents.includes("chief")) agents.unshift("chief")
+      request.agents = [...new Set(agents)]
+      continue
+    }
+    if (lower === "--profile" || lower.startsWith("--profile=")) {
+      const read = flagValue(tokens, index, lower, "--profile")
+      index = read.next
+      if (!read.value) return { ...request, error: "Unknown --profile. Use a profile name or keep." }
+      request.profile = read.value
+      continue
+    }
+    if (lower === "--area" || lower.startsWith("--area=")) {
+      const read = flagValue(tokens, index, lower, "--area")
+      index = read.next
+      const value = read.value
+      if (value === "sample" || value === "keep") {
+        request.area = value
+        continue
+      }
+      if (value.startsWith("name:")) {
+        const parts = value.slice("name:".length).split(":")
+        const name = parts[0] ?? ""
+        const repo = parts[1] ?? name
+        const areaPath = parts[2] ?? (repo ? `repos/${repo}` : "")
+        const clone = parts.slice(3).join(":")
+        if (!name) return { ...request, error: `Unknown --area "${value}". Use sample, keep, or name:repo:path:url.` }
+        request.area = "name"
+        request.namedArea = { name, repo, path: areaPath, clone }
+        continue
+      }
+      return { ...request, error: `Unknown --area "${value}". Use sample, keep, or name:repo:path:url.` }
+    }
+    if (lower === "--repos" || lower.startsWith("--repos=")) {
+      const read = flagValue(tokens, index, lower, "--repos")
+      index = read.next
+      if (!read.value) return { ...request, error: "Unknown --repos. Pass the clone folder." }
+      request.repos = read.value
+      continue
+    }
+    if (lower === "--worktree" || lower.startsWith("--worktree=")) {
+      const read = flagValue(tokens, index, lower, "--worktree")
+      index = read.next
+      if (!read.value) return { ...request, error: "Unknown --worktree. Pass the worktree path template." }
+      request.worktree = read.value
       continue
     }
     if (lower === "--scope" || lower.startsWith("--scope=")) {
