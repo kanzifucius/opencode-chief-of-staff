@@ -114,7 +114,7 @@ test("--permissions accept writes role rules and the permissions block without a
   assert.match(scout, /action: edit, resource: "\*", effect: deny/)
   assert.match(reviewer, /npm test \*/)
   assert.doesNotMatch(reviewer, /npm run build \*/)
-  assert.match(creator, /gh pr create \*/)
+  assert.doesNotMatch(creator, /gh pr create \*/)
   assert.match(creator, /git push --force \*/)
   const config = await readFile(path.join(home, "opencode.jsonc"), "utf8")
   assert.match(config, /"source": "detected"/)
@@ -130,7 +130,7 @@ test("--permissions accept writes role rules and the permissions block without a
   assert.equal(lastMatch(creatorRules, "shell", "git push origin feat/task"), "allow")
   assert.equal(lastMatch(creatorRules, "shell", "git push --force origin feat/task"), "deny")
   assert.equal(lastMatch(creatorRules, "shell", "git push origin main"), "deny")
-  assert.equal(lastMatch(creatorRules, "shell", "gh pr create --draft"), "allow")
+  assert.equal(lastMatch(creatorRules, "shell", "gh pr create --draft"), "deny")
   assert.equal(lastMatch(creatorRules, "edit", "src/index.ts"), "deny")
 })
 

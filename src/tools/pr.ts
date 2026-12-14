@@ -45,7 +45,7 @@ export type PrInput = {
   task: string
   title?: string
   body?: string
-  // When true, only check gates and print the commands / draft body — no push or gh.
+  // When true, only check gates and print the commands / draft body. No push, and no host create.
   dryRun?: boolean
   // Open as ready-for-review even when prDraft is true in config.
   ready?: boolean
@@ -209,6 +209,93 @@ export function assertSafePushArgs(args: readonly string[]) {
   }
 }
 
+export type Forge = "github" | "azure" | "gitlab" | "bitbucket" | "other"
+
+export function remoteHost(url: string) {
+  const value = url.trim()
+  if (!value) return ""
+  try {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return new URL(value).hostname.toLowerCase()
+  } catch {
+    return ""
+  }
+  const scp = /^(?:[^@\s]+@)?([^:/\s]+):/.exec(value)
+  return scp?.[1]?.toLowerCase() ?? ""
+}
+
+export function forgeOf(url: string): Forge {
+  const host = remoteHost(url)
+  if (host === "github.com" || host === "www.github.com" || host.endsWith(".ghe.com")) return "github"
+  if (host === "dev.azure.com" || host === "ssh.dev.azure.com" || host.endsWith(".visualstudio.com")) return "azure"
+  if (host === "gitlab.com" || host.endsWith(".gitlab.com") || host.startsWith("gitlab.")) return "gitlab"
+  if (host === "bitbucket.org" || host === "altssh.bitbucket.org") return "bitbucket"
+  return "other"
+}
+
+function trimGitSuffix(value: string) {
+  return value.replace(/\.git$/i, "").replace(/\/+$/, "")
+}
+
+function azureParts(url: string) {
+  const value = url.trim()
+  const https = /^https?:\/\/(?:[^@/]+@)?([^/]+)\/(.+)$/i.exec(value)
+  if (https) {
+    const host = https[1].toLowerCase()
+    const parts = trimGitSuffix(https[2]).split("/").filter(Boolean)
+    const gitAt = parts.indexOf("_git")
+    if (gitAt >= 1 && parts[gitAt + 1]) {
+      const repo = parts[gitAt + 1]
+      const project = parts[gitAt - 1]
+      const org = host.endsWith(".visualstudio.com") ? host.slice(0, -".visualstudio.com".length) : parts[0]
+      if (org && project && repo) return { host, org, project, repo }
+    }
+  }
+  const ssh = /^git@ssh\.dev\.azure\.com:v3\/([^/]+)\/([^/]+)\/([^/]+?)(?:\.git)?$/i.exec(value)
+  if (ssh) return { host: "dev.azure.com", org: ssh[1], project: ssh[2], repo: ssh[3] }
+  return undefined
+}
+
+function pathParts(url: string) {
+  const value = url.trim()
+  try {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+      const parsed = new URL(value)
+      return { host: parsed.hostname.toLowerCase(), parts: trimGitSuffix(parsed.pathname).split("/").filter(Boolean) }
+    }
+  } catch {
+    return undefined
+  }
+  const scp = /^(?:[^@\s]+@)?([^:/\s]+):(.+)$/.exec(value)
+  if (!scp) return undefined
+  return { host: scp[1].toLowerCase(), parts: trimGitSuffix(scp[2]).split("/").filter(Boolean) }
+}
+
+// A page where a person can open the request. Not a created pull request URL.
+export function pullRequestCreateUrl(url: string, branch: string, base: string) {
+  const forge = forgeOf(url)
+  if (forge === "azure") {
+    const parts = azureParts(url)
+    if (!parts) return ""
+    const host = parts.host.endsWith(".visualstudio.com") ? parts.host : "dev.azure.com"
+    const prefix = host === "dev.azure.com" ? `https://dev.azure.com/${parts.org}/${parts.project}` : `https://${host}/${parts.project}`
+    return `${prefix}/_git/${parts.repo}/pullrequestcreate?sourceRef=${encodeURIComponent(branch)}&targetRef=${encodeURIComponent(base)}`
+  }
+  if (forge === "gitlab" || forge === "bitbucket") {
+    const parsed = pathParts(url)
+    if (!parsed || parsed.parts.length < 2) return ""
+    const repo = parsed.parts.join("/")
+    if (forge === "gitlab") {
+      return `https://${parsed.host}/${repo}/-/merge_requests/new?merge_request[source_branch]=${encodeURIComponent(branch)}&merge_request[target_branch]=${encodeURIComponent(base)}`
+    }
+    return `https://bitbucket.org/${repo}/pull-requests/new?source=${encodeURIComponent(branch)}&dest=${encodeURIComponent(base)}`
+  }
+  return ""
+}
+
+function usesGithubCli(forge: Forge) {
+  return forge === "github" || forge === "other"
+}
+
 function hostSessionId(value: string | undefined) {
   const id = value?.trim() ?? ""
   return id.startsWith("ses") ? id : ""
@@ -342,10 +429,18 @@ export async function runTaskPr(
     })
   const draft = input.ready === true ? false : cfg.prDraft !== false
   const baseRef = (tree.base ?? task.base ?? cfg.statusBase ?? "main").replace(/^origin\//, "")
-  const commands = [
-    `git -C ${tree.path} push -u origin HEAD`,
-    `gh pr create --draft=${draft ? "true" : "false"} --base ${baseRef} --head ${branch} --title ${JSON.stringify(title)} --body-file <draft>`,
-  ]
+  const origin = await git(tree.path, "remote", "get-url", "origin").catch(() => "")
+  const forge = forgeOf(origin)
+  const github = usesGithubCli(forge)
+  const createUrl = github ? "" : pullRequestCreateUrl(origin, branch, baseRef)
+  const commands = [`git -C ${tree.path} push -u origin HEAD`]
+  if (github) {
+    commands.push(
+      `gh pr create --draft=${draft ? "true" : "false"} --base ${baseRef} --head ${branch} --title ${JSON.stringify(title)} --body-file <draft>`,
+    )
+  } else if (createUrl) {
+    commands.push(createUrl)
+  }
   const notes: string[] = []
 
   if (task.prUrl && !dryRun) {
@@ -370,7 +465,7 @@ export async function runTaskPr(
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, `# ${title}\n\n${body}`)
     notes.push(`Wrote draft body to ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
-    notes.push("dryRun: no push and no gh pr create")
+    notes.push(github ? "dryRun: no push and no gh pr create" : "dryRun: no push and no pull request opened")
     return {
       task: input.task,
       mode: "dry-run",
@@ -415,6 +510,26 @@ export async function runTaskPr(
   }
   notes.push("Pushed branch to origin")
   await upsertTask(store, input.task, { branchPushed: true })
+
+  if (!github) {
+    const draftPath = store.file("reports", `${input.task}-pr.md`)
+    await mkdir(path.dirname(draftPath), { recursive: true })
+    await writeFile(draftPath, `# ${title}\n\n${body}\n`)
+    notes.push(`origin is ${forge}; task_pr pushed the branch and wrote the body. It did not open the pull request.`)
+    if (createUrl) notes.push(`Open it at ${createUrl}`)
+    notes.push(`Draft body at ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
+    return {
+      task: input.task,
+      mode: "body-only",
+      title,
+      body,
+      branch,
+      base: baseRef,
+      draft,
+      commands,
+      notes,
+    }
+  }
 
   const gh = await which("gh")
   if (!gh) {

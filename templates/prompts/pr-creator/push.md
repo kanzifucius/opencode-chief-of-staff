@@ -1,1 +1,1 @@
-Never run `git push` or `gh pr create` yourself — only `task_pr` may push, and global push stays denied.
+Never run `git push` or open the pull request yourself. Only `task_pr` may push, and global push stays denied. On a GitHub remote that tool opens the pull request. On any other remote it pushes the branch and leaves the body and a create link for that host.

@@ -16,7 +16,7 @@ The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/per
 | `scout` | Denies edit and shell, then allows inspect commands and reads. Reading `*.env` and `*.env.*` asks. `*.env.example` is allowed. |
 | `worker` | Denies shell, then allows inspect, `git add`, `git commit`, and each detected build, test, and lint command. An unclassified script is an ask. Reads follow the same env rules as the scout. |
 | `reviewer` | Denies edit and shell. Allows inspect, and the detected test and lint commands. No build command. Same reads as the scout. |
-| `pr-creator` | Denies edit, then allows edits under the state folder. Denies shell, then allows inspect, `git push *`, `gh pr create *`, and `gh pr view *`. Force-push forms are denied. Pushes to `git.statusBase`, `main`, and `master` are denied. Same reads as the scout. |
+| `pr-creator` | Denies edit, then allows edits under the state folder. Denies shell, then allows inspect and `git push *`. It does not allow a host CLI. Force-push forms are denied. Pushes to `git.statusBase`, `main`, and `master` are denied. Same reads as the scout. `task_pr` is what pushes and, on GitHub, opens the pull request. |
 
 Every role except `pr-creator` also denies `sudo *`, `rm *`, and `external_directory *`. When `git.push` is `deny`, those roles also deny `git push *`. `pr-creator` denies `sudo`, `rm`, and `external_directory`, and it does not use that shared push tail. Its push limits are the force-push and base-branch denies above.
 
@@ -80,7 +80,7 @@ An unknown role is ignored, with a warning. A rule whose `effect` is not `allow`
       { "action": "shell", "resource": "npm test *", "effect": "allow" }
     ],
     "pr-creator": [
-      { "action": "shell", "resource": "gh pr create *", "effect": "allow" }
+      { "action": "shell", "resource": "git push *", "effect": "allow" }
     ]
   }
 }

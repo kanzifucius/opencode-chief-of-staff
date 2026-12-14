@@ -6,12 +6,15 @@ import { test } from "node:test"
 import { execFileSync } from "node:child_process"
 import {
   assertSafePushArgs,
+  forgeOf,
   formatPr,
+  pullRequestCreateUrl,
   refuseDefaultBranch,
+  remoteHost,
   runTaskPr,
   scaffoldPrBody,
 } from "../src/tools/pr.ts"
-import { openStore } from "../src/store/paths.ts"
+import { git as realGit, openStore } from "../src/store/paths.ts"
 import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
@@ -263,6 +266,66 @@ test("task_pr ask uses a ses-prefixed session, falling back to the bound session
     /Permission denied/,
   )
   assert.equal(h.world.asks.at(-1)?.sessionID, "ses_bound")
+})
+
+test("origin host decides the forge and the create link", () => {
+  assert.equal(remoteHost("git@github.com:org/app.git"), "github.com")
+  assert.equal(forgeOf("https://github.com/org/app.git"), "github")
+  assert.equal(forgeOf("https://nn-cio@dev.azure.com/nn-cio/dai/_git/dashboards"), "azure")
+  assert.equal(forgeOf("git@ssh.dev.azure.com:v3/nn-cio/dai/dashboards"), "azure")
+  assert.equal(forgeOf("https://gitlab.com/group/app.git"), "gitlab")
+  assert.equal(forgeOf("git@bitbucket.org:team/app.git"), "bitbucket")
+  assert.equal(forgeOf("/tmp/remotes/app.git"), "other")
+  assert.match(
+    pullRequestCreateUrl("https://dev.azure.com/nn-cio/dai/_git/dashboards", "task/T-9", "main"),
+    /^https:\/\/dev\.azure\.com\/nn-cio\/dai\/_git\/dashboards\/pullrequestcreate\?/,
+  )
+  assert.match(
+    pullRequestCreateUrl("git@gitlab.com:group/app.git", "task/T-9", "main"),
+    /merge_requests\/new/,
+  )
+  assert.equal(pullRequestCreateUrl("https://github.com/org/app.git", "task/T-9", "main"), "")
+})
+
+test("task_pr on Azure DevOps pushes and does not call gh", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-9", "# T-9 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.worktree({ task: "T-9", repo: "app" })
+  const tree = path.join(h.home, "repos/app.wt/T-9")
+  await writeFile(path.join(tree, "ship.txt"), "ok\n")
+  git(tree, "add", "ship.txt")
+  git(tree, "commit", "-q", "-m", "ship")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-9", { status: "done" })
+
+  const ran = []
+  const result = await runTaskPr(
+    { prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" },
+    store,
+    { task: "T-9" },
+    {
+      git: async (cwd, ...args) => {
+        if (args[0] === "remote" && args[1] === "get-url") {
+          return "https://dev.azure.com/nn-cio/dai/_git/dashboards"
+        }
+        return realGit(cwd, ...args)
+      },
+      which: async () => "/usr/bin/gh",
+      run: async (command, args, cwd) => {
+        ran.push({ command, args: [...args], cwd })
+        if (command === "git" && args.includes("push")) return { code: 0, stdout: "ok\n", stderr: "" }
+        throw new Error(`unexpected ${command} ${args.join(" ")}`)
+      },
+    },
+  )
+  assert.equal(result.mode, "body-only")
+  assert.equal(result.prUrl, undefined)
+  assert.match(result.notes.join("\n"), /origin is azure/)
+  assert.match(result.notes.join("\n"), /pullrequestcreate/)
+  assert.equal(ran.some((item) => item.command !== "git"), false)
+  assert.doesNotMatch(result.commands.join("\n"), /gh pr create/)
+  assert.match(await readFile(path.join(h.home, h.stateDir, "reports/T-9-pr.md"), "utf8"), /## Summary/)
+  assert.match(await readFile(path.join(h.home, h.stateDir, "tasks/T-9.md"), "utf8"), /^branch_pushed: true$/m)
 })
 
 test("global push deny still blocks shell git push while task_pr can run dryRun", async () => {
