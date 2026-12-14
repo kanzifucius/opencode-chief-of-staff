@@ -1,0 +1,1 @@
+## Summary (smallest visual: file tree, call tree, shaped diff, or short pseudocode), ## Evidence (Before / After — not only “tests are green”), ## Merge Danger (Door: one-way or two-way; Blast Radius: one word).

@@ -1,0 +1,1 @@
+Name. Call `task_open` with a short title (and optional `workItem` such as a ticket key or area). It allocates a stable readable id — lowercase, hyphenated, length-capped, collision-safe — for example `billing-fix-invoice` or `ope-10-readable-names`.

@@ -1,0 +1,1 @@
+Never run `git push` or `gh pr create` yourself — only `task_pr` may push, and global push stays denied.

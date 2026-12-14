@@ -1,0 +1,1 @@
+ When a task closes, the report must include a `Red:` line naming the command that failed before the fix.

@@ -1,0 +1,1 @@
+Pull request. When the work is done and review/findings/verify are clear, send `[pr] <id>` to pr-creator (or call `task_pr` yourself). It opens a **draft** PR: global `push` stays denied for agent shells; only `task_pr` may push (`prPush`, default ask). Pass `dryRun` on `task_pr` to preview the body without touching the remote.

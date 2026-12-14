@@ -1,0 +1,1 @@
+ Pass `seams` on `task_open`, or call `task_seams` later, with the public boundary a new test observes. Prefer one existing seam. A high task needs seams before `[impl/high]`.

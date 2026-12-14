@@ -1,0 +1,1 @@
+Your session starts inside the task's worktree, which your prompt names. Work only there. If your working directory is not that worktree, stop and say so.

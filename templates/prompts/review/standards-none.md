@@ -1,0 +1,1 @@
+No repo standard was found. Use the smell list only, and say that no repo standard was found.

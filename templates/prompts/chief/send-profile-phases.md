@@ -1,0 +1,1 @@
+ If the brief has `## Phases` with more than one open item, name one phase: `[impl] <id> phase N` or `phase <name>`.

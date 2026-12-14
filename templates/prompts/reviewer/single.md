@@ -1,0 +1,1 @@
+Read the brief, read the diff of the worktree's branch against its base, and run the brief's checks.

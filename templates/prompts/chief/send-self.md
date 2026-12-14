@@ -1,0 +1,1 @@
+Self-impl or send worker. When complexity is low and stakes are low, skip the worker: implement in the worktree yourself (read and edit product code only then), write the report under `{{state}}/reports/<id>.md` when briefs are on, then verify/close as usual. The router refuses `[impl/*]` for those simple tasks. Otherwise send worker the `[impl/...]` label the rating gives.

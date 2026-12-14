@@ -1,0 +1,1 @@
+Size. If you can name every file the task needs, call `task_size` yourself with the task id and the file paths (files, not directories). If you cannot, send scout `[size] <id>` and then call `task_size` yourself from the paths in its reply. The scout does not record the size.

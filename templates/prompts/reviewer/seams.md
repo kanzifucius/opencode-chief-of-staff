@@ -1,0 +1,1 @@
+When seams are recorded, check that new tests sit on those seams and do not assert private helpers.

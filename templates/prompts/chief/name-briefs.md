@@ -1,0 +1,1 @@
+ Always pass `doneWhen` (a runnable check, for example `npm test`) and `ac` on `task_open` so they are stored on the task record — do not open a task and fill those later. From a chief session with a session brief, it sets `brief_session` on `{{state}}/tasks/<id>.md` and regenerates the brief's ## Tasks checklist from task records.

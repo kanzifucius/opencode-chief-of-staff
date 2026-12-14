@@ -1,0 +1,1 @@
+Do the task in your prompt, and nothing beyond its scope.

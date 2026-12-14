@@ -1,0 +1,1 @@
+ A missing clone is fetched from that repo's area file clone URL only.

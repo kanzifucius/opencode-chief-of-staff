@@ -32,3 +32,6 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Check rendered files
+        run: node scripts/render.mjs --check
