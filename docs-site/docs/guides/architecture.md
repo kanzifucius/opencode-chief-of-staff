@@ -52,11 +52,13 @@ erDiagram
 | --- | --- |
 | `<stateDir>/tasks/<id>.md` | Task record |
 | `<stateDir>/sessions/<key>.md` | Session brief and generated checklist |
+| `<stateDir>/sessions/<key>.md.bak` | Copy of a legacy unmarked brief. Checklist sync writes it once, before it rewrites `## Tasks`. `brief_close` removes it. The brief file stays. |
 | `<stateDir>/sessions/<key>.spec.md` | Spec written by `spec_write` |
 | `<stateDir>/sessions/_template.md` | Copied by `/chief-init` from `templates/init/session-brief.md` |
 | `<stateDir>/briefs/<id>.md` | Legacy per-task brief, dual-read only |
 | `<stateDir>/reports/<id>.md` | Latest child report for the task. A `[pr]` report writes `pr_status` and leaves implementation `status` unchanged. |
 | `<stateDir>/reports/<id>-standards.md` and `<id>-spec.md` | Review-axis reports |
+| `<stateDir>/reports/<id>-pr.md` | Pull request body written by `task_pr` on `dryRun`, or when no host tool can create the request. `task_close` deletes it with the other per-task files. |
 | `<stateDir>/worktrees/<id>.json` | Worktree record |
 | `<stateDir>/profiles/<session-id>.json` | Session profile override from `/profile` |
 
@@ -154,16 +156,16 @@ stateDiagram-v2
   Gated --> Refuse: status, review, findings, verify, or worktree
   Gated --> Wiki: gates passed
   Wiki --> Checklist: check off session checklist
-  Checklist --> Delete: delete legacy brief, reports, task, worktree json
+  Checklist --> Delete: delete legacy brief, reports including id-pr.md, task, worktree json
   Delete --> [*]
   [*] --> Retro: brief_close
-  Retro --> Archive: status closed, file kept
+  Retro --> Archive: status closed, file kept, checklist bak removed
   Archive --> [*]
 ```
 
 `src/policy/finish.ts` decides when review and verify are required. In profile routing, `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. In tier routing, review is required when complexity is high, and verify is required when complexity is high or stakes are high. `task_pr` uses those review, findings, and verify checks. A blocked `[pr]` report does not make a finished task blocked. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
 
-`brief_close` sets `status: closed` and keeps the file. Open checklist tasks refuse unless `force`. `close.retro` is on by default, so a missing `Retro:` line also refuses unless `force`. Set `close.retro` to `false` to archive without that line. Task close does not require a retro. Closing the last task does not archive the brief.
+`brief_close` sets `status: closed` and keeps the file. It removes `sessions/<key>.md.bak` when that checklist backup exists. Open checklist tasks refuse unless `force`. `close.retro` is on by default, so a missing `Retro:` line also refuses unless `force`. Set `close.retro` to `false` to archive without that line. A refused close leaves the backup. Task close does not require a retro. Closing the last task does not archive the brief. `task_close` deletes `reports/<id>-pr.md` with the other per-task files, and only after the worktree gates pass.
 
 ## The session move
 
