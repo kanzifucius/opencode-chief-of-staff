@@ -21,7 +21,17 @@ import { SESSION_BRIEF_TEMPLATE } from "../store/sessions.ts"
 import { exists, type Store } from "../store/paths.ts"
 import { applyPermissions } from "./agents.ts"
 import { formatInitPlan, planInit } from "./plan.ts"
+import {
+  answersOf,
+  confirmForm,
+  detectionSummary,
+  installForm,
+  projectForm,
+  type WizardAnswers,
+} from "./wizard.ts"
+import type { FormDef } from "../tools/forms.ts"
 import { emptyResult, type InitMode, type InitResult } from "./result.ts"
+import { detectForInit } from "./permissions-write.ts"
 import { ensureLocalAgents, initHome, writeHomeAgents } from "./skeleton.ts"
 
 // Asked once per /chief-init, before default_agent and AGENTS.md are written. Confirming keeps local.
@@ -230,26 +240,35 @@ export async function initAt(
     askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">
     configDir?: string
     progress?: (text: string) => Promise<void>
+    scopeChoice?: ScopeChoice
+    agents?: string[]
+    area?: "sample" | "keep" | "name"
+    namedArea?: { name: string; repo: string; path: string; clone: string }
+    skipDetectNotice?: boolean
+    extraCommands?: string[]
   },
 ): Promise<InitResult> {
   const stateDir = store?.stateDir || stateDirOf(cfg ?? { stateDir: "" })
   await opts?.progress?.("Writing the home skeleton.")
   const ready = store
-    ? await initHome(store, { ...cfg, mode })
+    ? await initHome(store, { ...cfg, mode, area: opts?.area, namedArea: opts?.namedArea })
     : { ...emptyResult(mode, stateDir), notes: ["No home repo was found, so only this directory was initialised."], sampleArea: false }
   const result: InitResult = ready
   result.stateDir ??= stateDir
   result.mode = mode
   const home = store?.home
   let scope: ScopeChoice
-  try {
-    await opts?.progress?.("Asking where to install chief of staff. The form defaults to this repo.")
-    scope = await ask(sessionID)
-  } catch (error) {
-    scope = "local"
-    const reason = error instanceof Error ? error.message : String(error)
-    result.notes.push(`Could not ask where to install (${reason}). This repo was used.`)
-    await opts?.progress?.(`Could not ask where to install (${reason}). Using this repo.`)
+  if (opts?.scopeChoice) scope = opts.scopeChoice
+  else {
+    try {
+      await opts?.progress?.("Asking where to install chief of staff. The form defaults to this repo.")
+      scope = await ask(sessionID)
+    } catch (error) {
+      scope = "local"
+      const reason = error instanceof Error ? error.message : String(error)
+      result.notes.push(`Could not ask where to install (${reason}). This repo was used.`)
+      await opts?.progress?.(`Could not ask where to install (${reason}). Using this repo.`)
+    }
   }
   switch (scope) {
     case "cancel":
@@ -289,6 +308,46 @@ export async function initAt(
   return result
 }
 
+async function writeWizardOptions(here: string, answers: WizardAnswers, result: InitResult) {
+  const names = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"]
+  let file: string | undefined
+  for (const rel of names) {
+    if (await exists(path.join(here, rel))) {
+      file = path.join(here, rel)
+      break
+    }
+  }
+  if (!file) return
+  const text = await readFile(file, "utf8")
+  const options = /"options"\s*:\s*\{/.exec(text)
+  const wantsWrite = answers.profile !== "keep"
+    || (answers.repos && answers.repos !== "repos")
+    || (answers.worktree && answers.worktree !== "{repo}.wt/{task}")
+  if (!options) {
+    if (wantsWrite) result.notes.push("Profile and path choices were not written because the plugin options object is absent.")
+    return
+  }
+  let next = text
+  const insertGroupKey = (group: string, key: string, value: string) => {
+    const groupMatch = new RegExp(`"${group}"\\s*:\\s*\\{`).exec(next)
+    if (groupMatch) {
+      const body = next.slice(groupMatch.index)
+      if (new RegExp(`"${key}"\\s*:`).test(body.slice(0, body.indexOf("}") + 1))) return
+      const brace = next.indexOf("{", groupMatch.index)
+      next = `${next.slice(0, brace + 1)}\n        "${key}": ${JSON.stringify(value)},${next.slice(brace + 1)}`
+      result.created.push(`${path.basename(file!)} (${group}.${key})`)
+      return
+    }
+    const brace = next.indexOf("{", options.index)
+    next = `${next.slice(0, brace + 1)}\n      "${group}": { "${key}": ${JSON.stringify(value)} },${next.slice(brace + 1)}`
+    result.created.push(`${path.basename(file!)} (${group}.${key})`)
+  }
+  if (answers.profile !== "keep") insertGroupKey("models", "profile", answers.profile)
+  if (answers.repos && answers.repos !== "repos") insertGroupKey("paths", "repos", answers.repos)
+  if (answers.worktree && answers.worktree !== "{repo}.wt/{task}") insertGroupKey("paths", "worktree", answers.worktree)
+  if (next !== text) await writeFile(file, next.endsWith("\n") ? next : `${next}\n`)
+}
+
 export type CommandDelivery = "steer" | "queue"
 export type CommandSay = (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>
 
@@ -301,6 +360,7 @@ export function initCommand(
   cfg?: Config,
   askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">,
   note: CommandSay = say,
+  askWizard?: (sessionID: string, form: FormDef) => Promise<{ kind: "answered"; answer: Record<string, unknown> } | { kind: "cancelled" }>,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   const stateDir = stateDirOf(cfg ?? { stateDir: "" })
@@ -341,6 +401,96 @@ export function initCommand(
           return
         }
         const mode = parsed.mode ?? "skip"
+        const flagged = Boolean(parsed.yes || parsed.noAsk || parsed.permissions || parsed.scope)
+        if (!flagged && askWizard) {
+          await note(input.sessionID, "Detecting the project before any write.", delivery)
+          const detection = await detectForInit(here, store?.home, cfg)
+          await note(input.sessionID, detectionSummary(detection), delivery)
+          const stopped = async (reason: string) => {
+            await say(input.sessionID, `${reason} Nothing was written. Pass --yes, or --scope and --permissions, to install without the forms.`, delivery)
+          }
+          let projectAnswer: Record<string, unknown>
+          let installAnswer: Record<string, unknown>
+          let confirmAnswer: Record<string, unknown>
+          try {
+            await note(input.sessionID, "Asking to confirm the detected project. Permissions default to keep.", delivery)
+            const project = await askWizard(input.sessionID, projectForm(detection))
+            if (project.kind === "cancelled") {
+              await stopped("The project form was cancelled.")
+              return
+            }
+            projectAnswer = project.answer
+            const areaRoot = cfg?.areaRoot ?? "areas"
+            const names = store ? await readdir(path.join(store.home, areaRoot)).catch(() => [] as string[]) : []
+            const areasExist = names.some((name) => name.endsWith(".md") && !name.startsWith("_"))
+            await note(input.sessionID, "Asking where and what to install. Scope defaults to this repo.", delivery)
+            const install = await askWizard(input.sessionID, installForm(cfg, mode, areasExist))
+            if (install.kind === "cancelled") {
+              await stopped("The install form was cancelled.")
+              return
+            }
+            installAnswer = install.answer
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error)
+            await stopped(`Could not show the init forms (${reason}).`)
+            return
+          }
+          const draft = answersOf(projectAnswer, installAnswer, { confirm: "write" }, cfg, mode)
+          await note(input.sessionID, "Building the file plan. Nothing has been written.", delivery)
+          const plan = await planInit({
+            here,
+            home: store?.home,
+            store,
+            cfg,
+            mode: draft.mode,
+            scope: draft.scope,
+            permissions: draft.permissions,
+            agents: draft.agents,
+            area: draft.area,
+            namedArea: draft.area === "name" ? draft.areaName : undefined,
+            extraCommands: draft.ecosystem === "edit" ? draft.extraCommands : undefined,
+          })
+          const preview = draft.showRules ? `${plan.proposal}\n${formatInitPlan(plan)}` : formatInitPlan(plan)
+          await note(input.sessionID, preview, delivery)
+          const changesExisting = plan.updated.length > 0 || plan.backedUp.length > 0
+          try {
+            await note(input.sessionID, "Asking whether to write this install.", delivery)
+            const confirm = await askWizard(input.sessionID, confirmForm(changesExisting))
+            if (confirm.kind === "cancelled") {
+              await stopped("The confirm form was cancelled.")
+              return
+            }
+            confirmAnswer = confirm.answer
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error)
+            await stopped(`Could not confirm the install (${reason}).`)
+            return
+          }
+          const answers = answersOf(projectAnswer, installAnswer, confirmAnswer, cfg, mode)
+          if (answers.confirm !== "write") {
+            await stopped("The install was not confirmed.")
+            return
+          }
+          await note(input.sessionID, "Writing the confirmed install.", delivery)
+          const result = await initAt(here, store, cfg, setDefault, async () => answers.scope, input.sessionID, answers.mode, {
+            modeExplicit: parsed.modeExplicit || answers.mode !== "skip",
+            permissions: answers.permissions,
+            scopeChoice: answers.scope,
+            agents: answers.agents,
+            area: answers.area,
+            namedArea: answers.area === "name"
+              ? { name: answers.areaName, repo: answers.repoName, path: answers.clonePath, clone: answers.cloneUrl }
+              : undefined,
+            skipDetectNotice: true,
+            extraCommands: answers.ecosystem === "edit" ? answers.extraCommands : undefined,
+            progress: (text) => note(input.sessionID, text, delivery),
+          })
+          const optionsRoot = answers.scope === "global" ? userConfigDir() : here
+          await writeWizardOptions(optionsRoot, answers, result)
+          if (answers.permissions === "keep") result.notes.unshift("Keeping the current permission rules.")
+          await say(input.sessionID, formatInit(result), delivery)
+          return
+        }
         const scopeAsk = parsed.scope
           ? async () => parsed.scope as ScopeChoice
           : ask

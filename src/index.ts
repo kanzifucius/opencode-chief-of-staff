@@ -302,7 +302,7 @@ export default Plugin.define({
 
     if (cfg.init)
       await ctx.command.transform((editor) => {
-        const askForm = async (sessionID: string, form: FormDef) => {
+        const askForm = async (sessionID: string, form: FormDef, timeoutMs = formTimeoutMs) => {
           const created = await ctx.session.form.create({
             sessionID,
             title: form.title,
@@ -322,8 +322,8 @@ export default Plugin.define({
               }
             },
             {
-              timeoutMs: formTimeoutMs,
-              timedOutMessage: `Form timed out after ${Math.round(formTimeoutMs / 1000)}s with no answer`,
+              timeoutMs,
+              timedOutMessage: `Form timed out after ${Math.round(timeoutMs / 1000)}s with no answer`,
             },
           )
         }
@@ -345,7 +345,10 @@ export default Plugin.define({
           })
           if (result.kind === "cancelled") return "cancel"
           return permissionChoiceOf(result.answer.permissions)
-        }, note)
+        }, note, async (sessionID, form) => {
+          const wizardTimeout = formTimeoutMs < 60_000 ? formTimeoutMs : Math.max(formTimeoutMs, 300_000)
+          return await askForm(sessionID, form, wizardTimeout)
+        })
         const close = closeCommand(store, cfg, say, async (sessionID, form): Promise<CloseChoice> => {
           const result = await askForm(sessionID, form)
           if (result.kind === "cancelled") return "cancel"

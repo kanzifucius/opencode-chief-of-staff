@@ -15,6 +15,12 @@ export type FormOption = {
   description?: string
 }
 
+export type FormWhen = {
+  key: string
+  op: "eq" | "neq"
+  value: string | number | boolean
+}
+
 export type FormStringField = {
   key: string
   type: "string"
@@ -22,6 +28,16 @@ export type FormStringField = {
   description?: string
   default?: string
   options?: FormOption[]
+  when?: FormWhen[]
+}
+
+export type FormBooleanField = {
+  key: string
+  type: "boolean"
+  title: string
+  description?: string
+  default?: boolean
+  when?: FormWhen[]
 }
 
 export type FormMultiselectField = {
@@ -33,9 +49,10 @@ export type FormMultiselectField = {
   default?: string[]
   minItems?: number
   maxItems?: number
+  when?: FormWhen[]
 }
 
-export type FormField = FormStringField | FormMultiselectField
+export type FormField = FormStringField | FormBooleanField | FormMultiselectField
 
 export type FormDef = {
   title: string

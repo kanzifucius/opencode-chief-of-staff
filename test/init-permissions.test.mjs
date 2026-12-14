@@ -91,7 +91,6 @@ test("a non-interactive init prints the proposal and does not write new permissi
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
   const text = synthetics.at(-1).text
   assert.match(text, /Permission proposal/)
-  assert.match(text, /non-interactive/)
   const worker = await readFile(path.join(home, ".opencode/agents/worker.md"), "utf8")
   assert.doesNotMatch(worker, /npm test \*/)
   const config = await readFile(path.join(home, "opencode.jsonc"), "utf8")

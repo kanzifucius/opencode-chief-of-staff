@@ -40,6 +40,10 @@ export type InitPlanInput = {
   mode: InitMode
   scope: "local" | "global"
   permissions: PermissionChoice
+  agents?: string[]
+  area?: "sample" | "keep" | "name"
+  namedArea?: string
+  extraCommands?: string[]
 }
 
 export type InitPlan = {
@@ -54,6 +58,7 @@ export type InitPlan = {
   skipped: string[]
   untouched: string[]
   notes: string[]
+  agents?: string[]
 }
 
 function shown(home: string | undefined, file: string) {
@@ -101,7 +106,7 @@ function permissionsOf(text: string) {
   return found
 }
 
-async function planHome(store: Store, cfg: Config | undefined, mode: InitMode, plan: InitPlan) {
+async function planHome(store: Store, cfg: Config | undefined, mode: InitMode, plan: InitPlan, area?: "sample" | "keep" | "name", namedArea?: string) {
   const home = store.home
   const withAreas = cfg?.areas !== false
   const areaRoot = cfg?.areaRoot ?? "areas"
@@ -154,10 +159,15 @@ async function planHome(store: Store, cfg: Config | undefined, mode: InitMode, p
     if (areaFiles.length > 0) {
       plan.skipped.push(`${areaRoot}/ (${areaFiles.length} area file(s) already present)`)
       for (const name of areaFiles) plan.untouched.push(`${areaRoot}/${name}`)
+    } else if (area === "keep") {
+      plan.skipped.push(`${areaRoot}/ (sample area not written)`)
     } else {
-      sampleArea = true
+      sampleArea = area !== "name"
       await ensureDir(areaRoot)
-      await ensureFile(`${areaRoot}/billing.md`, false)
+      const file = area === "name" && namedArea
+        ? `${namedArea.replace(/[^a-z0-9-]+/gi, "-").replace(/^-|-$/g, "") || "area"}.md`
+        : "billing.md"
+      await ensureFile(`${areaRoot}/${file}`, false)
     }
   }
 
@@ -277,7 +287,8 @@ async function planAgents(
   const writeNew = permissions === "accept" || permissions === "strict"
   const detectionForWrite = permissions === "strict" ? strictDetection(detection) : detection
   const roles = rolePermissions(detectionForWrite, cfg)
-  const specs = writeNew ? specsFromRoles(agentSpecs(cfg), roles) : agentSpecs(cfg)
+  const wanted = plan.agents?.length ? new Set(plan.agents) : undefined
+  const specs = (writeNew ? specsFromRoles(agentSpecs(cfg), roles) : agentSpecs(cfg)).filter((spec) => !wanted || wanted.has(spec.id))
   if (writeNew && mode === "skip")
     plan.notes.push("Mode skip prints the proposal and does not change permission rules on files that already exist.")
   if (!writeNew)
@@ -351,7 +362,10 @@ async function planAgents(
 
 /** Read the tree and the current files. The returned plan is what init would write. Nothing is written. */
 export async function planInit(input: InitPlanInput): Promise<InitPlan> {
-  const detection = await detectForInit(input.here, input.home, input.cfg)
+  const detected = await detectForInit(input.here, input.home, input.cfg)
+  const detection = input.extraCommands?.length
+    ? { ...detected, commands: { ...detected.commands, test: [...detected.commands.test, ...input.extraCommands] } }
+    : detected
   const proposal = input.cfg ? proposalText(detection, rolePermissions(detection, input.cfg)) : detection.reason
   const plan: InitPlan = {
     detection,
@@ -365,11 +379,12 @@ export async function planInit(input: InitPlanInput): Promise<InitPlan> {
     skipped: [],
     untouched: [],
     notes: [],
+    agents: input.agents,
   }
   const stateDir = input.store?.stateDir || stateDirOf(input.cfg ?? { stateDir: "" })
   let sampleArea = false
   if (input.store) {
-    const homePlan = await planHome(input.store, input.cfg, input.mode, plan)
+    const homePlan = await planHome(input.store, input.cfg, input.mode, plan, input.area, input.namedArea)
     sampleArea = homePlan.sampleArea
   } else {
     plan.notes.push("No home repo was found, so only this directory was initialised.")

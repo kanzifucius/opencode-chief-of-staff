@@ -586,9 +586,8 @@ test("/chief-init creates the home skeleton without overwriting", async () => {
   assert.match(msg.text, /Installed locally in this repo/)
   assert.match(msg.text, /\.opencode\/agents/)
   assert.match(msg.text, /running default agent is now chief/)
-  assert.equal(h.world.lastForm.title, "Install chief of staff locally or globally?")
-  assert.equal(h.world.lastForm.fields[0].default, "local")
-  assert.match(h.world.lastForm.fields[0].description, /Confirm, or leave this as local/)
+  assert.equal(h.world.lastForm.title, "Write this install?")
+  assert.equal(h.world.lastForm.fields[0].default, "write")
   assert.match(await readFile(path.join(h.home, ".opencode/agents/chief.md"), "utf8"), /mode: primary/)
   for (const name of ["scout", "worker", "reviewer"])
     assert.equal(await exists(path.join(h.home, ".opencode/agents", `${name}.md`)), true)
@@ -732,14 +731,15 @@ test("/chief-init installs into the OpenCode user config when asked", async () =
   }
 })
 
-test("/chief-init writes no agent config when the scope form is cancelled", async () => {
+test("/chief-init writes nothing when a wizard form is cancelled", async () => {
   const h = await fullHost()
   h.world.formCancel = true
   const msg = await h.runCommand("chief-init")
-  assert.match(msg.text, /unwritten/)
+  assert.match(msg.text, /cancelled/)
+  assert.match(msg.text, /Nothing was written/)
   assert.equal(await exists(path.join(h.home, "AGENTS.md")), false)
   assert.equal(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), "{}\n")
-  assert.match(await readFile(h.state("briefs", "_template.md"), "utf8"), /^Done when:/m)
+  assert.equal(await exists(h.state("briefs", "_template.md")), false)
   assert.equal(h.world.defaultAgent, undefined)
   assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
 })

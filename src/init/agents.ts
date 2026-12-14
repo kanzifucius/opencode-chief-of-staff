@@ -201,10 +201,16 @@ export async function applyPermissions(
     permissions?: PermissionChoice
     askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">
     progress?: (text: string) => Promise<void>
+    agents?: string[]
+    skipDetectNotice?: boolean
+    extraCommands?: string[]
   },
 ) {
-  await opts?.progress?.("Detecting the project for the permission proposal.")
-  const detection = await detectForInit(here, home, cfg)
+  if (!opts?.skipDetectNotice) await opts?.progress?.("Detecting the project for the permission proposal.")
+  const detected = await detectForInit(here, home, cfg)
+  const detection = opts?.extraCommands?.length
+    ? { ...detected, commands: { ...detected.commands, test: [...detected.commands.test, ...opts.extraCommands] } }
+    : detected
   const proposed = rolePermissions(detection, cfg)
   result.notes.push(proposalText(detection, proposed))
   result.notes.push(`Detection read ${here}.`)
@@ -229,7 +235,9 @@ export async function applyPermissions(
   const writeNew = choice === "accept" || choice === "strict"
   const detectionForWrite = choice === "strict" ? strictDetection(detection) : detection
   const roles = rolePermissions(detectionForWrite, cfg)
-  const specs = writeNew ? specsFromRoles(agentSpecs(cfg), roles) : agentSpecs(cfg)
+  const wanted = opts?.agents?.length ? new Set(opts.agents) : undefined
+  const chosen = (writeNew ? specsFromRoles(agentSpecs(cfg), roles) : agentSpecs(cfg)).filter((spec) => !wanted || wanted.has(spec.id))
+  const specs = chosen
   if (writeNew && mode === "skip") {
     result.notes.push("Mode skip prints the proposal and does not change permission rules on files that already exist.")
   }

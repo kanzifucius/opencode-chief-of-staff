@@ -28,7 +28,7 @@ A strict proposal, or a detection that was strict or ambiguous, gives the worker
 
 ## How you confirm
 
-An interactive `/chief-init` posts a notice that it is asking about permissions, then shows the form: accept the proposal, accept the strict default, or keep the current permission rules. The form defaults to keep. Cancel counts as keep. The proposal itself is in the final report.
+A bare `/chief-init` detects the project first, then asks you to accept it, treat it as strict, or add commands. The same form asks whether to accept the proposal, accept the strict default, or keep the current permission rules. Keep is the default. A flagged run that still shows the old permission form defaults to keep, and cancel on that form counts as keep. Cancel on the wizard writes nothing.
 
 | Choice | What is written |
 | --- | --- |

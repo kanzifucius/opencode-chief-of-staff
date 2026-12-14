@@ -78,6 +78,8 @@ export type InitHomeOptions = {
   wikiPath?: string
   stateDir?: string
   mode?: InitMode
+  area?: "sample" | "keep" | "name"
+  namedArea?: { name: string; repo: string; path: string; clone: string }
 }
 
 // Creates the home-repo skeleton the pattern expects.
@@ -149,7 +151,24 @@ export async function initHome(store: Store, cfg?: InitHomeOptions): Promise<Ini
     const areaFiles = names.filter((name) => name.endsWith(".md") && !name.startsWith("_"))
     areasExist = areaFiles.length > 0
     if (areasExist) skipped.push(`${areaRoot}/ (${areaFiles.length} area file(s) already present)`)
-    else {
+    else if (cfg?.area === "keep") skipped.push(`${areaRoot}/ (sample area not written)`)
+    else if (cfg?.area === "name" && cfg.namedArea?.name) {
+      await ensureDir(areaRoot)
+      const file = `${cfg.namedArea.name.replace(/[^a-z0-9-]+/gi, "-").replace(/^-|-$/g, "") || "area"}.md`
+      const body = [
+        "---",
+        "repos:",
+        `  - name: ${cfg.namedArea.repo || cfg.namedArea.name}`,
+        `    path: ${cfg.namedArea.path || `repos/${cfg.namedArea.repo || cfg.namedArea.name}`}`,
+        ...(cfg.namedArea.clone ? [`    clone: ${cfg.namedArea.clone}`] : []),
+        "    branch: main",
+        "---",
+        "",
+        `# ${cfg.namedArea.name}`,
+        "",
+      ].join("\n")
+      await ensureFile(path.join(areaRoot, file), body)
+    } else {
       await ensureDir(areaRoot)
       await ensureFile(path.join(areaRoot, "billing.md"), AREA_TEMPLATE)
     }
@@ -169,7 +188,8 @@ export async function initHome(store: Store, cfg?: InitHomeOptions): Promise<Ini
     created.push(".gitignore")
   }
 
-  return { ...result, sampleArea: withAreas && !areasExist }
+  const wroteSample = withAreas && !areasExist && cfg?.area !== "keep" && cfg?.area !== "name"
+  return { ...result, sampleArea: wroteSample }
 }
 
 export async function writeHomeAgents(
