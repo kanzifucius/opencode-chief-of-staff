@@ -24,7 +24,7 @@ async function highReady(h, task = "T-1") {
 }
 
 test("flag off keeps one [review] and rejects the axis labels", async () => {
-  const h = await fullHost()
+  const h = await fullHost({ features: { reviewAxes: false } })
   await highReady(h)
   await assert.rejects(h.delegate("reviewer", "[review/standards] T-1"), /class label/)
   const sent = await h.delegate("reviewer", "[review] T-1")
@@ -129,8 +129,9 @@ test("a high task whose single review already finished stays finished", async ()
   assert.match(await h.taskFile("T-1"), /review: finished/)
 })
 
-test("features.reviewAxes defaults off and grouped config turns it on", async () => {
+test("features.reviewAxes defaults on and explicit false wins", async () => {
   const { resolveConfig } = await import("../src/config/resolve.ts")
-  assert.equal(resolveConfig({}).reviewAxes, false)
+  assert.equal(resolveConfig({}).reviewAxes, true)
+  assert.equal(resolveConfig({ features: { reviewAxes: false } }).reviewAxes, false)
   assert.equal(resolveConfig({ features: { reviewAxes: true } }).reviewAxes, true)
 })

@@ -84,6 +84,8 @@ function chiefPrompt(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssu
     let rate = renderTemplate("prompts/chief/rate.md", { sizeHint: cfg.sizing ? renderTemplate("prompts/chief/rate-size.md") : "" })
     if (cfg.prototype) rate += renderTemplate("prompts/chief/rate-prototype.md")
     steps.push(rate)
+  } else if (cfg.prototype) {
+    steps.push(renderTemplate("prompts/chief/rate-prototype.md").trim())
   }
   if (cfg.routing !== "profile") steps.push(renderTemplate(cfg.complexity ? "prompts/chief/stakes-router.md" : "prompts/chief/stakes-plain.md"))
   if (cfg.bugLoop) steps.push(renderTemplate("prompts/chief/bug-loop.md"))

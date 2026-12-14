@@ -19,15 +19,16 @@ const SPEC = {
   seams: "invoice total",
 }
 
-test("features.spec defaults off and a flat spec key is ignored", () => {
-  assert.equal(resolveConfig({}).spec, false)
+test("features.spec defaults on, explicit false wins, and a flat spec key is ignored", () => {
+  assert.equal(resolveConfig({}).spec, true)
+  assert.equal(resolveConfig({ features: { spec: false } }).spec, false)
   assert.equal(resolveConfig({ features: { spec: true } }).spec, true)
-  assert.equal(resolveConfig({ spec: true }).spec, false)
-  assert.equal(resolveConfig({ features: { spec: null } }).spec, false)
+  assert.equal(resolveConfig({ spec: false }).spec, true)
+  assert.equal(resolveConfig({ features: { spec: null } }).spec, true)
 })
 
 test("spec_write is registered only when features.spec is on", async () => {
-  const off = await fullHost()
+  const off = await fullHost({ features: { spec: false } })
   assert.equal(off.tools.spec_write, undefined)
   assert.doesNotMatch(off.agents.chief.system, /A single known fix does not need a spec/)
   const on = await fullHost({ features: { spec: true } })
@@ -38,7 +39,7 @@ test("spec_write is registered only when features.spec is on", async () => {
 })
 
 test("with the flag off, a second task opens without a spec", async () => {
-  const h = await fullHost()
+  const h = await fullHost({ features: { spec: false } })
   await h.briefEnsure({ title: "Flag off", session: "ses_spec_off" })
   const first = await h.open({ title: "First", task: "spec-off-one", session: "ses_spec_off", ...OPEN })
   const second = await h.open({ title: "Second", task: "spec-off-two", session: "ses_spec_off", ...OPEN })

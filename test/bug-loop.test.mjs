@@ -66,7 +66,7 @@ test("kind omitted behaves as today when features.bugLoop is on", async () => {
 })
 
 test("kind bug still implements when features.bugLoop is off", async () => {
-  const h = await routingHost()
+  const h = await routingHost({ bugLoop: false })
   await openBug(h, "flag-off-bug")
   await rate(h, "flag-off-bug")
   const sent = await h.delegate("worker", "[impl/high] flag-off-bug x")

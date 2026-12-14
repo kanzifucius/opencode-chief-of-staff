@@ -37,7 +37,7 @@ test("high implement without seams is refused when features.seams is on", async 
 })
 
 test("the same high implement is accepted when features.seams is off", async () => {
-  const h = await routingHost()
+  const h = await routingHost({ seams: false })
   await h.open({
     title: "High flag off",
     task: "high-flag-off",

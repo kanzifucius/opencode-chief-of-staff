@@ -19,22 +19,45 @@ Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `age
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
 | `features.chiefSelfImpl` | `true` | In tier routing, low complexity and low stakes skip the worker. Needs `features.complexity`. No effect in profile routing. |
-| `features.grill` | `false` | Chief-session `task_open` refuses until the grill is confirmed or skipped. Needs `features.briefs`. |
-| `features.spec` | `false` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. |
-| `features.seams` | `false` | High implement needs seams. High close needs a `Red:` line. |
-| `features.reviewAxes` | `false` | Refuse `[review]`. Send `[review/standards]` and `[review/spec]`. |
-| `features.prototype` | `false` | Open design choice refuses implement until `task_prototype`. |
-| `features.frontier` | `false` | Implement, review, and chief product edits wait on open `blockedBy`. |
-| `features.bugLoop` | `false` | A `kind: bug` task refuses implement until Done when has failed once. |
+| `features.grill` | `true` | Chief-session `task_open` refuses until the grill is confirmed or skipped. Needs `features.briefs`. A one-line skip is enough for a single known fix. |
+| `features.spec` | `true` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. The first task does not. |
+| `features.seams` | `true` | High implement in tier routing needs seams. High close needs a `Red:` line. A low or normal task does not need seams. |
+| `features.reviewAxes` | `true` | Refuse `[review]`. Send `[review/standards]` and `[review/spec]`. |
+| `features.prototype` | `true` | Open design choice refuses implement until `task_prototype`. Settling the choice and calling `task_complexity` with `design_choice: false` clears the gate. |
+| `features.frontier` | `true` | Implement, review, and chief product edits wait on open `blockedBy`. A task with no open blocker proceeds. |
+| `features.bugLoop` | `true` | A `kind: bug` task refuses implement until Done when has failed once. A task that is not a bug proceeds. |
+
+Those workflow flags are on when the key is omitted. An explicit `false` wins.
 
 ```jsonc
 "features": {
-  "grill": true,
-  "spec": true,
-  "seams": true,
-  "bugLoop": true
-}
+  "grill": false,
+  "spec": false,
+  "seams": false,
+  "reviewAxes": false,
+  "prototype": false,
+  "frontier": false,
+  "bugLoop": false
+},
+"close": { "retro": false }
 ```
+
+## Default path
+
+The default session uses this path. `/chief-init` does not write these flags. Omitting them leaves them on.
+
+1. `brief_ensure`, then grill. Confirm with `brief_grill`, or skip with a one-line reason for a single known fix.
+2. First `task_open`. A second task needs `spec_write` with a Testing decisions seam, then `ticket_draft` and `ticket_approve`.
+3. Size, optional map, gather if heavy.
+4. If a design choice is still open, settle it or call `task_prototype`.
+5. Worktree. A `kind: bug` task must fail Done when once before implement.
+6. Implement a ready task. An open `blockedBy` waits. In tier routing, a high task needs seams before `[impl/high]`.
+7. `[review/standards]` and `[review/spec]`, then `task_findings`.
+8. `task_verify`, then `task_pr`.
+9. `task_close`. High close needs a `Red:` line.
+10. `brief_retro` with one proposal, or with `none` and a reason, then `brief_close`.
+
+Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.seams`, `features.reviewAxes`, `features.prototype`, `features.frontier`, `features.bugLoop`, or `close.retro`.
 
 ## Models
 
@@ -139,7 +162,7 @@ An agent file with the same name as a registered agent is applied on top of it. 
 | `complexity.lowMaxFiles` | `2` | Files up to which a change is rated low. |
 | `verify.timeoutMs` | `120000` | Per-command timeout for `task_verify`. |
 | `close.wikiLine` | `true` | Fold Done when and a short outcome into `closed-tasks.md`. |
-| `close.retro` | `false` | `brief_close` refuses until `brief_retro` writes a `Retro:` line. |
+| `close.retro` | `true` | `brief_close` refuses until `brief_retro` writes a `Retro:` line. `none` with a reason is enough. |
 | `context.replyLines` | `10` | Reply cap in child prompts and context trimming. |
 | `context.mapMaxLines` | `300` | Line budget for `repo_map`. |
 

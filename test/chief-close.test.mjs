@@ -36,7 +36,7 @@ async function boot(options = {}, formState = { status: "answered", answer: {} }
   let pendingGets = 0
   await plugin.setup({
     location: { directory: home },
-    options: { models: { routing: "tiers" }, ...options },
+    options: { models: { routing: "tiers" }, close: { retro: false }, ...options },
     model: { list: async () => ({ data: [] }) },
     agent: {
       list: async () => ({ data: [] }),

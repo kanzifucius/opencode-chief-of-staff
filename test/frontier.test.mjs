@@ -1,4 +1,4 @@
-// Frontier gate: features.frontier defaults off. On, implement and review wait for blockers.
+// Frontier gate: features.frontier defaults on. Off, implement does not wait for blockers.
 import assert from "node:assert/strict"
 import { readFile, rm, writeFile } from "node:fs/promises"
 import { test } from "node:test"
@@ -26,7 +26,7 @@ async function prepared(h, task) {
 }
 
 test("flag off accepts implement while a blocker is still open", async () => {
-  const h = await fullHost({ session: SESSION })
+  const h = await fullHost({ session: SESSION, features: { frontier: false } })
   await readyBrief(h, "Frontier off")
   await h.open({ session: SESSION, task: "front-base", title: "Base", doneWhen, ac })
   await h.open({ session: SESSION, task: "front-wait", title: "Wait", doneWhen, ac, blockedBy: ["front-base"] })
