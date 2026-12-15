@@ -36,7 +36,10 @@ export function parseTask(task: string, text: string): TaskFile {
   if (match) {
     for (const line of match[1].split("\n")) {
       const i = line.indexOf(":")
-      if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim()
+      if (i > 0) {
+        const key = line.slice(0, i).trim()
+        if (!(key in meta)) meta[key] = line.slice(i + 1).trim()
+      }
     }
   }
   const body = (match ? match[2] : text).trim()
@@ -154,8 +157,7 @@ export function renderTask(file: TaskFile) {
   const status = displayStatus(state)
   // Keep legacy status edits effective; only persist what the projection hides.
   const inferred = dimensions({ status, review: file.review })
-  const lines = [
-    "---",
+  const meta = [
     `status: ${status}`,
     ...(file.repo ? [`repo: ${file.repo}`] : []),
     ...(file.worktree ? [`worktree: ${file.worktree}`] : []),
@@ -218,6 +220,10 @@ export function renderTask(file: TaskFile) {
     ...(state.execution !== inferred.execution ? [`execution: ${state.execution}`] : []),
     ...(state.assurance !== inferred.assurance ? [`assurance: ${state.assurance}`] : []),
     `updated: ${file.updated}`,
+  ].map((line) => line.replace(/[\r\n]+/g, " "))
+  const lines = [
+    "---",
+    ...meta,
     "---",
     "",
     file.body.trimEnd(),

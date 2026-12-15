@@ -49,8 +49,37 @@ type RunningTool = {
   options?: { codemode?: boolean }
   execute: (
     input: Record<string, unknown>,
-    context?: { sessionID: string; progress?: (update: { title: string }) => Promise<void> },
+    context?: { sessionID: string; agent?: string; progress?: (update: { title: string }) => Promise<void> },
   ) => Promise<{ content?: string; metadata?: Record<string, unknown> }>
+}
+
+// Gate tools belong to the chief. A delegated agent that calls one is refused, so a worker
+// cannot mark its own review finished, force a PR, or close its own task.
+const DELEGATE_AGENTS = new Set(["scout", "worker", "reviewer", "pr-creator"])
+const DELEGATE_TOOLS: Record<string, readonly string[]> = {
+  task_submit: ["worker", "reviewer", "scout", "pr-creator"],
+  task_pr: ["pr-creator"],
+  task_verify: ["pr-creator", "reviewer"],
+  repo_map: ["scout"],
+  task_status: ["worker", "reviewer", "scout", "pr-creator"],
+  repo_index: ["scout", "worker", "reviewer", "pr-creator"],
+}
+
+export function delegateRefusal(tool: string, agent: string | undefined): string | undefined {
+  if (!agent || !DELEGATE_AGENTS.has(agent)) return undefined
+  if (DELEGATE_TOOLS[tool]?.includes(agent)) return undefined
+  return `${tool} is a chief tool. ${agent} cannot call it. Report the result with task_submit and let the chief decide.`
+}
+
+function chiefOnly<T extends RunningTool>(tool: T): T {
+  return {
+    ...tool,
+    execute: async (input, context) => {
+      const refusal = delegateRefusal(tool.name, context?.agent)
+      if (refusal) throw new Error(refusal)
+      return tool.execute(input, context)
+    },
+  } as T
 }
 
 const requiredToolWarned = new Set<string>()
@@ -109,8 +138,9 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       // accept the runtime call; the assertion keeps registration behaviour unchanged.
       const registered: Record<string, RunningTool> = {}
       const add = <T extends RunningTool>(tool: T) => {
-        registered[tool.name] = tool
-        editor.add((cfg.narrate ? withActivity(tool) : tool) as unknown as Parameters<typeof editor.add>[0])
+        const guarded = chiefOnly(tool)
+        registered[tool.name] = guarded
+        editor.add((cfg.narrate ? withActivity(guarded) : guarded) as unknown as Parameters<typeof editor.add>[0])
       }
       add(openTool(store, cfg))
       add(seamsTool(store))
