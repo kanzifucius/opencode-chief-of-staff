@@ -242,7 +242,7 @@ export type CloseBriefOption = {
   openTaskCount: number
 }
 
-/** Open session briefs for the /chief-close-brief pick list. */
+/** Open session briefs for the /chief close-brief pick list. */
 export async function listCloseableBriefs(store: Store): Promise<CloseBriefOption[]> {
   const briefs = await listSessionBriefs(store)
   return briefs
@@ -331,7 +331,7 @@ export function closeBriefOf(answer: { brief?: unknown; force?: unknown }): Excl
 }
 
 /**
- * Parse `/chief-close-brief <slug|session> [force]` from the slash-command prompt text.
+ * Parse `/chief close-brief <slug|session> [force]` from the slash-command prompt text.
  * Returns undefined when there is no brief ref, so the pick list can ask.
  */
 export function parseCloseBriefArgs(text: unknown): Exclude<CloseBriefChoice, "cancel"> | undefined {
@@ -362,10 +362,10 @@ export function parseCloseBriefArgs(text: unknown): Exclude<CloseBriefChoice, "c
 }
 
 export const CLOSE_BRIEF_NO_REF_MESSAGE =
-  "No session brief was given, so nothing was archived. Pass one as `/chief-close-brief <slug>` (or `/chief close-brief <slug>`), optionally with `force`, or pick a brief from the form."
+  "No session brief was given, so nothing was archived. Pass one as `/chief close-brief <slug>`, optionally with `force`, or pick a brief from the form."
 
 export const CLOSE_BRIEF_NO_OPEN_MESSAGE =
-  "No open session briefs to archive. Create one with `brief_ensure`, or pass `/chief-close-brief <slug>` for a brief that still exists."
+  "No open session briefs to archive. Create one with `brief_ensure`, or pass `/chief close-brief <slug>` for a brief that still exists."
 
 export type CommandDelivery = "steer" | "queue"
 
@@ -381,7 +381,7 @@ export function closeBriefCommand(
     name: "chief-close-brief",
     description:
       "Archive a session brief: mark status closed and keep the file on disk (never delete). "
-      + "Pass the slug or session key (`/chief-close-brief <slug>`, also `/chief close-brief <slug>`); without an argument a pick list of open briefs asks. "
+      + "Pass the slug or session key (`/chief close-brief <slug>`); without an argument a pick list of open briefs asks. "
       + "Refuses while checklist tasks are still open unless force. "
       + (retro ? "When close.retro is on, also refuses until a Retro: line is recorded (retro or retroNone). force archives and reports that the retro was skipped. " : "")
       + "brief_ensure resume no longer offers a closed brief. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
@@ -405,7 +405,7 @@ export function closeBriefCommand(
           }
           await say(
             sessionID,
-            "Asking which session brief to archive… Pick one from the list, or cancel and run `/chief-close-brief <slug>` (or `/chief close-brief <slug>`).",
+            "Asking which session brief to archive… Pick one from the list, or cancel and run `/chief close-brief <slug>`.",
             delivery,
           )
           try {
@@ -413,7 +413,7 @@ export function closeBriefCommand(
           } catch (error) {
             await say(
               sessionID,
-              `Could not ask which session brief to archive (${error instanceof Error ? error.message : String(error)}). Pass a slug as /chief-close-brief <slug>.`,
+              `Could not ask which session brief to archive (${error instanceof Error ? error.message : String(error)}). Pass a slug as /chief close-brief <slug>.`,
               delivery,
             )
             return
@@ -422,7 +422,7 @@ export function closeBriefCommand(
         if (choice === "cancel") {
           await say(
             sessionID,
-            "Left the session brief open. Confirm the form to archive, or pass `/chief-close-brief <slug>`.",
+            "Left the session brief open. Confirm the form to archive, or pass `/chief close-brief <slug>`.",
             delivery,
           )
           return

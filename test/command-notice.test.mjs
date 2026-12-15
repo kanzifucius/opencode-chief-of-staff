@@ -134,7 +134,7 @@ test("packed slash commands post a TUI-visible notice", async () => {
   assert.equal(notice(synthetics.at(-1)), CLOSE_NO_OPEN_TASKS_MESSAGE)
 
   synthetics.length = 0
-  await commands["chief-close-brief"].execute({ sessionID: "ses_brief", prompt: { text: "" }, delivery: "queue" })
+  await commands.chief.execute({ sessionID: "ses_brief", prompt: { text: "close-brief" }, delivery: "queue" })
   assert.equal(synthetics.at(-1).delivery, "queue")
   assert.equal(notice(synthetics.at(-1)), CLOSE_BRIEF_NO_OPEN_MESSAGE)
 

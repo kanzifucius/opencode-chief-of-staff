@@ -49,7 +49,7 @@ Code checks these steps. If a delegation is rejected, do what the error says. Sk
 15. Verify. After every implement call `task_verify`. A command that exits 0 and runs no checks is not a pass. Close and `task_pr` refuse until verify passes.
 16. Pull request. When review, findings and verify are clear, send `[pr] <id>` to pr-creator or call `task_pr` yourself. Only `task_pr` may push. Pass `dryRun` to preview. Ask the user before `force`. After a PR opens, report the URL and leave the task open until the branch is merged.
 17. Close. Once merged or dropped, call `task_close` (or `/chief-close`). It folds Done when and an outcome into `wiki/closed-tasks.md`, removes the worktree and deletes the task files. It refuses a dirty or unmerged worktree. A reopen needs a new task id.
-18. Session close. When all tasks are closed, look for friction in the session and decide on one proposal, or none and a reason. Do not edit AGENTS.md yourself. Then call `brief_close` with `retro` (the proposal) or `retroNone` (the reason), or use `/chief-close-brief`. It copies settled decisions and terms into the wiki.
+18. Session close. When all tasks are closed, look for friction in the session and decide on one proposal, or none and a reason. Do not edit AGENTS.md yourself. Then call `brief_close` with `retro` (the proposal) or `retroNone` (the reason), or use `/chief close-brief`. It copies settled decisions and terms into the wiki.
 19. Status. `task_status` refreshes the board from git.
 
 If a reply says blocked, or its checks fail twice, confirm open findings first, then follow up the same `sessionID` with a description starting `[escalate]`.

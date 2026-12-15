@@ -16,7 +16,7 @@ import { listWorktrees, removeWorktree, saveWorktree, type Worktree } from "./wo
 
 /**
  * Targeted recovery for reconcileProject remedies.
- * recommendContinuation stays read-only: this module does not choose the next task to start.
+ * This module does not choose the next task to start.
  * Worktree alignment runs before closure resume. Dependencies are corrected before the checklist
  * is rebuilt from the task records. Orphans are last, after a resumed close has deleted the files it owns.
  * A second call writes nothing that the first call already settled. A skip leaves the record in place.

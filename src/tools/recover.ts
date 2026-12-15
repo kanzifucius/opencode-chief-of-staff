@@ -10,7 +10,7 @@ import {
   type RecoveryRequest,
 } from "../store/recover.ts"
 
-export const RECOVER_USAGE = "Usage: /chief-recover [checklist|closure|worktree|orphan|dependency] [task-id]"
+export const RECOVER_USAGE = "Usage: /chief recover [checklist|closure|worktree|orphan|dependency] [task-id]"
 
 const REFUSED = `${RECOVER_USAGE}\nPass an action and an optional task id. Flags are refused, and this command has not changed files.`
 
@@ -28,7 +28,7 @@ const actionNames: Record<string, RecoveryAction> = {
 }
 
 /**
- * Applies reconcileProject remedies. /chief-doctor and /chief-resume stay read-only.
+ * Applies reconcileProject remedies. /chief doctor stays read-only.
  * With no arguments, every action runs. An action name limits the pass. A task id limits it further.
  */
 export async function chiefRecover(
@@ -54,7 +54,7 @@ export function renderRecovery(report: RecoveryReport) {
   }
   lines.push("", report.consistent
     ? "Project is consistent."
-    : `${report.remaining} finding${report.remaining === 1 ? "" : "s"} remain. /chief-doctor lists them. This pass made no further changes.`)
+    : `${report.remaining} finding${report.remaining === 1 ? "" : "s"} remain. /chief doctor lists them. This pass made no further changes.`)
   return lines.join("\n")
 }
 

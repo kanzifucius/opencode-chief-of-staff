@@ -1,9 +1,7 @@
 import { checkTask, closeCommand, closeOf, type CloseChoice } from "../tools/close.ts"
 import { projectDoctor } from "../tools/doctor.ts"
 import { taskExplain } from "../tools/explain.ts"
-import { taskHistory } from "../tools/history.ts"
 import { chiefRecover } from "../tools/recover.ts"
-import { chiefResume } from "../tools/resume.ts"
 import { awaitFormAnswer, QUESTION_METADATA, type FormDef } from "../tools/forms.ts"
 import { initCommand } from "../init/command.ts"
 import { closeBriefCommand, closeBriefOf, type CloseBriefChoice } from "../store/sessions.ts"
@@ -13,7 +11,7 @@ import { briefWikiOf } from "../store/session-wiki.ts"
 import type { Services } from "./services.ts"
 
 export async function registerCommands({ ctx, cfg, here, store }: Services) {
-  // /chief-init, /chief-close and /chief-close-brief register before agent transforms so a throw
+  // /chief-init, /chief-close and /chief register before agent transforms so a throw
   // while updating agents cannot leave the slash commands unregistered.
   // Init writes AGENTS.md and default_agent here, and builds the home skeleton when that home is known.
   // Close folds the outcome into the wiki and deletes per-task state under the home store.
@@ -85,83 +83,39 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         if (result.kind === "cancelled") return "cancel"
         return closeBriefOf(result.answer as { brief?: unknown; force?: unknown })
       }, cfg.closeRetro, note, briefWikiOf(cfg))
+      const read = (run: (text: string, sessionID: string) => Promise<string>, label: string) =>
+        async ({ sessionID, prompt, delivery }: { sessionID: string; prompt?: { text?: string }; delivery?: "steer" | "queue" }) => {
+          const text = store ? await run(prompt?.text?.trim() ?? "", sessionID).catch(error => `${label} failed: ${error}`) : "No home repo was found."
+          await say(sessionID, text, delivery)
+        }
+      // One dispatcher serves the spaced forms: /chief <sub> [args].
+      const subcommands: Record<string, (input: { sessionID: string; delivery?: "steer" | "queue"; prompt?: { text?: string } }) => Promise<void> | void> = {
+        close: (input) => close.execute(input),
+        "close-brief": (input) => closeBrief.execute(input),
+        init: (input) => init.execute(input),
+        check: read((text) => checkTask(cfg, store!, text), "Check"),
+        explain: read((text, sessionID) => taskExplain(cfg, store!, text, sessionID), "Explain"),
+        doctor: read((text) => projectDoctor(store!, text), "Doctor"),
+        recover: read((text) => chiefRecover(cfg, store!, text), "Recover"),
+      }
       editor.add(init)
       editor.add(close)
       editor.add({
-        name: "chief-check",
-        description: "Check completion readiness or archived evidence: /chief-check <task-id>.",
-        execute: async ({ sessionID, prompt, delivery }) => {
-          const text = store ? await checkTask(cfg, store, prompt?.text?.trim() ?? "").catch(error => `Check failed: ${error}`) : "No home repo was found."
-          await say(sessionID, text, delivery)
-        },
-      })
-      editor.add({
-        name: "chief-explain",
-        description: "Explain blockers, review rules, and routing profile facts: /chief-explain <task-id>.",
-        execute: async ({ sessionID, prompt, delivery }) => {
-          const text = store ? await taskExplain(cfg, store, prompt?.text?.trim() ?? "", sessionID).catch(error => `Explain failed: ${error}`) : "No home repo was found."
-          await say(sessionID, text, delivery)
-        },
-      })
-      editor.add({
-        name: "chief-history",
-        description: "Show attempts and workflow events for an active or archived task: /chief-history <task-id>.",
-        execute: async ({ sessionID, prompt, delivery }) => {
-          const text = store ? await taskHistory(store, prompt?.text?.trim() ?? "").catch(error => `History failed: ${error}`) : "No home repo was found."
-          await say(sessionID, text, delivery)
-        },
-      })
-      editor.add({
-        name: "chief-doctor",
-        description: "Report project recovery actions grouped by urgency: /chief-doctor. Read-only.",
-        execute: async ({ sessionID, prompt, delivery }) => {
-          const text = store ? await projectDoctor(store, prompt?.text ?? "").catch(error => `Doctor failed: ${error}`) : "No home repo was found."
-          await say(sessionID, text, delivery)
-        },
-      })
-      editor.add({
-        name: "chief-resume",
-        description: "Recommend continuation from the goal, attempts, decisions, and ready work: /chief-resume [session]. Read-only.",
-        execute: async ({ sessionID, prompt, delivery }) => {
-          const text = store ? await chiefResume(store, prompt?.text ?? "").catch(error => `Resume failed: ${error}`) : "No home repo was found."
-          await say(sessionID, text, delivery)
-        },
-      })
-      editor.add({
-        name: "chief-recover",
-        description: "Apply a recovery action, or all of them: /chief-recover [checklist|closure|worktree|orphan|dependency] [task-id].",
-        execute: async ({ sessionID, prompt, delivery }) => {
-          const text = store ? await chiefRecover(cfg, store, prompt?.text ?? "").catch(error => `Recover failed: ${error}`) : "No home repo was found."
-          await say(sessionID, text, delivery)
-        },
-      })
-      editor.add(closeBrief)
-      // Spaced forms (`/chief close`, `/chief close-brief`, `/chief init`) share this dispatcher.
-      editor.add({
         name: "chief",
         description:
-          "Chief of staff shortcuts: `/chief close <task-id>` (same as `/chief-close`), `/chief close-brief <slug>` (same as `/chief-close-brief`), and `/chief init` (same as `/chief-init`).",
+          "Chief of staff shortcuts: `/chief close <task-id>`, `/chief close-brief <slug>`, `/chief init`, `/chief check <task-id>` (close readiness), `/chief explain <task-id>` (blockers and routing), `/chief doctor` (read-only recovery report) and `/chief recover [checklist|closure|worktree|orphan|dependency] [task-id]`. `/chief-init` and `/chief-close` also work on their own.",
         execute: async (input) => {
-          const delivery = input.delivery
           const tokens = String(input.prompt?.text ?? "").trim().split(/\s+/).filter(Boolean)
           const sub = (tokens[0] ?? "").toLowerCase()
-          const rest = tokens.slice(1).join(" ")
-          if (sub === "close-brief") {
-            await closeBrief.execute({ sessionID: input.sessionID, delivery, prompt: { text: rest } })
-            return
-          }
-          if (sub === "close") {
-            await close.execute({ sessionID: input.sessionID, delivery, prompt: { text: rest } })
-            return
-          }
-          if (sub === "init") {
-            await init.execute({ sessionID: input.sessionID, delivery, prompt: { text: rest } })
+          const run = Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined
+          if (run) {
+            await run({ sessionID: input.sessionID, delivery: input.delivery, prompt: { text: tokens.slice(1).join(" ") } })
             return
           }
           await say(
             input.sessionID,
-            "Unknown /chief subcommand. Use /chief close <task-id>, /chief-close <task-id>, /chief close-brief <slug>, /chief-close-brief <slug>, /chief init, or /chief-init.",
-            delivery,
+            `Unknown /chief subcommand. Use /chief ${Object.keys(subcommands).join(", /chief ")}.`,
+            input.delivery,
           )
         },
       })

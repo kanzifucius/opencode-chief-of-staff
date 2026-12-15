@@ -129,7 +129,7 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
   const deps = await dependencyIndex(store, files)
   const trees = await listWorktrees(store)
   // Only task records belong on the board. A worktree without a task file is an orphan for
-  // /chief-doctor, not a fake "queued" card (often left behind after scout or abandoned work).
+  // /chief doctor, not a fake "queued" card (often left behind after scout or abandoned work).
   const ids = new Set<string>(files.map((file) => file.task))
   const rows: TaskRow[] = []
   for (const task of [...ids].sort()) {

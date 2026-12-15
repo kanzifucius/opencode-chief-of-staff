@@ -83,7 +83,7 @@ async function boot(options = {}, formState = { status: "answered", answer: {} }
   return { home, commands, tools, synthetics, forms, pendingGets: () => pendingGets }
 }
 
-test("chief-check matches close refusals and leaves active and archived files intact", async () => {
+test("/chief check matches close refusals and leaves active and archived files intact", async () => {
   const { home, commands, tools, synthetics } = await boot()
   const task = "billing-fix"
   async function snapshot() {
@@ -91,7 +91,7 @@ test("chief-check matches close refusals and leaves active and archived files in
   }
   async function check() {
     const before = await snapshot()
-    await commands["chief-check"].execute({ sessionID: "chief", prompt: { text: task } })
+    await commands.chief.execute({ sessionID: "chief", prompt: { text: `check ${task}` } })
     assert.deepEqual(await snapshot(), before)
     return synthetics.at(-1).text
   }
@@ -206,19 +206,12 @@ test("parseCloseBriefArgs reads slug/session and force", () => {
   assert.deepEqual(parseCloseBriefArgs("ses_x --force"), { brief: "ses_x", force: true })
 })
 
-test("chief-close and chief-close-brief register alongside chief dispatcher", async () => {
+test("chief-close and chief-init register alongside the chief dispatcher", async () => {
   const { commands } = await boot()
   assert.deepEqual(Object.keys(commands).sort(), [
     "chief",
-    "chief-check",
     "chief-close",
-    "chief-close-brief",
-    "chief-doctor",
-    "chief-explain",
-    "chief-history",
     "chief-init",
-    "chief-recover",
-    "chief-resume",
     "profile",
   ])
 })
@@ -380,9 +373,9 @@ test("/chief close forwards to chief-close with delivery", async () => {
 
 test("chief-close-brief with no open briefs says so", async () => {
   const { commands, synthetics, forms } = await boot()
-  await commands["chief-close-brief"].execute({
+  await commands.chief.execute({
     sessionID: "ses_none",
-    prompt: { text: "" },
+    prompt: { text: "close-brief" },
     delivery: "steer",
   })
   assert.equal(forms.length, 0)
@@ -407,9 +400,9 @@ test("chief-close-brief pick list shows open briefs then archives selection", as
     openTasks: ["t-1", "t-2"],
   })
   await seedBrief(home, "old-closed", { title: "Old", status: "closed" })
-  await commands["chief-close-brief"].execute({
+  await commands.chief.execute({
     sessionID: "ses_brief_pick",
-    prompt: { text: "" },
+    prompt: { text: "close-brief" },
     delivery: "queue",
   })
   assert.equal(forms.length, 1)
@@ -426,9 +419,9 @@ test("chief-close-brief pick list shows open briefs then archives selection", as
 test("chief-close-brief prompt args skip the list", async () => {
   const { home, commands, synthetics, forms } = await boot()
   await seedBrief(home, "direct-slug", { title: "Direct", slug: "direct-slug" })
-  await commands["chief-close-brief"].execute({
+  await commands.chief.execute({
     sessionID: "ses_direct",
-    prompt: { text: "direct-slug" },
+    prompt: { text: "close-brief direct-slug" },
     delivery: "steer",
   })
   assert.equal(forms.length, 0)
@@ -440,16 +433,16 @@ test("chief-close-brief prompt args skip the list", async () => {
 test("chief-close-brief refuses open checklist unless force", async () => {
   const { home, commands, synthetics } = await boot()
   await seedBrief(home, "busy", { title: "Busy", openTasks: ["still-1"] })
-  await commands["chief-close-brief"].execute({
+  await commands.chief.execute({
     sessionID: "ses_busy",
-    prompt: { text: "busy" },
+    prompt: { text: "close-brief busy" },
     delivery: "steer",
   })
   assert.match(synthetics.at(-1).text, /still has open checklist tasks \(still-1\)/)
   synthetics.length = 0
-  await commands["chief-close-brief"].execute({
+  await commands.chief.execute({
     sessionID: "ses_busy",
-    prompt: { text: "busy force" },
+    prompt: { text: "close-brief busy force" },
     delivery: "steer",
   })
   assert.match(synthetics.at(-1).text, /Forced with open tasks still listed: still-1/)
@@ -461,9 +454,9 @@ test("chief-close-brief form timeout reports clearly", async () => {
     { status: "pending" },
   )
   await seedBrief(home, "to-brief", { title: "Timeout brief" })
-  await commands["chief-close-brief"].execute({
+  await commands.chief.execute({
     sessionID: "ses_brief_to",
-    prompt: { text: "" },
+    prompt: { text: "close-brief" },
     delivery: "queue",
   })
   assert.match(synthetics.map((item) => item.text).join("\n"), /Asking which session brief to archive/)
@@ -494,5 +487,5 @@ test("/chief without a subcommand reports usage with delivery", async () => {
   assert.equal(synthetics.length, 1)
   assert.equal(synthetics[0].delivery, "queue")
   assert.match(synthetics[0].text, /Unknown \/chief subcommand/)
-  assert.match(synthetics[0].text, /chief-close-brief/)
+  assert.match(synthetics[0].text, /chief close-brief/)
 })

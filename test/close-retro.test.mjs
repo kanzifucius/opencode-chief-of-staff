@@ -96,7 +96,7 @@ test("flag on task_close does not require a retro", async () => {
 test("chief-close-brief refuses without a retro when close.retro is on", async () => {
   const h = await fullHost({ close: { retro: true } })
   await finishedBrief(h, "ses_retro_cmd")
-  const reply = await h.runCommand("chief-close-brief", "ses_retro_cmd", "ses_retro_cmd")
+  const reply = await h.runCommand("chief", "ses_retro_cmd", "close-brief ses_retro_cmd")
   assert.match(reply.text, /no retro/)
   const store = openStore(h.home, h.stateDir)
   assert.equal((await loadSessionBrief(store, "ses_retro_cmd"))?.status, "open")

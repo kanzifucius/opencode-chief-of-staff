@@ -1,0 +1,30 @@
+---
+title: "Commands"
+description: "The four slash commands and the /chief subcommands."
+keywords: ["commands", "chief-init", "chief-close", "profile", "doctor", "recover"]
+---
+
+Four commands are registered. `/profile` always registers. The other three need `features.init`.
+
+| Command | What it does |
+| --- | --- |
+| `/chief-init` | Creates what is missing and updates what is out of date: the state folder, the wiki, `.gitignore`, `AGENTS.md`, `default_agent` and `.opencode/agents/`. Takes no arguments. Safe to re-run. |
+| `/chief-close [task-id]` | Closes a finished task with the same gates as `task_close`. Without an argument a multi-select form lists open tasks. |
+| `/profile [name]` | With no argument shows the active profile for this session. With a name, switches this session. See [Model routing](../guides/model-routing.md). |
+| `/chief <subcommand>` | Shortcuts, below. |
+
+## /chief subcommands
+
+| Subcommand | What it does |
+| --- | --- |
+| `/chief init` | Same as `/chief-init`. |
+| `/chief close <task-id>` | Same as `/chief-close <task-id>`. |
+| `/chief close-brief [slug]` | Archives a session brief, like `brief_close`. Without a slug a pick list asks. Add `force` to archive with open checklist tasks. |
+| `/chief check <task-id>` | Shows criteria, reported checks, review verdicts, findings and the next action. Applies the same completion and worktree checks as close without changing files. |
+| `/chief explain <task-id>` | Explains blockers, the review and verify rules, and the routing profile facts for one active or archived task, then recommends one next action. Does not write state. |
+| `/chief doctor` | Read-only report of recovery actions grouped by urgency. Takes no arguments. |
+| `/chief recover [checklist\|closure\|worktree\|orphan\|dependency] [task-id]` | Applies the recovery actions the doctor names. |
+
+## Removed in 0.6.0
+
+`/chief-check`, `/chief-explain`, `/chief-doctor`, `/chief-recover` and `/chief-close-brief` are now `/chief` subcommands. `/chief-history` and `/chief-resume` are gone: use `/chief explain` for a task and `brief_ensure` with `resume: true` to continue a brief.

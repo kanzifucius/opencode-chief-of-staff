@@ -136,7 +136,7 @@ export function recommendNext(input: NextInput) {
   if (input.status === "done" && input.verify !== "pass")
     return `Call task_verify ${input.id}. It must pass before close.`
   if (input.status === "done" && input.completion) return input.completion
-  if (input.status === "done") return `Run /chief-check ${input.id} before /chief-close ${input.id}.`
+  if (input.status === "done") return `Run /chief check ${input.id} before /chief-close ${input.id}.`
   return input.implement
 }
 

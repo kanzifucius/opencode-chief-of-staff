@@ -5,7 +5,7 @@ import {
 } from "../store/reconcile.ts"
 import type { Store } from "../store/paths.ts"
 
-export const DOCTOR_USAGE = "Usage: /chief-doctor"
+export const DOCTOR_USAGE = "Usage: /chief doctor"
 
 const doctorUrgencies = ["now", "soon", "later"] as const
 type DoctorUrgency = (typeof doctorUrgencies)[number]

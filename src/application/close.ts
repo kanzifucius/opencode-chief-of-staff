@@ -302,7 +302,7 @@ async function validateClose(cfg: Parameters<typeof closeTask>[0], store: Store,
 }
 
 export async function checkTask(cfg: Config, store: Store, id: string) {
-  if (!isTaskId(id)) return "Usage: /chief-check <task-id>"
+  if (!isTaskId(id)) return "Usage: /chief check <task-id>"
   const active = await loadTask(store, id)
   const task = active ?? (await listTaskHistory(store, id))[0]
   if (!task) return `No active or archived task for ${id}. Check the task id.`

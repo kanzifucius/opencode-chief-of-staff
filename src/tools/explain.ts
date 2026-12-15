@@ -10,7 +10,7 @@ import { listTaskHistory } from "../store/history.ts"
 import { isTaskId, type Store } from "../store/paths.ts"
 import { dependencyIndex, frontierRefusal, listTasks, loadTask, type TaskFile } from "../store/tasks.ts"
 
-export const EXPLAIN_USAGE = "Usage: /chief-explain <task-id>"
+export const EXPLAIN_USAGE = "Usage: /chief explain <task-id>"
 
 export async function taskExplain(cfg: Config, store: Store, text: string, sessionID: string) {
   const parsed = parseExplainArgs(text)

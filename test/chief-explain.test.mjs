@@ -177,7 +177,7 @@ test("a finished task recommends the close check", async () => {
   assert.match(text, /verify: pass/)
   assert.match(text, /Active profile: balanced/)
   assert.match(text, /No route profile is recorded/)
-  assert.match(text, /Next: Run \/chief-check billing-fix before \/chief-close billing-fix\./)
+  assert.match(text, /Next: Run \/chief check billing-fix before \/chief-close billing-fix\./)
 })
 
 test("open edges do not refuse work when the frontier gate is off", async () => {
@@ -282,12 +282,12 @@ test("/chief-explain replies and does not write", async () => {
   const store = openStore(home)
   await seed(store, { task: "billing-fix", title: "Billing", status: "queued" })
   const before = await snapshot(home)
-  await commands["chief-explain"].execute({ sessionID: "chief", prompt: { text: "billing-fix" }, delivery: "steer" })
+  await commands.chief.execute({ sessionID: "chief", prompt: { text: "explain billing-fix" }, delivery: "steer" })
   assert.deepEqual(await snapshot(home), before)
   assert.equal(synthetics.at(-1).delivery, "steer")
   assert.equal(synthetics.at(-1).text, await taskExplain(config(), store, "billing-fix", "chief"))
   assert.match(synthetics.at(-1).text, /Blockers:[\s\S]*Review rules:[\s\S]*Routing:[\s\S]*\nNext: /)
-  await commands["chief-explain"].execute({ sessionID: "chief", prompt: { text: "" }, delivery: "queue" })
+  await commands.chief.execute({ sessionID: "chief", prompt: { text: "explain" }, delivery: "queue" })
   assert.equal(synthetics.at(-1).delivery, "queue")
   assert.equal(synthetics.at(-1).text, EXPLAIN_USAGE)
 })
