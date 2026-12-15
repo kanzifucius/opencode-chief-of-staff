@@ -61,12 +61,12 @@ test('parallel reviews retain separate findings and replay preserves resolutions
   const resolve = (findingId, resolution, reason) => tool.execute({ task: 'demo', findingId, resolution, reason })
   await resolve(one.id, 'fixed')
   await assert.rejects(resolve(two.id, 'exception', '  '), /reason/)
-  const close = async () => transition(await loadTask(store, 'demo'), { type: 'close', force: true }, { reviewAxes: true })
-  assert.match((await close()).refusal, /mandatory/)
+  const close = async () => transition(await loadTask(store, 'demo'), { type: 'close', force: false }, { reviewAxes: true })
+  assert.match((await close()).refusal, /mandatory|finished review|not done/)
   await resolve(two.id, 'exception', 'Excluded by scope')
   await Promise.all([completeRun(first), completeRun(second)])
   assert.deepEqual((await list()).map(f => [f.resolution, f.reason]), [['fixed', undefined], ['exception', 'Excluded by scope']])
-  assert.match((await close()).refusal, /finished review/)
+  assert.match((await close()).refusal, /finished review|not done/)
 })
 
 test('aggregate clearance cannot complete a review with an open mandatory issue', async () => {

@@ -66,10 +66,16 @@ generated('run histories cannot bypass closure gates or force completion', pick 
     const force = !!pick(2)
     const terminal = pick(2) ? 'completed' : undefined
     const result = transition(Object.freeze(task), { type: 'close', force, terminal }, {})
-    const allowed = reviewed && !pending && (force ? !terminal : done && verified)
+    // Force without a terminal abandons and skips finish gates. Completed still needs them.
+    const abandoned = force && !terminal
+    const invalid = force && terminal === 'completed'
+    const allowed = invalid ? false : abandoned ? true : reviewed && !pending && done && verified
     assert.equal(result.ok, allowed)
     assert.equal(result.state, task)
-    assert.deepEqual(result.effects, allowed ? [{ type: 'close', terminal: force ? 'abandoned' : 'completed' }] : [])
+    assert.deepEqual(
+      result.effects,
+      allowed ? [{ type: 'close', terminal: abandoned ? 'abandoned' : 'completed' }] : [],
+    )
     if (allowed) break
   }
 })

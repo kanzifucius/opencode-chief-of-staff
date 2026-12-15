@@ -65,10 +65,16 @@ export function collectFindings(source: string, category: string, issues: string
   })
 }
 
+/** True when a submit issue is advisory-only (optional). Plain issues stay mandatory. */
+export function issueIsAdvisory(issue: string) {
+  return /^advisory\s*\|/.test(issue.trim())
+}
+
 export function axisVerdict(axis: ReviewAxis, result?: RunResult, output?: string): ReviewVerdict {
   if (result) {
     if (result.status === "blocked") return "failed"
-    if (result.issues.length) return "changes-requested"
+    // Mandatory issues request changes. Advisory-only notes do not block pass/close/PR.
+    if (result.issues.some((issue) => !issueIsAdvisory(issue))) return "changes-requested"
     return result.status === "done" ? "passed" : "inconclusive"
   }
   const decisions = [...(output ?? "").matchAll(/^(verdict|standards|spec):[ \t]*(.*)$/gim)]
