@@ -3,6 +3,7 @@ import { readOptional } from "./optional.ts"
 import { copyFile, mkdir } from "node:fs/promises"
 import { writeAtomic } from "./atomic.ts"
 import { exists, type Store } from "./paths.ts"
+import { isSafeBriefRef } from "./layout.ts"
 import {
   FLAT_LAYOUT_MESSAGE,
   briefFile,
@@ -300,7 +301,7 @@ export function entryFromTask(task: TaskFile, open = true): SessionTaskEntry {
 
 export function parseSessionBrief(session: string, text: string): SessionBrief {
   const { meta, body } = parseFrontMatter(text)
-  const key = meta.session || session
+  const key = meta.session && isSafeBriefRef(meta.session) ? meta.session : session
   const title =
     meta.title ||
     /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ||

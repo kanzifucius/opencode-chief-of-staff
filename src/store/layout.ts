@@ -11,6 +11,12 @@ import { listOptional } from "./optional.ts"
 export const UNBOUND_FOLDER = "sessions/_unbound"
 export const LAYOUT_VERSION = 2
 
+const REPORT_SUFFIXES = ["", "-standards", "-spec", "-pr"] as const
+
+export function isSafeBriefRef(ref: string) {
+  return ref.length > 0 && !ref.startsWith(".") && !/[/\\\0]/.test(ref) && !ref.includes("..")
+}
+
 const SESSION_FOLDERS = ["tasks", "reports", "worktrees", "briefs"] as const
 export type TaskFileKind = (typeof SESSION_FOLDERS)[number]
 
@@ -138,7 +144,7 @@ async function briefMatches(store: Store, folder: string, ref: string) {
 
 /** Where a new or rebound task belongs: the brief's folder, or the unbound folder. */
 export async function folderForBrief(store: Store, briefRef: string | undefined) {
-  if (!briefRef) return UNBOUND_FOLDER
+  if (!briefRef || !isSafeBriefRef(briefRef)) return UNBOUND_FOLDER
   for (const folder of [`sessions/${briefRef}`, `archive/${briefRef}`]) {
     if (await exists(briefFile(store, folder))) return folder
   }
@@ -155,7 +161,7 @@ export async function moveTaskFiles(store: Store, task: string, to: string) {
     for (const kind of SESSION_FOLDERS) {
       const names = await readdir(folderPath(store, from, kind)).catch(() => [] as string[])
       for (const name of names) {
-        const owns = kind === "reports" ? name === `${task}.md` || name.startsWith(`${task}-`) : name === `${task}.md` || name === `${task}.json`
+        const owns = kind === "reports" ? REPORT_SUFFIXES.some((suffix) => name === `${task}${suffix}.md`) : name === `${task}.md` || name === `${task}.json`
         if (!owns) continue
         await mkdir(folderPath(store, to, kind), { recursive: true })
         await rename(folderPath(store, from, kind, name), folderPath(store, to, kind, name))

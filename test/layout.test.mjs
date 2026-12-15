@@ -96,3 +96,29 @@ test("migrateLayout puts a closed brief in archive and an unbound task in sessio
   assert.equal(await readFile(h.state("index", "loose"), "utf8"), "sessions/_unbound\n")
   assert.equal(await exists(h.state("sessions", "_unbound", "tasks", "loose.md")), true)
 })
+
+test("moving task foo leaves the reports of foo-2 alone", async () => {
+  const { folderPath, moveTaskFiles, writeIndex } = await import("../src/store/layout.ts")
+  const h = await fullHost()
+  const store = openStore(h.home, h.stateDir)
+  await mkdir(folderPath(store, "sessions/_unbound", "reports"), { recursive: true })
+  for (const name of ["foo.md", "foo-standards.md", "foo-2.md", "foo-2-spec.md"]) {
+    await writeFile(folderPath(store, "sessions/_unbound", "reports", name), "x")
+  }
+  await writeIndex(store, "foo", "sessions/_unbound")
+  await moveTaskFiles(store, "foo", "sessions/other")
+  const there = (name) => exists(folderPath(store, "sessions/other", "reports", name))
+  assert.equal(await there("foo.md"), true)
+  assert.equal(await there("foo-standards.md"), true)
+  assert.equal(await there("foo-2.md"), false)
+  assert.equal(await there("foo-2-spec.md"), false)
+})
+
+test("folderForBrief refuses unsafe refs", async () => {
+  const { folderForBrief, UNBOUND_FOLDER } = await import("../src/store/layout.ts")
+  const h = await fullHost()
+  const store = openStore(h.home, h.stateDir)
+  for (const ref of ["../x", "a/b", "a\\b", ".hidden", ".."]) {
+    assert.equal(await folderForBrief(store, ref), UNBOUND_FOLDER)
+  }
+})
