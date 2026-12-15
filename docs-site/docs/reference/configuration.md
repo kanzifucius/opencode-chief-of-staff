@@ -133,7 +133,7 @@ An agent file with the same name as a registered agent is applied on top of it. 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `git.push` | `"deny"` | `"deny"` refuses `git push` from agent shells. `"ask"` prompts. `"allow"` lets it through. Does not control `task_pr`. |
-| `git.statusBase` | `"main"` | Fallback branch `task_status` compares with when the task has no stored base. |
+| `git.statusBase` | `"main"` | Branch name used as `origin/<statusBase>` when creating a worktree, and as the fallback `task_status` compares with when the task has no stored base. |
 | `git.worktrees` | `"git"` | `"git"` or `"worktrunk"`. Worktrunk needs `wt` on `PATH`, or `git.worktrunk`. It does not fall back to git. |
 | `git.worktrunk` | `""` (means `wt`) | Path or command for the Worktrunk binary. |
 | `pr.push` | `"ask"` | How `task_pr` may push. Independent of `git.push`. Ask uses a real OpenCode session id, never a placeholder. |

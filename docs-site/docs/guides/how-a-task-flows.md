@@ -36,7 +36,7 @@ flowchart TD
 
 6. **Complexity and stakes**, if you still use them as notes. `task_complexity` maps three facts to `low`, `normal`, or `high`. `task_stakes` records `low` or `high`. Neither chooses the model. After a low complexity and low stakes rating, both tools tell the chief to send `[impl]`. By default, when `design_choice` is true, `[impl]` refuses until the choice is settled or `task_prototype` records a verdict. Set `features.prototype` to `false` to implement while that choice is open.
 
-7. **Worktree.** `task_worktree` with the task id and the sub-repo. It fetches `origin` and branches from `origin/<default branch>` unless you pass `base`. With `features.installDeps` on, it then installs dependencies and records pass or fail.
+7. **Worktree.** `task_worktree` with the task id and the sub-repo. It always fetches `origin` and branches from `origin/<git.statusBase>` (default `origin/main`). An optional `base` may only name that same status branch; any other base is refused. With `features.installDeps` on, it then installs dependencies and records pass or fail.
 
 8. **Brief slice.** Goal and Scope stay on the session brief. Done when and AC live on the task. Do not write new `<stateDir>/briefs/<id>.md` files. Call `brief_migrate` once if open legacy briefs remain.
 

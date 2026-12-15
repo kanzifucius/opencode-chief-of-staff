@@ -1,1 +1,1 @@
-Commit or branch the new branch starts from. Leave out to fetch origin and branch from its default branch. Passing base skips the fetch.
+Optional. Must be git.statusBase or origin/<statusBase> (default main). Worktrees always fetch origin and start from that remote branch; a different base is refused. Leaving it out is the same as that status base.
