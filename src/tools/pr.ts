@@ -1,10 +1,8 @@
 import { completionBlock } from "../policy/completion.ts"
 import { mandatoryBlock } from "../policy/finish.ts"
 import { readOptional } from "../store/optional.ts"
-import { execFile } from "node:child_process"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { promisify } from "node:util"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
@@ -15,7 +13,7 @@ import { factsFor, isPrLabel, loadTask, upsertTask, type TaskFile } from "../sto
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
 import { loadWorktree, type Worktree } from "../store/worktrees.ts"
 
-const runFile = promisify(execFile)
+import { runFile as runFile } from "../store/exec.ts"
 
 export const DEFAULT_BRANCHES = new Set(["main", "master"])
 

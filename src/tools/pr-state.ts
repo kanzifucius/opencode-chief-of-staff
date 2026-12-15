@@ -1,8 +1,6 @@
-import { execFile } from "node:child_process"
-import { promisify } from "node:util"
 import { forgeOf, type PrRun, type PrRunner } from "./pr.ts"
 
-const runFile = promisify(execFile)
+import { runFile as runFile } from "../store/exec.ts"
 
 export type PrMerge =
   | { kind: "merged" }

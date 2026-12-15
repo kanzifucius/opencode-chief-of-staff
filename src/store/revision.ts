@@ -1,12 +1,10 @@
-import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { lstat, readFile, readlink } from "node:fs/promises"
 import path from "node:path"
-import { promisify } from "node:util"
 import type { Store } from "./paths.ts"
 import type { TaskFile } from "./task-types.ts"
 
-const run = promisify(execFile)
+import { runFile as run } from "./exec.ts"
 
 // Keep the index untouched. NUL-delimited names preserve whitespace and newlines.
 export async function implementationRevision(store: Store, cwd: string) {

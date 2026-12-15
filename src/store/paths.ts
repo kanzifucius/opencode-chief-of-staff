@@ -1,6 +1,5 @@
 import { parseTaskId, type TaskId } from "./identifiers.ts"
 import { listOptional, readOptional } from "./optional.ts"
-import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync } from "node:fs"
 import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises"
 import { writeAtomic } from "./atomic.ts"
@@ -20,10 +19,9 @@ import {
   type ChiefDb,
 } from "./db.ts"
 import path from "node:path"
-import { promisify } from "node:util"
 import { repoRoots, type Config } from "../config/resolve.ts"
 
-const run = promisify(execFile)
+import { runFile as run } from "./exec.ts"
 
 export const exists = (p: string) => stat(p).then(() => true, () => false)
 export const isTaskId = (id: string): id is TaskId => parseTaskId(id) !== undefined

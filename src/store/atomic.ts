@@ -25,6 +25,9 @@ export async function writeAtomic(file: string, contents: string | AsyncIterable
   }
 }
 
+// A lock directory older than this belongs to a crashed process; the next caller reclaims it.
+export const LOCK_STALE_MS = 5 * 60 * 1000
+
 export async function withFileLock<T>(lock: string, kind: string, write: () => Promise<T>) {
   const deadline = performance.now() + 3000
   for (;;) {
@@ -33,6 +36,11 @@ export async function withFileLock<T>(lock: string, kind: string, write: () => P
       break
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      const info = await stat(lock).catch(() => undefined)
+      if (info && Date.now() - info.mtimeMs > LOCK_STALE_MS) {
+        await rmdir(lock).catch(() => undefined)
+        continue
+      }
       if (performance.now() >= deadline) throw new Error(`Timed out waiting for ${kind} lock: ${lock}`)
       await delay(10)
     }

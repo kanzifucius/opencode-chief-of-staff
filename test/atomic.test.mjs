@@ -49,3 +49,22 @@ test("concurrent readers see complete versions and replacement preserves permiss
   assert.equal((await stat(file)).mode & 0o777, 0o620)
   assert.deepEqual(await readdir(dir), ["record.md"])
 })
+
+test("a stale file lock is reclaimed", async t => {
+  const { utimes } = await import("node:fs/promises")
+  const { withFileLock } = await import("../src/store/atomic.ts")
+  const { dir } = await fixture(t)
+  const lock = join(dir, "x.lock")
+  await mkdir(lock)
+  const old = new Date(Date.now() - 10 * 60 * 1000)
+  await utimes(lock, old, old)
+  assert.equal(await withFileLock(lock, "test", async () => "ok"), "ok")
+})
+
+test("a stale db lock is reclaimed", async t => {
+  const { openChiefDb, withDbLock } = await import("../src/store/db.ts")
+  const { dir } = await fixture(t)
+  const db = openChiefDb(join(dir, "chief.sqlite"))
+  db.prepare("INSERT INTO locks (name, since) VALUES (?, ?)").run("n", new Date(Date.now() - 10 * 60 * 1000).toISOString())
+  assert.equal(await withDbLock(db, "n", "test", async () => "ok"), "ok")
+})

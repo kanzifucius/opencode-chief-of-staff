@@ -1,11 +1,9 @@
-import { execFile } from "node:child_process"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
-import { promisify } from "node:util"
 import { writeAtomic } from "./atomic.ts"
 import { readOptional } from "./optional.ts"
 
-const run = promisify(execFile)
+import { runFile as run } from "./exec.ts"
 
 /** Project Worktrunk config path (relative to a clone). */
 export const WORKTRUNK_PROJECT_CONFIG = path.join(".config", "wt.toml")
