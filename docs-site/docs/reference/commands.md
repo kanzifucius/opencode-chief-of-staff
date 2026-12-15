@@ -38,6 +38,6 @@ The palette also has **Chief of staff status** (`chief.status`): a short strip o
 
 ## Sidebar
 
-With `sidebar.enabled` on, the plugin appends a session sidebar: brief title and Goal, checklist, active agents, worktrees, spend, and attention. Shortcuts are scoped to the sidebar so they do not steal Enter from the prompt. With `sidebar.footerStatus` on, the same strip appends to the home footer.
+With `sidebar.enabled` on, the plugin appends a session sidebar: brief title and Goal, checklist, active agents, worktrees, spend, and attention. The checklist, agents, worktrees, spend, and attention are the tasks bound to this chief session. A session with no bound tasks shows none. Set `sidebar.sessionOnly` to false to list every task. The board remains the place for other sessions. Shortcuts are scoped to the sidebar so they do not steal Enter from the prompt. With `sidebar.footerStatus` on, the same strip appends to the home footer.
 
 The panel and sidebar only read the working-state folder. They do not route, and they do not write briefs or the task record. After `task_close`, closed tasks no longer appear.
