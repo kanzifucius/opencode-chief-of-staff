@@ -4,7 +4,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
-import { migrateLayout } from "../src/store/migrate-layout.ts"
 import { fullHost } from "./harness.mjs"
 
 const exists = (file) => readFile(file).then(() => true, () => false)
@@ -55,46 +54,6 @@ test("brief_close moves the brief folder to archive and keeps the closed brief",
   assert.match(closed, /Archived session brief ses_archive/)
   assert.equal(await exists(h.state("sessions", "ses_archive", "brief.md")), false)
   assert.match(await readFile(h.state("archive", "ses_archive", "brief.md"), "utf8"), /^status: closed$/m)
-})
-
-test("a flat store refuses task tools until state_migrate moves it", async () => {
-  const h = await fullHost()
-  await mkdir(h.state("tasks"), { recursive: true })
-  await writeFile(
-    h.state("tasks", "flat-task.md"),
-    "---\nstatus: queued\ntitle: Flat\nbrief_session: flat-sprint\n---\n# Flat\n",
-  )
-  await mkdir(h.state("sessions"), { recursive: true })
-  await writeFile(
-    h.state("sessions", "flat-sprint.md"),
-    "---\nsession: flat-sprint\nsessions: ses_flat\ntitle: Flat sprint\nstatus: open\n---\n\n# Flat sprint\nGoal: g\nScope: s\n",
-  )
-  await assert.rejects(() => h.status({}), /flat layout/)
-  const moved = await h.tools.state_migrate.execute({})
-  assert.match(moved.content, /Moved/)
-  assert.equal(await exists(h.state("sessions", "flat-sprint", "brief.md")), true)
-  assert.equal(await exists(h.state("sessions", "flat-sprint", "tasks", "flat-task.md")), true)
-  assert.equal(await readFile(h.state("index", "flat-task"), "utf8"), "sessions/flat-sprint\n")
-  assert.equal(await exists(h.state("tasks", "flat-task.md")), false)
-  const status = await h.status({ task: "flat-task" })
-  assert.match(status, /flat-task/)
-})
-
-test("migrateLayout puts a closed brief in archive and an unbound task in sessions/_unbound", async () => {
-  const h = await fullHost()
-  const store = openStore(h.home, h.stateDir)
-  await mkdir(h.state("sessions"), { recursive: true })
-  await writeFile(
-    h.state("sessions", "old-closed.md"),
-    "---\nsession: old-closed\ntitle: Old\nstatus: closed\n---\n\n# Old\n",
-  )
-  await mkdir(h.state("tasks"), { recursive: true })
-  await writeFile(h.state("tasks", "loose.md"), "---\nstatus: queued\ntitle: Loose\n---\n# Loose\n")
-  const result = await migrateLayout(store)
-  assert.equal(result.migrated, true)
-  assert.equal(await exists(path.join(h.state("archive", "old-closed", "brief.md"))), true)
-  assert.equal(await readFile(h.state("index", "loose"), "utf8"), "sessions/_unbound\n")
-  assert.equal(await exists(h.state("sessions", "_unbound", "tasks", "loose.md")), true)
 })
 
 test("moving task foo leaves the reports of foo-2 alone", async () => {

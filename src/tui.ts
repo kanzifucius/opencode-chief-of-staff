@@ -9,11 +9,11 @@ import {
   type BoardDialog,
   type TaskRow,
 } from "./tui/board.ts"
-import { PACKAGE, resolveConfig, type Config, type SidebarSection } from "./config/resolve.ts"
+import { PACKAGE, resolveConfig, stateDirOf, type Config, type SidebarSection } from "./config/resolve.ts"
 import { KEY_COMMANDS, KEY_DEFAULTS, bindOf } from "./config/keys.ts"
 import { findSessionBrief, resolveTaskBrief } from "./store/sessions.ts"
 import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./tui/sidebar.ts"
-import { findHome, openStore, resolveStateDir, type Store } from "./store/paths.ts"
+import { findHome, openStore, type Store } from "./store/paths.ts"
 
 async function boardRender() {
   // Loaded only when the board opens so Node stub-host tests can import this file without JSX.
@@ -45,7 +45,7 @@ async function loadStore(here: string, options: Record<string, unknown> | undefi
   const cfg = resolveConfig({ ...options })
   const found = await findHome(here, cfg)
   if (!found.home) return undefined
-  const stateDir = await resolveStateDir(found.home, cfg)
+  const stateDir = stateDirOf(cfg)
   return { store: openStore(found.home, stateDir), cfg }
 }
 
@@ -255,7 +255,7 @@ const plugin: Plugin.Definition = {
           })
           return
         }
-        const stateDir = await resolveStateDir(found.home, cfg)
+        const stateDir = stateDirOf(cfg)
         const store = openStore(found.home, stateDir)
         storeCache = store
         const activeSession = activeSessionId(ctx)

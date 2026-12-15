@@ -84,7 +84,6 @@ export const TEMPLATE_VARS = {
   "tools/open-title.md": [],
   "tools/open-work-item.md": [],
   "tools/open.md": ["stateDir"],
-  "tools/state-migrate.md": ["stateDir"],
   "tools/pr-body.md": [],
   "tools/pr-dry-run.md": [],
   "tools/pr-force.md": [],

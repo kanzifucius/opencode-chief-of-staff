@@ -5,9 +5,7 @@ import { writeAtomic } from "./atomic.ts"
 import { exists, type Store } from "./paths.ts"
 import { isSafeBriefRef } from "./layout.ts"
 import {
-  FLAT_LAYOUT_MESSAGE,
   briefFile,
-  flatLayoutPresent,
   listBriefFolders,
 } from "./layout.ts"
 import { formatSeams, loadTask, type Seams, type TaskFile } from "./tasks.ts"
@@ -396,13 +394,11 @@ export async function sessionBriefFile(store: Store, sessionID: string) {
 
 export async function loadSessionBrief(store: Store, sessionID: string) {
   if (!isSessionId(sessionID)) return undefined
-  if (await flatLayoutPresent(store)) throw new Error(`${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
   const text = await readOptional(await sessionBriefFile(store, sessionID))
   return text === undefined ? undefined : parseSessionBrief(sessionID, text)
 }
 
 export async function listSessionBriefs(store: Store): Promise<SessionBrief[]> {
-  if (await flatLayoutPresent(store)) throw new Error(`${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
   const briefs: SessionBrief[] = []
   for (const folder of await listBriefFolders(store)) {
     const key = folder.split("/")[1] ?? ""

@@ -16,7 +16,8 @@ registerHooks({
 })
 const { default: plugin, ensureHome, formatInit, registeredToolNames } = await import("../src/index.ts")
 const { resolveConfig } = await import("../src/config/resolve.ts")
-const { openStore, resolveStateDir } = await import("../src/store/paths.ts")
+const { openStore } = await import("../src/store/paths.ts")
+const { stateDirOf } = await import("../src/config/resolve.ts")
 const { upsertTask } = await import("../src/store/tasks.ts")
 const { ensureSessionBrief } = await import("../src/store/session-tools.ts")
 const { findSessionBrief, saveSessionBrief } = await import("../src/store/session-codec.ts")
@@ -349,7 +350,7 @@ async function host(fx, options, models) {
   // Pin the optional workflow flags off unless the test sets one, or asks for the
   // product defaults with useDefaultWorkflow.
   const routed = options?.useDefaultWorkflow === true ? routedBase : isolateWorkflow(routedBase)
-  const stateDir = await resolveStateDir(fx.home, { stateDir: routed.stateDir ?? "" })
+  const stateDir = stateDirOf({ stateDir: routed.stateDir ?? "" })
   const at = await boot(fx.home, routed, world)
   const call = (name) => async (input) => {
     const tool = at.tools[name]
@@ -377,7 +378,7 @@ async function host(fx, options, models) {
       if (await there(closed) && !(await there(open))) return closed
       return open
     }
-    const flat = /^(tasks|reports|worktrees|briefs)\/(.+)$/.exec(rel)
+    const flat = /^(tasks|reports|worktrees)\/(.+)$/.exec(rel)
     if (flat) {
       const kind = flat[1]
       const name = flat[2]

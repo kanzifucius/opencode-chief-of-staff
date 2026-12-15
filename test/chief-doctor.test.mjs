@@ -101,10 +101,10 @@ test("a single orphan omits empty urgency groups", () => {
 
 test("repair arguments are refused before the comparison", async () => {
   const { left: store } = await independentStores()
-  const blocked = interruptAt(store, "tasks")
+  const blocked = interruptAt(store, "sessions")
   assert.equal(await projectDoctor(blocked, "--fix"), REFUSED)
   assert.equal(await projectDoctor(blocked, "billing-fix"), REFUSED)
-  await assert.rejects(() => projectDoctor(blocked, "   "), /Interrupted at tasks/)
+  await assert.rejects(() => projectDoctor(blocked, "   "), /Interrupted at sessions/)
 })
 
 test("a held task lock stays out of the report", async () => {

@@ -9,7 +9,6 @@ import {
   sessionBriefFile,
 } from "../store/sessions.ts"
 import { fromHome, type Store } from "../store/paths.ts"
-import { FLAT_LAYOUT_MESSAGE, flatLayoutPresent } from "../store/layout.ts"
 import type { TaskSpend } from "../store/cost.ts"
 import { factsFor, listTasks, dependencyIndex, type Findings, type TaskStatus } from "../store/tasks.ts"
 import { listWorktrees } from "../store/worktrees.ts"
@@ -482,10 +481,6 @@ export async function presentBoard(
   options: PresentBoardOptions = {},
 ) {
   const width = options.width ?? 116
-  if (await flatLayoutPresent(store)) {
-    await dialog.alert({ title: "Chief of staff", message: `${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}` })
-    return
-  }
   for (;;) {
     const all = await taskRows(store)
     const briefKeys =

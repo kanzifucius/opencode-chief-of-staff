@@ -116,7 +116,7 @@ export const DEFAULTS = {
   // The home repo. Leave empty to detect it: the directory above a sub-repo root that holds the OpenCode config.
   home: "",
   // Working state (tasks, briefs, reports, worktrees), relative to the home repo.
-  // Empty means auto: keep using "state" when that folder already exists (legacy installs), otherwise ".chief".
+  // Empty means ".chief".
   // Set explicitly to force a path. /chief-init creates it and adds it to .gitignore.
   stateDir: "",
   // Long-lived notes. /chief-init uses this path and does not create wiki/ when it already exists.

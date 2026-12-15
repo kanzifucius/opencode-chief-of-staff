@@ -5,8 +5,8 @@ import { runForSession } from "../store/runs.ts"
 import { reviewAxisOf } from "../policy/review.ts"
 import { missingProfileModels, profileProviders } from "../routing/profiles.ts"
 import { agentWarnings, type Job } from "../routing/router.ts"
-import { findHome, openStore, resolveStateDir } from "../store/paths.ts"
-import { FLAT_LAYOUT_MESSAGE, flatLayoutPresent, reportPath } from "../store/layout.ts"
+import { findHome, openStore } from "../store/paths.ts"
+import { reportPath } from "../store/layout.ts"
 import { isPrLabel, taskForSession } from "../store/tasks.ts"
 
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
@@ -18,11 +18,10 @@ export async function createServices(ctx: Context) {
   // A session moved into a sub-repo worktree is served by a second instance of this plugin, located there.
   // Both instances register the agents and the guards; only the one in the home repo routes delegations.
   const { here, home } = await findHome(ctx.location.directory, base)
-  const stateDir = home ? await resolveStateDir(home, base) : stateDirOf(base)
+  const stateDir = stateDirOf(base)
   const cfg = { ...base, stateDir }
   const atHome = home === here
   const store = home ? openStore(home, stateDir, cfg.historyDays) : undefined
-  if (store && (await flatLayoutPresent(store))) console.warn(`opencode-chief-of-staff: ${stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
   const pending = new Map<string, Job>()
   const jobs = new Map<string, Job | undefined>()
   // Idle steers already injected for a bound session (continuation enforcer).

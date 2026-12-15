@@ -2,7 +2,6 @@ import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promise
 import path from "node:path"
 import { AGENT_IDS, packagedAgentText } from "../agents/prompts.ts"
 import { stateDirOf, type Config } from "../config/resolve.ts"
-import { migrateOnInit } from "../store/migrate-layout.ts"
 import { exists, type Store } from "../store/paths.ts"
 import { SESSION_BRIEF_TEMPLATE } from "../store/sessions.ts"
 import { renderTemplate } from "../templates.ts"
@@ -140,11 +139,6 @@ export async function ensureHome(here: string, store: Store | undefined, cfg?: I
   if (store) {
     for (const dir of [stateDir, `${stateDir}/sessions`, `${stateDir}/sessions/_unbound`, `${stateDir}/archive`, `${stateDir}/index`, "repos", wikiPath])
       await ensureDir(base, dir, steps)
-    const migration = await migrateOnInit(store)
-    if (migration.migrated) {
-      notes.push(`Moved ${migration.moved.length} file(s) in ${stateDir}/ into one folder per session brief.`)
-      notes.push(...migration.notes)
-    }
     await ensureFile(base, `${stateDir}/sessions/_template.md`, SESSION_BRIEF_TEMPLATE, steps, true)
     await ensureFile(base, `${wikiPath}/index.md`, renderTemplate("init/wiki-index.md"), steps)
   } else notes.push("No home repo was found, so only this directory was set up.")

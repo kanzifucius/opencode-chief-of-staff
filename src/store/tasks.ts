@@ -7,7 +7,6 @@ import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { exists, git, type Store } from "./paths.ts"
 import {
-  assertFolderLayout,
   folderForBrief,
   folderPath,
   listTaskFolders,
@@ -53,7 +52,6 @@ export async function taskForSession(store: Store, sessionID: string) {
 
 // Walks every task folder. The folders are the source of truth; the index only speeds up single reads.
 export async function listTasks(store: Store) {
-  await assertFolderLayout(store)
   const files: TaskFile[] = []
   for (const folder of await listTaskFolders(store)) {
     const names = await listOptional(folderPath(store, folder, "tasks"))

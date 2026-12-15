@@ -117,14 +117,6 @@ export async function findHome(location: string, cfg: Config) {
 
 export type Store = ReturnType<typeof openStore>
 
-// Pick the working-state folder. An explicit stateDir wins; otherwise keep legacy `state/` when present.
-export async function resolveStateDir(home: string, cfg: Pick<Config, "stateDir">): Promise<string> {
-  const given = (cfg.stateDir ?? "").trim().replace(/\\/g, "/").replace(/\/$/, "")
-  if (given) return given
-  if (await exists(path.join(home, "state"))) return "state"
-  return ".chief"
-}
-
 // The plugin's working files, all under <home>/<stateDir>.
 // Machine JSON kinds (events, runs, closures, …) live in chief.sqlite; markdown stays on disk.
 // Construction is lazy: building a store for a plan or path lookup does not create the state folder.
@@ -261,13 +253,10 @@ export async function takenTaskIds(store: Store) {
     const folders = await listOptional(store.file(root)).catch(() => [] as string[])
     for (const folder of folders) {
       if (folder.startsWith(".") || (root === "sessions" && folder.startsWith("_") && folder !== "_unbound")) continue
-      for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
+      for (const kind of ["tasks", "reports", "worktrees"] as const) {
         add(await listOptional(store.file(root, folder, kind)).catch(() => [] as string[]))
       }
     }
-  }
-  for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
-    add(await listOptional(store.file(kind)).catch(() => [] as string[]))
   }
   return taken
 }

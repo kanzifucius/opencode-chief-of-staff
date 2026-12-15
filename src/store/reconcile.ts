@@ -2,7 +2,6 @@ import path from "node:path"
 import { stripDoneWhenPrefix } from "../policy/brief.ts"
 import { taskGeneration } from "./history.ts"
 import {
-  assertFolderLayout,
   folderPath,
   listTaskFolders,
   reportPath,
@@ -222,7 +221,6 @@ async function lockedTasks(store: Store) {
 }
 
 async function readTasks(store: Store, push: (finding: ReconciliationFinding) => void) {
-  await assertFolderLayout(store)
   const tasks = new Map<string, TaskFile>()
   let unreadable = false
   for (const folder of await listTaskFolders(store)) {
@@ -256,7 +254,6 @@ async function readTasks(store: Store, push: (finding: ReconciliationFinding) =>
 type WorktreeScan = { records: Map<string, Json>; where: Map<string, string> }
 
 async function readWorktrees(store: Store): Promise<WorktreeScan> {
-  await assertFolderLayout(store)
   const records = new Map<string, Json>()
   const where = new Map<string, string>()
   let unreadable = false
@@ -361,7 +358,6 @@ function applicableJournal(journal: ClosureJournal | undefined, taskPresent: boo
 }
 
 async function noteBadWorktrees(store: Store, push: (finding: ReconciliationFinding) => void) {
-  await assertFolderLayout(store)
   for (const folder of await listTaskFolders(store)) {
     for (const name of await listOptional(folderPath(store, folder, "worktrees"))) {
       if (!name.endsWith(".json") || name.startsWith(".")) continue
@@ -666,7 +662,6 @@ async function compareReports(
   keepsReports: (id: string) => boolean,
   push: (finding: ReconciliationFinding) => void,
 ) {
-  await assertFolderLayout(store)
   for (const folder of await listTaskFolders(store)) {
     for (const name of await listOptional(folderPath(store, folder, "reports"))) {
       if (!name.endsWith(".md") || name.startsWith(".") || name.startsWith("_")) continue

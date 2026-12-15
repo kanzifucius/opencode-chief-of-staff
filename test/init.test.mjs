@@ -3,9 +3,9 @@ import { mkdtemp, readFile, stat, writeFile, mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { resolveConfig } from "../src/config/resolve.ts"
+import { resolveConfig, stateDirOf } from "../src/config/resolve.ts"
 import { ensureHome, formatInit, initCommand } from "../src/init/command.ts"
-import { openStore, resolveStateDir } from "../src/store/paths.ts"
+import { openStore } from "../src/store/paths.ts"
 
 const read = (p) => readFile(p, "utf8")
 const exists = (p) => readFile(p).then(() => true, () => false)
@@ -18,7 +18,7 @@ async function home(config = "{}\n") {
 
 async function run(dir, options) {
   const cfg = resolveConfig(options)
-  const store = openStore(dir, await resolveStateDir(dir, cfg))
+  const store = openStore(dir, stateDirOf(cfg))
   return { cfg, result: await ensureHome(dir, store, cfg) }
 }
 
@@ -98,7 +98,7 @@ test("a rerun leaves chief.sqlite and brief files alone", async () => {
 test("/chief-init takes no arguments", async () => {
   const dir = await home()
   const cfg = resolveConfig({})
-  const store = openStore(dir, await resolveStateDir(dir, cfg))
+  const store = openStore(dir, stateDirOf(cfg))
   const said = []
   const command = initCommand(dir, store, async (_id, text) => { said.push(text) }, async () => {}, cfg)
   await command.execute({ sessionID: "s", delivery: "steer", prompt: { text: "--dry-run" } })

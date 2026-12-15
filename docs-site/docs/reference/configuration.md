@@ -142,7 +142,7 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | --- | --- | --- |
 | `budget.taskUsd` | `0` | Soft per-task USD budget. `0` means off. `[impl]`, the rated implement aliases, and `[escalate]` refuse after the limit unless the description includes `budget-ok`. |
 | `paths.home` | detected | The home repo. |
-| `paths.stateDir` | `""` (auto) | Working-state folder. Empty keeps `state/` if it exists, otherwise `.chief`. |
+| `paths.stateDir` | `""` (auto) | Working-state folder. Empty means `.chief`. A store in the old flat layout (`sessions/<key>.md`, top-level `tasks/`, `reports/`, `worktrees/`) or an old `state/` folder is not read; move it by hand or start fresh. |
 | `paths.wiki` | `"wiki"` | Wiki directory. |
 | `paths.areas` | `"areas"` | Area files. |
 | `paths.repos` | `"repos"` | Clone folders. A list is allowed. |

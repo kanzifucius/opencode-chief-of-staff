@@ -1,4 +1,4 @@
-// stateDir resolution: .chief for new installs, legacy state/ when present, explicit override, gitignore.
+// stateDir resolution: .chief by default, explicit override, gitignore.
 import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -6,7 +6,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { resolveConfig, stateDirOf } from "../src/config/resolve.ts"
 import { ensureHome } from "../src/init/command.ts"
-import { openStore, resolveStateDir } from "../src/store/paths.ts"
+import { openStore } from "../src/store/paths.ts"
 
 const exists = (p) => readFile(p).then(() => true, () => false)
 
@@ -22,29 +22,10 @@ test("stateDirOf defaults to .chief when unset", () => {
   assert.equal(stateDirOf(resolveConfig({ stateDir: "var/run/" })), "var/run")
 })
 
-test("resolveStateDir uses .chief when state/ is absent", async () => {
-  const home = await emptyHome()
-  assert.equal(await resolveStateDir(home, resolveConfig(undefined)), ".chief")
-})
-
-test("resolveStateDir keeps legacy state/ when it already exists and stateDir is unset", async () => {
-  const home = await emptyHome()
-  await mkdir(path.join(home, "state", "tasks"), { recursive: true })
-  assert.equal(await resolveStateDir(home, resolveConfig(undefined)), "state")
-  assert.equal(await resolveStateDir(home, resolveConfig({ stateDir: "" })), "state")
-})
-
-test("an explicit stateDir wins over a legacy state/ folder", async () => {
-  const home = await emptyHome()
-  await mkdir(path.join(home, "state"), { recursive: true })
-  assert.equal(await resolveStateDir(home, resolveConfig({ stateDir: ".chief" })), ".chief")
-  assert.equal(await resolveStateDir(home, resolveConfig({ stateDir: "data/chief" })), "data/chief")
-})
-
 test("ensureHome creates .chief and adds it to .gitignore without duplicating lines", async () => {
   const home = await emptyHome()
   await writeFile(path.join(home, ".gitignore"), "repos/\n# keep me\n")
-  const store = openStore(home, await resolveStateDir(home, resolveConfig(undefined)))
+  const store = openStore(home, stateDirOf(resolveConfig(undefined)))
   const first = await ensureHome(home, store, resolveConfig({ stateDir: store.stateDir }))
   assert.equal(store.stateDir, ".chief")
   assert.equal(await exists(path.join(home, ".chief/sessions/_template.md")), true)
@@ -63,16 +44,3 @@ test("ensureHome creates .chief and adds it to .gitignore without duplicating li
   assert.equal(again.steps.find((step) => step.file === ".gitignore").action, "unchanged")
 })
 
-test("ensureHome on a legacy state/ install keeps that folder and gitignores it", async () => {
-  const home = await emptyHome()
-  await mkdir(path.join(home, "state", "briefs"), { recursive: true })
-  await writeFile(path.join(home, "state", "briefs", "keep.md"), "# keep\n")
-  const stateDir = await resolveStateDir(home, resolveConfig(undefined))
-  assert.equal(stateDir, "state")
-  const store = openStore(home, stateDir)
-  const result = await ensureHome(home, store, resolveConfig({ stateDir }))
-  assert.equal(await exists(path.join(home, "state/sessions/_unbound/briefs/keep.md")), true)
-  assert.equal(await exists(path.join(home, ".chief")), false)
-  assert.match(await readFile(path.join(home, ".gitignore"), "utf8"), /^state\/$/m)
-  assert.ok(result.steps.some((step) => step.file === "state/"))
-})
