@@ -1,8 +1,24 @@
 import { parseTaskId, type TaskId } from "./identifiers.ts"
 import { listOptional, readOptional } from "./optional.ts"
 import { execFile } from "node:child_process"
+import { existsSync, mkdirSync, readdirSync } from "node:fs"
 import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises"
 import { writeAtomic } from "./atomic.ts"
+import {
+  SQLITE_KINDS,
+  dbAll,
+  dbEntries,
+  dbInsertIgnore,
+  dbListLocks,
+  dbLoad,
+  dbRemove,
+  dbSave,
+  isSqliteKind,
+  migrateJsonKinds,
+  openChiefDb,
+  withDbLock,
+  type ChiefDb,
+} from "./db.ts"
 import path from "node:path"
 import { promisify } from "node:util"
 import { repoRoots, type Config } from "../config/resolve.ts"
@@ -111,28 +127,108 @@ export async function resolveStateDir(home: string, cfg: Pick<Config, "stateDir"
 }
 
 // The plugin's working files, all under <home>/<stateDir>.
+// Machine JSON kinds (events, runs, closures, …) live in chief.sqlite; markdown stays on disk.
+// Construction is lazy: building a store for a plan or path lookup does not create the state folder.
 export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
   const root = stateDir.trim().replace(/\\/g, "/").replace(/\/$/, "") || ".chief"
   const file = (...parts: string[]) => path.join(home, root, ...parts)
+  let db: ChiefDb | undefined
+  let migrated: Promise<void> | undefined
+  const dbPath = () => file("chief.sqlite")
+  const legacyJsonPending = () =>
+    SQLITE_KINDS.some((kind) => {
+      try {
+        return readdirSync(file(kind)).some((name) => name.endsWith(".json") && !name.startsWith("."))
+      } catch {
+        return false
+      }
+    })
+  /** Open the database. Reads skip creation when nothing exists yet so plan/doctor stay write-free. */
+  const ensureDb = (create: boolean) => {
+    if (db) return { db, ready: migrated! }
+    if (!create && !existsSync(dbPath()) && !legacyJsonPending()) return undefined
+    mkdirSync(file(), { recursive: true })
+    db = openChiefDb(dbPath())
+    migrated = migrateJsonKinds(db, file)
+    return { db, ready: migrated }
+  }
+  const awaitDb = async (create: boolean) => {
+    const opened = ensureDb(create)
+    if (!opened) return undefined
+    await opened.ready
+    return opened.db
+  }
   return {
     home,
     stateDir: root,
     historyDays,
     file,
-    load<T>(kind: string, task: string) {
-      return readOptional(file(kind, `${task}.json`)).then((text) => text === undefined ? undefined : JSON.parse(text) as T)
+    get db() {
+      return ensureDb(true)!.db
+    },
+    /** Resolves when any one-time JSON → SQLite import has finished. Idle until the first write or an existing DB. */
+    get ready() {
+      return ensureDb(true)!.ready
+    },
+    async load<T>(kind: string, task: string) {
+      if (isSqliteKind(kind)) {
+        const opened = await awaitDb(false)
+        return opened ? dbLoad<T>(opened, kind, task) : undefined
+      }
+      return readOptional(file(kind, `${task}.json`)).then((text) =>
+        text === undefined ? undefined : JSON.parse(text) as T)
     },
     async all<T>(kind: string) {
+      if (isSqliteKind(kind)) {
+        const opened = await awaitDb(false)
+        return opened ? dbAll<T>(opened, kind) : []
+      }
       const names = await listOptional(file(kind))
-      const found = await Promise.all(names.filter((n) => n.endsWith(".json")).map((n) => readFile(file(kind, n), "utf8").then((text) => JSON.parse(text) as T)))
+      const found = await Promise.all(names.filter((n) => n.endsWith(".json")).map((n) =>
+        readFile(file(kind, n), "utf8").then((text) => JSON.parse(text) as T)))
       return found
     },
-    remove(kind: string, task: string) {
-      return rm(file(kind, `${task}.json`), { force: true })
+    async entries<T>(kind: string) {
+      if (isSqliteKind(kind)) {
+        const opened = await awaitDb(false)
+        return opened ? dbEntries<T>(opened, kind) : []
+      }
+      const names = await listOptional(file(kind))
+      const found: { id: string; value: T }[] = []
+      for (const name of names.filter((n) => n.endsWith(".json"))) {
+        const text = await readFile(file(kind, name), "utf8")
+        found.push({ id: name.slice(0, -5), value: JSON.parse(text) as T })
+      }
+      return found
+    },
+    async remove(kind: string, task: string) {
+      if (isSqliteKind(kind)) {
+        const opened = await awaitDb(false)
+        if (opened) dbRemove(opened, kind, task)
+        return
+      }
+      await rm(file(kind, `${task}.json`), { force: true })
     },
     async save(kind: string, task: string, value: unknown) {
+      if (isSqliteKind(kind)) {
+        dbSave((await awaitDb(true))!, kind, task, value)
+        return
+      }
       await mkdir(file(kind), { recursive: true })
       await writeAtomic(file(kind, `${task}.json`), JSON.stringify(value, null, 2) + "\n")
+    },
+    async saveUnlessExists(kind: string, task: string, value: unknown) {
+      if (!isSqliteKind(kind)) {
+        throw new Error(`saveUnlessExists is only for SQLite kinds, not ${kind}`)
+      }
+      return dbInsertIgnore((await awaitDb(true))!, kind, task, value)
+    },
+    async withLock<T>(name: string, kind: string, write: () => Promise<T>) {
+      return withDbLock((await awaitDb(true))!, name, kind, write)
+    },
+    async listLocks() {
+      const opened = await awaitDb(false)
+      return opened ? dbListLocks(opened) : []
     },
   }
 }

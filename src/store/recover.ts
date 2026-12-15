@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises"
 import path from "node:path"
+import { isSqliteKind } from "./db.ts"
 import { listTaskHistory, taskGeneration, type TerminalTask } from "./history.ts"
 import { folderPath, listTaskFolders, taskPath, worktreePath } from "./layout.ts"
 import { listOptional, readOptional } from "./optional.ts"
@@ -481,7 +482,11 @@ function completedElsewhere(task: TaskFile, edgeId: string, files: readonly Task
 
 async function taskKnown(store: Store, task: string) {
   if (await loadTaskSafe(store, task)) return true
-  if (await exists(store.file("closures", `${task}.json`))) return true
+  if (await store.load("closures", task)) return true
+  for (const { value } of await store.entries<{ task?: unknown }>("history")) {
+    if (text(value?.task) === task) return true
+  }
+  // Leftover unreadable JSON from before the SQLite migrate.
   for (const name of await listOptional(store.file("history"))) {
     if (!name.endsWith(".json") || name.startsWith(".")) continue
     const parsed = await readRecord(store, "history", name.slice(0, -5))
@@ -492,12 +497,9 @@ async function taskKnown(store: Store, task: string) {
 
 async function removeIndexes(store: Store, runId: string, removed: Set<string>) {
   const keys: string[] = []
-  for (const name of await listOptional(store.file("run-sessions"))) {
-    if (!name.endsWith(".json") || name.startsWith(".")) continue
-    const key = name.slice(0, -5)
+  for (const { id: key, value } of await store.entries<{ ref?: unknown }>("run-sessions")) {
     if (!/^[a-f0-9]{64}$/.test(key)) continue
-    const parsed = await readRecord(store, "run-sessions", key)
-    if (!parsed.ok || text(parsed.value?.ref) !== runId) continue
+    if (text(value?.ref) !== runId) continue
     await store.remove("run-sessions", key)
     removed.add(key)
     keys.push(key)
@@ -592,6 +594,18 @@ async function loadTaskSafe(store: Store, task: string) {
 
 async function readRecord(store: Store, kind: string, id: string): Promise<{ ok: true; value?: Json } | { ok: false }> {
   if (!safeKey(id)) return { ok: false }
+  if (isSqliteKind(kind)) {
+    try {
+      const value = await store.load<Json>(kind, id)
+      if (value !== undefined) {
+        if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false }
+        return { ok: true, value }
+      }
+    } catch {
+      return { ok: false }
+    }
+  }
+  // Leftover files from before the SQLite migrate, or non-SQLite kinds.
   const body = await readOptional(store.file(kind, `${id}.json`))
   if (body === undefined) return { ok: true }
   try {

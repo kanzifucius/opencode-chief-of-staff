@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from "node:fs/
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { independentStores, interruptAt } from "./harness.mjs"
+import { dirSnapshot, independentStores, interruptAt } from "./harness.mjs"
 import plugin from "../src/index.ts"
 import { taskGeneration } from "../src/store/history.ts"
 import { openStore } from "../src/store/paths.ts"
@@ -313,13 +313,7 @@ function plant(store, value) {
 }
 
 async function snapshot(dir) {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
-  const rows = await Promise.all(entries.map(async (entry) => {
-    const file = path.join(entry.parentPath, entry.name)
-    return [file, entry.isFile() && await readFile(file)]
-  }))
-  rows.sort((a, b) => a[0].localeCompare(b[0]))
-  return rows
+  return dirSnapshot(dir)
 }
 
 async function boot() {

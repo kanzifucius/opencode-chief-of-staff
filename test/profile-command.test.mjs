@@ -1,7 +1,5 @@
 // /profile shows and switches the session profile. Routing reads that override.
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
-import path from "node:path"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
@@ -64,8 +62,8 @@ test("/profile <name> switches this session and leaves another session on models
   assert.match(switched, /Switched this session to profile "economy"/)
   assert.match(switched, /^Active profile: economy$/m)
   assert.match(switched, new RegExp(`^chief: ${PROVIDER}/tier-mid$`, "m"))
-  const stored = JSON.parse(await readFile(path.join(h.home, h.stateDir, "profiles", "chief.json"), "utf8"))
-  assert.equal(stored.profile, "economy")
+  const stored = await openStore(h.home, h.stateDir).load("profiles", "chief")
+  assert.equal(stored?.profile, "economy")
   assert.match((await h.runCommand("profile")).text, /^Active profile: economy$/m)
   assert.match((await h.runCommand("profile", "other-chief")).text, /^Active profile: balanced$/m)
   const lookup = await h.delegate("scout", "[lookup] T-1 x")

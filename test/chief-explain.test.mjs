@@ -10,7 +10,7 @@ import { modelMismatchFact, routingLines } from "../src/routing/explain.ts"
 import { openStore } from "../src/store/paths.ts"
 import { renderTask } from "../src/store/task-codec.ts"
 import { EXPLAIN_USAGE, taskExplain } from "../src/tools/explain.ts"
-import { independentStores } from "./harness.mjs"
+import { dirSnapshot, independentStores } from "./harness.mjs"
 import { plantTaskFile } from "./folder-fixture.mjs"
 
 const finding = {
@@ -346,9 +346,5 @@ async function boot() {
 }
 
 async function snapshot(home) {
-  const entries = await readdir(home, { recursive: true, withFileTypes: true })
-  return Promise.all(entries.map(async (entry) => {
-    const file = path.join(entry.parentPath, entry.name)
-    return [file, entry.isFile() && await readFile(file)]
-  }))
+  return dirSnapshot(home)
 }

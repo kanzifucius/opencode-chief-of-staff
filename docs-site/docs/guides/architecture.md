@@ -64,13 +64,9 @@ erDiagram
 | `<stateDir>/sessions/<key>/reports/<id>-standards.md` and `<id>-spec.md` | Review-axis reports |
 | `<stateDir>/sessions/<key>/reports/<id>-pr.md` | Pull request body written by `task_pr` on `dryRun`, or when no host tool can create the request. `task_close` deletes it with the other per-task files. |
 | `<stateDir>/sessions/<key>/worktrees/<id>.json` | Worktree record |
-| `<stateDir>/profiles/<session-id>.json` | Session profile override from `/profile` |
-| `<stateDir>/events/<eventId>.json` | Immutable lifecycle, routing, or review event. Interrupted `.tmp` files are ignored. `features.historyDays` can remove old events; run records and terminal archives stay. `/chief-history` reads events and archives for one task and does not write them. |
-| `<stateDir>/runs/<ref>.json` | One delegated run: task, agent, requested and actual model, timestamps, outcome, report, and spend. Retries and parallel runs each keep their own file. |
-| `<stateDir>/run-sessions/<hash>.json` | Child session index back to that run. |
-| `<stateDir>/closures/<id>.json` | Closure journal for one task generation: validated, archive, worktree, wiki, checklist, then cleanup. |
-| `<stateDir>/history/<key>.json` | Terminal task archive. A reused id keeps a separate generation. |
-| `<stateDir>/locks/<id>` | Per-task write lock |
+| `<stateDir>/chief.sqlite` | Machine store (WAL). Holds profiles, events, runs, run-sessions, closures, history, and named locks. Opened from the home repo even when a second plugin instance runs in a worktree. |
+| `<stateDir>/profiles/`, `events/`, `runs/`, `run-sessions/`, `closures/`, `history/` | Legacy JSON folders. On open, readable files are imported into `chief.sqlite` and removed. Unreadable files stay for `/chief-doctor`. |
+| `<stateDir>/locks/<id>` | Legacy directory locks. New writers take a row in `chief.sqlite`. Reconcile still honours either form. |
 
 Committed, outside the state folder: `paths.wiki/closed-tasks.md`, `paths.wiki/decisions.md`, `paths.wiki/terms.md`, `paths.wiki/maps/<repo>.md`, and `paths.areas/*.md`. `brief_close` appends the last two from the session brief.
 
@@ -82,7 +78,7 @@ Tasks are the checklist source of truth. The block between `<!-- chief:tasks:beg
 
 A finding has a category (`run`, `task`, `worktree`, `report`, `closure`, `dependency`, or `checklist`) and a remedy (`resume-closure`, `rebuild-checklist`, `reassociate-worktree`, `resolve-orphan`, or `reconcile-dependency`). The summary names the records and the recovery. Live work is not a finding. A queued, running, blocked, needs-decision, in-review, or done task stays healthy while the records agree. So does an unfinished run, a pending `blockedBy` edge, an open checklist entry that matches its task, and a worktree that matches the task. A closure journal for an older generation of the same id is ignored, which is the same rule as `task_close`.
 
-While `locks/<id>` exists, findings for that id are omitted. A close that still holds the lock is not reported as interrupted. A lock left by a crash hides that id until the lock directory is removed.
+While a task lock row (or a legacy `locks/<id>` directory) exists, findings for that id are omitted. A close that still holds the lock is not reported as interrupted. A lock left by a crash hides that id until the lock is cleared.
 
 `/chief-resume` calls `recommendContinuation` in `src/store/resume.ts`. That function reads open session briefs (or one named brief), terminal archives from `listTaskHistory`, workflow events, and the `reconcileProject` findings. It reconstructs the goal, decisions, completed attempts, interrupted attempts, and ready work, then recommends continuation. Completed and closed attempts are not started again. An interrupted close is recommended as resuming that close. The function does not attach a chat, write, or repair.
 

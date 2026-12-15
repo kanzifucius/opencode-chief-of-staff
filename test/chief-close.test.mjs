@@ -16,6 +16,7 @@ import {
   CLOSE_BRIEF_NO_OPEN_MESSAGE,
   parseCloseBriefArgs,
 } from "../src/store/sessions.ts"
+import { dirSnapshot } from "./harness.mjs"
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -86,11 +87,7 @@ test("chief-check matches close refusals and leaves active and archived files in
   const { home, commands, tools, synthetics } = await boot()
   const task = "billing-fix"
   async function snapshot() {
-    const entries = await readdir(home, { recursive: true, withFileTypes: true })
-    return Promise.all(entries.map(async entry => {
-      const file = path.join(entry.parentPath, entry.name)
-      return [file, entry.isFile() && await readFile(file)]
-    }))
+    return dirSnapshot(home)
   }
   async function check() {
     const before = await snapshot()
