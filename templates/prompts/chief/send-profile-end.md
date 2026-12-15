@@ -1,1 +1,0 @@
- After a failed `task_verify`, the next `[impl]` or `[escalate]` uses the next profile. A follow-up with no label keeps the child model. If the last profile has already failed, ask the user.

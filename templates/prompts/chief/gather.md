@@ -1,1 +1,0 @@
-Gather, only if the size result requires it. Send scout the label it names. It replies with the paths it read, what it found, and what it ruled out. It does not write a file, and it does not choose the repo, the size, or the next step.

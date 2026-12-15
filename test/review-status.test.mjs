@@ -49,8 +49,6 @@ async function readyTask(h, task) {
 
 test("review idle and task_status leave a finished review off needs-decision", async () => {
   const h = await fullHost({ continuation: false, prPush: "allow" })
-  assert.match(h.agents.chief.system, /replace the status line in the task report/i)
-  assert.match(h.agents.chief.system, /Ask the user before you pass `force`/)
   const tree = await readyTask(h, "T-1")
   const there = await h.boot(tree)
   const impl = await h.start(await h.delegate("worker", "[impl] T-1 check"))

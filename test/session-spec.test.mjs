@@ -30,11 +30,8 @@ test("features.spec defaults on, explicit false wins, and a flat spec key is ign
 test("spec_write is registered only when features.spec is on", async () => {
   const off = await fullHost({ features: { spec: false } })
   assert.equal(off.tools.spec_write, undefined)
-  assert.doesNotMatch(off.agents.chief.system, /A single known fix does not need a spec/)
   const on = await fullHost({ features: { spec: true } })
   assert.equal(typeof on.tools.spec_write.execute, "function")
-  assert.match(on.agents.chief.system, /A single known fix does not need a spec/)
-  assert.match(on.agents.chief.system, /spec_write` before the second `task_open`/)
   assert.doesNotMatch(on.tools.spec_write.description, /git /)
 })
 

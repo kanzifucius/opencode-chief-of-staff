@@ -1,1 +1,0 @@
- Pushing and merging are the user's: say which branches are ready, and never push.

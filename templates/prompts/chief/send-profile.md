@@ -1,1 +1,0 @@
-Send worker `[impl] <id>`. The worker model comes from the active profile. Do not choose a model, and do not choose the profile.

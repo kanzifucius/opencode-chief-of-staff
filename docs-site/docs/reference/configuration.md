@@ -21,7 +21,6 @@ Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `age
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `features.sizing`, `features.complexity`, `features.briefs`, `features.worktrees`, `features.tasks`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
-| `features.registerAgents` | `true` | Register the built-in agents. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
 | `features.historyDays` | `0` | Days to keep workflow events. `0` keeps them. A positive whole number removes older events on the next append. Run records and terminal archives stay. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
@@ -92,7 +91,6 @@ See [Model routing](../guides/model-routing.md) for the profile example.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `permissions` | omitted | Written by `/chief-init` when you accept a proposal. `source` must be `detected`, `strict`, or `kept`. `commands` stores the standing tool list, and `roles` stores the rules. When a role list is present, registered agents use that list. A missing block, or any other `source`, keeps the built-in rules. See [role-permission confirmation](../guides/role-permissions.md). |
 
 ## Agents
 
@@ -126,7 +124,7 @@ The same settings with the flat aliases:
 "discoverAgents": true
 ```
 
-An agent file with the same name as a registered agent is applied on top of it. To use files only, set `features.registerAgents` to false and copy `examples/agents/*.md` into `.opencode/agents/`.
+The built-in agents are the files `/chief-init` copies into `.opencode/agents/`. Edit the copy to change a prompt or its permissions. A rerun of `/chief-init` replaces it with the packaged version, so keep lasting changes in a differently named agent file and map it with `agents.map`.
 
 ## Git and pull requests
 
@@ -203,7 +201,6 @@ Set a bind to `"none"` or `""` to disable it. Sidebar binds apply only while the
         "complexity": false,
         "briefs": false,
         "worktrees": false,
-        "registerAgents": false,
         "tasks": false,
         "status": false,
         "init": false,
@@ -224,7 +221,6 @@ Labels then pick the model and nothing else is checked.
 
 | Flat (legacy) | Grouped |
 | --- | --- |
-| `agents` (bool) | `features.registerAgents` |
 | `sizing` / `complexity` / `briefs` / … | `features.<same>` |
 | `delegate` | `agents.map` |
 | `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |

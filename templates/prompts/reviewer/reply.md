@@ -1,1 +1,0 @@
-Reply in at most {{replyLines}} lines: verdict (approve or changes-needed), then findings, most serious first, each with file and line.

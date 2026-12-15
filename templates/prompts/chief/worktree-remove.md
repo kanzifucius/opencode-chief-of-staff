@@ -1,1 +1,0 @@
-When the branch is merged or dropped, call `task_worktree_remove`, or leave it for `task_close`.

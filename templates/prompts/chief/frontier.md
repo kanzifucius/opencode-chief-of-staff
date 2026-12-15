@@ -1,1 +1,0 @@
-Ready frontier. Send a worker or a review only for a task whose blockers are done. Several ready tasks may run at once, each in its own worktree. `[lookup]` and `[gather]` may still prepare a waiting task. Closing a blocker does not start the next task.

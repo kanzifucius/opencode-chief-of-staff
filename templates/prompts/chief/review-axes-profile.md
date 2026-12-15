@@ -1,1 +1,0 @@
-Send reviewer `[review/standards] <id>` and `[review/spec] <id>` after every implement, each as a new session. Do not send `[review]`. A task is not done until both axes have finished and `task_verify` has passed. The two reports stay separate. Do not merge or rerank findings across the axes.

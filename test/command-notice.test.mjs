@@ -85,23 +85,21 @@ function notice(reply) {
   return reply.description
 }
 
-test("packed /chief-init writes templates and posts a TUI-visible report", async () => {
+test("packed /chief-init writes the home and posts a TUI-visible report", async () => {
   const packed = await packedRoot()
   await access(path.join(packed, "templates", "init", "wiki-index.md"))
   await access(path.join(packed, "templates", "init", "session-brief.md"))
+  await access(path.join(packed, "agents", "chief.md"))
   const { home, commands, synthetics } = await boot(path.join(packed, "src", "index.ts"))
   assert.equal(typeof commands["chief-init"]?.execute, "function")
 
-  await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "steer" })
+  await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "" }, delivery: "steer" })
   const first = synthetics.at(-1)
   assert.equal(first.delivery, "steer")
   const shown = notice(first)
-  assert.match(shown, /Chief of staff home initialised/)
+  assert.match(shown, /Chief of staff initialised/)
   assert.match(shown, /Created:/)
   assert.match(shown, /wiki\/index\.md/)
-  assert.match(shown, /Permission proposal:/)
-  assert.match(shown, /Tools: npm \*/)
-  assert.match(shown, /Keeping the current permission rules/)
 
   const wiki = await readFile(path.join(home, "wiki", "index.md"), "utf8")
   const wikiTemplate = await readFile(path.join(packed, "templates", "init", "wiki-index.md"), "utf8")
@@ -113,48 +111,14 @@ test("packed /chief-init writes templates and posts a TUI-visible report", async
   await access(path.join(home, "AGENTS.md"))
 
   synthetics.length = 0
-  await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "queue" })
+  await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "" }, delivery: "queue" })
   const again = synthetics.at(-1)
   assert.equal(again.delivery, "queue")
-  const skipped = notice(again)
-  assert.match(skipped, /already initialised/i)
-  assert.match(skipped, /Created: \(nothing new\)/)
-  assert.match(skipped, /Already present:/)
-  assert.match(skipped, /wiki\/index\.md/)
+  assert.match(notice(again), /up to date/i)
 
   synthetics.length = 0
   await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "explode" }, delivery: "steer" })
-  const failed = notice(synthetics.at(-1))
-  assert.match(failed, /Unknown \/chief-init mode/)
-})
-
-test("packed /chief-init posts progress before the final report", async () => {
-  const packed = await packedRoot()
-  const { home, commands, synthetics } = await boot(path.join(packed, "src", "index.ts"))
-  await commands["chief-init"].execute({ sessionID: "ses_bare", prompt: { text: "" }, delivery: "steer" })
-  const asked = synthetics.map((item) => notice(item))
-  assert.match(asked[0], /Starting \/chief-init/)
-  assert.match(asked.at(-1), /Do not call the question tool/)
-  assert.match(asked.at(-1), /\/chief-init --no-ask --permissions keep --scope local/)
-  assert.equal(asked.some((text) => /Asking about permission rules/.test(text)), false)
-  assert.equal(await access(path.join(home, "wiki", "index.md")).then(() => true, () => false), false)
-
-  synthetics.length = 0
-  await commands["chief-init"].execute({
-    sessionID: "ses_progress",
-    prompt: { text: "--no-ask --permissions keep --scope local" },
-    delivery: "steer",
-  })
-  const texts = synthetics.map((item) => notice(item))
-  assert.match(texts[0], /Starting \/chief-init/)
-  assert.ok(texts.some((text) => /Writing the home skeleton/.test(text)))
-  assert.ok(texts.some((text) => /Writing agent files/.test(text)))
-  assert.equal(texts.some((text) => /Asking about permission rules/.test(text)), false)
-  assert.equal(texts.some((text) => /Detecting the project/.test(text)), false)
-  assert.match(texts.at(-1), /Chief of staff home initialised/)
-  for (const item of synthetics.slice(0, -1)) assert.equal(item.resume, false)
-  assert.equal(synthetics.at(-1).resume, undefined)
-  assert.equal(synthetics.at(-1).delivery, "steer")
+  assert.match(notice(synthetics.at(-1)), /takes no arguments/)
 })
 
 test("packed slash commands post a TUI-visible notice", async () => {

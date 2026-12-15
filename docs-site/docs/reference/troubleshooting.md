@@ -20,15 +20,12 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Area files are flagged.** Old loose pointer-line files are not converted. Startup warns. Rewrite the file with YAML front matter (`repos:`) plus prose.
 
-**Init did not change permissions.** A non-interactive run keeps the current rules unless you pass `--permissions accept`, `--permissions strict`, or `--yes`. `--no-ask` without one of those permission values writes nothing. `--ecosystem strict` with an accepted proposal writes the strict rules. `skip` does not rewrite permission rules on agent files that already exist. An existing `permissions` object with no `source` is left alone. A warning that `permissions.source` must be `detected`, `strict`, or `kept` means the plugin ignored the block and kept the built-in rules.
 
-**`/chief-init` stays on asking permission.** A bare `/chief-init` does not open a form. It posts `Starting /chief-init.` and then prompts the model to ask in chat. The only write is `/chief-init --no-ask --permissions keep --scope local`, with `accept` or `strict` and `global` when you chose those. If the timeline still says `Asking about permission rules`, the session is on an older plugin: restart so this command is registered. The palette action **Install chief of staff** still uses TUI dialogs.
 
-**`/chief-init` looks idle.** The command posts `Starting /chief-init.` as soon as it runs. With no flags, the next step is the model's questions in chat, and nothing is written until you confirm and it runs the flagged command. A flagged run posts a notice for each write, then the report. The final report is a notice whose description is the same text the model receives. If the timeline stays empty, OpenCode hid a synthetic row that had no description, or the session never received the notice. Restart after upgrading so the command is re-registered. The palette action **Install chief of staff** uses TUI dialogs: it alerts the standing tools and the plan, then a toast shows the report. Cancel on a dialog writes nothing.
 
-**Worker cannot run the project tests.** Accept the permission proposal so the worker gets broad shell access (like OpenCode's `build` agent). A strict proposal allows only inspect, `git add`, and `git commit`. Keep leaves the previous rules. See [role-permission confirmation](../guides/role-permissions.md).
+**Worker cannot run the project tests.** Edit the `permissions` block in `.opencode/agents/worker.md`. A rerun of `/chief-init` restores the packaged file.
 
-**`pr-creator` still cannot `git push`.** The accepted proposal allows `git push *`, and it denies force-push and pushes to the status base, `main`, and `master`. When `git.push` is `deny`, the plugin appends `deny` for `git push *` after that list, and the later rule wins. `task_pr` uses `pr.push`, not the agent shell.
+**`pr-creator` still cannot `git push`.** The agent file denies `git push *`. `task_pr` uses `pr.push`, not the agent shell.
 
 **`pr-creator` cannot call `task_pr`.** `task_pr` and `task_verify` are direct tools on the home instance and on the worktree instance. `pr-creator` starts in the worktree, so that instance must register the tools. Startup warns once if a mapped agent cannot reach them by name. Restart after upgrading so the tools re-register.
 

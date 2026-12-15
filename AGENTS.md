@@ -15,22 +15,23 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 | `src/hooks/` | `before.ts`, `prompt.ts`, `idle.ts`, and `context.ts`. |
 | `src/store/` | Task, session, worktree, and path helpers. Working files sit under `<home>/<stateDir>`. |
 | `src/config/` | Grouped option schema and `resolveConfig`. Defaults live in `resolve.ts`. |
-| `src/agents/` | Built-in agent specs, permissions, and lockdown. |
+| `src/agents/` | Agent ids, the packaged-file reader, and worktree lockdown. |
+| `agents/` | The five agent files as plain markdown. `/chief-init` copies them to `.opencode/agents/`. The plugin does not register agents at runtime. |
 | `src/policy/` | Finish, review, continuation, brief, and context policy. |
-| `src/init/` | `/chief-init` plan, wizard, and writes. |
+| `src/init/` | `/chief-init`: `command.ts` (no arguments) and `ensure.ts` (create, update, or leave each file). |
 | `src/templates.ts` | Fills files under `templates/` with `renderTemplate`. |
 | `templates/` | Prompt, tool, hand-off, and init markdown. |
-| `scripts/render.mjs` | Writes `README.md` from `README.tmpl.md`, and `examples/agents/*.md` from the same prompt filler. |
+| `scripts/render.mjs` | Writes `README.md` from `README.tmpl.md`. |
 | `scripts/release.mjs` | Semver bump, README re-render, and release notes from merged PR titles. |
 | `test/` | `node:test` suite. `harness.mjs` stubs `@opencode/plugin`. |
 | `docs-site/` | MkDocs Material site. Pages are under `docs-site/docs`. |
-| `examples/` | Generated agent files plus a sample `opencode.jsonc`. |
+| `examples/` | A sample `opencode.jsonc`. |
 
 Profile routing is the only router. A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
 
 Working state defaults to `.chief/`. When `paths.stateDir` is unset and a legacy `state/` folder already exists, that folder is kept. There is no rename migration. Each session brief lives in `sessions/<key>/` with `brief.md`, `spec.md`, and that brief's `tasks/`, `reports/`, `worktrees/`, and legacy `briefs/`. Tasks with no brief sit in `sessions/_unbound/`. `brief_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. A store still on the flat layout (`sessions/<key>.md`, or top-level `tasks/`, `reports/`, `worktrees/`, or `briefs/`) refuses task tools until `state_migrate` or `/chief-init` moves it. Machine records (profiles, events, runs, run-sessions, closures, history, and locks) live in `chief.sqlite`. Readable legacy JSON under those folder names is imported on open and removed.
 
-A session moved into a sub-repo worktree gets a second plugin instance. Both instances register agents, guards, and tools. The instance whose directory is the home repo routes `subagent` calls and runs the chief write gate.
+A session moved into a sub-repo worktree gets a second plugin instance. Both instances register guards and tools. The instance whose directory is the home repo routes `subagent` calls and runs the chief write gate.
 
 There is no compile step. The package entry is `src/index.ts`. Tests need Node 22.18 or later because they import that TypeScript source.
 
@@ -60,7 +61,7 @@ Run `npm run typecheck` before you open a pull request.
 
 ## Conventions
 
-Edit the source, then render. `README.md` comes from `README.tmpl.md`. `examples/agents/*.md` comes from `src/agents/prompts.ts` and `templates/prompts/`. Hand edits to those generated files fail `node scripts/render.mjs --check`. After a source change, run `npm run render` and commit the generated files.
+Edit the source, then render. `README.md` comes from `README.tmpl.md`. Hand edits to it fail `node scripts/render.mjs --check`. After a source change, run `npm run render` and commit the generated files.
 
 A behaviour change needs matching pages under `docs-site/docs`. The docs job builds the site. It does not check that a page still matches the code.
 

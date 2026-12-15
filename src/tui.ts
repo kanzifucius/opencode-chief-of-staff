@@ -9,9 +9,7 @@ import {
   type BoardDialog,
   type TaskRow,
 } from "./tui/board.ts"
-import { installFromPrompt } from "./tui/init-prompt.ts"
 import { PACKAGE, resolveConfig, type Config, type SidebarSection } from "./config/resolve.ts"
-import { formatInit } from "./init/command.ts"
 import { KEY_COMMANDS, KEY_DEFAULTS, bindOf } from "./config/keys.ts"
 import { findSessionBrief, resolveTaskBrief } from "./store/sessions.ts"
 import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./tui/sidebar.ts"
@@ -130,26 +128,6 @@ const plugin: Plugin.Definition = {
       } else {
         fallback = next
       }
-    }
-
-    const install = async () => {
-      const here = ctx.location?.directory
-      if (!here) {
-        ctx.ui.toast.show({
-          title: "Chief of staff",
-          message: "No directory is open, so nothing was written.",
-          variant: "warning",
-        })
-        return
-      }
-      const result = await installFromPrompt(here, resolveConfig({ ...ctx.options }), ctx.ui.dialog as BoardDialog)
-      const cancelled = result.created.length === 0 && result.updated.length === 0 && result.notes.some((note) => note.startsWith("Nothing was written."))
-      ctx.ui.toast.show({
-        title: "Chief of staff",
-        message: cancelled ? result.notes.join("\n") : formatInit(result),
-        variant: "info",
-        duration: 8000,
-      })
     }
 
     const refresh = async (sessionID?: string) => {
@@ -301,7 +279,9 @@ const plugin: Plugin.Definition = {
           })
         const renderBoard = await boardRender()
         const boardCfg = resolveConfig({ ...ctx.options })
-        await presentBoard(ctx.ui.dialog as BoardDialog, store, install, {
+        await presentBoard(ctx.ui.dialog as BoardDialog, store, async () => {
+          ctx.ui.toast.show({ title: "Chief of staff", message: "Run /chief-init in a chief session to install or update.", variant: "info" })
+        }, {
           renderBoard,
           sessionFilter,
           sessionBriefKeys: briefKeys,
@@ -389,16 +369,6 @@ const plugin: Plugin.Definition = {
             group: "Chief of staff",
             run: () => {
               void showStatus()
-            },
-          },
-          {
-            id: "chief.init",
-            title: "Install chief of staff",
-            description: "Preview the install, then write only after you confirm. /chief-init does the same with session forms.",
-            palette: true,
-            group: "Chief of staff",
-            run: () => {
-              void install()
             },
           },
         ],

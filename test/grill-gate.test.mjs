@@ -35,13 +35,10 @@ test("with the flag off, task_open succeeds with no grill mark", async () => {
   await h.briefEnsure({ title: "Flag off", session: "ses_off" })
   const out = await h.open({ title: "Flag off", task: "flag-off", session: "ses_off", ...OPEN })
   assert.match(out, /Opened flag-off/)
-  assert.doesNotMatch(h.agents.chief.system, /task_open` refuses until the brief is confirmed or skipped/)
 })
 
 test("with the flag on, task_open refuses an unmarked brief and names brief_grill", async () => {
   const h = await fullHost({ features: { grill: true } })
-  assert.match(h.agents.chief.system, /brief_ensure` does not start a grill/)
-  assert.match(h.agents.chief.system, /task_open` refuses until the brief is confirmed or skipped/)
   assert.match(h.tools.task_open.description, /brief_grill/)
   await h.briefEnsure({ title: "Needs grill", session: "ses_gate" })
   await assert.rejects(

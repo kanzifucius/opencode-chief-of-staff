@@ -1,1 +1,0 @@
- For a defect, pass `kind: bug` on `task_open`. Omit `kind` for a feature task.

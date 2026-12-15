@@ -1,1 +1,0 @@
-Read the brief slice and the worktree diff against the task base. Compose a Matt Pocock–style PR body with exactly these sections, no preamble:

@@ -1,1 +1,0 @@
-Session brief. Call `brief_ensure` once for this chief session (optional title and durable `slug`). It creates or loads `{{state}}/sessions/<key>/brief.md` — one brief for this chat, never a second. Pass a slug so a later chief chat can `brief_resume` (or `brief_ensure` with the same slug) and keep the checklist without growing one transcript forever. Fill Goal / Scope there.

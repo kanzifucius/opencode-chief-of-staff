@@ -1,1 +1,0 @@
-Your session starts inside the task's worktree, which your prompt names.

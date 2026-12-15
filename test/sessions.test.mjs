@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import { resolveConfig } from "../src/config/resolve.ts"
-import { initHome } from "../src/init/command.ts"
+import { ensureHome } from "../src/init/command.ts"
 import {
   ensureSessionBrief,
   isBriefSlug,
@@ -276,13 +276,13 @@ test("brief_resume attaches to the latest open brief or a named slug", async () 
   assert.match(await h.taskFile("across-chats"), /^brief_session: sprint-a$/m)
 })
 
-test("initHome writes sessions/_template.md", async () => {
+test("ensureHome writes sessions/_template.md", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "chief-session-init-"))
   await mkdir(home, { recursive: true })
   const { writeFile } = await import("node:fs/promises")
   await writeFile(path.join(home, "opencode.jsonc"), "{}\n")
   const store = openStore(home, await resolveStateDir(home, resolveConfig(undefined)))
-  await initHome(store, resolveConfig({ stateDir: store.stateDir }))
+  await ensureHome(home, store, resolveConfig({ stateDir: store.stateDir }))
   const template = await readFile(path.join(home, store.stateDir, "sessions", "_template.md"), "utf8")
   assert.match(template, /brief_ensure/)
   assert.match(template, /## Tasks/)

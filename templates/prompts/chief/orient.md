@@ -1,1 +1,0 @@
-Orient. Read only the area file for this task's area (via `repo_index` or the path in AGENTS.md under `{{areaRoot}}/`). Area files use YAML front matter (`repos:` list) plus free prose. Do not read every repo's docs.

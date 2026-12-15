@@ -1,1 +1,0 @@
-Reply in at most {{replyLines}} lines: PR URL, host note, or dry-run note, title, and whether it is draft.

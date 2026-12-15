@@ -5,7 +5,7 @@ import { fullHost } from "./harness.mjs"
 test("home binds prompts before execution guards; child instances keep the shared registration order", async () => {
   const host = await fullHost({ features: { liveCapture: true } })
   const child = await host.boot(host.app)
-  const shared = ["command.transform", "command.transform", "agent.transform", "permission.evaluate", "tool.transform"]
+  const shared = ["command.transform", "command.transform", "permission.evaluate", "tool.transform"]
   const hooks = [
     "tool.execute.before", "tool.execute.after", "session.experimental.idle", "session.context",
     "session.experimental.model.resolve", "session.model.request",

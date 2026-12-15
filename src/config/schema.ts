@@ -32,7 +32,6 @@ const FEATURE_FIELDS: ConfigField[] = [
   { group: "features", nested: "prototype", flat: "prototype", coerce: "bool" },
   { group: "features", nested: "frontier", flat: "frontier", coerce: "bool" },
   { group: "features", nested: "bugLoop", flat: "bugLoop", coerce: "bool" },
-  { group: "features", nested: "registerAgents", flat: "agents", legacy: true, coerce: "bool" },
 ]
 
 const MODEL_FIELDS: ConfigField[] = [

@@ -15,14 +15,6 @@ import type { WorktreeBackend } from "../store/worktrunk.ts"
 
 export const PACKAGE = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json"), "utf8")) as { name: string; version: string; repository: { url: string } }
 
-export type StoredRule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
-export type StoredPermissions = {
-  source: "detected" | "strict" | "kept"
-  ecosystems: string[]
-  commands: { build: string[]; test: string[]; lint: string[] }
-  roles: Partial<Record<"chief" | "scout" | "worker" | "reviewer" | "pr-creator", StoredRule[]>>
-}
-
 export const SIDEBAR_SECTIONS = ["brief", "tasks", "agents", "trees", "spend", "attention"] as const
 export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number]
 
@@ -40,8 +32,6 @@ export const DEFAULTS = {
   grill: true,
   // task_worktree, and the move of each [impl/*] and [review] child into its task's worktree.
   worktrees: true,
-  // Registers the chief, scout, worker and reviewer agents.
-  agents: true,
   // How `git push` is handled: "deny" refuses it, "ask" prompts the user, "allow" lets it through.
   // The older `denyPush: false` option still maps to "allow". Agent shells stay on this setting;
   // task_pr uses `prPush` instead so workers cannot push while the PR tool can.
@@ -122,8 +112,6 @@ export const DEFAULTS = {
   profileOrder: ["economy", "balanced", "careful"] as string[],
   // Named combinations of chief, scout, worker and reviewer models. Used when models.profiles is omitted.
   profiles: DEFAULT_PROFILES,
-  // Written by /chief-init after the person accepts. Absent keeps today's agentSpecs rules.
-  permissions: undefined as StoredPermissions | undefined,
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
   // further [impl], the rated implement aliases, and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
@@ -312,7 +300,7 @@ export function flattenOptions(
 }
 
 // Feature switches and path strings from JSONC/grouped options: null / wrong type → default.
-// Without this, `paths.areas: null` (or similar) reaches agentSpecs `.replace` and aborts setup
+// Without this, `paths.areas: null` (or similar) reaches a `.replace` and aborts setup
 // before `/chief-init` is registered.
 function boolFlag(value: unknown, fallback: boolean): boolean {
   if (value === undefined || value === null) return fallback
@@ -409,7 +397,7 @@ export function resolveConfig(
   const defaultBag = DEFAULTS as Record<string, unknown>
   // Part switches: keep defaults when grouped/flat options pass null or a non-boolean.
   for (const field of BOOL_FIELDS) coerced[field] = boolFlag(givenBag[field], defaultBag[field] as boolean)
-  // Path strings: null/number from `paths.*` must not reach `.replace` in agentSpecs.
+  // Path strings: null/number from `paths.*` must not reach a `.replace`.
   for (const field of PATH_FIELDS) coerced[field] = stringPath(givenBag[field], defaultBag[field] as string)
   const cfg: Config = {
     ...DEFAULTS,
@@ -428,55 +416,9 @@ export function resolveConfig(
     profile: typeof given.profile === "string" && given.profile.trim() ? given.profile.trim() : DEFAULTS.profile,
     profileOrder: parseProfileOrder(given.profileOrder, DEFAULTS.profileOrder),
     profiles,
-    permissions: parsePermissions(options?.permissions, warn),
   }
   assertProfileConfig(cfg)
   return cfg
-}
-
-const PERMISSION_ROLES = new Set(["chief", "scout", "worker", "reviewer", "pr-creator"])
-
-function parsePermissions(raw: unknown, warn: (message: string) => void): StoredPermissions | undefined {
-  if (raw === undefined || raw === null) return undefined
-  if (!isPlainObject(raw)) {
-    warn("opencode-chief-of-staff: permissions must be an object. Today's agent rules stay in place.")
-    return undefined
-  }
-  const source = raw.source
-  if (source !== "detected" && source !== "strict" && source !== "kept") {
-    warn("opencode-chief-of-staff: permissions.source must be detected, strict, or kept. Today's agent rules stay in place.")
-    return undefined
-  }
-  const roles: StoredPermissions["roles"] = {}
-  if (isPlainObject(raw.roles)) {
-    for (const [role, list] of Object.entries(raw.roles)) {
-      if (!PERMISSION_ROLES.has(role)) {
-        warn(`opencode-chief-of-staff: permissions.roles.${role} is not a profile role and was ignored.`)
-        continue
-      }
-      if (!Array.isArray(list)) continue
-      const rules: StoredRule[] = []
-      for (const item of list) {
-        if (!isPlainObject(item)) continue
-        const effect = item.effect
-        if (typeof item.action !== "string" || typeof item.resource !== "string") continue
-        if (effect !== "allow" && effect !== "ask" && effect !== "deny") {
-          warn(`opencode-chief-of-staff: a permissions rule for ${role} was dropped.`)
-          continue
-        }
-        rules.push({ action: item.action, resource: item.resource, effect })
-      }
-      roles[role as keyof StoredPermissions["roles"]] = rules
-    }
-  }
-  const commands = isPlainObject(raw.commands) ? raw.commands : {}
-  const list = (value: unknown) => (Array.isArray(value) ? value.map((item) => String(item)) : [])
-  return {
-    source,
-    ecosystems: list(raw.ecosystems),
-    commands: { build: list(commands.build), test: list(commands.test), lint: list(commands.lint) },
-    roles,
-  }
 }
 
 // Default `[pr]` → pr-creator when the built-in agent is on; an explicit user map entry wins.

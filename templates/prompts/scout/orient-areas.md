@@ -1,1 +1,0 @@
-Before you search, read the task's area file (use `repo_index` or open `{{areaRoot}}/<area>.md` — YAML front matter lists repos; prose is below), then read each relevant sub-repo's AGENTS.md as a file. Do not load every area.

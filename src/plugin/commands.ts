@@ -74,13 +74,7 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         await ctx.agent.transform((agent) => {
           agent.default("chief")
         })
-      }, cfg, note, async (sessionID, text, delivery) => {
-        if (typeof ctx.session.prompt === "function") {
-          await ctx.session.prompt({ sessionID, text, delivery })
-          return
-        }
-        await say(sessionID, text, delivery)
-      })
+      }, cfg)
       const close = closeCommand(store, cfg, say, async (sessionID, form): Promise<CloseChoice> => {
         const result = await askForm(sessionID, form)
         if (result.kind === "cancelled") return "cancel"

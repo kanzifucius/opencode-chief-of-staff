@@ -1,1 +1,0 @@
-Never run `git push` or open the pull request yourself. Only `task_pr` may push, and global push stays denied. That tool checks which pull request command can see this remote, then uses that command. If none can, it pushes the branch and leaves the body and a create link.

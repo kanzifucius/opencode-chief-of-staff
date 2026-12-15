@@ -1,1 +1,0 @@
-Map (optional). For an unfamiliar sub-repo before a wide gather, send scout `[map] <repo>`. It surveys layout and entry points and calls `repo_map` to write `{{wikiPath}}/maps/<repo>.md` (at most {{mapMaxLines}} lines, no code dumps). Gather does not require a map; when one exists the gather prompt points the scout at it as navigation only, not evidence.

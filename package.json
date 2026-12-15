@@ -21,6 +21,7 @@
   },
   "files": [
     "src",
+    "agents",
     "templates",
     "examples",
     "README.md",

@@ -1,1 +1,0 @@
-Refresh status with `task_status` when you need a board view; it updates the task records from git. Closed tasks are gone from the board.

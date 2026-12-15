@@ -41,13 +41,9 @@ test("ticket tools are registered only when features.spec is on", async () => {
   const off = await fullHost({ features: { spec: false } })
   assert.equal(off.tools.ticket_draft, undefined)
   assert.equal(off.tools.ticket_approve, undefined)
-  assert.doesNotMatch(off.agents.chief.system, /ticket_draft/)
   const on = await fullHost({ features: { spec: true } })
   assert.equal(typeof on.tools.ticket_draft.execute, "function")
   assert.equal(typeof on.tools.ticket_approve.execute, "function")
-  assert.match(on.agents.chief.system, /call `ticket_draft`/)
-  assert.match(on.agents.chief.system, /ticket_approve/)
-  assert.match(on.agents.chief.system, /does not open tasks/)
 })
 
 test("with the flag off, a second task still opens with a blocker and no draft", async () => {

@@ -1,1 +1,0 @@
- For an allowlisted user agent, use `[agent/<name>]` (its own model; same brief and worktree gates as implement).

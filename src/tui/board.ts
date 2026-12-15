@@ -549,6 +549,3 @@ export async function presentBoard(
     }
   }
 }
-
-// Install helpers live on the TUI side. Re-export keeps existing board imports working.
-export { askScope, installFromPrompt, tuiSetDefault } from "./init-prompt.ts"

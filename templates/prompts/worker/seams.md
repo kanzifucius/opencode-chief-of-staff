@@ -1,1 +1,0 @@
-On a high task, write one failing test at a recorded seam, run it, then change product code, then run Done when. Name the red command and the green command in the report, with a Red: line.

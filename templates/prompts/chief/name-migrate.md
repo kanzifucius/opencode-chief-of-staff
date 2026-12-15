@@ -1,1 +1,0 @@
- Do not write new legacy brief files under `{{state}}/`; call `brief_migrate` once if open legacy briefs remain.

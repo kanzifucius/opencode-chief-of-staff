@@ -24,7 +24,7 @@ test("grouped options flatten into the internal Config fields", () => {
   const warnings = []
   const cfg = resolveConfig(
     {
-      features: { registerAgents: false, installDeps: true, continuationRetries: 4 },
+      features: { installDeps: true, continuationRetries: 4 },
       models: { maxStrongPerSession: 1, liveCapture: true, strictActual: "flag", strictTiers: "refuse" },
       agents: {
         prCreator: false,
@@ -46,7 +46,6 @@ test("grouped options flatten into the internal Config fields", () => {
     { warn: (message) => warnings.push(message) },
   )
   assert.equal(warnings.length, 0)
-  assert.equal(cfg.agents, false)
   assert.equal(cfg.installDeps, true)
   assert.equal(cfg.continuationRetries, 4)
   assert.equal(cfg.maxStrongPerSession, 1)
@@ -143,17 +142,10 @@ test("features.bugLoop defaults on, explicit false wins, and accepts the grouped
   assert.equal(resolveConfig({ features: { bugLoop: true } }).bugLoop, true)
 })
 
-test("features.registerAgents maps to internal agents", () => {
-  resetConfigDeprecationWarnings()
-  const cfg = resolveConfig({ features: { registerAgents: false } })
-  assert.equal(cfg.agents, false)
-})
-
 test("ambiguous top-level names: non-objects stay flat, objects are groups", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
   const warn = (message) => warnings.push(message)
-  assert.equal(resolveConfig({ agents: false }, { warn }).agents, false)
   assert.equal(resolveConfig({ sizing: false, complexity: false }, { warn }).sizing, false)
   assert.equal(resolveConfig({ sizing: false }, { warn }).complexity, true)
   assert.equal(resolveConfig({ sidebar: false }, { warn }).sidebar, false)
@@ -273,19 +265,17 @@ test("nullish grouped paths and feature flags fall back to defaults", () => {
   resetConfigDeprecationWarnings()
   const cfg = resolveConfig({
     paths: { areas: null, wiki: null, home: null, stateDir: null },
-    features: { init: null, registerAgents: null },
+    features: { init: null },
   })
   assert.equal(cfg.areaRoot, "areas")
   assert.equal(cfg.wikiPath, "wiki")
   assert.equal(cfg.home, "")
   assert.equal(cfg.stateDir, "")
   assert.equal(cfg.init, true)
-  assert.equal(cfg.agents, true)
 })
 
 test("explicit false feature flags still win after coercion", () => {
   resetConfigDeprecationWarnings()
-  const cfg = resolveConfig({ features: { init: false, registerAgents: false } })
+  const cfg = resolveConfig({ features: { init: false } })
   assert.equal(cfg.init, false)
-  assert.equal(cfg.agents, false)
 })

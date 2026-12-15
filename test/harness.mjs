@@ -14,7 +14,7 @@ registerHooks({
     return next(specifier, context)
   },
 })
-const { default: plugin, formatInit, initAt, initHome, registeredToolNames } = await import("../src/index.ts")
+const { default: plugin, ensureHome, formatInit, registeredToolNames } = await import("../src/index.ts")
 const { resolveConfig } = await import("../src/config/resolve.ts")
 const { openStore, resolveStateDir } = await import("../src/store/paths.ts")
 
@@ -71,7 +71,7 @@ const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
 export const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim()
-export { formatInit, initAt, initHome }
+export { ensureHome, formatInit }
 
 async function emptyHome() {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-of-staff-")))

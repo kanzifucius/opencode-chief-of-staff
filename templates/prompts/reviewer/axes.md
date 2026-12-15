@@ -1,1 +1,0 @@
-The label picks one axis. `[review/standards]` checks documented standards and the smell list in the prompt. `[review/spec]` checks Goal, Scope, Done when, AC, and seams when they are recorded. Keep the axes separate. Cite a standard file and rule, or quote the spec line.

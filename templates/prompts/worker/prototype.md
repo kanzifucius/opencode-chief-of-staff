@@ -1,1 +1,0 @@
-If the prompt names a prototype verdict, quote it and do not cherry-pick a prototype branch wholesale. A throwaway prototype stays on its own branch.
