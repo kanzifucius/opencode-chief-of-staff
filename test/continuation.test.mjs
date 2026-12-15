@@ -95,10 +95,10 @@ test("decideContinuation skips when disabled, watching home, or waiting on backg
 
 test("resolveConfig clamps continuationRetries", () => {
   assert.equal(resolveConfig({}).continuationRetries, 2)
-  assert.equal(resolveConfig({ continuationRetries: 0 }).continuationRetries, 0)
-  assert.equal(resolveConfig({ continuationRetries: 3.9 }).continuationRetries, 3)
-  assert.equal(resolveConfig({ continuationRetries: -1 }).continuationRetries, 0)
-  assert.equal(resolveConfig({ continuationRetries: "nope" }).continuationRetries, 2)
+  assert.equal(resolveConfig({ features: { continuationRetries: 0 } }).continuationRetries, 0)
+  assert.equal(resolveConfig({ features: { continuationRetries: 3.9 } }).continuationRetries, 3)
+  assert.equal(resolveConfig({ features: { continuationRetries: -1 } }).continuationRetries, 0)
+  assert.equal(resolveConfig({ features: { continuationRetries: "nope" } }).continuationRetries, 2)
 })
 
 test("idle steers a still-running worker and caps retries", async () => {

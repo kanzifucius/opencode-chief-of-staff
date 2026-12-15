@@ -29,9 +29,9 @@ test("labels that are not gated still route", async () => {
   await assert.rejects(h.delegate("worker", "do the thing"), /Start the description with one class label/)
   await assert.rejects(
     h.delegate("worker", "[fix] T-7"),
-    /Start the description with one class label[\s\S]*delegate[\s\S]*allowAgents[\s\S]*discoverAgents/,
+    /Start the description with one class label[\s\S]*agents\.map[\s\S]*agents\.allow[\s\S]*agents\.discover/,
   )
-  await assert.rejects(h.delegate("worker", "[azdo] T-7"), /delegate.*allowAgents.*discoverAgents/)
+  await assert.rejects(h.delegate("worker", "[azdo] T-7"), /agents\.map.*agents\.allow.*agents\.discover/)
   await assert.rejects(h.delegate("worker", "[escalate] T-7"), /\[escalate\] needs a sessionID/)
 })
 
@@ -48,7 +48,7 @@ test("a mapped [azdo] label sends that agent and keeps its model", async () => {
   assert.match(await readFile(await h.located("tasks", "T-9.md"), "utf8"), /agent: azdo/)
   await assert.rejects(
     h.delegate("worker", "[fix] T-9"),
-    /\[azdo\][\s\S]*delegate[\s\S]*allowAgents[\s\S]*discoverAgents/,
+    /\[azdo\][\s\S]*agents\.map[\s\S]*agents\.allow[\s\S]*agents\.discover/,
   )
 })
 

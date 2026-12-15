@@ -42,7 +42,7 @@ export function labelHelp(cfg: Config, allow: readonly string[]) {
 }
 
 function unknownLabelMessage(cfg: Config, allow: readonly string[]) {
-  return `Start the description with one class label: ${labelHelp(cfg, allow)}. [escalate] needs a sessionID. For a user agent, map a class label under delegate (agents.map), add the id to allowAgents (agents.allow), or enable discoverAgents (agents.discover).`
+  return `Start the description with one class label: ${labelHelp(cfg, allow)}. [escalate] needs a sessionID. For a user agent, map a class label under agents.map, add the id to agents.allow, or enable agents.discover.`
 }
 
 export function parseRouteLabel(description: string | undefined, sessionID: string | undefined) {
@@ -86,7 +86,7 @@ export function resolveRouteLabel(
   if (label === undefined || (label === "escalate" && !followUp) || (!builtin && !mapped && !pass))
     throw reject(unknownLabelMessage(cfg, [...allow]))
   if (pass && !allow.has(pass[1]))
-    throw reject(`Agent "${pass[1]}" is not allowlisted. Add it to allowAgents, enable discoverAgents, or map it under delegate.`)
+    throw reject(`Agent "${pass[1]}" is not allowlisted. Add it to agents.allow, enable agents.discover, or map it under agents.map.`)
 
   const originalAgent = input.agent
   let kind = label!.split("/")[0]

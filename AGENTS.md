@@ -71,7 +71,7 @@ Write commit subjects and pull request titles as `type(scope): subject`, matchin
 
 Use British English in docs, prompts, and user-facing copy, including behaviour, organisation, and recognise.
 
-Prefer grouped config keys. Flat aliases still resolve and emit one deprecation warning each. Grouped values win when both are set. The README says the flat aliases last for one release.
+Config options are grouped only. A flat top-level key is ignored and warns once, naming its grouped path. The internal `Config` object stays flat.
 
 Every placeholder under `templates/` must be listed in `TEMPLATE_VARS` in `src/templates.ts`. `renderTemplate` throws on a missing or unexpected placeholder.
 
@@ -85,4 +85,4 @@ The session checklist between `<!-- chief:tasks:begin -->` and `<!-- chief:tasks
 - Leftover tier keys still exist in internal resolve code for ignore-and-warn. Do not restore them as a public router.
 - `scripts/render.mjs` does not write `docs-site/docs/index.md`. Check that page's version line yourself. The README version comes from `package.json`.
 - Do not commit `node_modules` or `docs-site/site`.
-- Grouped flags such as `grill`, `frontier`, and `spec` are ignored at the top level. Put them under `features`.
+- Flat top-level keys such as `grill`, `push`, or `wikiPath` are ignored. Put them under their group (`features`, `git`, `paths`). Tests may spell flat names through `grouped()` in `test/harness.mjs`.

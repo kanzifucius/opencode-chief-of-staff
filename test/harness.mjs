@@ -16,6 +16,7 @@ registerHooks({
 })
 const { default: plugin, ensureHome, formatInit, registeredToolNames } = await import("../src/index.ts")
 const { resolveConfig } = await import("../src/config/resolve.ts")
+const { FLAT_TO_GROUPED } = await import("../src/config/schema.ts")
 const { openStore } = await import("../src/store/paths.ts")
 const { stateDirOf } = await import("../src/config/resolve.ts")
 const { upsertTask } = await import("../src/store/tasks.ts")
@@ -142,6 +143,22 @@ async function gitFixture() {
   await publish(contractDir, "contract")
   await init(home)
   return { home, put, invoice, tax, contract, note, app: path.join(home, "repos/app") }
+}
+
+// Tests spell options by their internal flat names; the plugin only accepts the groups.
+export function grouped(options = {}) {
+  const out = {}
+  const flat = []
+  for (const [key, value] of Object.entries(options)) {
+    const isGroup = value && typeof value === "object" && !Array.isArray(value) && Object.values(FLAT_TO_GROUPED).some((path) => path.startsWith(`${key}.`))
+    if (isGroup || !FLAT_TO_GROUPED[key]) out[key] = value
+    else flat.push([key, value])
+  }
+  for (const [key, value] of flat) {
+    const [group, nested] = FLAT_TO_GROUPED[key].split(".")
+    out[group] = { [nested]: value, ...(out[group] ?? {}) }
+  }
+  return out
 }
 
 const WORKFLOW_FLAGS = ["grill", "spec", "reviewAxes", "frontier"]
@@ -345,12 +362,12 @@ async function host(fx, options, models) {
     ...pluginOptions
   } = options ?? {}
   // Tests use the product default, profile routing.
-  const routedBase = pluginOptions
+  const routedBase = grouped(pluginOptions)
   // Existing tests open a session task without a grill mark and review with [review].
   // Pin the optional workflow flags off unless the test sets one, or asks for the
   // product defaults with useDefaultWorkflow.
   const routed = options?.useDefaultWorkflow === true ? routedBase : isolateWorkflow(routedBase)
-  const stateDir = stateDirOf({ stateDir: routed.stateDir ?? "" })
+  const stateDir = stateDirOf({ stateDir: routed.paths?.stateDir ?? "" })
   const at = await boot(fx.home, routed, world)
   const call = (name) => async (input) => {
     const tool = at.tools[name]

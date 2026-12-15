@@ -4,7 +4,7 @@ description: "Grouped plugin options, defaults, and short examples."
 keywords: ["config", "options", "features", "models", "paths"]
 ---
 
-Defaults live in `src/config/resolve.ts`. Prefer the grouped public shape. Flat keys still work for one release and emit one deprecation warning each at startup. When both flat and grouped set the same field, the grouped value wins. The internal config object stays flat.
+Defaults live in `src/config/resolve.ts`. Options are grouped only. A flat top-level key such as `push` or `wikiPath` is ignored and warns once at startup, naming the grouped path. The internal config object stays flat.
 
 ### Workflow history
 
@@ -12,9 +12,9 @@ Set `features.historyDays` to a positive whole number to remove workflow events 
 
 Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or session), task, run ID when applicable, action and reasons. Events cover lifecycle changes, routing choices and review outcomes. Concurrent writers insert by event id and ignore duplicates. State and event writes are separate, so an interruption between them can leave a gap. A later retry of the same route, start, or submit republishes a missing event without adding a second one. Task field changes are not backfilled once the task file already matches. Task and run records remain authoritative. `/chief-history <task-id>` reads the events and terminal archives for one active or archived task. `/chief-explain <task-id>` reads the task record, the review rules, and the profile routing facts, including the latest routing event when one exists. `/chief-resume` reads the events, the terminal archives, and the session briefs, then recommends continuation. It calls `reconcileProject` and does not write state. `/chief-recover` applies the `reconcileProject` remedies and summarises each write or each record it left in place. See [Commands](commands.md).
 
-New flags accept the grouped name only. A top-level `grill`, `frontier`, `spec`, `closeRetro`, `profile`, `profileOrder`, `profiles`, or `historyDays` key is ignored. A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
+A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
 
-Names that are both a group and a legacy flat flag (`agents`, `sidebar`): a non-object value is the flat flag; an object is the nested group.
+`sidebar` is both a group and a former flat flag. Only the object form is read.
 
 ## Features
 
@@ -87,16 +87,16 @@ See [Model routing](../guides/model-routing.md) for the profile example.
 
 ## Agents
 
-Prefer grouped keys. Flat aliases still work for one release.
+Options are grouped. Flat top-level keys are not read.
 
-| Option | Flat alias | Default | Schema |
-| --- | --- | --- | --- |
-| `agents.map` | `delegate` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. A non-empty `model` pins that model and fails closed if it is missing. A map with no pin uses the profile role model when the label has a role, or the agent model for a custom label. Default `[pr]` maps to `pr-creator` when `agents.prCreator` is on. |
-| `agents.allow` | `allowAgents` | `[]` | Array of agent id strings. Those ids may run under `[agent/<name>]`. |
-| `agents.discover` | `discoverAgents` | `true` | Boolean. When true, eligible user agents (`mode` `subagent` or `all`, not hidden, not built-in) join the pass-through allowlist and the chief label table. |
-| `agents.prCreator` | `prCreator` | `true` | Register `pr-creator` and the default `[pr]` map. |
+| Option | Default | Schema |
+| --- | --- | --- |
+| `agents.map` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. A non-empty `model` pins that model and fails closed if it is missing. A map with no pin uses the profile role model when the label has a role, or the agent model for a custom label. Default `[pr]` maps to `pr-creator` when `agents.prCreator` is on. |
+| `agents.allow` | `[]` | Array of agent id strings. Those ids may run under `[agent/<name>]`. |
+| `agents.discover` | `true` | Boolean. When true, eligible user agents (`mode` `subagent` or `all`, not hidden, not built-in) join the pass-through allowlist and the chief label table. |
+| `agents.prCreator` | `true` | Register `pr-creator` and the default `[pr]` map. |
 
-`azdo` in the examples is an agent defined in OpenCode, outside this plugin. The map only routes to that existing id. A mapped label such as `[azdo]` is accepted once that key is in `agents.map`. Without a map entry, an unknown label is refused. The error names `allowAgents`, `discoverAgents`, and `delegate`.
+`azdo` in the examples is an agent defined in OpenCode, outside this plugin. The map only routes to that existing id. A mapped label such as `[azdo]` is accepted once that key is in `agents.map`. Without a map entry, an unknown label is refused. The error names `agents.allow`, `agents.discover`, and `agents.map`.
 
 ```jsonc
 "agents": {
@@ -109,13 +109,6 @@ Prefer grouped keys. Flat aliases still work for one release.
 }
 ```
 
-The same settings with the flat aliases:
-
-```jsonc
-"delegate": { "[azdo]": "azdo" },
-"allowAgents": ["docs"],
-"discoverAgents": true
-```
 
 The built-in agents are the files `/chief-init` copies into `.opencode/agents/`. Edit the copy to change a prompt or its permissions. A rerun of `/chief-init` replaces it with the packaged version, so keep lasting changes in a differently named agent file and map it with `agents.map`.
 
@@ -203,15 +196,17 @@ Set a bind to `"none"` or `""` to disable it. Sidebar binds apply only while the
 
 Labels then pick the model and nothing else is checked.
 
-## Flat to grouped
+## Moved from flat keys
 
-| Flat (legacy) | Grouped |
+These flat keys are no longer read. Move each to its grouped path.
+
+| Flat key | Grouped |
 | --- | --- |
-| `briefs` / … | `features.<same>` |
+| `briefs` / `worktrees` / `tasks` / `status` / `init` / `areas` / `cloneMissing` / `narrate` / `continuation` / `continuationRetries` / `installDeps` | `features.<same>` |
 | `delegate` | `agents.map` |
 | `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
 | `maxStrongPerSession` / `liveCapture` / `strictActual` / `strictTiers` | `models.*` |
-| `push` / `statusBase` / `worktreeBackend` / `worktrunkCommand` | `git.push` / `git.statusBase` / `git.worktrees` / `git.worktrunk` |
+| `push` / `denyPush` / `askPush` / `statusBase` / `worktreeBackend` / `worktrunkCommand` | `git.push` (`denyPush` and `askPush` have no replacement) / `git.statusBase` / `git.worktrees` / `git.worktrunk` |
 | `prPush` / `prDraft` / `prCloses` | `pr.push` / `pr.draft` / `pr.closes` |
 | `taskBudgetUsd` | `budget.taskUsd` |
 | `wikiPath` / `areaRoot` / `subRepoRoot` / … | `paths.wiki` / `paths.areas` / `paths.repos` / … |

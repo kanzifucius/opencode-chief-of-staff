@@ -455,6 +455,6 @@ test("sidebar and footer slots can be switched off", async () => {
   })
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(slots.length, 0)
-  assert.equal(resolveConfig({ sidebar: false }).sidebar, false)
+  assert.equal(resolveConfig({ sidebar: { enabled: false } }).sidebar, false)
   cleanup?.()
 })

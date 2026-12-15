@@ -29,7 +29,7 @@ export const DEFAULTS = {
   // task_worktree, and the move of each [impl/*] and [review] child into its task's worktree.
   worktrees: true,
   // How `git push` is handled: "deny" refuses it, "ask" prompts the user, "allow" lets it through.
-  // The older `denyPush: false` option still maps to "allow". Agent shells stay on this setting;
+  // Agent shells stay on this setting;
   // task_pr uses `prPush` instead so workers cannot push while the PR tool can.
   push: "deny" as "deny" | "ask" | "allow",
   // How task_worktree creates and removes trees: plain `git worktree` or the Worktrunk (`wt`) CLI.
@@ -178,10 +178,7 @@ const BUILTIN_AGENTS = new Set(["chief", "scout", "worker", "reviewer", "pr-crea
 // Public nested groups and flat deprecation paths come from config-schema.ts.
 
 const GROUP_NAMES = new Set(Object.keys(GROUP_FIELDS))
-// New flags accept the grouped name only. A top-level key is ignored.
-const GROUPED_ONLY = new Set(["closeRetro", "frontier", "grill", "historyDays", "spec", "profile", "profileOrder", "profiles"])
-
-// One warning per deprecated / ignored key per process (startup).
+// One warning per ignored key per process (startup).
 const emittedDeprecations = new Set<string>()
 
 export function resetConfigDeprecationWarnings() {
@@ -203,71 +200,37 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
-// Flatten grouped public options and legacy flat aliases into the internal field bag.
-// Grouped keys win over flat aliases when both set the same field.
+// Flatten grouped public options into the internal field bag. Flat top-level keys are not accepted;
+// each one warns once and names the grouped path.
 export function flattenOptions(
   options: Record<string, unknown> | undefined,
   warn: (message: string) => void = console.warn,
 ): Record<string, unknown> {
   const raw = options ?? {}
-  const fromFlat = new Set<string>()
-  const fromGroup = new Set<string>()
   const out: Record<string, unknown> = {}
 
   for (const [key, value] of Object.entries(raw)) {
-    if (key === "denyPush" || key === "askPush") continue
-    // Group names that also exist as flat fields (`agents`, `sidebar`, …):
-    // an object is the nested group; a non-object is the legacy flat value.
+    if (key === "denyPush" || key === "askPush") {
+      emitDeprecation(
+        "denyPush/askPush",
+        'options "denyPush" / "askPush" are no longer supported and are ignored; use "git.push".',
+        warn,
+      )
+      continue
+    }
     if (GROUP_NAMES.has(key) && isPlainObject(value)) continue
-    // Unknown top-level keys (other than groups) are ignored quietly — same as before.
-    // New switches are grouped only. A flat key is not a legacy alias.
-    if (GROUPED_ONLY.has(key)) continue
-    if (!(key in DEFAULTS) && !(key in FLAT_TO_GROUPED)) continue
-    out[key] = value
-    fromFlat.add(key)
-  }
-
-  // Legacy push flags: only when flat/group push was not set.
-  if (!("push" in out)) {
-    if (raw.askPush === true) out.push = "ask"
-    else if (raw.denyPush === false) out.push = "allow"
-    else if (raw.denyPush === true) out.push = "deny"
-    if ("push" in out) fromFlat.add("push")
-  }
-  if ("denyPush" in raw || "askPush" in raw) {
-    emitDeprecation(
-      "denyPush/askPush",
-      'options "denyPush" / "askPush" are deprecated; use "git.push" (or flat "push").',
-      warn,
-    )
+    const preferred = FLAT_TO_GROUPED[key]
+    if (preferred) {
+      emitDeprecation(key, `option "${key}" is no longer supported and is ignored; use "${preferred}".`, warn)
+    }
   }
 
   for (const [group, fields] of Object.entries(GROUP_FIELDS)) {
     const block = raw[group]
     if (!isPlainObject(block)) continue
     for (const [nested, flatKey] of Object.entries(fields)) {
-      if (!(nested in block)) continue
-      if (fromFlat.has(flatKey) && !fromGroup.has(flatKey)) {
-        emitDeprecation(
-          `ignore:${flatKey}`,
-          `option "${flatKey}" was ignored because "${group}.${nested}" is set. Prefer "${group}.${nested}".`,
-          warn,
-        )
-      }
-      out[flatKey] = block[nested]
-      fromGroup.add(flatKey)
-      fromFlat.delete(flatKey)
+      if (nested in block) out[flatKey] = block[nested]
     }
-  }
-
-  for (const key of fromFlat) {
-    const preferred = FLAT_TO_GROUPED[key]
-    if (!preferred) continue
-    emitDeprecation(
-      key,
-      `option "${key}" is deprecated; use "${preferred}" (see README migration).`,
-      warn,
-    )
   }
 
   return out
@@ -299,16 +262,14 @@ function mapHasTier(delegate: unknown) {
   )
 }
 
-function leftoverValue(raw: Record<string, unknown>, group: string, nested: string, flat: string) {
+function leftoverValue(raw: Record<string, unknown>, group: string, nested: string) {
   const block = raw[group]
-  if (isPlainObject(block) && nested in block) return block[nested]
-  if (flat in raw) return raw[flat]
-  return undefined
+  return isPlainObject(block) && nested in block ? block[nested] : undefined
 }
 
 function warnLeftoverKeys(raw: Record<string, unknown> | undefined, warn: (message: string) => void) {
   const options = raw ?? {}
-  const routing = leftoverValue(options, "models", "routing", "routing")
+  const routing = leftoverValue(options, "models", "routing")
   if (routing !== undefined && routing !== null && routing !== "") {
     emitDeprecation(
       "leftover:models.routing",
@@ -316,7 +277,7 @@ function warnLeftoverKeys(raw: Record<string, unknown> | undefined, warn: (messa
       warn,
     )
   }
-  const tiers = leftoverValue(options, "models", "tiers", "tiers")
+  const tiers = leftoverValue(options, "models", "tiers")
   if (tiers !== undefined && tiers !== null) {
     emitDeprecation(
       "leftover:models.tiers",
@@ -324,7 +285,7 @@ function warnLeftoverKeys(raw: Record<string, unknown> | undefined, warn: (messa
       warn,
     )
   }
-  const chiefSelfImpl = leftoverValue(options, "features", "chiefSelfImpl", "chiefSelfImpl")
+  const chiefSelfImpl = leftoverValue(options, "features", "chiefSelfImpl")
   if (chiefSelfImpl !== undefined && chiefSelfImpl !== null) {
     emitDeprecation(
       "leftover:features.chiefSelfImpl",
@@ -334,7 +295,7 @@ function warnLeftoverKeys(raw: Record<string, unknown> | undefined, warn: (messa
   }
   const agents = options.agents
   const map = isPlainObject(agents) ? agents.map : undefined
-  if (mapHasTier(map) || mapHasTier(options.delegate)) {
+  if (mapHasTier(map)) {
     emitDeprecation(
       "leftover:agents.map.tier",
       "agents.map tier is leftover and is ignored. A pin still wins. A map with no pin uses the profile role model for that label, or the agent model for a custom label.",

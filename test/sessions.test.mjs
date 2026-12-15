@@ -282,7 +282,7 @@ test("ensureHome writes sessions/_template.md", async () => {
   const { writeFile } = await import("node:fs/promises")
   await writeFile(path.join(home, "opencode.jsonc"), "{}\n")
   const store = openStore(home, stateDirOf(resolveConfig(undefined)))
-  await ensureHome(home, store, resolveConfig({ stateDir: store.stateDir }))
+  await ensureHome(home, store, resolveConfig({ paths: { stateDir: store.stateDir } }))
   const template = await readFile(path.join(home, store.stateDir, "sessions", "_template.md"), "utf8")
   assert.match(template, /brief_ensure/)
   assert.match(template, /## Tasks/)

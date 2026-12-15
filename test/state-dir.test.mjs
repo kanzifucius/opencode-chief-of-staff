@@ -18,15 +18,15 @@ async function emptyHome() {
 
 test("stateDirOf defaults to .chief when unset", () => {
   assert.equal(stateDirOf(resolveConfig(undefined)), ".chief")
-  assert.equal(stateDirOf(resolveConfig({ stateDir: "var/run" })), "var/run")
-  assert.equal(stateDirOf(resolveConfig({ stateDir: "var/run/" })), "var/run")
+  assert.equal(stateDirOf(resolveConfig({ paths: { stateDir: "var/run" } })), "var/run")
+  assert.equal(stateDirOf(resolveConfig({ paths: { stateDir: "var/run/" } })), "var/run")
 })
 
 test("ensureHome creates .chief and adds it to .gitignore without duplicating lines", async () => {
   const home = await emptyHome()
   await writeFile(path.join(home, ".gitignore"), "repos/\n# keep me\n")
   const store = openStore(home, stateDirOf(resolveConfig(undefined)))
-  const first = await ensureHome(home, store, resolveConfig({ stateDir: store.stateDir }))
+  const first = await ensureHome(home, store, resolveConfig({ paths: { stateDir: store.stateDir } }))
   assert.equal(store.stateDir, ".chief")
   assert.equal(await exists(path.join(home, ".chief/sessions/_template.md")), true)
   assert.equal(await exists(path.join(home, "state")), false)
@@ -37,7 +37,7 @@ test("ensureHome creates .chief and adds it to .gitignore without duplicating li
   assert.equal(ignore.split(/\r?\n/).filter((line) => line === ".chief/").length, 1)
   assert.ok(first.steps.some((step) => step.file === ".chief/" && step.action === "created"))
 
-  const again = await ensureHome(home, store, resolveConfig({ stateDir: store.stateDir }))
+  const again = await ensureHome(home, store, resolveConfig({ paths: { stateDir: store.stateDir } }))
   const ignoreAgain = await readFile(path.join(home, ".gitignore"), "utf8")
   assert.equal(ignoreAgain, ignore)
   assert.equal(ignoreAgain.split(/\r?\n/).filter((line) => line === ".chief/").length, 1)

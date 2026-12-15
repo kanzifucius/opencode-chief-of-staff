@@ -580,9 +580,6 @@ test("git push is refused for every agent, in the home repo and in a worktree", 
   const off = await fullHost({ push: "allow" })
   await off.use(off.at, "anyone", "shell", { command: "git push" })
   assert.equal(off.world.asks.length, 0)
-  // Legacy denyPush: false still maps to allow.
-  const legacy = await fullHost({ denyPush: false })
-  await legacy.use(legacy.at, "anyone", "shell", { command: "git push" })
 })
 
 test("push: ask prompts the user and respects a denial", async () => {

@@ -74,58 +74,40 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.deepEqual(cfg.sidebarSections, ["brief", "tasks"])
 })
 
-test("flat aliases still work and warn once per key", () => {
+test("flat aliases are ignored and warn once per key", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
   const warn = (message) => warnings.push(message)
-  const first = resolveConfig({ push: "allow", taskBudgetUsd: 2, delegate: { "[x]": "bot" } }, { warn })
-  assert.equal(first.push, "allow")
-  assert.equal(first.taskBudgetUsd, 2)
-  assert.ok(parseDelegate(first.delegate).has("x"))
-  assert.equal(warnings.length, 3)
-  assert.match(warnings[0], /"push".*git\.push/)
+  const first = resolveConfig({ push: "allow", taskBudgetUsd: 2, delegate: { "[x]": "bot" }, denyPush: false }, { warn })
+  assert.equal(first.push, "deny")
+  assert.equal(first.taskBudgetUsd, 0)
+  assert.equal(parseDelegate(first.delegate).has("x"), false)
+  assert.equal(warnings.length, 4)
+  assert.match(warnings.join("\n"), /"push".*git\.push/)
   assert.match(warnings.join("\n"), /taskBudgetUsd.*budget\.taskUsd/)
   assert.match(warnings.join("\n"), /delegate.*agents\.map/)
+  assert.match(warnings.join("\n"), /denyPush/)
 
   const before = warnings.length
   resolveConfig({ push: "ask", taskBudgetUsd: 3 }, { warn })
   assert.equal(warnings.length, before)
 })
 
-test("grouped options win over flat aliases and warn that the flat key was ignored", () => {
-  resetConfigDeprecationWarnings()
-  const warnings = []
-  const cfg = resolveConfig(
-    {
-      push: "allow",
-      git: { push: "deny" },
-      prPush: "deny",
-      pr: { push: "ask" },
-    },
-    { warn: (message) => warnings.push(message) },
-  )
-  assert.equal(cfg.push, "deny")
-  assert.equal(cfg.prPush, "ask")
-  assert.match(warnings.join("\n"), /"push" was ignored/)
-  assert.match(warnings.join("\n"), /"prPush" was ignored/)
-})
-
 test("pr.draft defaults off so a pull request is ready for review", () => {
   resetConfigDeprecationWarnings()
   assert.equal(resolveConfig({}).prDraft, false)
   assert.equal(resolveConfig({ pr: { draft: true } }).prDraft, true)
-  assert.equal(resolveConfig({ prDraft: true }).prDraft, true)
+  assert.equal(resolveConfig({ prDraft: true }, { warn: () => {} }).prDraft, false)
 })
 
-test("ambiguous top-level names: non-objects stay flat, objects are groups", () => {
+test("a top-level name that is also a group: objects are groups, other values are ignored", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
   const warn = (message) => warnings.push(message)
-  assert.equal(resolveConfig({ sidebar: false }, { warn }).sidebar, false)
-  assert.equal(
-    resolveConfig({ agents: { allow: ["docs"] }, discoverAgents: false }, { warn }).allowAgents[0],
-    "docs",
-  )
+  assert.equal(resolveConfig({ sidebar: false }, { warn }).sidebar, true)
+  const cfg = resolveConfig({ agents: { allow: ["docs"] }, discoverAgents: false }, { warn })
+  assert.equal(cfg.allowAgents[0], "docs")
+  assert.equal(cfg.discoverAgents, true)
 })
 
 test("profile settings stay grouped only and leftover routing is absent", () => {

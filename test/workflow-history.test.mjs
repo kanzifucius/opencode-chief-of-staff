@@ -105,6 +105,6 @@ test('historyDays stays off unless features sets a positive whole number', () =>
   assert.equal(resolveConfig({ features: { historyDays: '6' } }).historyDays, 0)
   const warnings = []
   assert.equal(resolveConfig({ historyDays: 6 }, { warn: (message) => warnings.push(message) }).historyDays, 0)
-  assert.equal(warnings.length, 0)
-  assert.equal(resolveConfig({ features: { historyDays: 6 }, historyDays: 1 }).historyDays, 6)
+  assert.equal(warnings.length, 1)
+  assert.equal(resolveConfig({ features: { historyDays: 6 }, historyDays: 1 }, { warn: () => {} }).historyDays, 6)
 })

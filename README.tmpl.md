@@ -58,15 +58,15 @@ Start OpenCode in the home repo, pick the `chief` agent, and run `/chief-init`.
 
 ## Your own agents
 
-Prefer grouped keys. Flat aliases still work for one release.
+Options are grouped. Flat top-level keys are not read.
 
-| Grouped | Flat alias | Default | Schema |
-| --- | --- | --- | --- |
-| `agents.map` | `delegate` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. A pin beats the profile role model. |
-| `agents.allow` | `allowAgents` | `[]` | Array of agent id strings. Those ids may run under `[agent/<name>]`. |
-| `agents.discover` | `discoverAgents` | `true` | Boolean. When true, eligible user agents (`mode` `subagent` or `all`, not hidden, not built-in) join the pass-through allowlist and the chief label table. |
+| Grouped | Default | Schema |
+| --- | --- | --- |
+| `agents.map` | `{}` | Object. Keys are class labels matching `[a-z][a-z0-9/-]*`, with or without brackets (`[azdo]` or `azdo`). A string value is the agent id (`[a-z][\w-]*`). An object value is `{ "agent": string, "work"?: boolean, "model"?: string }`. Custom labels default `work` to false. `impl` and `review` keys default `work` to true unless `work` is false. A pin beats the profile role model. |
+| `agents.allow` | `[]` | Array of agent id strings. Those ids may run under `[agent/<name>]`. |
+| `agents.discover` | `true` | Boolean. When true, eligible user agents (`mode` `subagent` or `all`, not hidden, not built-in) join the pass-through allowlist and the chief label table. |
 
-`azdo` in the examples is an agent defined in OpenCode, outside this plugin. The map only routes to that existing id. A mapped label such as `[azdo]` is accepted once that key is in `agents.map`. Without a map entry, an unknown label is refused. The error names `allowAgents`, `discoverAgents`, and `delegate`.
+`azdo` in the examples is an agent defined in OpenCode, outside this plugin. The map only routes to that existing id. A mapped label such as `[azdo]` is accepted once that key is in `agents.map`. Without a map entry, an unknown label is refused. The error names `agents.allow`, `agents.discover`, and `agents.map`.
 
 ```jsonc
 "agents": {
@@ -77,14 +77,6 @@ Prefer grouped keys. Flat aliases still work for one release.
   "allow": ["docs"],
   "discover": true
 }
-```
-
-The same map with the flat aliases:
-
-```jsonc
-"delegate": { "[azdo]": "azdo" },
-"allowAgents": ["docs"],
-"discoverAgents": true
 ```
 
 Full setup, task flow, options, tools, and commands are on the [docs site](https://kanzifucius.github.io/opencode-chief-of-staff/).

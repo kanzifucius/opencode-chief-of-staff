@@ -34,7 +34,7 @@ test("sidebar and board hints use configured labels", () => {
   assert.equal(keyLabel("enter,return"), "↵")
 })
 
-test("keys.* group resolves and flat aliases warn", () => {
+test("keys.* group resolves and flat aliases are ignored with a warning", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
   const grouped = resolveConfig(
@@ -50,7 +50,7 @@ test("keys.* group resolves and flat aliases warn", () => {
   resetConfigDeprecationWarnings()
   const flatWarnings = []
   const flat = resolveConfig({ keyBoard: "alt+b" }, { warn: (message) => flatWarnings.push(message) })
-  assert.equal(flat.keyBoard, "alt+b")
+  assert.equal(flat.keyBoard, KEY_DEFAULTS.board)
   assert.match(flatWarnings.join("\n"), /keyBoard.*keys\.board/)
 })
 

@@ -62,7 +62,7 @@ Profile routing is the default. A config with no `models` block uses the built-i
 }
 ```
 
-A full example lives in `examples/opencode.jsonc`. Prefer grouped keys (`features`, `models`, `git`) over the old flat names.
+A full example lives in `examples/opencode.jsonc`. Options are grouped (`features`, `models`, `git`); flat top-level keys are ignored.
 
 At startup the plugin checks those names against the live model list. With `models.strictTiers` at `"refuse"` (the default), setup aborts if a required profile model is missing and a profile provider is already in the live list. An empty or still-loading list stays a warning.
 
