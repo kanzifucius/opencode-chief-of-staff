@@ -26,7 +26,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`/chief-init` looks idle.** The command posts `Starting /chief-init.` as soon as it runs. With no flags, the next step is the model's questions in chat, and nothing is written until you confirm and it runs the flagged command. A flagged run posts a notice for each write, then the report. The final report is a notice whose description is the same text the model receives. If the timeline stays empty, OpenCode hid a synthetic row that had no description, or the session never received the notice. Restart after upgrading so the command is re-registered. The palette action **Install chief of staff** uses TUI dialogs: it alerts the standing tools and the plan, then a toast shows the report. Cancel on a dialog writes nothing.
 
-**Worker cannot run the project tests.** The standing tools are granted only after you accept the proposal. A strict proposal grants no standing tools. See [standing tools](../guides/project-detection.md).
+**Worker cannot run the project tests.** Accept the permission proposal so the worker gets broad shell access (like OpenCode's `build` agent). A strict proposal allows only inspect, `git add`, and `git commit`. Keep leaves the previous rules. See [role-permission confirmation](../guides/role-permissions.md).
 
 **`pr-creator` still cannot `git push`.** The accepted proposal allows `git push *`, and it denies force-push and pushes to the status base, `main`, and `master`. When `git.push` is `deny`, the plugin appends `deny` for `git push *` after that list, and the later rule wins. `task_pr` uses `pr.push`, not the agent shell.
 
