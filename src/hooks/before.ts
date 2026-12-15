@@ -1,3 +1,4 @@
+import path from "node:path"
 import { samePath } from "../agents/lockdown.ts"
 import type { Config } from "../config/resolve.ts"
 import { WRITE_TOOLS } from "../policy/context.ts"
@@ -16,13 +17,13 @@ function editTarget(input: unknown) {
   return ""
 }
 
-function protectedChiefPath(store: { stateDir: string }, cfg: { wikiPath: string; areaRoot: string }, target: string) {
-  const abs = target.replace(/\\/g, "/")
+export function protectedChiefPath(store: { stateDir: string }, cfg: { wikiPath: string; areaRoot: string }, target: string) {
+  const abs = path.posix.normalize(target.replace(/\\/g, "/"))
   const roots = [store.stateDir, cfg.wikiPath, cfg.areaRoot].map((root) => root.replace(/\\/g, "/").replace(/\/+$/, ""))
   return roots.some((root) => root && (abs === root || abs.startsWith(`${root}/`) || abs.includes(`/${root}/`)))
 }
 
-const PUSH = /(?:^|[\s;&|(])git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+push(?:\s|$)/
+export const PUSH = /(?:^|[\s;&|('"`])git(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+push(?:[\s'"`)]|$)/
 
 export type BeforeHost = {
   ctx: any
@@ -79,10 +80,11 @@ export async function registerBeforeHook(host: BeforeHost) {
       // Self-impl is a chief product edit, not a delegation. Refuse it while that task's blocker is open.
       if (store && cfg.frontier && event.agent === "chief" && (WRITE_TOOLS as readonly string[]).includes(event.tool)) {
         const target = editTarget(event.input)
-        if (target && !protectedChiefPath(store, cfg, target)) {
+        // A patch tool carries its paths in the patch text, so no single target can be checked.
+        if (!target || !protectedChiefPath(store, cfg, target)) {
           const files = await listTasks(store)
-          const abs = target.replace(/\\/g, "/")
-          const hit = files.find((file) => {
+          const abs = path.posix.normalize(target.replace(/\\/g, "/"))
+          const hit = target && files.find((file) => {
             const tree = file.worktree?.replace(/\\/g, "/").replace(/\/+$/, "")
             if (!tree) return false
             return abs === tree || abs.startsWith(`${tree}/`)
