@@ -97,8 +97,13 @@ function fetchFailure(clone: string, detail: string) {
   if (auth)
     parts.push("git fetch needs a sign-in for this origin (Azure DevOps and other private remotes do). Sign in, then call task_worktree again.")
   else if (remote)
-    parts.push("Check that this clone has an origin remote, or pass base to name the commit to branch from.")
+    parts.push("Check that this clone has an origin remote, and that git.statusBase exists on origin after fetch.")
   return parts.join(" ")
+}
+
+/** Local branch name from git.statusBase (`main` or `origin/main` → `main`). */
+function statusBaseName(statusBase: string) {
+  return statusBase.trim().replace(/^origin\//, "") || "main"
 }
 
 async function originDefault(clone: string) {
@@ -108,14 +113,30 @@ async function originDefault(clone: string) {
     const ok = await git(clone, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`).then(() => true, () => false)
     if (ok) return `origin/${name}`
   }
-  throw new Error(`Fetched origin in ${clone}, but its default branch is not origin/HEAD, origin/main or origin/master. Pass base to name the start point.`)
+  throw new Error(
+    `Fetched origin in ${clone}, but could not find origin/HEAD, origin/main or origin/master. Set git.statusBase to the remote branch name.`,
+  )
 }
 
-// The commit a new branch starts from. With no base, fetch origin first and use its default branch.
-async function startPoint(clone: string, explicit?: string) {
+async function refExists(clone: string, ref: string) {
+  return git(clone, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`).then(() => true, () => false)
+}
+
+/**
+ * The commit a new branch starts from. Always fetches origin first, then uses
+ * origin/<git.statusBase> so worktrees never start from a stale local tip.
+ * An optional base may only name that same status branch (with or without origin/).
+ */
+async function startPoint(clone: string, statusBase: string, explicit?: string) {
+  const name = statusBaseName(statusBase)
+  const preferred = `origin/${name}`
   if (explicit) {
-    const sha = await git(clone, "rev-parse", "--verify", `${explicit}^{commit}`)
-    return { ref: explicit, sha }
+    const wanted = statusBaseName(explicit)
+    if (wanted !== name) {
+      throw new Error(
+        `Worktrees always start from ${preferred} (git.statusBase). Pass no base, or pass "${name}" / "${preferred}".`,
+      )
+    }
   }
   try {
     await git(clone, "fetch", "origin")
@@ -123,7 +144,7 @@ async function startPoint(clone: string, explicit?: string) {
     const detail = error instanceof Error ? error.message : String(error)
     throw new Error(fetchFailure(clone, detail))
   }
-  const ref = await originDefault(clone)
+  const ref = (await refExists(clone, preferred)) ? preferred : await originDefault(clone)
   const sha = await git(clone, "rev-parse", "--verify", `${ref}^{commit}`)
   return { ref, sha }
 }
@@ -206,8 +227,8 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     if (own !== target) throw new Error(`${target} exists but is not the top of a git worktree.`)
     if ((await mainCheckout(target)) !== clone) throw new Error(`${target} is not a worktree of ${clone}.`)
   } else {
-    // Fetch before creating the branch. A passed base skips the fetch and names the start commit.
-    const start = await startPoint(clone, input.base)
+    // Always fetch, then branch from origin/<statusBase> (never a stale local tip).
+    const start = await startPoint(clone, cfg.statusBase, input.base)
     await mkdir(path.dirname(target), { recursive: true })
     const has = await git(clone, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).then(() => true, () => false)
     if (backend === "worktrunk") {

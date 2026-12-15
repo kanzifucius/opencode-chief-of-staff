@@ -197,6 +197,27 @@ test("task_worktree creates a worktree of the sub-repo with git", async () => {
   assert.equal(await exists(h.state("routing.jsonl")), false)
   await h.worktree({ task: "T-2", repo: "app", branch: "feat/two", base: "main" })
   assert.equal(git(path.join(h.home, "repos/app.wt/T-2"), "rev-parse", "--abbrev-ref", "HEAD"), "feat/two")
+  const second = JSON.parse(await readFile(await h.located("worktrees/T-2.json"), "utf8"))
+  assert.equal(second.base, "origin/main")
+  await assert.rejects(
+    h.worktree({ task: "T-3", repo: "app", branch: "feat/three", base: "feat/other" }),
+    /Worktrees always start from origin\/main/,
+  )
+})
+
+test("task_worktree always starts from origin/statusBase, not a drifted local main", async () => {
+  const h = await fullHost()
+  const tip = git(h.app, "rev-parse", "origin/main")
+  await writeFile(path.join(h.app, "local-only.txt"), "stale\n")
+  git(h.app, "add", "-A")
+  git(h.app, "commit", "-q", "-m", "local only on main")
+  assert.notEqual(git(h.app, "rev-parse", "main"), tip)
+  await h.worktree({ task: "T-1", repo: "app", base: "origin/main" })
+  const worktree = path.join(h.home, "repos/app.wt/T-1")
+  assert.equal(git(worktree, "rev-parse", "HEAD"), tip)
+  const record = JSON.parse(await readFile(await h.located("worktrees/T-1.json"), "utf8"))
+  assert.equal(record.base, "origin/main")
+  assert.equal(record.baseCommit, tip)
 })
 
 test("task_worktree adopts an existing worktree and refuses what is not one", async () => {

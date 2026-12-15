@@ -106,7 +106,7 @@ Repeated idle notifications from the same review axis session preserve your deci
 ## Limits
 
 - The reply cap is written into each child's prompt. For a bound session, the context hook also trims prior assistant text over `context.replyLines`.
-- `task_worktree` fetches `origin` and starts from `origin/<default branch>` unless you pass `base`. If the fetch fails, the worktree is not created.
+- `task_worktree` always fetches `origin` and starts from `origin/<git.statusBase>` (default `origin/main`). A `base` other than that status branch is refused. If the fetch fails, the worktree is not created.
 - The board and sidebar need a live OpenCode TUI. Stub-host tests cover the model, not the Solid dialog rendering.
 ## Interrupted task closure
 
