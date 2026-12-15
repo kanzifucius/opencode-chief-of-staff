@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { completionBlock, recordCompletion } from '../src/policy/completion.ts'
+import { checksFromReport, completionBlock, mergeChecks, recordCompletion } from '../src/policy/completion.ts'
 
 test('only independent current review checks cover stable IDs alongside policy', () => {
   const task = { task: 'demo', ac: '@criteria: A: saves | B: loads' }
@@ -27,4 +27,22 @@ test('only independent current review checks cover stable IDs alongside policy',
   submit('review')
   assert.equal(completionBlock(task), undefined)
   assert.equal(completionBlock({ task: 'legacy', ac: 'WHEN saved SHALL persist' }), undefined)
+})
+
+test('a review report contributes a criterion mark only when the line ends with one', () => {
+  const names = ['A: saves', 'B: loads', 'C: refreshes']
+  const checks = checksFromReport([
+    'Verdict: passed',
+    '- A: saves — passed',
+    'B: loads',
+    'Outcome: failed',
+    'C: refreshes failed to redraw',
+    '- [x] A: saves extra',
+  ].join('\n'), names)
+  assert.deepEqual(checks, [
+    { kind: 'criterion', name: 'A: saves', outcome: 'passed' },
+    { kind: 'criterion', name: 'B: loads', outcome: 'failed' },
+  ])
+  const explicit = [{ kind: 'criterion', name: 'A: saves', outcome: 'failed' }]
+  assert.equal(mergeChecks(explicit, checks).find(check => check.name === 'A: saves').outcome, 'failed')
 })

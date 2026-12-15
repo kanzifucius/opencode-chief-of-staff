@@ -1,4 +1,4 @@
-import { completionBlock, recordCompletion } from "../policy/completion.ts"
+import { checksFromReport, completionBlock, mergeChecks, parseCriteria, recordCompletion } from "../policy/completion.ts"
 import { mandatoryBlock } from "../policy/finish.ts"
 import { implementationRevision } from "../store/revision.ts"
 import { readOptional } from "../store/optional.ts"
@@ -78,9 +78,20 @@ export async function completeRun(input: Completion) {
       const additions = (axis || job.label === "review") && !stale && !mismatch && !job.moveError
         ? collectFindings(job.runId ?? sessionID, axis ?? "review", submission?.issues ?? []) : []
       const reviewFindings = [...(task?.reviewFindings ?? []), ...additions]
-      const invalidReview = (axis || job.label === "review") &&
-        (stale || mismatch || job.moveError || submission?.status !== "done" || (axis && verdict !== "passed"))
-      const completionRuns = recordCompletion(task?.completionRuns, job, invalidReview ? undefined : submission?.checks)
+      // A passing report can mark every criterion without task_submit checks. Copy those marks
+      // onto the snapshot task_pr reads. A stale, mismatched, or non-passing review stays empty.
+      const reviewLedger = Boolean(axis || job.label === "review")
+      const reportText = [input.output, input.reply].filter(Boolean).join("\n")
+      const named = parseCriteria(task?.ac?.trim()).names
+      const fromReport = reviewLedger && named ? checksFromReport(reportText, named.values()) : []
+      const recovered = mergeChecks(submission?.checks, fromReport)
+      const approved = axis
+        ? verdict === "passed"
+        : submission?.status === "done" || claimed === "done" || /^verdict:[ \t]*(?:approve|passed)\b/im.test(reportText)
+      const dropChecks = reviewLedger &&
+        (stale || mismatch || Boolean(job.moveError) || (submission != null && submission.status !== "done") || !approved)
+      if (submission && !dropChecks && recovered.length) submission.checks = recovered
+      const completionRuns = recordCompletion(task?.completionRuns, job, dropChecks || !recovered.length ? undefined : recovered)
       const missing = completionBlock({ ...task, task: job.task, completionRuns }, cfg.completionRequirements)
       if (missing) activity.push(missing)
       const blocked = mandatoryBlock({ reviewFindings }) || missing

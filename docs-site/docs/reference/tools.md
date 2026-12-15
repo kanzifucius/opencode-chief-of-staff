@@ -24,6 +24,8 @@ To require independent verification, set `task_open.ac` to one line such as `@cr
 
 The latest successful `[review/spec]` or combined `[review]` must report every item together, for example `{"kind":"criterion","name":"SAVE: saves changes","outcome":"passed"}`. Copy the entire trimmed item exactly and describe the verification in `evidence`. These are reviewer reports, not observed tests. Implementation and standards checks cannot substitute. Reordering preserves matches; editing an item requires fresh evidence for it. New work clears review evidence. `task_status` lists pending IDs. Configured completion checks still apply.
 
+When `task_submit` omits `checks`, a passing `[review/spec]` or `[review]` still records them. Mark each item on its own line, with `passed` or `failed` after the full `ID: text` (a following line that is only `passed`, `failed`, or `Outcome: passed` also counts). A stale review, a worktree mismatch, or any verdict other than passed leaves that copy empty, so the criteria stay pending.
+
 The host separately records the revision captured at review start and the resulting axis verdict. A reported check cannot supply a host observation. Evidence matching distinguishes missing checks from failures; a conflicting failure prevents success for the same source, kind and name within a run. Free text remains available but does not prove success. Checks are optional by default.
 
 #### Completion requirements

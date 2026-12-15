@@ -160,6 +160,39 @@ test('category policies add high stakes checks and retain independent review evi
   }
 })
 
+test('a passing spec report fills criterion checks when task_submit omits them', async () => {
+  const input = await fixture('review/spec')
+  await upsertTask(input.store, 'demo', { ac: '@criteria: A: saves | B: loads', status: 'in-review' })
+  await completeRun({ ...input, output: 'Verdict: passed\n- A: saves — passed\n- B: loads — passed (saved the form)\n' })
+  const task = await loadTask(input.store, 'demo')
+  assert.deepEqual(task.completionRuns.spec.result.checks, [
+    { kind: 'criterion', name: 'A: saves', outcome: 'passed' },
+    { kind: 'criterion', name: 'B: loads', outcome: 'passed' },
+  ])
+  assert.equal(completionBlock(task), undefined)
+})
+
+test('a non-passing spec report does not copy criterion marks', async () => {
+  const input = await fixture('review/spec')
+  await upsertTask(input.store, 'demo', { ac: '@criteria: A: saves', status: 'in-review' })
+  await completeRun({ ...input, output: 'Verdict: changes-requested\n- A: saves — passed\n' })
+  const task = await loadTask(input.store, 'demo')
+  assert.equal(task.completionRuns.spec.result.checks, undefined)
+  assert.match(completionBlock(task), /Pending criteria: A/)
+})
+
+test('task_submit checks win when the spec report disagrees', async () => {
+  const input = await fixture('review/spec')
+  await upsertTask(input.store, 'demo', { ac: '@criteria: A: saves', status: 'in-review' })
+  await submitTool(input.store).execute({
+    ...payload, checks: [{ kind: 'criterion', name: 'A: saves', outcome: 'failed' }],
+  }, input)
+  await completeRun({ ...input, output: 'Verdict: passed\n- A: saves — passed\n' })
+  const task = await loadTask(input.store, 'demo')
+  assert.equal(task.completionRuns.spec.result.checks[0].outcome, 'failed')
+  assert.match(completionBlock(task), /Pending criteria: A/)
+})
+
 test('a failed requirement survives reload and prevents an otherwise finished run', async () => {
   const input = await fixture('impl/low')
   input.cfg.completionRequirements = { implementation: { low: [baseline] } }
