@@ -1,4 +1,5 @@
 import type { Config } from "../config/resolve.ts"
+import { listTasks, upsertTask } from "../store/tasks.ts"
 import { profileModelRef, switchableProfiles } from "./profiles.ts"
 import type { Store } from "../store/paths.ts"
 
@@ -34,6 +35,21 @@ export async function saveSessionProfile(store: Store, sessionID: string, profil
   const id = sessionProfileId(sessionID)
   if (!id) throw new Error("This session id cannot be stored, so the profile was not changed.")
   await store.save("profiles", id, { profile })
+}
+
+/**
+ * After `/profile`, move tasks that are still gated by a failed verify onto the new session
+ * profile so implement/escalate are not stuck on the old (often last) route cursor.
+ */
+export async function clearVerifyFailGates(store: Store, profile: string) {
+  const cleared: string[] = []
+  for (const task of await listTasks(store)) {
+    if (task.verify !== "fail" || task.profileAdvanced) continue
+    if (task.routeProfile === profile && task.profileAdvanced) continue
+    await upsertTask(store, task.task, { routeProfile: profile, profileAdvanced: true })
+    cleared.push(task.task)
+  }
+  return cleared
 }
 
 export function formatActiveProfile(
@@ -84,11 +100,15 @@ export function profileCommand(
         }
         try {
           await saveSessionProfile(store, sessionID, name)
+          const cleared = await clearVerifyFailGates(store, name)
+          const note = cleared.length
+            ? `\nCleared the verify-failed gate for ${cleared.join(", ")} onto profile "${name}".`
+            : ""
+          await reply(`Switched this session to profile "${name}".${note}\n${formatActiveProfile(cfg, name)}`)
         } catch (error) {
           await reply(error instanceof Error ? error.message : String(error))
           return
         }
-        await reply(`Switched this session to profile "${name}".\n${formatActiveProfile(cfg, name)}`)
         return
       }
       const active = await activeProfileName(cfg, store, sessionID)

@@ -112,6 +112,24 @@ test("taskSliceScreen links the session brief title and filterRowsBySession filt
   assert.deepEqual(filterRowsBySession(rows, undefined).map((row) => row.task), ["a", "b", "c"])
 })
 
+test("worktree-only orphans do not appear as queued board cards", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "chief-board-orphan-"))
+  const store = openStore(home)
+  await mkdir(store.file("sessions", "_unbound", "worktrees"), { recursive: true })
+  await writeFile(
+    store.file("sessions", "_unbound", "worktrees", "ghost-scout.json"),
+    JSON.stringify({
+      task: "ghost-scout",
+      path: path.join(home, "trees", "ghost"),
+      branch: "cos/ghost",
+      repo: "demo",
+      base: "main",
+      created: true,
+    }) + "\n",
+  )
+  assert.deepEqual(await taskRows(store), [])
+})
+
 test("the task list shows status, worktree, branch and ahead, and does not write", async () => {
   const task = [
     "---",

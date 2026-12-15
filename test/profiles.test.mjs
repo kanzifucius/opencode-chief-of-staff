@@ -300,6 +300,20 @@ test("a failed verify moves the next implement and escalate to the next profile"
   await assert.rejects(h.delegate("worker", "[escalate] T-1", { child: "child-keep" }), /Ask the user/)
 })
 
+test("/profile off the recorded route clears the verify-failed last-profile gate", async () => {
+  const h = await profileHost()
+  await ready(h, "T-1", h.small)
+  await h.delegate("worker", "[impl] T-1 x")
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-1", { verify: "fail", routeProfile: "careful", profileAdvanced: false })
+  await assert.rejects(h.delegate("worker", "[impl] T-1 stuck"), /Ask the user/)
+  assert.match((await h.runCommand("profile", "chief", "economy")).text, /Switched this session to profile "economy"/)
+  const sent = await h.delegate("worker", "[impl] T-1 after profile")
+  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
+  assert.equal((await loadTask(store, "T-1"))?.routeProfile, "economy")
+  assert.equal((await loadTask(store, "T-1"))?.profileAdvanced, true)
+})
+
 test("escalate after a fail uses the next profile worker", async () => {
   const h = await profileHost()
   await ready(h, "T-1", h.small)

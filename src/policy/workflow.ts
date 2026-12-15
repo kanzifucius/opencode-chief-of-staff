@@ -72,13 +72,24 @@ export function transition(task: TaskFile, event: Patch | Run | Close, policy: P
   const { reviewAxes } = policy
   const id = task.task
   const refuse = (refusal: string): Refused => ({ ok: false, state: task, effects: [], reasons: [refusal], refusal })
-  if (task.reviewStale) return refuse(`${id}: stale review. Implementation changed or cannot be checked. Repeat the stale review before task_close.`)
+  let terminal: TerminalState
+  try {
+    terminal = closureOutcome(force, event.terminal)
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    return refuse(error.message)
+  }
+  // Cancelled, abandoned, and superseded closes skip finish gates. Completed still needs them.
+  const finishing = terminal === "completed"
+  if (finishing && task.reviewStale) {
+    return refuse(`${id}: stale review. Implementation changed or cannot be checked. Repeat the stale review before task_close.`)
+  }
   const block = mandatoryBlock(task)
   if (!canLeaveActiveTasks(task.status, force))
     return refuse(
       `${id} is ${task.status}, not done. Finish the work (or pass force to abandon), then call task_close. Close does not delete before the task is done.`,
     )
-  if (reviewRequired(task) && !reviewComplete(task)) {
+  if (finishing && reviewRequired(task) && !reviewComplete(task)) {
     const axes = reviewAxes ? pendingAxes(task) : []
     const send = reviewAxes
       ? axes.map((axis) => `[review/${axis}] ${id}`).join(" and ")
@@ -87,21 +98,15 @@ export function transition(task: TaskFile, event: Patch | Run | Close, policy: P
       `${id} profile routing requires a finished review. Send ${send}, then call task_close. Close does not delete while review is open.${block ? ` ${block}` : ""}`,
     )
   }
-  if (block) return refuse(block)
-  if (task.findings === "pending")
+  if (finishing && block) return refuse(block)
+  if (finishing && task.findings === "pending")
     return refuse(
       `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
     )
-  if (!force && finishVerifyRequired(task) && task.verify !== "pass")
+  if (finishing && !force && finishVerifyRequired(task) && task.verify !== "pass")
     return refuse(
       `${id} needs a passing task_verify before close. Call task_verify ${id} (it must pass), then call task_close. Close does not delete on an unverified Done when.`,
     )
-  try {
-    const terminal = closureOutcome(force, event.terminal)
-    return { ok: true, state: task, effects: [{ type: "close", terminal }],
-      reasons: [force ? `Forced closure: ${terminal}` : `Finish gates passed: ${terminal}`] }
-  } catch (error) {
-    if (!(error instanceof Error)) throw error
-    return refuse(error.message)
-  }
+  return { ok: true, state: task, effects: [{ type: "close", terminal }],
+    reasons: [force || !finishing ? `Forced closure: ${terminal}` : `Finish gates passed: ${terminal}`] }
 }

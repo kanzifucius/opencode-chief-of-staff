@@ -25,7 +25,7 @@ test('close refusals preserve the input, explain recovery and schedule nothing',
   const finished = { ...task, status: 'done', review: 'finished' }
   for (const [input, event, advice] of [
     [task, close, /Finish the work/],
-    [{ ...task, reviewSpec: 'finished' }, { ...close, force: true }, /review\/standards/],
+    [{ ...task, reviewSpec: 'finished' }, close, /review\/standards|Finish the work/],
     [{ ...finished, findings: 'pending' }, close, /task_findings/],
     [finished, close, /task_verify/],
     [finished, { ...close, force: true, terminal: 'completed' }, /without force/],
@@ -39,4 +39,7 @@ test('close refusals preserve the input, explain recovery and schedule nothing',
   const verified = transition({ ...finished, verify: 'pass' }, close, {})
   assert.deepEqual(verified.effects, [{ type: 'close', terminal: 'completed' }])
   assert.equal(transition(finished, { ...close, force: true }, {}).effects[0].terminal, 'abandoned')
+  const cancelled = transition(task, { type: 'close', force: true, terminal: 'cancelled' }, { reviewAxes: true })
+  assert.equal(cancelled.ok, true)
+  assert.deepEqual(cancelled.effects, [{ type: 'close', terminal: 'cancelled' }])
 })

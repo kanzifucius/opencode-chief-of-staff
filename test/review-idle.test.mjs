@@ -5,6 +5,23 @@ import { registerIdleHook } from "../src/hooks/idle.ts"
 import { axisVerdict, lastAssistantText } from "../src/policy/review.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
 
+test("advisory-only submit issues still pass; mandatory issues request changes", () => {
+  const done = { status: "done", summary: "ok", evidence: [], changedFiles: [], issues: [] }
+  assert.equal(axisVerdict("standards", { ...done, issues: [] }), "passed")
+  assert.equal(
+    axisVerdict("standards", { ...done, issues: ["advisory | style | a.ts:1 | Rename"] }),
+    "passed",
+  )
+  assert.equal(
+    axisVerdict("standards", {
+      ...done,
+      issues: ["advisory | style | a.ts:1 | Rename", "mandatory | correctness | a.ts:2 | Fix"],
+    }),
+    "changes-requested",
+  )
+  assert.equal(axisVerdict("standards", { ...done, issues: ["Missing check"] }), "changes-requested")
+})
+
 test("only an unambiguous decision from the current axis counts", () => {
   for (const output of ["", "Spec: approve", "Verdict: passed\nVerdict: unclear", "No report available"]) {
     assert.equal(axisVerdict("standards", undefined, output), "inconclusive")
