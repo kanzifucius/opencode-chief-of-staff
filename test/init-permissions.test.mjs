@@ -88,7 +88,11 @@ test("init flags parse together and an unknown flag is an error", () => {
 
 test("a non-interactive init prints the proposal and does not write new permission rules", async () => {
   const { home, commands, synthetics } = await boot()
-  await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
+  await commands["chief-init"].execute({
+    sessionID: "ses",
+    prompt: { text: "--no-ask --permissions keep --scope local" },
+    delivery: "steer",
+  })
   const text = synthetics.at(-1).text
   assert.match(text, /Permission proposal/)
   const worker = await readFile(path.join(home, ".opencode/agents/worker.md"), "utf8")

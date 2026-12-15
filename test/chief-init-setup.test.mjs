@@ -82,7 +82,7 @@ async function boot(options, { omitPermissions = false } = {}) {
 test("nullish paths.* still registers /chief-init and runs init", async () => {
   const { home, commands } = await boot({ paths: { areas: null, wiki: null } })
   assert.deepEqual(Object.keys(commands).sort(), ["chief", "chief-check", "chief-close", "chief-close-brief", "chief-doctor", "chief-explain", "chief-history", "chief-init", "chief-recover", "chief-resume", "profile"])
-  await commands["chief-init"].execute({ sessionID: "chief", prompt: { text: "" }, delivery: "steer" })
+  await commands["chief-init"].execute({ sessionID: "chief", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "steer" })
   await access(path.join(home, ".chief"))
   await access(path.join(home, ".opencode", "agents", "chief.md"))
 })
@@ -104,7 +104,7 @@ test("chief-init real path forwards delivery to session.synthetic", async () => 
   assert.ok(commands["chief-init"], "chief-init must be registered")
   await commands["chief-init"].execute({
     sessionID: "ses_chief",
-    prompt: { text: "" },
+    prompt: { text: "--no-ask --permissions keep --scope local" },
     delivery: "steer",
   })
   assert.ok(synthetics.length > 1)
@@ -120,9 +120,9 @@ test("chief-init real path forwards delivery to session.synthetic", async () => 
 
 test("chief-init re-run reports already initialised and how to choose a mode", async () => {
   const { home, commands, synthetics } = await boot({})
-  await commands["chief-init"].execute({ sessionID: "ses_a", prompt: { text: "" }, delivery: "queue" })
+  await commands["chief-init"].execute({ sessionID: "ses_a", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "queue" })
   await access(path.join(home, ".chief"))
-  await commands["chief-init"].execute({ sessionID: "ses_a", prompt: { text: "" }, delivery: "queue" })
+  await commands["chief-init"].execute({ sessionID: "ses_a", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "queue" })
   const rerun = synthetics.slice(synthetics.findIndex((item, index) => index > 0 && item.text === "Starting /chief-init."))
   assert.equal(rerun[0].text, "Starting /chief-init.")
   assert.equal(rerun.at(-1).delivery, "queue")
@@ -176,7 +176,7 @@ test("parseInitMode reads skip, merge, overwrite and rejects unknowns", () => {
 
 test("chief-init merge adds missing agent frontmatter and AGENTS lines without clobbering edits", async () => {
   const { home, commands, synthetics } = await boot({})
-  await commands["chief-init"].execute({ sessionID: "ses_m", prompt: { text: "" }, delivery: "steer" })
+  await commands["chief-init"].execute({ sessionID: "ses_m", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "steer" })
   const chiefPath = path.join(home, ".opencode", "agents", "chief.md")
   const customBody = "Custom chief standing orders — keep me.\n"
   await writeFile(
@@ -205,7 +205,7 @@ test("chief-init merge adds missing agent frontmatter and AGENTS lines without c
 
 test("chief-init overwrite replaces agent files after .bak and never touches wiki or areas", async () => {
   const { home, commands, synthetics } = await boot({})
-  await commands["chief-init"].execute({ sessionID: "ses_o", prompt: { text: "" }, delivery: "queue" })
+  await commands["chief-init"].execute({ sessionID: "ses_o", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "queue" })
   const chiefPath = path.join(home, ".opencode", "agents", "chief.md")
   const custom = "---\nmode: primary\n---\n\nStale custom chief.\n"
   await writeFile(chiefPath, custom)

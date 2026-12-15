@@ -141,7 +141,7 @@ The profile picker looks up a listed model in `src/routing/model-list.ts`. After
 
 Session briefs are split across `src/store/session-codec.ts`, `src/store/session-checklist.ts`, `src/store/session-tools.ts`, and `src/store/session-close.ts`. `src/store/sessions.ts` re-exports that surface. Importing it still registers checklist sync when a task is written.
 
-`/chief-init` keeps the command in `src/init/command.ts`. The wizard forms are `src/init/wizard.ts`. The home skeleton is `src/init/skeleton.ts`. Agent files and the permission write are `src/init/agents.ts`. The file plan is `src/init/plan.ts`. Progress notices go through `ctx.session.synthetic` with a description and `resume: false`. The server plugin has no toast API. The TUI shortcut uses the same planner and reuses those writers after the confirm dialog.
+`/chief-init` keeps the command in `src/init/command.ts`. With no flags it prompts the model to ask in chat, then the only write is the same command with `--no-ask` and the chosen flags. The TUI dialog choices stay in `src/init/wizard.ts`. The home skeleton is `src/init/skeleton.ts`. Agent files and the permission write are `src/init/agents.ts`. The file plan is `src/init/plan.ts`. Progress notices go through `ctx.session.synthetic` with a description and `resume: false`. The server plugin has no toast API. The TUI shortcut uses the same planner and reuses those writers after the confirm dialog.
 
 ## Gates
 

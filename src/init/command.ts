@@ -1,34 +1,25 @@
-import { appendFile, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { appendFile, copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { agentFile, agentSpecs } from "../agents/prompts.ts"
 import { stateDirOf, type Config } from "../config/resolve.ts"
 import {
-  PERMISSION_FORM,
   agentText,
   modeKeepsPermissions,
   parseInitRequest,
-  permissionChoiceOf,
   permissionDiff,
   permissionsBlock,
   ruleLines,
   specsFromRoles,
   writePermissionsConfig,
+  type InitRequest,
   type PermissionChoice,
 } from "./permissions-write.ts"
 import { SESSION_BRIEF_TEMPLATE } from "../store/sessions.ts"
 import { exists, type Store } from "../store/paths.ts"
 import { applyPermissions } from "./agents.ts"
 import { formatInitPlan, planInit } from "./plan.ts"
-import {
-  answersOf,
-  confirmForm,
-  installForm,
-  permissionSummary,
-  projectForm,
-  type WizardAnswers,
-} from "./wizard.ts"
-import type { FormDef } from "../tools/forms.ts"
+import { type WizardAnswers } from "./wizard.ts"
 import { emptyResult, type InitMode, type InitResult } from "./result.ts"
 import { ensureLocalAgents, initHome, writeHomeAgents } from "./skeleton.ts"
 
@@ -353,16 +344,46 @@ export async function writeWizardOptions(here: string, answers: WizardAnswers, r
 export type CommandDelivery = "steer" | "queue"
 export type CommandSay = (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>
 
+/** A bare /chief-init asks in chat. Flags, a mode, and --dry-run still run the writer. */
+export function initWantsPrompt(parsed: InitRequest) {
+  if (parsed.dryRun || parsed.yes || parsed.noAsk || parsed.permissions || parsed.scope || parsed.modeExplicit) return false
+  if (parsed.ecosystem || parsed.agents || parsed.profile || parsed.area || parsed.repos || parsed.worktree) return false
+  return true
+}
+
+/** Prompt for the model. It asks in chat, then the only write is /chief-init with these flags. */
+export function initChatPrompt() {
+  return [
+    "Initialise the chief of staff home. Ask in this chat, then write only by running the command named below. Do not edit AGENTS.md, opencode.jsonc, or agent files yourself.",
+    "",
+    "Tools:",
+    "- Do not call the question tool, and do not open a form. Ask in your reply and wait.",
+    "- The only install tool is the `/chief-init` command with the flags below.",
+    "- After that command reports, stop. Do not call brief_ensure or task_open unless the user asks for a task.",
+    "",
+    "Ask these, and recommend the default:",
+    "1. Permission rules. Default: keep. accept writes the standing tools for the worker and the reviewer. strict writes the same roles with no standing tools.",
+    "2. Where to install. Default: local, this repo. global writes the OpenCode user config.",
+    "3. Re-run mode. Default: skip. merge adds missing keys. overwrite replaces agent files and templates after a .bak copy. Wiki, areas, and briefs stay.",
+    "4. Whether to write. Continue only when they confirm.",
+    "",
+    "When they confirm, run one command:",
+    "/chief-init --no-ask --permissions keep --scope local",
+    "Replace keep with accept or strict, and local with global, to match their answers.",
+    "Put merge or overwrite first when they chose that mode: `/chief-init merge --no-ask --permissions keep --scope local`.",
+    "Add --agents, --profile, --area, --repos, or --worktree only when they named one.",
+    "If they do not confirm, do not run the command. Nothing is written.",
+  ].join("\n")
+}
+
 export function initCommand(
   here: string,
   store: Store | undefined,
   say: CommandSay,
   setDefault: () => Promise<void>,
-  ask: (sessionID: string) => Promise<ScopeChoice>,
   cfg?: Config,
-  askPermissions?: (sessionID: string) => Promise<PermissionChoice | "cancel">,
   note: CommandSay = say,
-  askWizard?: (sessionID: string, form: FormDef) => Promise<{ kind: "answered"; answer: Record<string, unknown> } | { kind: "cancelled" }>,
+  promptSession?: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
 ) {
   const wikiPath = cfg?.wikiPath ?? "wiki"
   const stateDir = stateDirOf(cfg ?? { stateDir: "" })
@@ -371,7 +392,7 @@ export function initCommand(
     description:
       `Create the home-repo skeleton: ${stateDir}/ (including ${stateDir}/sessions/_template.md), ${wikiPath}/, and gitignore entries for ${stateDir}/ and repos/. A store still on the flat layout is moved into one folder per session brief.`
       + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template when no area files exist yet` : "")
-      + ". Asks whether default_agent, AGENTS.md and the agent files go in this repo (the default if you confirm) or in the OpenCode user config. Local writes .opencode/agents/."
+      + ". With no flags, this is a prompt: ask in chat, then run /chief-init with --no-ask and the chosen --permissions and --scope. Local writes .opencode/agents/."
       + " Re-run modes: skip (default — create only what is missing), merge (add missing sections/keys/lines and agent frontmatter), overwrite (replace agent files and templates after `.bak`; never wiki/areas/briefs)."
       + " Pass the mode as the argument, for example `/chief-init merge`.",
     // OpenCode passes delivery from the slash/command invocation; synthetic must forward it or the reply is silent.
@@ -384,7 +405,7 @@ export function initCommand(
           await say(input.sessionID, parsed.error, delivery)
           return
         }
-        if (parsed.dryRun && !parsed.ask) {
+        if (parsed.dryRun) {
           await note(input.sessionID, "Planning the install. A dry run writes nothing.", delivery)
           const plan = await planInit({
             here,
@@ -407,116 +428,22 @@ export function initCommand(
         }
         const mode = parsed.mode ?? "skip"
         const choiceFlags = Boolean(parsed.ecosystem || parsed.agents || parsed.profile || parsed.area || parsed.repos || parsed.worktree)
-        const flagged = Boolean(parsed.yes || parsed.noAsk || parsed.permissions || parsed.scope || (choiceFlags && parsed.permissions))
-        if ((!flagged || parsed.ask) && askWizard && (!parsed.dryRun || parsed.ask)) {
-          await note(input.sessionID, permissionSummary(), delivery)
-          const stopped = async (reason: string) => {
-            await say(input.sessionID, `${reason} Nothing was written. Repeat the safe defaults with /chief-init --no-ask --permissions keep --scope local.`, delivery)
-          }
-          let projectAnswer: Record<string, unknown>
-          let installAnswer: Record<string, unknown>
-          let confirmAnswer: Record<string, unknown>
-          try {
-            await note(input.sessionID, "Asking about permission rules. Permissions default to keep.", delivery)
-            const project = await askWizard(input.sessionID, projectForm())
-            if (project.kind === "cancelled") {
-              await stopped("The project form was cancelled.")
-              return
-            }
-            projectAnswer = project.answer
-            const areaRoot = cfg?.areaRoot ?? "areas"
-            const names = store ? await readdir(path.join(store.home, areaRoot)).catch(() => [] as string[]) : []
-            const areasExist = names.some((name) => name.endsWith(".md") && !name.startsWith("_"))
-            await note(input.sessionID, "Asking where and what to install. Scope defaults to this repo.", delivery)
-            const install = await askWizard(input.sessionID, installForm(cfg, mode, areasExist))
-            if (install.kind === "cancelled") {
-              await stopped("The install form was cancelled.")
-              return
-            }
-            installAnswer = install.answer
-          } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error)
-            await stopped(`Could not show the init forms (${reason}).`)
-            return
-          }
-          const draft = answersOf(projectAnswer, installAnswer, { confirm: "write" }, cfg, mode)
-          await note(input.sessionID, "Building the file plan. Nothing has been written.", delivery)
-          const plan = await planInit({
-            here,
-            home: store?.home,
-            store,
-            cfg,
-            mode: draft.mode,
-            scope: draft.scope,
-            permissions: draft.permissions,
-            agents: draft.agents,
-            area: draft.area,
-            namedArea: draft.area === "name" ? draft.areaName : undefined,
-          })
-          const preview = draft.showRules ? `${plan.proposal}\n${formatInitPlan(plan)}` : formatInitPlan(plan)
-          await note(input.sessionID, preview, delivery)
-          if (parsed.dryRun) {
-            await say(input.sessionID, `Dry run. Nothing was written.\n${preview}`, delivery)
-            return
-          }
-          const changesExisting = plan.updated.length > 0 || plan.backedUp.length > 0
-          try {
-            await note(input.sessionID, "Asking whether to write this install.", delivery)
-            const confirm = await askWizard(input.sessionID, confirmForm(changesExisting))
-            if (confirm.kind === "cancelled") {
-              await stopped("The confirm form was cancelled.")
-              return
-            }
-            confirmAnswer = confirm.answer
-          } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error)
-            await stopped(`Could not confirm the install (${reason}).`)
-            return
-          }
-          const answers = answersOf(projectAnswer, installAnswer, confirmAnswer, cfg, mode)
-          if (answers.confirm !== "write") {
-            await stopped("The install was not confirmed.")
-            return
-          }
-          await note(input.sessionID, "Writing the confirmed install.", delivery)
-          const result = await initAt(here, store, cfg, setDefault, async () => answers.scope, input.sessionID, answers.mode, {
-            modeExplicit: parsed.modeExplicit || answers.mode !== "skip",
-            permissions: answers.permissions,
-            scopeChoice: answers.scope,
-            agents: answers.agents,
-            area: answers.area,
-            namedArea: answers.area === "name"
-              ? { name: answers.areaName, repo: answers.repoName, path: answers.clonePath, clone: answers.cloneUrl }
-              : undefined,
-            skipDetectNotice: true,
-            progress: (text) => note(input.sessionID, text, delivery),
-          })
-          const optionsRoot = answers.scope === "global" ? userConfigDir() : here
-          await writeWizardOptions(optionsRoot, answers, result)
-          if (answers.permissions === "keep") result.notes.unshift("Keeping the current permission rules.")
-          await say(input.sessionID, formatInit(result), delivery)
+        if (initWantsPrompt(parsed)) {
+          const text = initChatPrompt()
+          if (promptSession) await promptSession(input.sessionID, text, delivery)
+          else await say(input.sessionID, text, delivery)
           return
         }
-        const scopeAsk = parsed.scope
-          ? async () => parsed.scope as ScopeChoice
-          : ask
-        const interactive = !parsed.noAsk && !parsed.permissions
-        const result = await initAt(here, store, cfg, setDefault, scopeAsk, input.sessionID, mode, {
+        const scope = parsed.scope ?? "local"
+        const permissions = parsed.ecosystem === "strict" && parsed.permissions === "accept" ? "strict" : (parsed.permissions ?? "keep")
+        const result = await initAt(here, store, cfg, setDefault, async () => scope, input.sessionID, mode, {
           modeExplicit: parsed.modeExplicit,
-          permissions: parsed.ecosystem === "strict" && parsed.permissions === "accept" ? "strict" : parsed.permissions,
+          permissions,
           agents: parsed.agents,
           area: parsed.area,
           namedArea: parsed.namedArea,
-          askPermissions: interactive ? askPermissions : undefined,
-          progress: (text) => {
-            if (parsed.scope && text.startsWith("Asking where to install"))
-              return note(
-                input.sessionID,
-                parsed.scope === "global" ? "Installing in the OpenCode user config." : "Installing in this repo.",
-                delivery,
-              )
-            return note(input.sessionID, text, delivery)
-          },
+          scopeChoice: scope,
+          progress: (text) => note(input.sessionID, text, delivery),
         })
         if (choiceFlags) {
           const optionsRoot = (parsed.scope ?? "local") === "global" ? userConfigDir() : here
@@ -539,6 +466,7 @@ export function initCommand(
             confirm: "write",
           }, result)
         }
+        if (permissions === "keep") result.notes.unshift("Keeping the current permission rules.")
         await say(input.sessionID, formatInit(result), delivery)
       } catch (error) {
         await say(

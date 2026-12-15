@@ -24,13 +24,13 @@ Inspect commands are `git status`, `git diff`, `git log`, `git show`, `git rev-p
 
 A strict proposal gives the worker and the reviewer no standing tools. The worker can still edit and commit.
 
-Chief's `question` allow is also applied when the stored rules would only ask. OpenCode's questions tool checks that action before it shows a form. An older agent file, or a kept permissions block, often omits the allow, so a session whose default agent is already chief stops on the permission prompt. The plugin's permission check allows `question` in that case. A deny for `question` stays a deny. Restart after upgrading so the check is registered. The wizard forms are questions.
+Chief's `question` allow is also applied when the stored rules would only ask. OpenCode's questions tool checks that action before it shows a form. An older agent file, or a kept permissions block, often omits the allow. The plugin's permission check allows `question` in that case. A deny for `question` stays a deny. Restart after upgrading so the check is registered. A bare `/chief-init` does not call that tool.
 
 `pr-creator` is included when `agents.prCreator` is on, which is the default. The proposal for that role does not include the standing tools.
 
 ## How you confirm
 
-A bare `/chief-init` posts the standing tools, then asks whether to accept the proposal, accept the strict default, or keep the current permission rules. Keep is the default. A flagged run that still shows the old permission form defaults to keep, and cancel on that form counts as keep. Cancel on the wizard writes nothing.
+A bare `/chief-init` asks in chat whether to accept the proposal, accept the strict default, or keep the current permission rules. Keep is the default, and nothing is written until you confirm. The write is `/chief-init --no-ask` with the chosen `--permissions` and `--scope`. The command palette action **Install chief of staff** asks the same choices with TUI dialogs. Cancel on a dialog writes nothing.
 
 | Choice | What is written |
 | --- | --- |
@@ -40,7 +40,7 @@ A bare `/chief-init` posts the standing tools, then asks whether to accept the p
 
 `--yes` means accept, and it sets the install scope to local when you did not pass `--scope`. `--permissions accept`, `--permissions strict`, and `--permissions keep` skip the form. `--no-ask` needs one of those three values. Without it, nothing is written.
 
-A flagged run with no permission flag keeps the current rules and says to pass `--permissions accept`, `--permissions strict`, or `--yes`. If a wizard form cannot be shown, init writes nothing and names `/chief-init --no-ask --permissions keep --scope local`. `--ecosystem strict` with `--permissions accept` writes the strict rules.
+A write that does not pass `--permissions` keeps the current rules. `--ecosystem strict` with `--permissions accept` writes the strict rules.
 
 `/chief-init --dry-run` prints the proposal and the file plan, and writes nothing. The plan uses `--permissions` when you pass it. Without that flag, the plan keeps the current permission rules.
 

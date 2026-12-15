@@ -632,13 +632,11 @@ test("task_status prints brief_session, brief path and pr_url", async () => {
 
 test("/chief-init creates the home skeleton without overwriting", async () => {
   const h = await fullHost()
-  const msg = await h.runCommand("chief-init")
+  const msg = await h.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope local")
   assert.match(msg.text, /Chief of staff home initialised/)
   assert.match(msg.text, /Installed locally in this repo/)
   assert.match(msg.text, /\.opencode\/agents/)
   assert.match(msg.text, /running default agent is now chief/)
-  assert.equal(h.world.lastForm.title, "Write this install?")
-  assert.equal(h.world.lastForm.fields[0].default, "write")
   assert.match(await readFile(path.join(h.home, ".opencode/agents/chief.md"), "utf8"), /mode: primary/)
   for (const name of ["scout", "worker", "reviewer"])
     assert.equal(await exists(path.join(h.home, ".opencode/agents", `${name}.md`)), true)
@@ -661,7 +659,7 @@ test("/chief-init creates the home skeleton without overwriting", async () => {
   assert.equal(await exists(h.state("size")), false)
   assert.equal(await exists(h.state("complexity")), false)
   assert.doesNotMatch(await readFile(path.join(h.home, "AGENTS.md"), "utf8"), /routing\.jsonl/)
-  const again = await h.runCommand("chief-init")
+  const again = await h.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope local")
   assert.match(again.text, /Already present:/)
   assert.match(again.text, /Created: \(nothing new\)/)
   assert.equal((await readFile(path.join(h.home, "opencode.jsonc"), "utf8")).match(/"default_agent"/g).length, 1)
@@ -669,7 +667,7 @@ test("/chief-init creates the home skeleton without overwriting", async () => {
 
 test("a second /chief-init creates only missing agent files", async () => {
   const h = await fullHost()
-  await h.runCommand("chief-init")
+  await h.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope local")
   const chief = path.join(h.home, ".opencode/agents/chief.md")
   const scout = path.join(h.home, ".opencode/agents/scout.md")
   const customChief = "---\nmode: primary\n---\n\nCustom chief prompt.\n"
@@ -685,7 +683,7 @@ test("a second /chief-init creates only missing agent files", async () => {
   )
   await writeFile(agentsPath, agents)
 
-  const again = await h.runCommand("chief-init")
+  const again = await h.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope local")
   assert.equal(await readFile(chief, "utf8"), customChief)
   assert.match(await readFile(scout, "utf8"), /mode: subagent/)
   assert.match(again.text, /scout\.md/)
@@ -700,7 +698,7 @@ test("a second /chief-init creates only missing agent files", async () => {
   const appChief = path.join(h.app, ".opencode/agents/chief.md")
   await writeFile(appChief, customChief)
   const there = await h.boot(h.app)
-  await there.commands["chief-init"].execute({ sessionID: "app-again" })
+  await there.commands["chief-init"].execute({ sessionID: "app-again", prompt: { text: "--no-ask --permissions keep --scope local" } })
   const appAgents = await readFile(path.join(h.app, "AGENTS.md"), "utf8")
   assert.equal(appAgents, "# App\n\n## Chief of staff\n\nLeave this standing order.\n")
   assert.equal(appAgents.split("## Chief of staff\n").length, 2)
@@ -716,7 +714,7 @@ test("/chief-init in a sub-repo sets the default agent and writes AGENTS.md ther
   await writeFile(path.join(h.app, "AGENTS.md"), "# App\n\nKeep the invoices rounded.\n")
   const there = await h.boot(h.app)
   assert.equal(typeof there.commands["chief-init"].execute, "function")
-  await there.commands["chief-init"].execute({ sessionID: "app" })
+  await there.commands["chief-init"].execute({ sessionID: "app", prompt: { text: "--no-ask --permissions keep --scope local" } })
   const msg = there.messages.at(-1)
   assert.match(msg.text, /running default agent is now chief/)
   assert.equal(h.world.defaultAgent, "chief")
@@ -729,13 +727,13 @@ test("/chief-init in a sub-repo sets the default agent and writes AGENTS.md ther
   assert.equal(await exists(path.join(h.app, ".opencode/agents/worker.md")), true)
   assert.equal(await exists(path.join(h.home, ".opencode/agents/chief.md")), false)
   assert.equal(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), "{}\n")
-  await there.commands["chief-init"].execute({ sessionID: "app" })
+  await there.commands["chief-init"].execute({ sessionID: "app", prompt: { text: "--no-ask --permissions keep --scope local" } })
   assert.equal((await readFile(path.join(h.app, "AGENTS.md"), "utf8")).split("## Chief of staff\n").length, 2)
   assert.equal((await readFile(path.join(h.app, "opencode.jsonc"), "utf8")).match(/"default_agent"/g).length, 1)
 
   const contractDir = path.join(h.home, "repos/contract")
   const contract = await h.boot(contractDir)
-  await contract.commands["chief-init"].execute({ sessionID: "contract" })
+  await contract.commands["chief-init"].execute({ sessionID: "contract", prompt: { text: "--no-ask --permissions keep --scope local" } })
   const created = await readFile(path.join(contractDir, "AGENTS.md"), "utf8")
   assert.match(created, /## Chief of staff\n/)
   assert.match(created, /default agent is chief/)
@@ -743,10 +741,9 @@ test("/chief-init in a sub-repo sets the default agent and writes AGENTS.md ther
   assert.equal(await exists(path.join(contractDir, ".opencode/agents/reviewer.md")), true)
 })
 
-test("a plain confirmation installs chief of staff in this repo", async () => {
+test("a flagged local install writes chief of staff in this repo", async () => {
   const h = await fullHost()
-  h.world.formAnswer = { scope: "yes" }
-  const msg = await h.runCommand("chief-init")
+  const msg = await h.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope local")
   assert.match(msg.text, /Installed locally/)
   assert.match(msg.text, /\.opencode\/agents/)
   assert.match(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
@@ -762,8 +759,7 @@ test("/chief-init installs into the OpenCode user config when asked", async () =
   const previous = process.env.XDG_CONFIG_HOME
   process.env.XDG_CONFIG_HOME = dir
   try {
-    h.world.formAnswer = { scope: "global" }
-    const msg = await h.runCommand("chief-init")
+    const msg = await h.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope global")
     const root = path.join(dir, "opencode")
     assert.match(msg.text, new RegExp(`Installed globally in ${root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
     assert.match(await readFile(path.join(root, "opencode.jsonc"), "utf8"), /"default_agent": "chief"/)
@@ -782,12 +778,12 @@ test("/chief-init installs into the OpenCode user config when asked", async () =
   }
 })
 
-test("/chief-init writes nothing when a wizard form is cancelled", async () => {
+test("/chief-init with no flags asks in chat and writes nothing", async () => {
   const h = await fullHost()
-  h.world.formCancel = true
   const msg = await h.runCommand("chief-init")
-  assert.match(msg.text, /cancelled/)
-  assert.match(msg.text, /Nothing was written/)
+  assert.match(msg.text, /Do not call the question tool/)
+  assert.match(msg.text, /\/chief-init --no-ask --permissions keep --scope local/)
+  assert.match(msg.text, /Nothing is written/)
   assert.equal(await exists(path.join(h.home, "AGENTS.md")), false)
   assert.equal(await readFile(path.join(h.home, "opencode.jsonc"), "utf8"), "{}\n")
   assert.equal(await exists(h.state("sessions", "_legacy-brief.md")), false)
@@ -798,7 +794,7 @@ test("/chief-init writes nothing when a wizard form is cancelled", async () => {
 test("/chief-init prefers an existing .opencode config and leaves a non-JSON config alone", async () => {
   const nested = await fullHost()
   await nested.put(".opencode/opencode.jsonc", "{\n  // kept\n  \"model\": \"provider/m\"\n}\n")
-  await nested.runCommand("chief-init")
+  await nested.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope local")
   const inner = await readFile(path.join(nested.home, ".opencode/opencode.jsonc"), "utf8")
   assert.match(inner, /"default_agent": "chief"/)
   assert.match(inner, /\/\/ kept/)
@@ -807,7 +803,7 @@ test("/chief-init prefers an existing .opencode config and leaves a non-JSON con
 
   const broken = await fullHost()
   await broken.put("opencode.jsonc", "not json\n")
-  const msg = await broken.runCommand("chief-init")
+  const msg = await broken.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope local")
   assert.match(msg.text, /not a JSON object/)
   assert.match(msg.text, /Chief of staff home initialised/)
   assert.match(await readFile(path.join(broken.home, "AGENTS.md"), "utf8"), /\.chief\//)
@@ -1040,7 +1036,7 @@ test("/chief-init leaves an existing wiki and existing area files alone", async 
   await rm(path.join(h.home, "wiki"), { recursive: true, force: true })
   await h.put("docs/wiki/index.md", "# Existing wiki\n")
   await h.put("areas/platform.md", areaMarkdown([{ name: "app", path: "repos/app", clone: "file:///tmp/app.git" }], { title: "Platform" }))
-  const msg = await h.runCommand("chief-init")
+  const msg = await h.runCommand("chief-init", "chief", "--no-ask --permissions keep --scope local")
   assert.match(msg.text, /Already present:/)
   assert.match(await readFile(h.state("sessions", "_legacy-brief.md"), "utf8"), /^Done when:/m)
   assert.equal(await exists(path.join(h.home, "wiki")), false)

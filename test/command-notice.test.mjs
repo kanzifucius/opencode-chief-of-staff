@@ -92,7 +92,7 @@ test("packed /chief-init writes templates and posts a TUI-visible report", async
   const { home, commands, synthetics } = await boot(path.join(packed, "src", "index.ts"))
   assert.equal(typeof commands["chief-init"]?.execute, "function")
 
-  await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "" }, delivery: "steer" })
+  await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "steer" })
   const first = synthetics.at(-1)
   assert.equal(first.delivery, "steer")
   const shown = notice(first)
@@ -113,7 +113,7 @@ test("packed /chief-init writes templates and posts a TUI-visible report", async
   await access(path.join(home, "AGENTS.md"))
 
   synthetics.length = 0
-  await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "" }, delivery: "queue" })
+  await commands["chief-init"].execute({ sessionID: "ses_init", prompt: { text: "--no-ask --permissions keep --scope local" }, delivery: "queue" })
   const again = synthetics.at(-1)
   assert.equal(again.delivery, "queue")
   const skipped = notice(again)
@@ -128,25 +128,28 @@ test("packed /chief-init writes templates and posts a TUI-visible report", async
   assert.match(failed, /Unknown \/chief-init mode/)
 })
 
-test("packed /chief-init posts progress before the form and before the final report", async () => {
+test("packed /chief-init posts progress before the final report", async () => {
   const packed = await packedRoot()
-  const { commands, synthetics } = await boot(path.join(packed, "src", "index.ts"), {
-    form: async () => {
-      assert.match(notice(synthetics[0]), /Starting \/chief-init/)
-      assert.ok(synthetics.some((item) => /Asking about permission rules/.test(item.text)))
-      assert.equal(synthetics.some((item) => /Chief of staff home initialised/.test(item.text)), false)
-      return { state: { status: "answered", answer: { scope: "local", permissions: "keep" } } }
-    },
+  const { home, commands, synthetics } = await boot(path.join(packed, "src", "index.ts"))
+  await commands["chief-init"].execute({ sessionID: "ses_bare", prompt: { text: "" }, delivery: "steer" })
+  const asked = synthetics.map((item) => notice(item))
+  assert.match(asked[0], /Starting \/chief-init/)
+  assert.match(asked.at(-1), /Do not call the question tool/)
+  assert.match(asked.at(-1), /\/chief-init --no-ask --permissions keep --scope local/)
+  assert.equal(asked.some((text) => /Asking about permission rules/.test(text)), false)
+  assert.equal(await access(path.join(home, "wiki", "index.md")).then(() => true, () => false), false)
+
+  synthetics.length = 0
+  await commands["chief-init"].execute({
+    sessionID: "ses_progress",
+    prompt: { text: "--no-ask --permissions keep --scope local" },
+    delivery: "steer",
   })
-  await commands["chief-init"].execute({ sessionID: "ses_progress", prompt: { text: "" }, delivery: "steer" })
   const texts = synthetics.map((item) => notice(item))
   assert.match(texts[0], /Starting \/chief-init/)
   assert.ok(texts.some((text) => /Writing the home skeleton/.test(text)))
-  assert.ok(texts.some((text) => /Asking about permission rules/.test(text)))
-  assert.ok(texts.some((text) => /Asking where and what to install/.test(text)))
-  assert.ok(texts.some((text) => /Asking whether to write this install/.test(text)))
-  assert.ok(texts.some((text) => /Writing the confirmed install/.test(text)))
   assert.ok(texts.some((text) => /Writing agent files/.test(text)))
+  assert.equal(texts.some((text) => /Asking about permission rules/.test(text)), false)
   assert.equal(texts.some((text) => /Detecting the project/.test(text)), false)
   assert.match(texts.at(-1), /Chief of staff home initialised/)
   for (const item of synthetics.slice(0, -1)) assert.equal(item.resume, false)

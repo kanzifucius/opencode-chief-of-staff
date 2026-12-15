@@ -1,4 +1,4 @@
-// Headless /chief-init flags write without forms. A form that cannot be shown writes nothing.
+// Headless /chief-init flags write without forms. A bare run prompts and writes nothing.
 import assert from "node:assert/strict"
 import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
@@ -86,16 +86,16 @@ test("explicit headless flags install without a form", async () => {
   assert.match(config, /"prCreator": false/)
 })
 
-test("--dry-run --ask previews through the forms and writes nothing", async () => {
+test("--dry-run --ask prints the plan and writes nothing", async () => {
   const { home, commands, synthetics, titles } = await boot()
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "--dry-run --ask" }, delivery: "steer" })
-  assert.deepEqual(titles, ["Permission rules", "Where and what to install"])
+  assert.deepEqual(titles, [])
   assert.match(synthetics.at(-1).text, /Dry run/)
   assert.match(synthetics.at(-1).text, /Would create/)
   assert.equal(await exists(path.join(home, "wiki/index.md")), false)
 })
 
-test("a wizard form that cannot be shown writes nothing and names the safe flag line", async () => {
+test("a bare run writes nothing and names the write command", async () => {
   const { home, commands, synthetics } = await boot({
     create: async () => {
       throw new Error("forms unavailable")
@@ -103,8 +103,8 @@ test("a wizard form that cannot be shown writes nothing and names the safe flag 
     get: async () => ({ state: { status: "pending" } }),
   })
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
-  assert.match(synthetics.at(-1).text, /forms unavailable/)
-  assert.match(synthetics.at(-1).text, /Nothing was written/)
+  assert.match(synthetics.at(-1).text, /Do not call the question tool/)
+  assert.match(synthetics.at(-1).text, /Nothing is written/)
   assert.match(synthetics.at(-1).text, /\/chief-init --no-ask --permissions keep --scope local/)
   assert.equal(await exists(path.join(home, "wiki/index.md")), false)
 })
