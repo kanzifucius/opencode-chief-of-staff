@@ -161,7 +161,7 @@ export function grouped(options = {}) {
   return out
 }
 
-const WORKFLOW_FLAGS = ["grill", "spec", "reviewAxes", "frontier"]
+const WORKFLOW_FLAGS = ["grill", "spec", "frontier"]
 
 function isolateWorkflow(options) {
   const features = { ...(options.features && typeof options.features === "object" ? options.features : {}) }
@@ -427,7 +427,7 @@ async function host(fx, options, models) {
     await instance.hooks["execute.before"](event)
     return event.input
   }
-  return {
+  const self = {
     ...fx, world, at, state, located, stateDir, putState,
     tools: at.tools, toolNames: registeredToolNames(resolveConfig(routed)), agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
@@ -465,6 +465,14 @@ async function host(fx, options, models) {
       return sessionID
     },
     idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
+    // Runs both review axes to a passing verdict from the instance in the task's worktree.
+    reviewBoth: async (instance, task) => {
+      for (const axis of ["standards", "spec"]) {
+        const child = await self.start(await self.delegate("reviewer", `[review/${axis}] ${task}`))
+        world.sessionMessages[child] = [{ role: "assistant", content: `Verdict: passed\n${axis} ok.` }]
+        await self.idle(instance, child)
+      }
+    },
     // Binds a task to a session brief carrying Goal, Scope, Done when and optional AC from the text.
     brief: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => {
       const store = openStore(fx.home, stateDir)
@@ -487,6 +495,7 @@ async function host(fx, options, models) {
       return readFile(state(folder, "tasks", `${task}.md`), "utf8")
     },
   }
+  return self
 }
 
 // Routing, sizing and complexity only, on plain directories.

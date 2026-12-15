@@ -43,7 +43,7 @@ function runStatus(current: TaskFile, { label, claimed, reviewNow }: Run): TaskF
 }
 
 type Close = { type: "close"; force: boolean; terminal?: TerminalState }
-type Policy = { reviewAxes?: boolean }
+type Policy = Record<string, never>
 type Result = { state: TaskFile; reasons: string[] }
 type Accepted<E> = Result & { ok: true; effects: [E] }
 type Refused = Result & { ok: false; refusal: string; effects: [] }
@@ -69,7 +69,6 @@ export function transition(task: TaskFile, event: Patch | Run | Close, policy: P
     return { ok: true, state, effects: [{ type: "persist" }], reasons: [`Updated ${changes}: ${task.status} → ${state.status}`] }
   }
   const { force } = event
-  const { reviewAxes } = policy
   const id = task.task
   const refuse = (refusal: string): Refused => ({ ok: false, state: task, effects: [], reasons: [refusal], refusal })
   let terminal: TerminalState
@@ -90,10 +89,7 @@ export function transition(task: TaskFile, event: Patch | Run | Close, policy: P
       `${id} is ${task.status}, not done. Finish the work (or pass force to abandon), then call task_close. Close does not delete before the task is done.`,
     )
   if (finishing && !reviewComplete(task)) {
-    const axes = reviewAxes ? pendingAxes(task) : []
-    const send = reviewAxes
-      ? axes.map((axis) => `[review/${axis}] ${id}`).join(" and ")
-      : `[review] ${id}`
+    const send = pendingAxes(task).map((axis) => `[review/${axis}] ${id}`).join(" and ")
     return refuse(
       `${id} profile routing requires a finished review. Send ${send}, then call task_close. Close does not delete while review is open.${block ? ` ${block}` : ""}`,
     )

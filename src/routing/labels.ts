@@ -28,7 +28,7 @@ export type LabelResolution = {
 export function labelHelp(cfg: Config, allow: readonly string[]) {
   const mapped = [...parseDelegate(cfg.delegate).keys()].map((key) => `[${key}]`)
   const pass = allow.length ? " [agent/<name>]" : ""
-  const axes = cfg.reviewAxes ? " [review/standards] [review/spec]" : ""
+  const axes = " [review/standards] [review/spec]"
   return `${[...[...BUILTIN_LABELS].map((k) => `[${k}]`), ...mapped].join(" ")} [impl]${axes}${pass}`
 }
 
@@ -66,14 +66,13 @@ export function resolveRouteLabel(
   const pass = label ? /^agent\/([a-z][\w-]*)$/.exec(label) : null
   let mapped: DelegateEntry | undefined = label ? delegates.get(label) : undefined
   const axis = reviewAxisOf(label)
-  if (axis && !cfg.reviewAxes) throw reject(unknownLabelMessage(cfg, [...allow]))
-  if (cfg.reviewAxes && label === "review")
+  if (label === "review")
     throw reject(
-      `features.reviewAxes is on. Send [review/standards] ${task || "<id>"} and [review/spec] ${task || "<id>"} instead of [review].`,
+      `[review] is refused. Send [review/standards] ${task || "<id>"} and [review/spec] ${task || "<id>"} instead of [review].`,
     )
   const builtin =
     label !== undefined &&
-    (BUILTIN_LABELS.has(label) || Boolean(axis && cfg.reviewAxes) || label === "impl")
+    (BUILTIN_LABELS.has(label) || Boolean(axis) || label === "impl")
   if (label === undefined || (label === "escalate" && !followUp) || (!builtin && !mapped && !pass))
     throw reject(unknownLabelMessage(cfg, [...allow]))
   if (pass && !allow.has(pass[1]))

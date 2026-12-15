@@ -544,7 +544,7 @@ async function openGitlabMr(
   }
 }
 
-async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
+async function gatePr(task: TaskFile, force: boolean) {
   const block = mandatoryBlock(task)
   if (block) throw new Error(block)
   if (task.reviewStale && !force) throw new Error(`${task.task}: stale review. Implementation changed or cannot be checked. Repeat the review before task_pr.`)
@@ -554,7 +554,7 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
     )
   }
   if (!reviewComplete(task) && !force) {
-    const send = reviewAxes ? `[review/standards] ${task.task} and [review/spec] ${task.task}` : `[review] ${task.task}`
+    const send = `[review/standards] ${task.task} and [review/spec] ${task.task}`
     throw new Error(`${task.task} needs a finished review before task_pr. Send ${send}, then call task_pr.`)
   }
   if (!force && task.verify !== "pass") {
@@ -576,7 +576,7 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
 }
 
 export async function runTaskPr(
-  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase" | "reviewAxes" | "completionRequirements">,
+  cfg: Pick<Config, "prPush" | "prDraft" | "prCloses" | "statusBase" | "completionRequirements">,
   store: Store,
   input: PrInput,
   options: PrOptions = {},
@@ -592,7 +592,7 @@ export async function runTaskPr(
 
   const task = await loadTask(store, input.task)
   if (!task) throw new Error(`No task record for ${input.task}. Call task_open first.`)
-  await gatePr(task, force, Boolean(cfg.reviewAxes))
+  await gatePr(task, force)
   const missing = !force && completionBlock(task, cfg.completionRequirements)
   if (missing) throw new Error(missing)
 

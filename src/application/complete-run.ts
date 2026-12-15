@@ -22,7 +22,7 @@ import { isPrLabel, loadTask, reportClaim, statusAfterRun, upsertTask, type PrSt
 import type { ContinuationDecision, IdleBackground } from "../policy/continuation.ts"
 
 type Completion = {
-  cfg: Pick<Config, "reviewAxes" | "strictActual" | "continuation" | "continuationRetries" | "completionRequirements">
+  cfg: Pick<Config, "strictActual" | "continuation" | "continuationRetries" | "completionRequirements">
   store: Store
   job: Job
   here: string

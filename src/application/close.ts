@@ -266,7 +266,7 @@ type Closure = {
 }
 
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "frontier" | "completionRequirements">,
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "frontier" | "completionRequirements">,
   store: Store,
   input: CloseInput,
   options: CloseOptions = {},
@@ -293,7 +293,7 @@ async function closeLocked(cfg: Parameters<typeof closeTask>[0], store: Store, i
 }
 
 async function validateClose(cfg: Parameters<typeof closeTask>[0], store: Store, task: TaskFile, input: CloseInput, journal?: Closure) {
-  const decision = transition(task, { type: "close", force: Boolean(input.force), terminal: input.terminal }, { reviewAxes: cfg.reviewAxes })
+  const decision = transition(task, { type: "close", force: Boolean(input.force), terminal: input.terminal }, {})
   if (!decision.ok) throw new Error(decision.refusal)
   const { terminal } = decision.effects[0]
   const missing = terminal === "completed" && completionBlock(task, cfg.completionRequirements)

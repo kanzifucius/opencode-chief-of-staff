@@ -39,7 +39,7 @@ test("an interrupted implementation retains the host observation", async () => {
 })
 
 test("durable runs survive restart, parallel axes, retries and replay", async () => {
-  const h = await fullHost({ features: { reviewAxes: true } })
+  const h = await fullHost()
   const { worktree } = await highReady(h)
   const store = openStore(h.home, h.stateDir)
   const standards = await h.delegate("reviewer", "[review/standards] T-1")
@@ -68,22 +68,8 @@ test("durable runs survive restart, parallel axes, retries and replay", async ()
   assert.doesNotMatch(await h.taskFile("T-1"), /review: finished/)
 })
 
-test("flag off keeps one [review] and rejects the axis labels", async () => {
-  const h = await fullHost({ features: { reviewAxes: false } })
-  await highReady(h)
-  await assert.rejects(h.delegate("reviewer", "[review/standards] T-1"), /class label/)
-  const sent = await h.delegate("reviewer", "[review] T-1")
-  assert.equal(sent.agent, "reviewer")
-  assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)
-  assert.doesNotMatch(sent.prompt, /Review axis:/)
-  const child = await h.start(sent)
-  await h.idle(await h.boot(path.join(h.home, "repos/app.wt/T-1")), child)
-  assert.match(await h.taskFile("T-1"), /review: finished/)
-  assert.doesNotMatch(await h.taskFile("T-1"), /review_standards:/)
-})
-
-test("flag on refuses [review] and routes each axis to a fresh reviewer", async () => {
-  const h = await fullHost({ features: { reviewAxes: true } })
+test("refuses [review] and routes each axis to a fresh reviewer", async () => {
+  const h = await fullHost()
   const { worktree } = await highReady(h)
   await assert.rejects(h.delegate("reviewer", "[review] T-1"), /review\/standards.*review\/spec/)
   await assert.rejects(
@@ -106,7 +92,7 @@ test("flag on refuses [review] and routes each axis to a fresh reviewer", async 
 })
 
 test("one finished axis does not finish a high review or allow close", async () => {
-  const h = await fullHost({ features: { reviewAxes: true } })
+  const h = await fullHost()
   const { there } = await highReady(h)
   h.world.sessionMessages = {}
   const standards = await h.start(await h.delegate("reviewer", "[review/standards] T-1"))
@@ -127,7 +113,7 @@ test("one finished axis does not finish a high review or allow close", async () 
 })
 
 test("both axes finish the review, findings need a citation, and reports stay separate", async () => {
-  const h = await fullHost({ features: { reviewAxes: true } })
+  const h = await fullHost()
   const { there } = await highReady(h)
   const standards = await h.start(await h.delegate("reviewer", "[review/standards] T-1"))
   h.world.sessionMessages[standards] = [{ role: "assistant", content: [{ type: "text", text: "Verdict: passed\nStandards findings stay here." }] }]
@@ -163,7 +149,7 @@ test("both axes finish the review, findings need a citation, and reports stay se
 })
 
 test("a high task whose single review already finished stays finished", async () => {
-  const h = await fullHost({ features: { reviewAxes: true } })
+  const h = await fullHost()
   await highReady(h)
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", { status: "done", review: "finished", findings: "none" })
@@ -174,15 +160,8 @@ test("a high task whose single review already finished stays finished", async ()
   assert.match(await h.taskFile("T-1"), /review: finished/)
 })
 
-test("features.reviewAxes defaults on and explicit false wins", async () => {
-  const { resolveConfig } = await import("../src/config/resolve.ts")
-  assert.equal(resolveConfig({}).reviewAxes, true)
-  assert.equal(resolveConfig({ features: { reviewAxes: false } }).reviewAxes, false)
-  assert.equal(resolveConfig({ features: { reviewAxes: true } }).reviewAxes, true)
-})
-
 test("structured changes permit investigation but block delivery; retries require fresh output", async () => {
-  const h = await fullHost({ features: { reviewAxes: true } })
+  const h = await fullHost()
   const { there } = await highReady(h)
   const store = openStore(h.home, h.stateDir)
   const start = async axis => h.start(await h.delegate("reviewer", `[review/${axis}] T-1`))
@@ -209,7 +188,7 @@ test("structured changes permit investigation but block delivery; retries requir
 })
 
 test("parallel reviews cannot combine different dirty revisions", async () => {
-  const h = await fullHost({ features: { reviewAxes: true } })
+  const h = await fullHost()
   const { worktree, there } = await highReady(h)
   const store = openStore(h.home, h.stateDir)
   const read = () => loadTask(store, "T-1")
@@ -234,27 +213,3 @@ test("parallel reviews cannot combine different dirty revisions", async () => {
   await assert.rejects(h.findings({ task: "T-1", findings: "none" }), /stale/i)
 })
 
-test("tracked edits invalidate single reviews but workflow writes and legacy reads do not", async () => {
-  const h = await fullHost({ features: { reviewAxes: false } })
-  const { worktree, there } = await highReady(h)
-  const store = openStore(worktree, "custom-state")
-  const { git } = await import("../src/store/paths.ts")
-  const { implementationRevision } = await import("../src/store/revision.ts")
-  const source = path.join(worktree, (await git(worktree, "ls-files")).split("\n")[0])
-  await writeFile(source, "dirty one")
-  const before = await implementationRevision(store, worktree)
-  await upsertTask(store, "legacy", { worktree, review: "finished" })
-  assert.equal(await implementationRevision(store, worktree), before)
-  const child = await h.start(await h.delegate("reviewer", "[review] T-1"))
-  await h.idle(there, child)
-  const read = () => loadTask(openStore(h.home, h.stateDir), "T-1")
-  assert.equal((await read()).review, "finished")
-  await writeFile(source, "dirty two")
-  assert.equal((await read()).reviewStale, true)
-  assert.equal((await loadTask(store, "legacy")).review, "finished")
-  await git(worktree, "add", source)
-  const staged = await implementationRevision(store, worktree)
-  await writeFile(source, "dirty three")
-  await git(worktree, "add", source)
-  assert.notEqual(await implementationRevision(store, worktree), staged)
-})

@@ -92,7 +92,7 @@ test("a second child session adds to the cumulative spend", async () => {
   const tree = path.join(h.home, "repos/app.wt/T-1")
   const there = await h.boot(tree)
   await h.idle(there, first)
-  const second = await h.start(await h.delegate("reviewer", "[review] T-1 check"))
+  const second = await h.start(await h.delegate("reviewer", "[review/spec] T-1 check"))
   h.world.sessionCosts[second] = { cost: 0.03, tokens: tokens(200, 50) }
   await h.idle(there, second)
   const record = await h.taskFile("T-1")

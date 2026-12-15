@@ -24,7 +24,6 @@ Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
 | `features.grill` | `true` | Chief-session `task_open` refuses until the grill is confirmed or skipped. Needs `features.briefs`. A one-line skip is enough for a single known fix. |
 | `features.spec` | `true` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. The first task does not. |
-| `features.reviewAxes` | `true` | Refuse `[review]`. Send `[review/standards]` and `[review/spec]`. |
 | `features.frontier` | `true` | Implement and review wait until every `blockedBy` task is done or archived as completed. |
 
 Those workflow flags are on when the key is omitted. An explicit `false` wins.
@@ -33,7 +32,6 @@ Those workflow flags are on when the key is omitted. An explicit `false` wins.
 "features": {
   "grill": false,
   "spec": false,
-  "reviewAxes": false,
   "frontier": false
 },
 "close": { "retro": false }
@@ -53,7 +51,7 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 8. `task_close`.
 10. `brief_close` with `retro` (one proposal) or `retroNone` (a reason). Close copies settled decisions and `## Terms` into the wiki.
 
-Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.reviewAxes`, `features.frontier`, or `close.retro`.
+Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.frontier`, or `close.retro`.
 
 ## Models
 

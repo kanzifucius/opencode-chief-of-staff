@@ -55,7 +55,6 @@ export const TEMPLATE_VARS = {
   "tools/close-worktree-only.md": [],
   "tools/close-wiki.md": ["wikiPath"],
   "tools/close.md": ["wiki"],
-  "tools/findings-axes.md": [],
   "tools/findings-axis.md": [],
   "tools/findings-citations.md": [],
   "tools/findings-value.md": [],

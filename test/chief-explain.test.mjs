@@ -33,7 +33,7 @@ test("review rules name the standing gates and the open axis", () => {
   }, true).join("\n")
   assert.match(rules, /Review is required before close or task_pr/)
   assert.match(rules, /A passing task_verify is required before close or task_pr/)
-  assert.match(rules, /features.reviewAxes is on/)
+  assert.match(rules, /\[review\] is refused/)
   assert.match(rules, /Pending axes: standards/)
   assert.match(rules, /standards: changes-requested; spec: passed/)
   assert.match(rules, /Review is stale/)
@@ -45,7 +45,6 @@ test("review rules name the standing gates and the open axis", () => {
     reviewOpen: true,
     reviewSettled: true,
     reviewStarted: true,
-    reviewAxes: true,
     pendingAxes: [],
     findings: "pending",
     implement: "Send worker \"[impl] billing-fix\".",
@@ -56,7 +55,6 @@ test("review rules name the standing gates and the open axis", () => {
     status: "done",
     reviewStale: true,
     reviewOpen: true,
-    reviewAxes: true,
     pendingAxes: ["standards"],
     reviewStarted: true,
     findings: "pending",
@@ -150,7 +148,7 @@ test("/chief-explain shows blockers, review rules, routing facts, and one next a
   assert.match(text, /Ready: invoice-api, tax-fix/)
   assert.match(text, /Review is stale/)
   assert.match(text, /Resolve mandatory findings standards:1/)
-  assert.match(text, /features.reviewAxes is on/)
+  assert.match(text, /\[review\] is refused/)
   assert.match(text, /Pending axes: standards/)
   assert.match(text, /Active profile: careful/)
   assert.match(text, /reviewer: github-copilot\/tier-strong/)
@@ -232,14 +230,6 @@ test("install, model mismatch, and budget use the existing refusal", async () =>
   const budget = await taskExplain(config({ ...quiet, budget: { taskUsd: 1 } }), store, "budget-fix", "chief")
   assert.match(budget, /soft budget/)
   assert.match(budget, /Next: Task spend \$2\.0000 exceeds the soft budget/)
-})
-
-test("one review is the next action when review axes are off", async () => {
-  const { left: store } = await independentStores()
-  await seed(store, { task: "billing-fix", title: "Billing", status: "in-review" })
-  const text = await taskExplain(config({ features: { reviewAxes: false } }), store, "billing-fix", "chief")
-  assert.match(text, /features.reviewAxes is off. Send \[review\]/)
-  assert.match(text, /Next: Send \[review\] billing-fix\./)
 })
 
 test("an archived task keeps its review facts and an active file wins", async () => {

@@ -51,7 +51,7 @@ export async function applyRouteGates(
   }
   if (repair && recorded?.reviewStale) throw reject(`Stale review for ${task}. Implementation changed or cannot be checked. Repeat the review before repair.`)
   const axesStarted = Boolean(recorded?.reviewStandards || recorded?.reviewSpec || recorded?.status === "in-review")
-  if (cfg.reviewAxes && repair && axesStarted && !reviewSettled(recorded))
+  if (repair && axesStarted && !reviewSettled(recorded))
     throw reject(
       `Review axes for ${task} are still open. Send the missing [review/standards] or [review/spec], then call task_findings before a repair [impl/*].`,
     )

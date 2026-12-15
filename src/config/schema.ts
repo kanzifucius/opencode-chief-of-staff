@@ -22,7 +22,6 @@ const FEATURE_FIELDS: ConfigField[] = [
   { group: "features", nested: "historyDays", flat: "historyDays" },
   { group: "features", nested: "continuationRetries", flat: "continuationRetries" },
   { group: "features", nested: "installDeps", flat: "installDeps", coerce: "bool" },
-  { group: "features", nested: "reviewAxes", flat: "reviewAxes", coerce: "bool" },
   { group: "features", nested: "spec", flat: "spec", coerce: "bool" },
   { group: "features", nested: "frontier", flat: "frontier", coerce: "bool" },
 ]

@@ -5,7 +5,7 @@ import { access, readFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
 import { parseDelegate, resetConfigDeprecationWarnings, resolveConfig } from "../src/config/resolve.ts"
-import { PROVIDER, routingHost as host } from "./harness.mjs"
+import { PROVIDER, fullHost, routingHost as host } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
 
@@ -23,9 +23,11 @@ test("rated implement labels rewrite to impl and keep the profile worker", async
 })
 
 test("labels that are not gated still route", async () => {
-  const h = await host()
+  const h = await fullHost()
+  await h.brief("T-7")
+  await h.worktree({ task: "T-7", repo: "app" })
   assert.equal((await h.delegate("scout", "[lookup] where is the retry limit")).model, `${PROVIDER}/tier-cheap`)
-  assert.equal((await h.delegate("reviewer", "[review] T-7")).model, `${PROVIDER}/tier-strong#high`)
+  assert.equal((await h.delegate("reviewer", "[review/spec] T-7")).model, `${PROVIDER}/tier-strong#high`)
   await assert.rejects(h.delegate("worker", "do the thing"), /Start the description with one class label/)
   await assert.rejects(
     h.delegate("worker", "[fix] T-7"),
@@ -67,9 +69,11 @@ test("a new child's description carries the routed model for the session title",
   const { titleWithModel } = await import("../src/routing/router.ts")
   assert.equal(titleWithModel("[review] T-1", `${PROVIDER}/tier-strong#high`), `[review] T-1 · ${PROVIDER}/tier-strong#high`)
   assert.equal(titleWithModel(`[review] T-1 · ${PROVIDER}/tier-strong#high`, `${PROVIDER}/tier-strong#high`), `[review] T-1 · ${PROVIDER}/tier-strong#high`)
-  const h = await host()
-  const review = await h.delegate("reviewer", "[review] T-7")
-  assert.equal(review.description, `[review] T-7 · ${PROVIDER}/tier-strong#high`)
+  const h = await fullHost()
+  await h.brief("T-7")
+  await h.worktree({ task: "T-7", repo: "app" })
+  const review = await h.delegate("reviewer", "[review/spec] T-7")
+  assert.equal(review.description, `[review/spec] T-7 · ${PROVIDER}/tier-strong#high`)
   const pass = await host({ allowAgents: ["pr"], discoverAgents: false, listedAgents: ["pr"] })
   const sent = await pass.delegate("scout", "[agent/pr] T-8 draft the PR")
   assert.equal(sent.model, undefined)
@@ -77,9 +81,11 @@ test("a new child's description carries the routed model for the session title",
 })
 
 test("review is unlimited and stays on the profile reviewer", async () => {
-  const h = await host({ maxStrongPerSession: 1 })
+  const h = await fullHost({ maxStrongPerSession: 1 })
   for (let i = 0; i < 5; i++) {
-    assert.equal((await h.delegate("reviewer", `[review] T-${i}`)).model, `${PROVIDER}/tier-strong#high`)
+    await h.brief(`T-${i}`)
+    await h.worktree({ task: `T-${i}`, repo: "app" })
+    assert.equal((await h.delegate("reviewer", `[review/spec] T-${i}`)).model, `${PROVIDER}/tier-strong#high`)
   }
 })
 
@@ -132,7 +138,7 @@ test("pending findings block escalate and repair until confirmed", async () => {
   await upsertTask(store, "T-1", { findings: "pending", review: "finished" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 repair"), /Findings for T-1 are unconfirmed/)
   await assert.rejects(h.delegate("worker", "[escalate] T-1", { child: "ses_1" }), /Findings for T-1 are unconfirmed/)
-  assert.match(await h.findings({ task: "T-1", findings: "confirmed", citations: "repos/app/src/billing/invoice.ts:12" }), /Findings: confirmed/)
+  assert.match(await h.findings({ task: "T-1", findings: "confirmed", citations: "repos/app/src/billing/invoice.ts:12 breaks the standard", axis: "standards" }), /Findings: confirmed/)
   const sent = await h.delegate("worker", "[impl/low] T-1 repair")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   await upsertTask(store, "T-1", { findings: "not-reproduced" })

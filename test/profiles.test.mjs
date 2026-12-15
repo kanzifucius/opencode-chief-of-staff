@@ -170,9 +170,10 @@ test("built-in profiles name prCreator", () => {
 })
 
 test("review uses the profile reviewer model", async () => {
-  const h = await profileHost()
-  await ready(h, "T-1", h.small)
-  const sent = await h.delegate("reviewer", "[review] T-1 check")
+  const h = await fullHost({ models: profileModels })
+  await h.brief("T-1")
+  await h.worktree({ task: "T-1", repo: "app" })
+  const sent = await h.delegate("reviewer", "[review/spec] T-1 check")
   assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)
   assert.equal(sent.sessionID, undefined)
 })

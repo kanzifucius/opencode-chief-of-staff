@@ -1,1 +1,1 @@
-Record whether review or scout findings were confirmed. After a review finishes, findings are pending. Call with confirmed (and file:line citations), not-reproduced, or none (approve / nothing to repair) before [escalate] or a follow-up [impl/*].
+Record whether review findings were confirmed. After both review axes finish, findings are pending. Call with confirmed and a citation (file:line plus the standard name, or the AC sentence), not-reproduced, or none when both axes had nothing to repair. Optional axis names standards or spec. Read the axis reports before calling.

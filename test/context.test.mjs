@@ -199,14 +199,15 @@ test("a report path does not keep write for a scout", () => {
   assert.equal("edit" in event.tools, false)
 })
 
-test("a bound review child loses write tools on the context request", async () => {
-  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
+test("a bound review child keeps write only for its report on the context request", async () => {
+  const h = await fullHost()
   await h.brief("T-2", `# T-2\nGoal: review\nScope: app\nDone when: npm test\n`)
-  const sent = await h.delegate("reviewer", "[review] T-2")
+  await h.worktree({ task: "T-2", repo: "app" })
+  const sent = await h.delegate("reviewer", "[review/spec] T-2")
   const child = await h.start(sent)
   const event = contextEvent({ sessionID: child, agent: "reviewer" })
   await h.at.hooks.context(event)
-  assert.equal("write" in event.tools, false)
+  assert.ok(event.tools.write)
   assert.equal("edit" in event.tools, false)
   assert.equal("patch" in event.tools, false)
   assert.ok(event.tools.read)

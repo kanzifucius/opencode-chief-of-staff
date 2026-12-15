@@ -47,11 +47,7 @@ export async function handoffNotes(
 
   if (work) {
     if (kind === "review" && followUp)
-      throw reject(
-        axis
-          ? `A review starts a fresh session. Send [review/${axis}] without a sessionID.`
-          : "A review starts a fresh session. Send [review] without a sessionID.",
-      )
+      throw reject(`A review starts a fresh session. Send [review/${axis}] without a sessionID.`)
     const job: Job = { parent, task, label: label!, call }
     const mine: string[] = []
     if (cfg.briefs) {
@@ -84,7 +80,7 @@ export async function handoffNotes(
         mine.push(renderTemplate("handoff/worktree.md", { path: worktree.path, branch: worktree.branch }))
       }
     }
-    if (axis && cfg.reviewAxes) {
+    if (axis) {
       await assertFixedPoint(job.worktree ?? recorded?.worktree, recorded?.baseCommit).catch((error: Error) => {
         throw reject(error.message)
       })
@@ -99,7 +95,7 @@ export async function handoffNotes(
         mine.push(renderTemplate("handoff/bug.md"))
       }
     }
-    if (axis && cfg.reviewAxes) {
+    if (axis) {
       const report = await reportPath(store, task, `-${axis}`)
       job.report = report
       if (axis === "standards") {

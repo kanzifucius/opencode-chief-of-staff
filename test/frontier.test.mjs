@@ -46,7 +46,7 @@ test("flag on refuses implement until the blocker is done", async () => {
     /front-wait is waiting on front-base\. Ready: front-base, front-ready\. Start only a ready task\./,
   )
   await assert.rejects(
-    h.delegate("reviewer", "[review] front-wait x"),
+    h.delegate("reviewer", "[review/spec] front-wait x"),
     /front-wait is waiting on front-base/,
   )
   const file = await h.located("tasks", "front-base.md")

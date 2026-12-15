@@ -19,7 +19,7 @@ export const findingsLine = (findings: Findings, citations?: string) =>
 export function findingsTool(cfg: Config, store: Store) {
   return {
     name: "task_findings",
-    description: renderTemplate(cfg.reviewAxes ? "tools/findings-axes.md" : "tools/findings.md"),
+    description: renderTemplate("tools/findings.md"),
     input: {
       type: "object",
       properties: {
@@ -73,14 +73,13 @@ export function findingsTool(cfg: Config, store: Store) {
       if (input.axis && !axis) throw new Error(`axis must be "standards" or "spec", not "${input.axis}".`)
       if (findings === "confirmed" && !citations)
         throw new Error(`Confirmed findings need citations (file:line). Re-read the cited paths or run a cheap check, then call again.`)
-      if (cfg.reviewAxes && findings === "confirmed" && citations && !axisCitationOk(citations, axis))
+      if (findings === "confirmed" && citations && !axisCitationOk(citations, axis))
         throw new Error(
           `Confirmed findings need a citation: file:line plus the standard name, or the AC sentence. Re-read the axis report, then call again.`,
         )
       const before = await loadTask(store, task)
       if (before?.reviewStale) throw new Error(`Stale review for ${task}. Implementation changed or cannot be checked. Repeat the stale review before task_findings.`)
       if (
-        cfg.reviewAxes &&
         !reviewSettled(before) &&
         (before?.findings === "pending" || before?.reviewStandards || before?.reviewSpec || before?.stakes === "high")
       )

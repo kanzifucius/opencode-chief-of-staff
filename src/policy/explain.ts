@@ -46,7 +46,6 @@ export type NextInput = {
   modelRefusal?: string
   reviewStale?: boolean
   reviewOpen?: boolean
-  reviewAxes?: boolean
   pendingAxes?: readonly ReviewAxis[]
   reviewStarted?: boolean
   findings?: Findings
@@ -60,25 +59,20 @@ export type NextInput = {
 }
 
 // Standing review and verify rules, plus the verdicts already stored on the task.
-export function reviewRuleLines(task: ExplainReview, reviewAxes: boolean) {
+export function reviewRuleLines(task: ExplainReview) {
   const lines = [
     "Review is required before close or task_pr.",
     "A passing task_verify is required before close or task_pr.",
   ]
-  if (reviewAxes) {
-    lines.push("features.reviewAxes is on. Send [review/standards] and [review/spec]. [review] is refused.")
-    lines.push(`standards: ${task.reviewStandards ?? "not recorded"}; spec: ${task.reviewSpec ?? "not recorded"}`)
-    const pending = pendingAxes(task)
-    if (pending.length) lines.push(`Pending axes: ${pending.join(", ")}`)
-    if (reviewComplete(task)) lines.push("Review is finished.")
-    else if (reviewSettled(task))
-      lines.push("Review axes have settled. Requested changes are ready for investigation. Close and task_pr need both axes to pass.")
-    else lines.push("Review is not finished.")
-  } else {
-    lines.push("features.reviewAxes is off. Send [review].")
-    lines.push(`Review: ${task.review ?? "not recorded"}`)
-    lines.push(reviewComplete(task) ? "Review is finished." : "Review is not finished.")
-  }
+  lines.push("Send [review/standards] and [review/spec]. [review] is refused.")
+  lines.push(`standards: ${task.reviewStandards ?? "not recorded"}; spec: ${task.reviewSpec ?? "not recorded"}`)
+  const pending = pendingAxes(task)
+  if (pending.length) lines.push(`Pending axes: ${pending.join(", ")}`)
+  if (reviewComplete(task)) lines.push("Review is finished.")
+  else if (reviewSettled(task))
+    lines.push("Review axes have settled. Requested changes are ready for investigation. Close and task_pr need both axes to pass.")
+  else lines.push("Review is not finished.")
+
   if (task.reviewStale) lines.push("Review is stale. Implementation changed or cannot be checked.")
   lines.push(`Findings: ${task.findings ?? "not recorded"}`)
   const mandatory = mandatoryBlock(task)
@@ -160,7 +154,6 @@ function edgeLine(input: BlockerInput) {
 }
 
 function reviewSend(input: NextInput) {
-  if (!input.reviewAxes) return `Send [review] ${input.id}.`
   const axes = input.pendingAxes?.length ? input.pendingAxes : REVIEW_AXES
   const send = axes.map((axis) => `[review/${axis}] ${input.id}`).join(" and ")
   return `Send ${send}.`

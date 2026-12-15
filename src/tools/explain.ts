@@ -51,7 +51,6 @@ async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionPr
     modelRefusal: mismatch.blocks ? mismatch.line : undefined,
     reviewStale: task.reviewStale,
     reviewOpen: open,
-    reviewAxes: cfg.reviewAxes,
     pendingAxes: axesToSend(task),
     reviewStarted: Boolean(task.review || task.reviewStandards || task.reviewSpec || task.reviewStale || task.status === "in-review"),
     findings: task.findings,
@@ -80,7 +79,7 @@ async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionPr
       completion,
         verify: task.verify,
     }),
-    rules: reviewRuleLines(review, cfg.reviewAxes),
+    rules: reviewRuleLines(review),
     routing: routing.lines,
     next: withRoute(action, implement, routing),
   })
@@ -110,7 +109,7 @@ async function renderArchived(
       completion,
         verify: task.verify,
     }),
-    rules: reviewRuleLines(review, cfg.reviewAxes),
+    rules: reviewRuleLines(review),
     routing: routing.lines,
     next: recommendNext({ id, archived: true, implement: "" }),
   })

@@ -293,7 +293,7 @@ test("a successful move locks session permissions to the worktree", async () => 
 })
 
 test("an axis reviewer may write its report and no other file", async () => {
-  const h = await fullHost({ features: { reviewAxes: true } })
+  const h = await fullHost()
   const worktree = await ready(h)
   const child = await h.start(await h.delegate("reviewer", "[review/standards] T-1"))
   const rules = h.world.updates.at(-1).permissions
@@ -354,24 +354,6 @@ test("an axis reviewer may write its report and no other file", async () => {
   const product = { sessionID: child, action: "edit", effect: "allow", resources: [`${worktree}/src/invoice.ts`] }
   await evaluate(product)
   assert.equal(product.effect, "ask")
-})
-
-test("a reviewer with no report still cannot write", async () => {
-  const h = await fullHost()
-  const worktree = await ready(h)
-  const child = await h.start(await h.delegate("reviewer", "[review] T-1"))
-  const there = await h.boot(worktree)
-  await assert.rejects(
-    there.hooks["execute.before"]({
-      tool: "write",
-      agent: "reviewer",
-      sessionID: child,
-      input: { path: `${worktree}/src/a.ts` },
-      id: "w1",
-      messageID: "m1",
-    }),
-    /no report to write/,
-  )
 })
 
 test("a failed worktree lock fails the run closed", async () => {
@@ -525,20 +507,18 @@ test("a child that is not in its worktree can do nothing but move there", async 
   await h.use(other, child, "opencode_session_move", {})
 })
 
-test("a review is a fresh session in the same worktree, with no report file", async () => {
+test("a review is a fresh session in the same worktree", async () => {
   const h = await fullHost()
   const worktree = await ready(h)
-  await assert.rejects(h.delegate("reviewer", "[review] T-1", { child: "child-1" }), /A review starts a fresh session\. Send \[review\] without a sessionID\./)
-  await assert.rejects(h.delegate("reviewer", "[review]"), /Put the task id straight after the label/)
-  const sent = await h.delegate("reviewer", "[review] T-1")
+  await assert.rejects(h.delegate("reviewer", "[review/spec] T-1", { child: "child-1" }), /A review starts a fresh session\. Send \[review\/spec\] without a sessionID\./)
+  await assert.rejects(h.delegate("reviewer", "[review/spec]"), /Put the task id straight after the label/)
+  const sent = await h.delegate("reviewer", "[review/spec] T-1")
   assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)
   assert.match(sent.prompt, /Session brief: .*\.chief\/sessions\/.*\/brief\.md/)
   assert.match(sent.prompt, new RegExp(`Worktree: ${worktree} on branch task/T-1`))
-  assert.match(sent.prompt, /Reply in at most 10 lines: verdict \(approve or changes-needed\)/)
-  assert.doesNotMatch(sent.prompt, /Report:/)
   const child = await h.start(sent)
   assert.equal(h.world.sessions[child], worktree)
-  assert.match(await h.taskFile("T-1"), /label: review/)
+  assert.match(await h.taskFile("T-1"), /label: review\/spec/)
   assert.doesNotMatch(await h.taskFile("T-1"), /review: finished/)
 })
 
@@ -555,8 +535,7 @@ test("a high task stays open until its review has finished", async () => {
   assert.match(await h.taskFile("T-1"), /status: in-review/)
   assert.doesNotMatch(await h.taskFile("T-1"), /review: finished/)
   assert.match(await h.status({ task: "T-1" }), /T-1\t-\tin-review\t/)
-  const review = await h.start(await h.delegate("reviewer", "[review] T-1"))
-  await h.idle(there, review)
+  await h.reviewBoth(there, "T-1")
   const after = await h.taskFile("T-1")
   assert.match(after, /review: finished/)
   assert.match(after, /findings: pending/)
@@ -945,8 +924,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   await markDone(high, "T-2")
   await assert.rejects(high.close({ task: "T-2" }), /profile routing requires a finished review/)
   const reviewTree = path.join(high.home, "repos/app.wt/T-2")
-  const review = await high.start(await high.delegate("reviewer", "[review] T-2"))
-  await high.idle(await high.boot(reviewTree), review)
+  await high.reviewBoth(await high.boot(reviewTree), "T-2")
   const afterReview = await high.taskFile("T-2")
   assert.match(afterReview, /review: finished/)
   assert.match(afterReview, /findings: pending/)

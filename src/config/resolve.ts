@@ -64,7 +64,6 @@ export const DEFAULTS = {
   installDeps: false,
   // When true, [review] is refused and the chief sends [review/standards] and [review/spec].
   // On by default. An explicit false still wins.
-  reviewAxes: true,
   // When true, a second task on a session brief needs a spec file with at least one seam.
   // On by default. Needs features.briefs. An explicit false still wins.
   spec: true,
