@@ -356,7 +356,9 @@ async function planAgents(
 /** Read the tree and the current files. The returned plan is what init would write. Nothing is written. */
 export async function planInit(input: InitPlanInput): Promise<InitPlan> {
   const strict = input.permissions === "strict"
-  const proposal = input.cfg ? proposalText(rolePermissions(input.cfg, { strict }), strict) : "Permission proposal: standing tools for the worker and the reviewer."
+  const proposal = input.cfg
+    ? proposalText(rolePermissions(input.cfg, { strict }), strict)
+    : "Permission proposal: worker matches OpenCode build (broad shell). Standing tools for the reviewer."
   const plan: InitPlan = {
     proposal,
     mode: input.mode,

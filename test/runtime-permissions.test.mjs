@@ -10,7 +10,10 @@ test("no permissions block keeps today's registered rules", () => {
   const cfg = resolveConfig({})
   assert.equal(cfg.permissions, undefined)
   const worker = agentSpecs(cfg).find((spec) => spec.id === "worker")
-  assert.deepEqual(worker.permissions, [{ action: "shell", resource: "git push *", effect: "deny" }])
+  assert.deepEqual(worker.permissions, [
+    { action: "question", resource: "*", effect: "allow" },
+    { action: "shell", resource: "git push *", effect: "deny" },
+  ])
 })
 
 test("an accepted permissions block replaces the role lists and still denies push", () => {
@@ -45,5 +48,8 @@ test("a bad permissions source leaves today's rules in place", () => {
   assert.equal(cfg.permissions, undefined)
   assert.match(warnings.join("\n"), /permissions\.source/)
   const worker = agentSpecs(cfg).find((spec) => spec.id === "worker")
-  assert.deepEqual(worker.permissions, [{ action: "shell", resource: "git push *", effect: "deny" }])
+  assert.deepEqual(worker.permissions, [
+    { action: "question", resource: "*", effect: "allow" },
+    { action: "shell", resource: "git push *", effect: "deny" },
+  ])
 })

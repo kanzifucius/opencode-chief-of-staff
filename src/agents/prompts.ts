@@ -231,7 +231,8 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
       id: "worker",
       description: "Implements one task inside one sub-repo worktree.",
       mode: "all",
-      permissions: noPush(cfg),
+      // Like OpenCode's build agent: host defaults allow tools; keep question and no push.
+      permissions: [allow("question", "*"), ...noPush(cfg)],
       prompt: workerPrompt(cfg),
     },
     {

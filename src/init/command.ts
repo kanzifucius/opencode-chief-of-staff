@@ -362,7 +362,7 @@ export function initChatPrompt() {
     "- After that command reports, stop. Do not call brief_ensure or task_open unless the user asks for a task.",
     "",
     "Ask these, and recommend the default:",
-    "1. Permission rules. Default: keep. accept writes the standing tools for the worker and the reviewer. strict writes the same roles with no standing tools.",
+    "1. Permission rules. Default: keep. accept gives the worker OpenCode build-like shell and the reviewer the standing tools. strict narrows the worker shell and drops standing tools.",
     "2. Where to install. Default: local, this repo. global writes the OpenCode user config.",
     "3. Re-run mode. Default: skip. merge adds missing keys. overwrite replaces agent files and templates after a .bak copy. Wiki, areas, and briefs stay.",
     "4. Whether to write. Continue only when they confirm.",

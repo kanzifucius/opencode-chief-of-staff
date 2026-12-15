@@ -21,7 +21,7 @@ const INSPECT = [
   "pwd",
 ] as const
 
-/** Shell prefixes a worker and a reviewer may run after the proposal is accepted. */
+/** Shell prefixes the reviewer may run after the proposal is accepted (worker uses broad shell instead). */
 export const STANDING_TOOLS = [
   "npm *",
   "pnpm *",
@@ -95,15 +95,31 @@ function toolAllows(strict: boolean) {
   return STANDING_TOOLS.map((resource) => allow("shell", resource))
 }
 
+/** Safety denials that still apply when the worker otherwise matches OpenCode's build agent. */
+function workerTail(cfg: Pick<Config, "push">) {
+  // Build allows external_directory by default. Worktree lockdown still scopes product edits.
+  return [...pushDeny(cfg), deny("shell", "sudo *"), deny("shell", "rm *")]
+}
+
 function workerRules(strict: boolean, cfg: Pick<Config, "push">): Rule[] {
+  // Strict keeps a narrow shell: inspect, add, and commit only.
+  if (strict) {
+    return [
+      deny("shell", "*"),
+      ...inspectAllows(),
+      allow("shell", "git add *"),
+      allow("shell", "git commit *"),
+      ...readAllows(),
+      ...workerTail(cfg),
+      deny("external_directory", "*"),
+    ]
+  }
+  // Accept matches OpenCode's build agent: broad tools, env asks, no git push / sudo / rm.
   return [
-    deny("shell", "*"),
-    ...inspectAllows(),
-    allow("shell", "git add *"),
-    allow("shell", "git commit *"),
-    ...toolAllows(strict),
+    allow("question", "*"),
+    allow("shell", "*"),
     ...readAllows(),
-    ...tail(cfg),
+    ...workerTail(cfg),
   ]
 }
 
@@ -146,7 +162,7 @@ function prCreatorRules(cfg: Pick<Config, "push" | "stateDir" | "statusBase">): 
   ]
 }
 
-/** Strict proposals omit the standing tools. The worker keeps edit and commit. */
+/** Strict proposals omit standing tools and narrow the worker shell. The worker keeps edit and commit. */
 export function rolePermissions(
   cfg: Config,
   opts: { strict?: boolean } = {},

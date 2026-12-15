@@ -4,7 +4,7 @@ description: "How /chief-init proposes permissions for chief, scout, worker, rev
 keywords: ["permissions", "chief-init", "pr-creator", "accept", "strict", "keep"]
 ---
 
-`/chief-init` proposes a permission list for each role from the [standing tools](project-detection.md). Nothing is stored until you accept that list, choose the strict default, or pass a flag that means the same thing. Keeping the current rules is the default.
+`/chief-init` proposes a permission list for each role. Accept gives the worker OpenCode `build`-like shell access and grants the reviewer the [standing tools](project-detection.md). Nothing is stored until you accept that list, choose the strict default, or pass a flag that means the same thing. Keeping the current rules is the default.
 
 The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/permissions-write.ts` and writes the accepted rules from `src/init/agents.ts`. `src/init/command.ts` runs the install command. Registered agents read an accepted block in `src/agents/prompts.ts`.
 
@@ -14,15 +14,15 @@ The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/per
 | --- | --- |
 | `chief` | Denies product edits. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Allows the `question` action, so the questions tool can show a form without a permission prompt. Asks for shell, then allows the inspect commands. |
 | `scout` | Denies edit and shell, then allows inspect commands and reads. Reading `*.env` and `*.env.*` asks. `*.env.example` is allowed. |
-| `worker` | Denies shell, then allows inspect, `git add`, `git commit`, and the standing tools. Reads follow the same env rules as the scout. |
-| `reviewer` | Denies edit and shell. Allows inspect and the same standing tools. Same reads as the scout. The proposal does not grant product edits. |
+| `worker` | Matches OpenCode's default `build` agent: allows shell and questions broadly, with the same env read asks as the scout. Denies `git push *` when `git.push` is `deny`, and still denies `sudo *` and `rm *`. Does not deny `external_directory` (worktree lockdown still scopes product edits). |
+| `reviewer` | Denies edit and shell. Allows inspect and the standing tools. Same reads as the scout. The proposal does not grant product edits. |
 | `pr-creator` | Denies edit, then allows edits under the state folder. Denies shell, then allows inspect and `git push *`. It does not allow a host CLI. Force-push forms are denied. Pushes to `git.statusBase`, `main`, and `master` are denied. Same reads as the scout. `task_pr` is what pushes and opens the pull request with the tool that can see the remote. |
 
-Every role except `pr-creator` also denies `sudo *`, `rm *`, and `external_directory *`. When `git.push` is `deny`, those roles also deny `git push *`. `pr-creator` denies `sudo`, `rm`, and `external_directory`, and it does not use that shared push tail. Its push limits are the force-push and base-branch denies above.
+Every role except `pr-creator` and the accepted worker also denies `external_directory *`. Chief, scout, reviewer, and both worker proposals deny `sudo *` and `rm *`. When `git.push` is `deny`, those roles (and the worker) also deny `git push *`. `pr-creator` denies `sudo`, `rm`, and `external_directory`, and it does not use that shared push tail. Its push limits are the force-push and base-branch denies above.
 
 Inspect commands are `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `ls`, and `pwd`. A shell rule ending in ` *` also matches the command with no extra arguments. Later rules win.
 
-A strict proposal gives the worker and the reviewer no standing tools. The worker can still edit and commit.
+A strict proposal gives the reviewer no standing tools, and gives the worker only inspect plus `git add` and `git commit` (no broad shell). The worker can still edit.
 
 Chief's `question` allow is also applied when the stored rules would only ask. OpenCode's questions tool checks that action before it shows a form. An older agent file, or a kept permissions block, often omits the allow. The plugin's permission check allows `question` in that case. A deny for `question` stays a deny. Restart after upgrading so the check is registered. A bare `/chief-init` does not call that tool.
 
@@ -34,8 +34,8 @@ A bare `/chief-init` asks in chat whether to accept the proposal, accept the str
 
 | Choice | What is written |
 | --- | --- |
-| Accept | Standing tool rules. `permissions.source` is `detected`. |
-| Strict | The same roles with no project commands. `permissions.source` is `strict`. |
+| Accept | Build-like worker shell, standing tools for the reviewer. `permissions.source` is `detected`. |
+| Strict | Narrow worker shell; no standing tools for the reviewer. `permissions.source` is `strict`. |
 | Keep | Permission rules stay as they are. The config block is not written. |
 
 `--yes` means accept, and it sets the install scope to local when you did not pass `--scope`. `--permissions accept`, `--permissions strict`, and `--permissions keep` skip the form. `--no-ask` needs one of those three values. Without it, nothing is written.
@@ -80,8 +80,10 @@ An unknown role is ignored, with a warning. A rule whose `effect` is not `allow`
   },
   "roles": {
     "worker": [
-      { "action": "shell", "resource": "*", "effect": "deny" },
-      { "action": "shell", "resource": "npm *", "effect": "allow" }
+      { "action": "question", "resource": "*", "effect": "allow" },
+      { "action": "shell", "resource": "*", "effect": "allow" },
+      { "action": "shell", "resource": "sudo *", "effect": "deny" },
+      { "action": "shell", "resource": "rm *", "effect": "deny" }
     ],
     "pr-creator": [
       { "action": "shell", "resource": "git push *", "effect": "allow" }

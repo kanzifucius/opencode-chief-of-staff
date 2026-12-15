@@ -19,29 +19,34 @@ test("scout and reviewer deny edit, and the worker does not", () => {
   assert.equal(has(roles["pr-creator"], "edit", "*", "deny"), true)
 })
 
-test("worker and reviewer allow the standing tools", () => {
+test("worker matches OpenCode build; reviewer keeps the standing tools", () => {
   const roles = rolePermissions(cfg)
   assert.ok(STANDING_TOOLS.includes("npm *"))
   assert.ok(STANDING_TOOLS.includes("pytest *"))
   assert.ok(STANDING_TOOLS.includes("./gradlew *"))
+  assert.equal(has(roles.worker, "shell", "*", "allow"), true)
+  assert.equal(has(roles.worker, "question", "*", "allow"), true)
+  assert.equal(has(roles.worker, "external_directory", "*", "deny"), false)
   for (const tool of STANDING_TOOLS) {
-    assert.equal(has(roles.worker, "shell", tool, "allow"), true, tool)
     assert.equal(has(roles.reviewer, "shell", tool, "allow"), true, tool)
   }
-  assert.equal(has(roles.worker, "shell", "*", "deny"), true)
+  assert.equal(has(roles.reviewer, "shell", "*", "deny"), true)
   assert.equal(has(roles.scout, "shell", "npm *", "allow"), false)
   const host = [{ action: "*", resource: "*", effect: "allow" }]
   assert.equal(lastMatch([...host, ...roles.worker], "shell", "npm test"), "allow")
   assert.equal(lastMatch([...host, ...roles.worker], "shell", "npm publish"), "allow")
   assert.equal(lastMatch([...host, ...roles.worker], "shell", "pytest tests"), "allow")
+  assert.equal(lastMatch([...host, ...roles.worker], "shell", "curl https://example.test"), "allow")
   assert.equal(lastMatch([...host, ...roles.reviewer], "shell", "cargo test"), "allow")
-  assert.equal(lastMatch([...host, ...roles.worker], "shell", "curl https://example.test"), "deny")
+  assert.equal(lastMatch([...host, ...roles.reviewer], "shell", "curl https://example.test"), "deny")
   assert.equal(lastMatch([...host, ...roles.worker], "shell", "rm -rf build"), "deny")
   assert.equal(lastMatch([...host, ...roles.worker], "shell", "sudo npm test"), "deny")
+  assert.equal(lastMatch([...host, ...roles.worker], "shell", "git push origin feat/x"), "deny")
 })
 
 test("strict default omits standing tools and still allows worker commit", () => {
   const roles = rolePermissions(cfg, { strict: true })
+  assert.equal(has(roles.worker, "shell", "*", "allow"), false)
   assert.equal(has(roles.worker, "shell", "npm *", "allow"), false)
   assert.equal(has(roles.worker, "shell", "git commit *", "allow"), true)
   assert.equal(has(roles.reviewer, "shell", "npm *", "allow"), false)
@@ -89,6 +94,7 @@ test("pr-creator may push, and force or default-branch pushes stay denied", () =
 test("registered agent specs stay on today's rules until the runtime change", () => {
   const worker = agentSpecs(cfg).find((spec) => spec.id === "worker")
   assert.equal(worker.permissions.some((rule) => rule.resource === "npm *"), false)
+  assert.equal(has(worker.permissions, "question", "*", "allow"), true)
   const creator = agentSpecs(cfg).find((spec) => spec.id === "pr-creator")
   assert.equal(creator.permissions.some((rule) => rule.resource === "gh pr create *"), false)
 })
