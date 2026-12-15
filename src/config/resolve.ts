@@ -122,8 +122,8 @@ export const DEFAULTS = {
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
   // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
   closeWikiLine: true,
-  // When true, brief_close refuses until brief_retro writes a Retro: line.
-  // On by default. An explicit false still wins. brief_retro may record none and a reason.
+  // When true, brief_close refuses until a Retro: line is recorded.
+  // On by default. An explicit false still wins. brief_close retroNone records a reason.
   closeRetro: true,
   // Hard line budget for wiki/maps/<repo>.md written by repo_map after scout "[map] <repo>".
   mapMaxLines: 300,

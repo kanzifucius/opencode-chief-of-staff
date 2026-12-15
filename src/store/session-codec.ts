@@ -57,7 +57,7 @@ export type SessionBrief = {
   scope?: string
   // Session-level Done when (advisory for the chief). Per-task Done when lives on checklist entries.
   doneWhen?: string
-  // Grill mark written by brief_grill. Absent on briefs written before this field existed.
+  // Grill mark written by brief_decide. Absent on briefs written before this field existed.
   grill?: GrillMark
   grillReason?: string
   // Spec path written by spec_write. Absent until a spec is written.

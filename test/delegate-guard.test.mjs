@@ -4,7 +4,7 @@ import "./harness.mjs"
 const { delegateRefusal } = await import("../src/plugin/tools.ts")
 
 test("delegated agents cannot call chief gate tools", () => {
-  for (const tool of ["task_findings", "task_close", "brief_grill", "task_worktree_remove", "task_open"])
+  for (const tool of ["task_findings", "task_close", "brief_decide", "task_open"])
     assert.match(delegateRefusal(tool, "worker"), /chief tool/)
   assert.match(delegateRefusal("task_pr", "worker"), /chief tool/)
 })

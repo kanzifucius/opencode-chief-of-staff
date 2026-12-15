@@ -4,6 +4,7 @@ import type { FormDef, FormMultiselectField, FormStringField } from "./forms.ts"
 import { terminalStates } from "../store/history.ts"
 import { isTaskId, type Store } from "../store/paths.ts"
 import { listTasks } from "../store/tasks.ts"
+import { removeTaskWorktree } from "../store/worktrees.ts"
 import { closeTask, type CloseInput, type CloseResult, type CloseOptions } from "../application/close.ts"
 export * from "../application/close.ts"
 
@@ -78,13 +79,18 @@ export function closeTool(cfg: Config, store: Store, options: CloseOptions = {})
           type: "boolean",
           description: renderTemplate("tools/close-force.md"),
         },
+        worktreeOnly: {
+          type: "boolean",
+          description: renderTemplate("tools/close-worktree-only.md"),
+        },
       },
       required: ["task"],
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
-      const input = raw as CloseInput
+      const input = raw as CloseInput & { worktreeOnly?: boolean }
+      if (input.worktreeOnly === true) return { content: await removeTaskWorktree(cfg, store, input.task) }
       const result = await closeTask(cfg, store, {
         task: input.task,
         outcome: input.outcome,

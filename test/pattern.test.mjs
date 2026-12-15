@@ -130,7 +130,7 @@ test("task_worktree adopts an existing worktree and refuses what is not one", as
   git(h.app, "worktree", "add", "-q", "-b", "hotfix", mine)
   assert.match(await h.worktree({ task: "T-1", repo: "app", path: mine }), /on branch hotfix \(adopted\)\.\nRecorded\./)
   await assert.rejects(h.worktree({ task: "T-2", repo: "app", path: mine }), /is the worktree of T-1\. One task per worktree\./)
-  await assert.rejects(h.worktree({ task: "T-1", repo: "app" }), /T-1 already has the worktree .*app-hotfix\. Call task_worktree_remove first/)
+  await assert.rejects(h.worktree({ task: "T-1", repo: "app" }), /T-1 already has the worktree .*app-hotfix\. Close the task with task_close, or pass worktreeOnly/)
   await assert.rejects(h.worktree({ task: "T-3", repo: "missing" }), /no clone URL in an area pointer for "missing"|No sub-repo at .*repos\/missing/)
   await mkdir(path.join(h.home, "repos/plain"))
   await assert.rejects(h.worktree({ task: "T-3", repo: "plain" }), /is not a git repository of its own/)
@@ -146,7 +146,7 @@ test("task_worktree adopts an existing worktree and refuses what is not one", as
   await assert.rejects(h.worktree({ task: "T-3", repo: "app", path: detached }), /has a detached HEAD\. Put it on a branch first: git -C .* switch -c task\/T-3/)
 })
 
-test("task_worktree_remove removes what was created and leaves what was adopted", async () => {
+test("task_close worktreeOnly removes what was created and leaves what was adopted", async () => {
   const h = await fullHost()
   const made = path.join(h.home, "repos/app.wt/T-1")
   await h.worktree({ task: "T-1", repo: "app" })

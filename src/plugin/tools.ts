@@ -6,13 +6,13 @@ import { mapTool } from "../tools/maps.ts"
 import { openTool } from "../tools/open.ts"
 import { specWriteTool } from "../tools/spec.ts"
 import { ticketApproveTool, ticketDraftTool } from "../tools/tickets.ts"
-import { briefCloseTool, briefRetroTool, briefDecideTool, briefEnsureTool, briefGrillTool, briefResumeTool } from "../store/sessions.ts"
+import { briefCloseTool, briefDecideTool, briefEnsureTool } from "../store/sessions.ts"
 import { findingsTool } from "../tools/findings.ts"
 import { briefWikiOf } from "../store/session-wiki.ts"
 import { statusTool } from "../tools/status.ts"
 import { prTool } from "../tools/pr.ts"
 import { verifyTool } from "../tools/verify.ts"
-import { worktreeRemoveTool, worktreeTool } from "../store/worktrees.ts"
+import { worktreeTool } from "../store/worktrees.ts"
 
 import type { Services } from "./services.ts"
 
@@ -22,16 +22,13 @@ export function registeredToolNames(cfg: Config): string[] {
   if (cfg.briefs) {
     names.push(
       "brief_ensure",
-      "brief_resume",
       "brief_close",
-      "brief_retro",
       "brief_decide",
-      "brief_grill",
     )
     if (cfg.spec) names.push("spec_write", "ticket_draft", "ticket_approve")
   }
   names.push("task_findings", "task_submit", "task_verify", "task_pr", "repo_map")
-  if (cfg.worktrees) names.push("task_worktree", "task_worktree_remove")
+  if (cfg.worktrees) names.push("task_worktree")
   names.push("task_close")
   if (cfg.status) names.push("task_status")
   if (cfg.areas) names.push("repo_index")
@@ -139,11 +136,8 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       add(openTool(store, cfg))
       if (cfg.briefs) {
         add(briefEnsureTool(store))
-        add(briefResumeTool(store))
         add(briefCloseTool(store, cfg.closeRetro, briefWikiOf(cfg)))
-        add(briefRetroTool(store))
         add(briefDecideTool(store))
-        add(briefGrillTool(store))
         if (cfg.spec) {
           add(specWriteTool(store, cfg))
           add(ticketDraftTool(store, cfg))
@@ -177,7 +171,6 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       add(mapTool(cfg, store))
       if (cfg.worktrees) {
         add(worktreeTool(cfg, store))
-        add(worktreeRemoveTool(cfg, store))
       }
       add(closeTool(cfg, store))
       if (cfg.status) add(statusTool(cfg, store))

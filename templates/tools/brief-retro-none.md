@@ -1,1 +1,0 @@
-True when the session had no environment change to propose. Requires reason.

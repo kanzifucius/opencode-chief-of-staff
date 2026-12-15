@@ -83,7 +83,7 @@ function toEnsureResult(
 }
 
 // Create or load a brief for this chief OpenCode session. Optional slug makes the brief durable
-// across chats: a later chief session calls brief_ensure/brief_resume with the same slug to attach.
+// across chats: a later chief session calls brief_ensure with the same slug to attach.
 export async function ensureSessionBrief(
   store: Store,
   sessionID: string,
@@ -226,7 +226,7 @@ export function formatEnsure(result: EnsureResult, stateDir = ".chief") {
     ? ` Attached OpenCode sessions: ${result.sessions.join(", ")}.`
     : ""
   if (result.created) {
-    return `Created session brief ${result.session} at ${rel}.${slugBit}${attachedBit} Title: ${result.title}. Fill Goal / Scope, then call task_open to append checklist tasks. Pass the same slug to brief_ensure / brief_resume from a later chief chat to keep this checklist.`
+    return `Created session brief ${result.session} at ${rel}.${slugBit}${attachedBit} Title: ${result.title}. Fill Goal / Scope, then call task_open to append checklist tasks. Pass the same slug to brief_ensure from a later chief chat to keep this checklist.`
   }
   if (result.attached) {
     return `Attached this chief session to brief ${result.session} at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse the checklist; do not create a second brief.`
@@ -265,12 +265,16 @@ export function briefEnsureTool(store: Store) {
           type: "string",
           description: renderTemplate("tools/brief-ensure-session.md"),
         },
+        resume: {
+          type: "boolean",
+          description: renderTemplate("tools/brief-ensure-resume.md"),
+        },
       },
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown, context?: BriefEnsureContext) => {
-      const input = (raw ?? {}) as { title?: unknown; slug?: unknown; session?: unknown }
+      const input = (raw ?? {}) as { title?: unknown; slug?: unknown; session?: unknown; resume?: unknown }
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
       const sessionID = fromInput || fromContext
@@ -278,6 +282,12 @@ export function briefEnsureTool(store: Store) {
         throw new Error(
           "No OpenCode session id is available. Call brief_ensure from the chief session, or pass session explicitly.",
         )
+      }
+      if (input.resume === true) {
+        const resumed = await resumeSessionBrief(store, sessionID, {
+          slug: input.slug !== undefined ? String(input.slug) : undefined,
+        })
+        return { content: formatResume(resumed, store.stateDir) }
       }
       const result = await ensureSessionBrief(store, sessionID, {
         title: input.title !== undefined ? String(input.title) : undefined,
@@ -292,7 +302,7 @@ export async function openBriefForWrite(store: Store, sessionID: string) {
   const brief = await findSessionBrief(store, sessionID)
   if (!brief) {
     throw new Error(
-      `No session brief for ${sessionID}. Call brief_ensure first, then brief_decide or brief_grill.`,
+      `No session brief for ${sessionID}. Call brief_ensure first, then brief_decide.`,
     )
   }
   if (brief.status === "closed") {
@@ -326,8 +336,8 @@ async function decideSessionBriefLocked(
   const brief = await openBriefForWrite(store, sessionID)
   const question = oneLine(input.question ?? "")
   const answer = oneLine(input.answer ?? "")
-  if (!question) throw new Error("brief_decide requires a question.")
-  if (!answer) throw new Error("brief_decide requires an answer.")
+  if (!question) throw new Error("brief_decide needs a question with the answer.")
+  if (!answer) throw new Error("brief_decide needs an answer with the question.")
   const date = (input.date ?? "").trim() || new Date().toISOString().slice(0, 10)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw new Error("brief_decide date must be yyyy-mm-dd.")
@@ -363,17 +373,31 @@ export function briefDecideTool(store: Store) {
           type: "string",
           description: renderTemplate("tools/brief-decide-date.md"),
         },
+        grill: {
+          type: "string",
+          description: renderTemplate("tools/brief-decide-grill.md"),
+        },
+        reason: {
+          type: "string",
+          description: renderTemplate("tools/brief-decide-reason.md"),
+        },
         session: {
           type: "string",
           description: renderTemplate("tools/brief-session.md"),
         },
       },
-      required: ["question", "answer"],
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown, context?: BriefEnsureContext) => {
-      const input = (raw ?? {}) as { question?: unknown; answer?: unknown; date?: unknown; session?: unknown }
+      const input = (raw ?? {}) as {
+        question?: unknown
+        answer?: unknown
+        date?: unknown
+        grill?: unknown
+        reason?: unknown
+        session?: unknown
+      }
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
       const sessionID = fromInput || fromContext
@@ -382,12 +406,29 @@ export function briefDecideTool(store: Store) {
           "No OpenCode session id is available. Call brief_decide from the chief session, or pass session explicitly.",
         )
       }
-      const result = await decideSessionBrief(store, sessionID, {
-        question: input.question !== undefined ? String(input.question) : undefined,
-        answer: input.answer !== undefined ? String(input.answer) : undefined,
-        date: input.date !== undefined ? String(input.date) : undefined,
-      })
-      return { content: formatDecide(result) }
+      const grill = input.grill !== undefined ? String(input.grill).trim() : ""
+      const hasDecision = input.question !== undefined || input.answer !== undefined
+      if (!hasDecision && !grill) {
+        throw new Error("brief_decide needs a question and an answer, a grill state (confirmed or skipped), or both.")
+      }
+      if (grill && !isGrillMark(grill)) throw new Error('brief_decide grill must be "confirmed" or "skipped".')
+      const lines: string[] = []
+      if (hasDecision) {
+        const result = await decideSessionBrief(store, sessionID, {
+          question: input.question !== undefined ? String(input.question) : undefined,
+          answer: input.answer !== undefined ? String(input.answer) : undefined,
+          date: input.date !== undefined ? String(input.date) : undefined,
+        })
+        lines.push(formatDecide(result))
+      }
+      if (grill) {
+        const result = await grillSessionBrief(store, sessionID, {
+          status: grill,
+          reason: input.reason !== undefined ? String(input.reason) : undefined,
+        })
+        lines.push(formatGrill(result))
+      }
+      return { content: lines.join("\n") }
     },
   }
 }
@@ -412,16 +453,16 @@ async function grillSessionBriefLocked(
   const brief = await openBriefForWrite(store, sessionID)
   const status = String(input.status ?? "").trim()
   if (!isGrillMark(status)) {
-    throw new Error('brief_grill status must be "confirmed" or "skipped".')
+    throw new Error('brief_decide grill must be "confirmed" or "skipped".')
   }
   const reason = oneLine(input.reason ?? "")
   if (status === "skipped" && !reason) {
-    throw new Error("brief_grill skipped requires a one-line reason.")
+    throw new Error("brief_decide grill skipped requires a one-line reason.")
   }
   if (status === "confirmed" && brief.decisions.length === 0) {
     if (!reason || !NOTHING_TO_DECIDE.test(reason)) {
       throw new Error(
-        "brief_grill confirmed needs at least one ## Decisions line, unless the reason says the user confirmed there was nothing to decide.",
+        "brief_decide grill confirmed needs at least one ## Decisions line, unless the reason says the user confirmed there was nothing to decide.",
       )
     }
   }
@@ -437,85 +478,3 @@ export function formatGrill(result: GrillResult) {
   const reason = result.reason ? ` Reason: ${result.reason}.` : ""
   return `Session brief ${result.session} grill is ${result.grill}.${reason}`
 }
-
-export function briefGrillTool(store: Store) {
-  return {
-    name: "brief_grill",
-    description: renderTemplate("tools/brief-grill.md"),
-    input: {
-      type: "object",
-      properties: {
-        status: {
-          type: "string",
-          description: renderTemplate("tools/brief-grill-status.md"),
-        },
-        reason: {
-          type: "string",
-          description: renderTemplate("tools/brief-grill-reason.md"),
-        },
-        session: {
-          type: "string",
-          description: renderTemplate("tools/brief-session.md"),
-        },
-      },
-      required: ["status"],
-      additionalProperties: false,
-    },
-    options: { codemode: false },
-    execute: async (raw: unknown, context?: BriefEnsureContext) => {
-      const input = (raw ?? {}) as { status?: unknown; reason?: unknown; session?: unknown }
-      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
-      const fromContext = context?.sessionID?.trim() ?? ""
-      const sessionID = fromInput || fromContext
-      if (!sessionID) {
-        throw new Error(
-          "No OpenCode session id is available. Call brief_grill from the chief session, or pass session explicitly.",
-        )
-      }
-      const result = await grillSessionBrief(store, sessionID, {
-        status: input.status !== undefined ? String(input.status) : undefined,
-        reason: input.reason !== undefined ? String(input.reason) : undefined,
-      })
-      return { content: formatGrill(result) }
-    },
-  }
-}
-
-export function briefResumeTool(store: Store) {
-  return {
-    name: "brief_resume",
-    description: renderTemplate("tools/brief-resume.md"),
-    input: {
-      type: "object",
-      properties: {
-        slug: {
-          type: "string",
-          description: renderTemplate("tools/brief-resume-slug.md"),
-        },
-        session: {
-          type: "string",
-          description: renderTemplate("tools/brief-session.md"),
-        },
-      },
-      additionalProperties: false,
-    },
-    options: { codemode: false },
-    execute: async (raw: unknown, context?: BriefEnsureContext) => {
-      const input = (raw ?? {}) as { slug?: unknown; session?: unknown }
-      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
-      const fromContext = context?.sessionID?.trim() ?? ""
-      const sessionID = fromInput || fromContext
-      if (!sessionID) {
-        throw new Error(
-          "No OpenCode session id is available. Call brief_resume from the chief session, or pass session explicitly.",
-        )
-      }
-      const result = await resumeSessionBrief(store, sessionID, {
-        slug: input.slug !== undefined ? String(input.slug) : undefined,
-      })
-      return { content: formatResume(result, store.stateDir) }
-    },
-  }
-}
-
-

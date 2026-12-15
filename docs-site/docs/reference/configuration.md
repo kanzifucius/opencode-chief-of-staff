@@ -43,7 +43,7 @@ Those workflow flags are on when the key is omitted. An explicit `false` wins.
 
 The default session uses this path. `/chief-init` does not write these flags. Omitting them leaves them on.
 
-1. `brief_ensure`, then grill. Confirm with `brief_grill`, or skip with a one-line reason for a single known fix.
+1. `brief_ensure`, then grill. Confirm with `brief_decide` and `grill: confirmed`, or skip with a one-line reason for a single known fix.
 2. First `task_open`. A second task needs `spec_write` with a Testing decisions seam, then `ticket_draft` and `ticket_approve`.
 3. Optional map.
 4. Worktree. A `kind: bug` task must fail Done when once before implement.
@@ -51,7 +51,7 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 6. `[review/standards]` and `[review/spec]`, then `task_findings`.
 7. `task_verify`, then `task_pr`.
 8. `task_close`.
-10. `brief_retro` with one proposal, or with `none` and a reason, then `brief_close`. Close copies settled decisions and `## Terms` into the wiki.
+10. `brief_close` with `retro` (one proposal) or `retroNone` (a reason). Close copies settled decisions and `## Terms` into the wiki.
 
 Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.reviewAxes`, `features.frontier`, or `close.retro`.
 
@@ -142,7 +142,7 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | `paths.branchTemplate` | `""` | For example `"feat/{wi}-{task}"`. |
 | `verify.timeoutMs` | `120000` | Per-command timeout for `task_verify`. |
 | `close.wikiLine` | `true` | Fold Done when and a short outcome into `closed-tasks.md`. |
-| `close.retro` | `true` | `brief_close` refuses until `brief_retro` writes a `Retro:` line. `none` with a reason is enough. |
+| `close.retro` | `true` | `brief_close` refuses until a `Retro:` line is recorded, by `retro` or `retroNone` on the call. |
 | `context.replyLines` | `10` | Reply cap in child prompts and context trimming. |
 | `context.mapMaxLines` | `300` | Line budget for `repo_map`. |
 

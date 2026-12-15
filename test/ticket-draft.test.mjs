@@ -212,7 +212,7 @@ test("ticket_draft refuses an ungrilled brief only when features.grill is also o
   await both.briefEnsure({ title: "Grill on", session: "ses_ticket_both" })
   await assert.rejects(
     () => both.ticketDraft({ session: "ses_ticket_both", tickets: DRAFT }),
-    /not grilled\. Call brief_grill/,
+    /not grilled\. Call brief_decide/,
   )
   await both.briefGrill({ session: "ses_ticket_both", status: "skipped", reason: "single known fix" })
   const after = await both.ticketDraft({ session: "ses_ticket_both", tickets: DRAFT })

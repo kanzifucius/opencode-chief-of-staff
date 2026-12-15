@@ -119,7 +119,7 @@ async function closeSessionBriefLocked(
   const retroMissing = Boolean(input.retro) && !retroLineOf(brief.body)
   if (retroMissing && !input.force) {
     throw new Error(
-      `Session brief ${brief.session} has no retro. Call brief_retro with one environment change, or with none and a reason, then call brief_close. Pass force to archive without a retro.`,
+      `Session brief ${brief.session} has no retro. Call brief_close again with retro (one environment change) or retroNone (a reason). Pass force to archive without a retro.`,
     )
   }
   const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
@@ -141,7 +141,7 @@ export function formatBriefClose(result: CloseBriefResult, stateDir = ".chief") 
     ? `${stateDir}/archive/${result.session}/brief.md`
     : `${stateDir}/sessions/${result.session}/brief.md`
   if (result.alreadyClosed) {
-    return `Session brief ${result.session} is already closed at ${rel} (kept on disk). brief_resume will not offer it as open.`
+    return `Session brief ${result.session} is already closed at ${rel} (kept on disk). brief_ensure with resume will not offer it as open.`
   }
   const forced =
     result.openTasks.length > 0
@@ -151,7 +151,7 @@ export function formatBriefClose(result: CloseBriefResult, stateDir = ".chief") 
   const wiki = result.wiki?.files.length
     ? ` Wiki: ${result.wiki.files.join(", ")}.`
     : ""
-  return `Archived session brief ${result.session} at ${rel} (kept on disk; status closed).${forced}${skipped}${wiki} brief_resume will not offer it as open. Session close is explicit; task_close alone never archives the session brief.`
+  return `Archived session brief ${result.session} at ${rel} (kept on disk; status closed).${forced}${skipped}${wiki} brief_ensure with resume will not offer it as open. Session close is explicit; task_close alone never archives the session brief.`
 }
 
 export function briefCloseTool(store: Store, retro = false, wiki?: BriefWiki) {
@@ -169,12 +169,20 @@ export function briefCloseTool(store: Store, retro = false, wiki?: BriefWiki) {
           type: "boolean",
           description: renderTemplate(retro ? "tools/brief-close-force-retro.md" : "tools/brief-close-force.md"),
         },
+        retro: {
+          type: "string",
+          description: renderTemplate("tools/brief-close-retro-proposal.md"),
+        },
+        retroNone: {
+          type: "string",
+          description: renderTemplate("tools/brief-close-retro-none.md"),
+        },
       },
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown, context?: BriefEnsureContext) => {
-      const input = (raw ?? {}) as { session?: unknown; force?: unknown }
+      const input = (raw ?? {}) as { session?: unknown; force?: unknown; retro?: unknown; retroNone?: unknown }
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
       const sessionID = fromInput || fromContext
@@ -182,6 +190,14 @@ export function briefCloseTool(store: Store, retro = false, wiki?: BriefWiki) {
         throw new Error(
           "No OpenCode session id is available. Call brief_close from the chief session, or pass session explicitly.",
         )
+      }
+      const proposal = input.retro !== undefined ? String(input.retro) : undefined
+      const none = input.retroNone !== undefined ? String(input.retroNone) : undefined
+      if (proposal !== undefined && none !== undefined) {
+        throw new Error("Pass retro (one proposal) or retroNone (a reason), not both.")
+      }
+      if (proposal !== undefined || none !== undefined) {
+        await recordSessionRetro(store, sessionID, { proposal, none: none !== undefined, reason: none })
       }
       const result = await closeSessionBrief(store, sessionID, { force: input.force === true, retro, wiki })
       return { content: formatBriefClose(result, store.stateDir) }
@@ -207,67 +223,16 @@ async function recordSessionRetroLocked(
   const proposal = oneLine(input.proposal ?? "")
   const reason = oneLine(input.reason ?? "")
   if (input.none) {
-    if (!reason) throw new Error("brief_retro none requires a one-line reason.")
-    if (proposal) throw new Error("brief_retro none does not take a proposal.")
+    if (!reason) throw new Error("brief_close retroNone requires a one-line reason.")
+    if (proposal) throw new Error("brief_close retroNone does not take a proposal.")
   } else if (!proposal) {
-    throw new Error("brief_retro requires one proposal, or none with a reason.")
+    throw new Error("brief_close retro needs one proposal, or retroNone with a reason.")
   }
   const line = input.none ? `Retro: none. ${reason}` : `Retro: ${proposal}`
   const body = applyRetroLine(brief.body, line)
   await replaceBriefBody(store, brief.session, body)
   await saveSessionBrief(store, { ...brief, body })
   return { session: brief.session, line }
-}
-
-export function formatRetro(result: RetroResult) {
-  return `Recorded ${result.line} on session brief ${result.session}. The user accepts or rejects the proposal. Accepting is a later task; brief_retro does not open one.`
-}
-
-export function briefRetroTool(store: Store) {
-  return {
-    name: "brief_retro",
-    description: renderTemplate("tools/brief-retro.md"),
-    input: {
-      type: "object",
-      properties: {
-        proposal: {
-          type: "string",
-          description: renderTemplate("tools/brief-retro-proposal.md"),
-        },
-        none: {
-          type: "boolean",
-          description: renderTemplate("tools/brief-retro-none.md"),
-        },
-        reason: {
-          type: "string",
-          description: renderTemplate("tools/brief-retro-reason.md"),
-        },
-        session: {
-          type: "string",
-          description: renderTemplate("tools/brief-close-session.md"),
-        },
-      },
-      additionalProperties: false,
-    },
-    options: { codemode: false },
-    execute: async (raw: unknown, context?: BriefEnsureContext) => {
-      const input = (raw ?? {}) as { proposal?: unknown; none?: unknown; reason?: unknown; session?: unknown }
-      const fromInput = input.session !== undefined ? String(input.session).trim() : ""
-      const fromContext = context?.sessionID?.trim() ?? ""
-      const sessionID = fromInput || fromContext
-      if (!sessionID) {
-        throw new Error(
-          "No OpenCode session id is available. Call brief_retro from the chief session, or pass session explicitly.",
-        )
-      }
-      const result = await recordSessionRetro(store, sessionID, {
-        proposal: input.proposal !== undefined ? String(input.proposal) : undefined,
-        none: input.none === true,
-        reason: input.reason !== undefined ? String(input.reason) : undefined,
-      })
-      return { content: formatRetro(result) }
-    },
-  }
 }
 
 export type CloseBriefOption = {
@@ -418,8 +383,8 @@ export function closeBriefCommand(
       "Archive a session brief: mark status closed and keep the file on disk (never delete). "
       + "Pass the slug or session key (`/chief-close-brief <slug>`, also `/chief close-brief <slug>`); without an argument a pick list of open briefs asks. "
       + "Refuses while checklist tasks are still open unless force. "
-      + (retro ? "When close.retro is on, also refuses until brief_retro has written a Retro: line. force archives and reports that the retro was skipped. " : "")
-      + "brief_resume no longer offers a closed brief. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
+      + (retro ? "When close.retro is on, also refuses until a Retro: line is recorded (retro or retroNone). force archives and reports that the retro was skipped. " : "")
+      + "brief_ensure resume no longer offers a closed brief. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
       try {

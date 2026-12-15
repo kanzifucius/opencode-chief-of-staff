@@ -23,7 +23,7 @@ test("product defaults refuse an unmarked grill, and a one-line skip opens the t
   await h.briefEnsure({ title: "Default grill", session: "ses_default" })
   await assert.rejects(
     () => h.open({ title: "Too soon", task: "default-too-soon", session: "ses_default", ...OPEN }),
-    /Call brief_grill/,
+    /Call brief_decide/,
   )
   await h.briefGrill({ session: "ses_default", status: "skipped", reason: "single known fix" })
   const skipped = await h.open({ title: "Skipped", task: "default-skipped", session: "ses_default", ...OPEN })
@@ -37,20 +37,20 @@ test("with the flag off, task_open succeeds with no grill mark", async () => {
   assert.match(out, /Opened flag-off/)
 })
 
-test("with the flag on, task_open refuses an unmarked brief and names brief_grill", async () => {
+test("with the flag on, task_open refuses an unmarked brief and names brief_decide", async () => {
   const h = await fullHost({ features: { grill: true } })
-  assert.match(h.tools.task_open.description, /brief_grill/)
+  assert.match(h.tools.task_open.description, /brief_decide/)
   await h.briefEnsure({ title: "Needs grill", session: "ses_gate" })
   await assert.rejects(
     () => h.open({ title: "Too soon", task: "too-soon", session: "ses_gate", ...OPEN }),
-    /not grilled\. Call brief_grill/,
+    /not grilled\. Call brief_decide/,
   )
   await assert.rejects(
     () => h.tools.task_open.execute(
       { title: "Too soon", task: "too-soon", ...OPEN },
       { sessionID: "ses_gate" },
     ),
-    /Call brief_grill/,
+    /Call brief_decide/,
   )
 })
 

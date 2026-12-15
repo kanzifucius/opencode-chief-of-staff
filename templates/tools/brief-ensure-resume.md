@@ -1,0 +1,1 @@
+True to attach to an existing open brief instead of creating one: pass slug to pick a brief, or omit slug to attach to the latest open brief. Creates nothing and fails when there is no open brief.

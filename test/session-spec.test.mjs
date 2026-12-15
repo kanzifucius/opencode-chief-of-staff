@@ -129,7 +129,7 @@ test("spec_write refuses an ungrilled brief only when features.grill is also on"
   await both.briefEnsure({ title: "Grill on", session: "ses_both" })
   await assert.rejects(
     () => both.specWrite({ ...SPEC, session: "ses_both" }),
-    /not grilled\. Call brief_grill/,
+    /not grilled\. Call brief_decide/,
   )
   await both.briefGrill({ session: "ses_both", status: "skipped", reason: "single known fix" })
   const after = await both.specWrite({ ...SPEC, session: "ses_both" })

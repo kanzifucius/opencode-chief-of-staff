@@ -136,7 +136,7 @@ export function writeSessionSpec(store: Store, sessionID: string, ...rest: Brief
 async function writeSessionSpecLocked(store: Store, sessionID: string, input: SpecWriteInput, cfg?: Pick<Config, "grill">) {
   const brief = await findSessionBrief(store, sessionID)
   if (!brief) {
-    throw new Error(`No session brief for ${sessionID}. Call brief_ensure (or brief_resume) first, then spec_write.`)
+    throw new Error(`No session brief for ${sessionID}. Call brief_ensure first, then spec_write.`)
   }
   if (brief.status === "closed") {
     throw new Error(`Session brief ${brief.session} is closed. Reopen it before spec_write.`)
@@ -144,7 +144,7 @@ async function writeSessionSpecLocked(store: Store, sessionID: string, input: Sp
   if (cfg?.grill) {
     if (brief.grill !== "confirmed" && brief.grill !== "skipped") {
       throw new Error(
-        `Session brief ${brief.session} is not grilled. Call brief_grill with confirmed or skipped before spec_write.`,
+        `Session brief ${brief.session} is not grilled. Call brief_decide with grill confirmed or skipped before spec_write.`,
       )
     }
   }

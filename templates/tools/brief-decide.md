@@ -1,1 +1,1 @@
-Append one settled decision to the session brief under ## Decisions. Call this after each answered grill round so a later brief_resume can read what was settled. Does not mark the grill confirmed.
+Append one settled decision (question and answer) to the session brief under ## Decisions. Call this after each answered grill round so a later brief_ensure with the same slug can read what was settled. Pass grill confirmed or skipped (with a reason where needed) to finish the grill, alone or with the last decision.

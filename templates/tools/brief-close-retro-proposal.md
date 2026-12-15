@@ -1,0 +1,1 @@
+One environment change to offer the user (a check, a navigation pointer, an area note, or a standards rule). Recorded as Retro: outside the generated task markers before the close. Does not edit AGENTS.md or open a task.

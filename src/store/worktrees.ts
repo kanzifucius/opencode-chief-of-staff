@@ -226,7 +226,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   const taken = records.find((r) => r.task !== input.task && r.path === target)
   if (taken) throw new Error(`${target} is the worktree of ${taken.task}. One task per worktree.`)
   if (before && before.path !== target)
-    throw new Error(`${input.task} already has the worktree ${before.path}. Call task_worktree_remove first to change it.`)
+    throw new Error(`${input.task} already has the worktree ${before.path}. Close the task with task_close, or pass worktreeOnly to task_close, before choosing another worktree.`)
 
   const backend: WorktreeBackend = cfg.worktreeBackend === "worktrunk" ? "worktrunk" : "git"
   let created = before?.created ?? false
@@ -372,7 +372,7 @@ export async function unbind(
   else {
     if (await exists(record.path)) {
       if (await git(record.path, "status", "--porcelain"))
-        throw new Error(`${record.path} has uncommitted changes. Have them committed or discarded, then call task_worktree_remove again.`)
+        throw new Error(`${record.path} has uncommitted changes. Have them committed or discarded, then call task_close with worktreeOnly again.`)
       const backend = backendOf(record, cfg)
       if (backend === "worktrunk") {
         const removed = await wtRemove({
@@ -412,7 +412,7 @@ export async function worktreeFor(cfg: Config, store: Store, task: string) {
   const record = await loadWorktree(store, task)
   if (!record) return undefined
   if (!(await exists(path.join(record.path, ".git"))))
-    throw new Error(`The worktree recorded for ${task} (${record.path}) no longer exists. Call task_worktree_remove, then task_worktree.`)
+    throw new Error(`The worktree recorded for ${task} (${record.path}) no longer exists. Call task_close with worktreeOnly, then task_worktree.`)
   return record
 }
 
@@ -487,27 +487,18 @@ export function worktreeTool(cfg: Config, store: Store) {
   }
 }
 
-export function worktreeRemoveTool(cfg: Config, store: Store) {
-  return {
-    name: "task_worktree_remove",
-    description: renderTemplate("tools/worktree-remove.md"),
-    input: { type: "object", properties: { task: taskId }, required: ["task"], additionalProperties: false },
-    options: { codemode: false },
-    execute: async (raw: unknown) => {
-      const input = raw as { task: string }
-      const notes: string[] = []
-      const remove = async () => notes.push(...await unbind(cfg, store, input.task))
-      // Validate the reviewed revision under the task lock before removing its checkout.
-      await upsertTask(store, input.task, async task => {
-        await remove()
-        const open = task?.reviewStale || (task?.stakes === "high" && task.review !== "finished")
-        return {
-          status: open ? (task?.status ?? "in-review") : "done",
-          worktree: undefined,
-          branch: undefined,
-        }
-      })
-      return { content: `${input.task}: ${notes.join("; ")}.` }
-    },
-  }
+// Removes the task's worktree and keeps the task open. task_close reaches this with worktreeOnly.
+export async function removeTaskWorktree(cfg: Config, store: Store, task: string) {
+  const notes: string[] = []
+  // Validate the reviewed revision under the task lock before removing its checkout.
+  await upsertTask(store, task, async record => {
+    notes.push(...await unbind(cfg, store, task))
+    const open = record?.reviewStale || (record?.stakes === "high" && record.review !== "finished")
+    return {
+      status: open ? (record?.status ?? "in-review") : "done",
+      worktree: undefined,
+      branch: undefined,
+    }
+  })
+  return `${task}: ${notes.join("; ")}.`
 }

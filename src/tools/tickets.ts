@@ -170,14 +170,14 @@ function draftCycle(tickets: TicketDraft[]) {
 async function requireBrief(store: Store, sessionID: string, tool: string, cfg?: Pick<Config, "grill">) {
   const brief = await findSessionBrief(store, sessionID)
   if (!brief) {
-    throw new Error(`No session brief for ${sessionID}. Call brief_ensure (or brief_resume) first, then ${tool}.`)
+    throw new Error(`No session brief for ${sessionID}. Call brief_ensure first, then ${tool}.`)
   }
   if (brief.status === "closed") {
     throw new Error(`Session brief ${brief.session} is closed. Reopen it before ${tool}.`)
   }
   if (cfg?.grill && brief.grill !== "confirmed" && brief.grill !== "skipped") {
     throw new Error(
-      `Session brief ${brief.session} is not grilled. Call brief_grill with confirmed or skipped before ${tool}.`,
+      `Session brief ${brief.session} is not grilled. Call brief_decide with grill confirmed or skipped before ${tool}.`,
     )
   }
   return brief

@@ -1,1 +1,0 @@
-Remove a task's worktree once its branch is merged or dropped. Refuses if the worktree has uncommitted changes. Deletes the branch when it is merged, including a squash merge whose tree is already on the base.

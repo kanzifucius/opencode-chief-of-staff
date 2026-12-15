@@ -1,1 +1,0 @@
-Record one session retro on the session brief, outside the generated task markers. Pass one proposal (a check, a navigation pointer, an area note, or a standards rule), or none with a reason. Does not edit AGENTS.md, add a lint rule, or open a task. When close.retro is on, brief_close refuses until this line exists.

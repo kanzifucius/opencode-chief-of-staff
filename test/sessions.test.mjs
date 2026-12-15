@@ -112,7 +112,7 @@ D2: Who owns retries. The worker. 2026-12-12.
   assert.deepEqual(decisionsOf("# Only\nGoal: x\n"), [])
 })
 
-test("brief_decide appends a decision and brief_grill writes the mark", async () => {
+test("brief_decide appends a decision and brief_decide grill writes the mark", async () => {
   const h = await fullHost()
   await h.briefEnsure({ title: "Decide sprint", session: "ses_decide" })
   await assert.rejects(
@@ -257,9 +257,9 @@ test("brief_ensure with slug creates a durable brief; a second OpenCode session 
   assert.match(again, /^sessions: ses_a, ses_b$/m)
 })
 
-test("brief_resume attaches to the latest open brief or a named slug", async () => {
+test("brief_ensure resume attaches to the latest open brief or a named slug", async () => {
   const h = await fullHost()
-  assert.ok(h.tools.brief_resume)
+  assert.ok(!h.tools.brief_resume)
   await assert.rejects(
     () => h.briefResume({ session: "ses_lonely" }),
     /No open session brief to resume/,

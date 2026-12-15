@@ -1,1 +1,1 @@
- With features.grill on, refuses until that brief is confirmed or skipped with brief_grill.
+ With features.grill on, refuses until that brief is confirmed or skipped with brief_decide (grill).

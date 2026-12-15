@@ -1,0 +1,1 @@
+Use instead of retro when the session had no environment change to propose: one line saying why. Recorded as Retro: none.

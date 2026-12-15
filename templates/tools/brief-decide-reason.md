@@ -1,0 +1,1 @@
+One line. Required with grill skipped, and with grill confirmed when ## Decisions is empty.

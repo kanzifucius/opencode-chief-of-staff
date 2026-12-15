@@ -14,10 +14,10 @@ const NOTHING_TO_DECIDE = /nothing to decide/i
 function grillRefusal(brief: SessionBrief): string | undefined {
   if (brief.grill === "skipped") return undefined
   if (brief.grill !== "confirmed") {
-    return `Session brief ${brief.session} is not grilled. Call brief_grill with confirmed or skipped before task_open.`
+    return `Session brief ${brief.session} is not grilled. Call brief_decide with grill confirmed or skipped before task_open.`
   }
   if (brief.decisions.length === 0 && !NOTHING_TO_DECIDE.test(brief.grillReason ?? "")) {
-    return `Session brief ${brief.session} is marked confirmed but ## Decisions is empty. Record a decision with brief_decide, or call brief_grill again with a reason that the user confirmed there was nothing to decide.`
+    return `Session brief ${brief.session} is marked confirmed but ## Decisions is empty. Record a decision with brief_decide, or call brief_decide with grill confirmed again and a reason that the user confirmed there was nothing to decide.`
   }
   return undefined
 }
@@ -79,7 +79,7 @@ export async function openTask(
     const brief = await findSessionBrief(store, sessionID)
     if (!brief) {
       throw new Error(
-        `No session brief for ${sessionID}. Call brief_ensure (or brief_resume) first, then task_open.`,
+        `No session brief for ${sessionID}. Call brief_ensure first, then task_open.`,
       )
     }
     if (brief.status === "closed") {
