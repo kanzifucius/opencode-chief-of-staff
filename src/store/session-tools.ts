@@ -19,6 +19,8 @@ import {
   renderDecisionLine,
   saveSessionBrief,
   sessionBriefFile,
+  withBriefLock,
+  type BriefRest,
   type BriefDecision,
   type GrillMark,
   type SessionBrief,
@@ -313,7 +315,11 @@ export type DecideResult = {
   decision: BriefDecision
 }
 
-export async function decideSessionBrief(
+export function decideSessionBrief(store: Store, sessionID: string, ...rest: BriefRest<typeof decideSessionBriefLocked>) {
+  return withBriefLock(store, sessionID, () => decideSessionBriefLocked(store, sessionID, ...rest))
+}
+
+async function decideSessionBriefLocked(
   store: Store,
   sessionID: string,
   input: { question?: string; answer?: string; date?: string },
@@ -395,7 +401,11 @@ export type GrillResult = {
 
 const NOTHING_TO_DECIDE = /nothing to decide/i
 
-export async function grillSessionBrief(
+export function grillSessionBrief(store: Store, sessionID: string, ...rest: BriefRest<typeof grillSessionBriefLocked>) {
+  return withBriefLock(store, sessionID, () => grillSessionBriefLocked(store, sessionID, ...rest))
+}
+
+async function grillSessionBriefLocked(
   store: Store,
   sessionID: string,
   input: { status?: string; reason?: string },

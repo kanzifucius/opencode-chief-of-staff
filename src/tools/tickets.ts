@@ -1,6 +1,6 @@
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
-import { findSessionBrief, replaceBriefBody, saveSessionBrief, type SessionBrief } from "../store/sessions.ts"
+import { findSessionBrief, replaceBriefBody, saveSessionBrief, withBriefLock, type BriefRest, type SessionBrief } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
 import { dependencyIndex, listTasks, type TaskFile } from "../store/tasks.ts"
 
@@ -189,7 +189,11 @@ function sessionOf(input: { session?: unknown }, context?: TicketContext) {
   return fromInput || fromContext
 }
 
-export async function writeTicketDraft(
+export function writeTicketDraft(store: Store, sessionID: string, ...rest: BriefRest<typeof writeTicketDraftLocked>) {
+  return withBriefLock(store, sessionID, () => writeTicketDraftLocked(store, sessionID, ...rest))
+}
+
+async function writeTicketDraftLocked(
   store: Store,
   sessionID: string,
   rawTickets: unknown,
@@ -222,7 +226,11 @@ export async function writeTicketDraft(
   return { session: brief.session, tickets: tickets.length }
 }
 
-export async function approveTicketDraft(store: Store, sessionID: string, cfg?: Pick<Config, "grill">) {
+export function approveTicketDraft(store: Store, sessionID: string, ...rest: BriefRest<typeof approveTicketDraftLocked>) {
+  return withBriefLock(store, sessionID, () => approveTicketDraftLocked(store, sessionID, ...rest))
+}
+
+async function approveTicketDraftLocked(store: Store, sessionID: string, cfg?: Pick<Config, "grill">) {
   const brief = await requireBrief(store, sessionID, "ticket_approve", cfg)
   const list = parseTicketList(brief.body)
   if (list.tickets.length === 0) {

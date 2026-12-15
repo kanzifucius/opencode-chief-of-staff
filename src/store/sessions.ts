@@ -26,6 +26,8 @@ export {
   renderTasksBlock,
   resolveTaskBrief,
   saveSessionBrief,
+  withBriefLock,
+  type BriefRest,
   sessionBriefPath,
   sessionBriefFile,
   briefFolderOf,

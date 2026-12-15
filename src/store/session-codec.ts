@@ -433,6 +433,16 @@ export async function findSessionBrief(store: Store, ref: string) {
   return undefined
 }
 
+export type BriefRest<F> = F extends (store: Store, sessionID: string, ...rest: infer R) => unknown ? R : never
+
+// Serialise read-modify-write of one brief (and its archive move). The lock is keyed on the brief's
+// file key, not the ref passed in, and is separate from the checklist sync lock, so never nest it.
+export async function withBriefLock<T>(store: Store, ref: string, write: () => Promise<T>) {
+  const brief = await findSessionBrief(store, ref)
+  if (!brief) return write()
+  return store.withLock(`brief-edit:${brief.session}`, "brief edit", write)
+}
+
 // Brief file keys (and slugs) visible to an OpenCode chief session — for board filters.
 export async function briefKeysForSession(store: Store, sessionID: string) {
   const keys = new Set<string>([sessionID])

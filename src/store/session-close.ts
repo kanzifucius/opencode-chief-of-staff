@@ -17,6 +17,8 @@ import {
   TASKS_BEGIN,
   TASKS_END,
   type SessionBrief,
+  withBriefLock,
+  type BriefRest,
 } from "./session-codec.ts"
 import { syncSessionChecklist } from "./session-checklist.ts"
 import { openBriefForWrite, replaceBriefBody, type BriefEnsureContext } from "./session-tools.ts"
@@ -89,7 +91,11 @@ async function archiveBriefFolder(store: Store, key: string) {
 // Explicit session close only — never auto-fold when the last task closes.
 // Marks status closed, keeps the brief, removes the checklist migration bak, and moves the folder to archive/<key>/.
 // `sessionID` may be a file key, slug, or attached OpenCode session id.
-export async function closeSessionBrief(
+export function closeSessionBrief(store: Store, sessionID: string, ...rest: BriefRest<typeof closeSessionBriefLocked>) {
+  return withBriefLock(store, sessionID, () => closeSessionBriefLocked(store, sessionID, ...rest))
+}
+
+async function closeSessionBriefLocked(
   store: Store,
   sessionID: string,
   input: { force?: boolean; retro?: boolean; wiki?: BriefWiki } = {},
@@ -197,7 +203,11 @@ export type RetroResult = {
   line: string
 }
 
-export async function recordSessionRetro(
+export function recordSessionRetro(store: Store, sessionID: string, ...rest: BriefRest<typeof recordSessionRetroLocked>) {
+  return withBriefLock(store, sessionID, () => recordSessionRetroLocked(store, sessionID, ...rest))
+}
+
+async function recordSessionRetroLocked(
   store: Store,
   sessionID: string,
   input: { proposal?: string; none?: boolean; reason?: string },

@@ -6,6 +6,8 @@ import {
   findSessionBrief,
   renderDecisionLine,
   saveSessionBrief,
+  withBriefLock,
+  type BriefRest,
   type SessionBrief,
 } from "../store/sessions.ts"
 import { specFile } from "../store/layout.ts"
@@ -127,7 +129,11 @@ function renderSpec(brief: SessionBrief, input: SpecWriteInput, seamLines: strin
   ].join("\n")
 }
 
-export async function writeSessionSpec(store: Store, sessionID: string, input: SpecWriteInput, cfg?: Pick<Config, "grill">) {
+export function writeSessionSpec(store: Store, sessionID: string, ...rest: BriefRest<typeof writeSessionSpecLocked>) {
+  return withBriefLock(store, sessionID, () => writeSessionSpecLocked(store, sessionID, ...rest))
+}
+
+async function writeSessionSpecLocked(store: Store, sessionID: string, input: SpecWriteInput, cfg?: Pick<Config, "grill">) {
   const brief = await findSessionBrief(store, sessionID)
   if (!brief) {
     throw new Error(`No session brief for ${sessionID}. Call brief_ensure (or brief_resume) first, then spec_write.`)
