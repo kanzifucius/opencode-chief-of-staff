@@ -4,7 +4,7 @@ import { taskExplain } from "../tools/explain.ts"
 import { taskHistory } from "../tools/history.ts"
 import { chiefRecover } from "../tools/recover.ts"
 import { chiefResume } from "../tools/resume.ts"
-import { awaitFormAnswer, type FormDef } from "../tools/forms.ts"
+import { awaitFormAnswer, QUESTION_METADATA, type FormDef } from "../tools/forms.ts"
 import { initCommand, SCOPE_FORM, scopeOf, type ScopeChoice } from "../init/command.ts"
 import { PERMISSION_FORM, permissionChoiceOf } from "../init/permissions-write.ts"
 import { closeBriefCommand, closeBriefOf, type CloseBriefChoice } from "../store/sessions.ts"
@@ -49,6 +49,7 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         const created = await ctx.session.form.create({
           sessionID,
           title: form.title,
+          metadata: form.metadata ?? QUESTION_METADATA,
           fields: form.fields,
         })
         return awaitFormAnswer(

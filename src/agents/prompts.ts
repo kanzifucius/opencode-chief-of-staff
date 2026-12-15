@@ -213,6 +213,9 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
         ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),
         deny("subagent", "*"),
         ...subagents.map((id) => allow("subagent", id)),
+        // OpenCode's question tool asks for this before it shows a form. Unmatched actions
+        // otherwise stay on ask, so a chief session stops on the permission prompt.
+        allow("question", "*"),
         ...noPush(cfg),
       ],
       prompt: chiefPrompt(cfg, custom, areaIssues),

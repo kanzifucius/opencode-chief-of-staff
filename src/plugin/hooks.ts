@@ -5,7 +5,7 @@ import { registerPromptHook } from "../hooks/prompt.ts"
 import { sessionModelFrom } from "../config/model-cert.ts"
 import { makeRouter } from "../routing/router.ts"
 import { loadTask } from "../store/tasks.ts"
-import { installHighStakesHook } from "../agents/lockdown.ts"
+import { installHighStakesHook, installQuestionHook } from "../agents/lockdown.ts"
 
 import type { Services } from "./services.ts"
 
@@ -19,7 +19,9 @@ export async function registerGuards({ ctx, cfg, store, jobOf }: Services) {
       const task = await loadTask(store, job.task)
       return task?.stakes === "high"
     })
+    return
   }
+  await installQuestionHook(ctx)
 }
 
 export async function registerHooks(services: Services) {

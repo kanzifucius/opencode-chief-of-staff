@@ -47,6 +47,15 @@ test("strict default omits standing tools and still allows worker commit", () =>
   assert.equal(has(roles.reviewer, "shell", "npm *", "allow"), false)
 })
 
+test("chief allows the question action so the questions tool is not asked for permission", () => {
+  const roles = rolePermissions(cfg)
+  const today = agentSpecs(cfg).find((spec) => spec.id === "chief").permissions
+  assert.equal(has(roles.chief, "question", "*", "allow"), true)
+  assert.equal(has(today, "question", "*", "allow"), true)
+  assert.equal(lastMatch(roles.chief, "question", "*"), "allow")
+  assert.equal(lastMatch(today, "question", "*"), "allow")
+})
+
 test("chief keeps the state, wiki and subagent rules from today's agent list", () => {
   const roles = rolePermissions(cfg)
   const today = agentSpecs(cfg).find((spec) => spec.id === "chief").permissions

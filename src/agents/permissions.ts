@@ -79,6 +79,7 @@ function chiefRules(cfg: Config, custom: CustomAgents): Rule[] {
     ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),
     deny("subagent", "*"),
     ...allowedSubagents(cfg, custom).map((id) => allow("subagent", id)),
+    allow("question", "*"),
     ask("shell", "*"),
     ...inspectAllows(),
     ...tail(cfg),

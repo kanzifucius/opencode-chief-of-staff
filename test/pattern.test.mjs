@@ -6,9 +6,11 @@ import path from "node:path"
 import { test } from "node:test"
 import { taskRows } from "../src/tui/board.ts"
 import {
+  allowQuestion,
   applyWorktreeLock,
   escalateHighStakes,
   installHighStakesHook,
+  installQuestionHook,
   worktreeLockRules,
 } from "../src/agents/lockdown.ts"
 import { openStore } from "../src/store/paths.ts"
@@ -55,6 +57,7 @@ test("registers the built-in agents with their permission rules", async () => {
     "* * allow",
     "edit * deny", "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow",
     "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow", "subagent pr-creator allow",
+    "question * allow",
     "shell git push * deny",
   ])
   assert.match(h.agents.chief.system, /never edit product code/i)
@@ -405,6 +408,26 @@ test("high-stakes evaluate escalates shell and edit to ask", async () => {
   const allowed = { sessionID: lowChild, action: "edit", effect: "allow", resources: ["src/a.ts"] }
   await low.at.hooks["permission.evaluate"](allowed)
   assert.equal(allowed.effect, "allow")
+})
+
+test("a question permission ask is allowed, including when worktrees are off", async () => {
+  const h = await fullHost()
+  const ask = { sessionID: "ses", action: "question", effect: "ask", resources: ["*"] }
+  await h.at.hooks["permission.evaluate"](ask)
+  assert.equal(ask.effect, "allow")
+  const denied = { sessionID: "ses", action: "question", effect: "deny", resources: ["*"] }
+  await h.at.hooks["permission.evaluate"](denied)
+  assert.equal(denied.effect, "deny")
+  const edit = { sessionID: "ses", action: "edit", effect: "ask", resources: ["src/a.ts"] }
+  await h.at.hooks["permission.evaluate"](edit)
+  assert.equal(edit.effect, "ask")
+  const off = await fullHost({ worktrees: false })
+  const again = { sessionID: "ses", action: "question", effect: "ask", resources: ["*"] }
+  await off.at.hooks["permission.evaluate"](again)
+  assert.equal(again.effect, "allow")
+  allowQuestion(denied)
+  assert.equal(denied.effect, "deny")
+  assert.equal(await installQuestionHook({}), "missing")
 })
 
 test("missing permission.hook fails soft", async () => {

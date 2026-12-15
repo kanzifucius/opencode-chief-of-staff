@@ -12,7 +12,7 @@ The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/per
 
 | Role | What the proposal does |
 | --- | --- |
-| `chief` | Denies product edits. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Asks for shell, then allows the inspect commands. |
+| `chief` | Denies product edits. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Allows the `question` action, so the questions tool can show a form without a permission prompt. Asks for shell, then allows the inspect commands. |
 | `scout` | Denies edit and shell, then allows inspect commands and reads. Reading `*.env` and `*.env.*` asks. `*.env.example` is allowed. |
 | `worker` | Denies shell, then allows inspect, `git add`, `git commit`, and the standing tools. Reads follow the same env rules as the scout. |
 | `reviewer` | Denies edit and shell. Allows inspect and the same standing tools. Same reads as the scout. |
@@ -23,6 +23,8 @@ Every role except `pr-creator` also denies `sudo *`, `rm *`, and `external_direc
 Inspect commands are `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `ls`, and `pwd`. A shell rule ending in ` *` also matches the command with no extra arguments. Later rules win.
 
 A strict proposal gives the worker and the reviewer no standing tools. The worker can still edit and commit.
+
+Chief's `question` allow is also applied when the stored rules would only ask. OpenCode's questions tool checks that action before it shows a form. An older agent file, or a kept permissions block, often omits the allow, so a session whose default agent is already chief stops on the permission prompt. The plugin's permission check allows `question` in that case. A deny for `question` stays a deny. Restart after upgrading so the check is registered. The wizard forms are questions.
 
 `pr-creator` is included when `agents.prCreator` is on, which is the default. The proposal for that role does not include the standing tools.
 
