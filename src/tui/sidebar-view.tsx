@@ -142,6 +142,9 @@ function SidebarBody(props: SidebarViewProps) {
         <Show when={model().brief}>
           <Section title="Session">
             <text fg={ctx.theme.text.base}>{model().brief?.title}</text>
+            <Show when={model().brief?.closed}>
+              <text fg={ctx.theme.text.muted}>closed</text>
+            </Show>
             <Show when={model().brief?.goal}>
               <text fg={ctx.theme.text.muted}>Goal: {model().brief?.goal}</text>
             </Show>
