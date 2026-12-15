@@ -239,11 +239,9 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
   }
 
   const keys = sessionBriefKeys(sessionID, input.brief, input.briefKeys)
+  // Session view lists only tasks bound to this chief session. An empty binding stays empty.
   const scoped =
-    input.sessionOnly !== false &&
-    sessionID &&
-    keys &&
-    all.some((row) => Boolean(row.briefSession) && keys.has(row.briefSession ?? ""))
+    input.sessionOnly !== false && sessionID
       ? filterRowsBySession(all, sessionID, keys)
       : [...all]
 

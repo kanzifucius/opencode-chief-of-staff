@@ -175,7 +175,7 @@ An agent file with the same name as a registered agent is applied on top of it. 
 | --- | --- | --- |
 | `sidebar.enabled` | `true` | Session sidebar on `sidebar.content`. |
 | `sidebar.footerStatus` | `true` | Append the chief status strip to `home.footer.status`. |
-| `sidebar.sessionOnly` | `true` | Prefer tasks bound to the active chief session brief. |
+| `sidebar.sessionOnly` | `true` | Sidebar lists only tasks bound to the active chief session brief. Other sessions stay on the board. |
 | `sidebar.sections` | `[]` | Optional allowlist: `brief`, `tasks`, `agents`, `trees`, `spend`, `attention`. Empty means all. |
 | `keys.board` | `"ctrl+shift+b"` | Open the kanban board. |
 | `keys.sidebarUp` / `keys.sidebarDown` | `"up,k"` / `"down,j"` | Sidebar cursor. |

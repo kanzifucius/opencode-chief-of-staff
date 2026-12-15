@@ -192,7 +192,7 @@ export const DEFAULTS = {
   sidebarFooterStatus: true,
   // TUI: register sidebar.content with the session dashboard.
   sidebar: true,
-  // When true, the sidebar checklist prefers tasks bound to the active chief session brief.
+  // When true, the sidebar lists only tasks bound to the active chief session brief.
   sidebarSessionOnly: true,
   // Optional allowlist of sidebar blocks. Empty means all: brief, tasks, agents, trees, spend, attention.
   sidebarSections: [] as SidebarSection[],

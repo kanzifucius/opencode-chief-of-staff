@@ -319,6 +319,60 @@ test("sidebar filters slug-keyed briefs with briefKeysForSession", async () => {
   assert.deepEqual(model.tasks.map((task) => task.id), ["slug-task"])
 })
 
+test("sidebar session view hides tasks bound to other briefs", () => {
+  const mine = {
+    task: "mine",
+    title: "Mine",
+    status: "queued",
+    worktree: "-",
+    branch: "-",
+    ahead: "0",
+    base: "main",
+    briefSession: "ses_chief",
+  }
+  const other = {
+    task: "other",
+    title: "Other",
+    status: "running",
+    worktree: "repos/app.wt/other",
+    branch: "feat/other",
+    ahead: "1",
+    base: "main",
+    agent: "worker",
+    briefSession: "ses_other",
+  }
+  const filtered = buildSidebarModel({
+    sessionID: "ses_chief",
+    rows: [mine, other],
+    brief: {
+      session: "ses_chief",
+      title: "This session",
+      status: "open",
+      updated: "2026-01-01T00:00:00.000Z",
+      tasks: [{ id: "mine", title: "Mine", open: true }],
+      body: "",
+    },
+  })
+  assert.deepEqual(filtered.tasks.map((task) => task.id), ["mine"])
+  assert.deepEqual(filtered.agents, [])
+  assert.deepEqual(filtered.trees, [])
+
+  const empty = buildSidebarModel({
+    sessionID: "ses_new",
+    rows: [mine, other],
+  })
+  assert.equal(empty.kind, "empty")
+  assert.deepEqual(empty.tasks, [])
+  assert.equal(empty.strip, "Chief: no open tasks")
+
+  const all = buildSidebarModel({
+    sessionID: "ses_new",
+    sessionOnly: false,
+    rows: [mine, other],
+  })
+  assert.deepEqual(all.tasks.map((task) => task.id), ["mine", "other"])
+})
+
 test("TUI setup with sidebar enabled stays safe on a stub host without TSX", async () => {
   const commands = []
   const slots = []

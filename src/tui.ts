@@ -187,9 +187,7 @@ const plugin: Plugin.Definition = {
         },
       })
       const scoped =
-        cfgCache.sidebarSessionOnly &&
-        viewed &&
-        rows.some((row) => row.briefSession && briefKeys?.has(row.briefSession))
+        cfgCache.sidebarSessionOnly && viewed
           ? filterRowsBySession(rows, viewed, briefKeys)
           : rows
       writeLive({
