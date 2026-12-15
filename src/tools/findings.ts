@@ -4,45 +4,12 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { isTaskId, type Store } from "../store/paths.ts"
 import { axisCitationOk, reviewComplete, reviewSettled, type ReviewAxis } from "../policy/review.ts"
-import { isFindings, isStakes, loadTask, upsertTask, type Findings, type Stakes } from "../store/tasks.ts"
+import { isFindings, loadTask, upsertTask, type Findings } from "../store/tasks.ts"
 
 const taskId = { type: "string", description: renderTemplate("tools/task-id.md") } as const
 const checked = (task: string) => {
   if (!isTaskId(task)) throw new Error(`"${task}" is not a task id.`)
   return task
-}
-
-export const stakesLine = (stakes: Stakes) => `Stakes: ${stakes}`
-
-// Records whether a mistake would be high-consequence (production, auth, payments, secrets, schema, irreversible).
-export function stakesTool(cfg: Config, store: Store) {
-  return {
-    name: "task_stakes",
-    description: renderTemplate("tools/stakes.md"),
-    input: {
-      type: "object",
-      properties: {
-        task: taskId,
-        stakes: { type: "string", enum: ["low", "high"], description: renderTemplate("tools/stakes-value.md") },
-      },
-      required: ["task", "stakes"],
-      additionalProperties: false,
-    },
-    options: { codemode: false },
-    execute: async (raw: unknown) => {
-      const input = raw as { task: string; stakes: string }
-      const task = checked(input.task)
-      if (!isStakes(input.stakes)) throw new Error(`Stakes must be "low" or "high", not "${input.stakes}".`)
-      const stakes: Stakes = input.stakes
-      const before = (await loadTask(store, task))?.stakes
-      const same = before === stakes
-      if (!same) await upsertTask(store, task, { stakes })
-      const next = stakes === "high"
-        ? `High stakes. Stakes do not choose the model. Send worker "[impl] ${task}".`
-        : `Low stakes. Send worker "[impl] ${task}".`
-      return { content: `${stakesLine(stakes)}\n${next}\n${same ? "Already recorded" : "Recorded"}.` }
-    },
-  }
 }
 
 export const findingsLine = (findings: Findings, citations?: string) =>

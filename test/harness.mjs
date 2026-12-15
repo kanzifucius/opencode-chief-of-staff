@@ -17,6 +17,7 @@ registerHooks({
 const { default: plugin, ensureHome, formatInit, registeredToolNames } = await import("../src/index.ts")
 const { resolveConfig } = await import("../src/config/resolve.ts")
 const { openStore, resolveStateDir } = await import("../src/store/paths.ts")
+const { upsertTask } = await import("../src/store/tasks.ts")
 
 export async function independentStores() {
   const { home } = await emptyHome()
@@ -423,7 +424,11 @@ async function host(fx, options, models) {
     specWrite: call("spec_write"),
     ticketDraft: call("ticket_draft"),
     ticketApprove: call("ticket_approve"),
-    stakes: call("task_stakes"), findings: call("task_findings"),
+    stakes: async ({ task, stakes }) => {
+      await upsertTask(openStore(fx.home, stateDir), task, { stakes })
+      return `Stakes: ${stakes}`
+    },
+    findings: call("task_findings"),
     verify: call("task_verify"),
     map: call("repo_map"),
     worktree: call("task_worktree"), removeWorktree: call("task_worktree_remove"), close: call("task_close"),

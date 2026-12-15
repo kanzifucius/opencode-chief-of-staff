@@ -1,0 +1,1 @@
+Optional. low or high. High means a mistake is costly (production path, auth, payments, secrets, schema, or irreversible): shell and edit ask for approval. Stakes do not choose the model.

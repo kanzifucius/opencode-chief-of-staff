@@ -26,7 +26,7 @@ flowchart TD
 
 3. **Map**, optional. For an unfamiliar sub-repo, scout `[map] <repo>` surveys layout and calls `repo_map`.
 
-4. **Stakes**, optional. `task_stakes` records `low` or `high`. It does not choose the model. It tells the chief to send `[impl]`.
+4. **Stakes**, optional. Pass `stakes: low|high` to `task_open`. It does not choose the model. High stakes ask for approval on shell and edit.
 
 5. **Worktree.** `task_worktree` with the task id and the sub-repo. It always fetches `origin` and branches from `origin/<git.statusBase>` (default `origin/main`). An optional `base` may only name that same status branch; any other base is refused. With `git.worktrees` set to `"worktrunk"`, it also ensures each clone has a Worktrunk `copy-ignored` post-start hook and copies gitignored files (such as `.env`) into a newly created worktree. With `features.installDeps` on, it then installs dependencies and records pass or fail.
 

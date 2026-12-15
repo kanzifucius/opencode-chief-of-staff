@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { loadSessionBrief } from "../src/store/sessions.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { loadTask, upsertTask } from "../src/store/tasks.ts"
 import { fullHost, PROVIDER, routingHost } from "./harness.mjs"
 
 const seam = {
@@ -168,4 +168,12 @@ test("force abandons a high task whose report has no Red: line", async () => {
   })
   await h.putState("reports/high-abandon.md", "status: blocked\n")
   assert.match(await h.close({ task: "high-abandon", force: true }), /Closed high-abandon/)
+})
+
+test("task_open records stakes and refuses other values", async () => {
+  const h = await fullHost()
+  const base = { doneWhen: "`npm test`", ac: "WHEN done, the system SHALL pass." }
+  await h.open({ ...base, title: "Pay", task: "pay", stakes: "high" })
+  assert.equal((await loadTask(openStore(h.home, h.stateDir), "pay")).stakes, "high")
+  await assert.rejects(h.open({ ...base, title: "Odd", task: "odd", stakes: "medium" }), /stakes must be low or high/)
 })

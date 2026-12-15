@@ -9,7 +9,7 @@ import { specWriteTool } from "../tools/spec.ts"
 import { ticketApproveTool, ticketDraftTool } from "../tools/tickets.ts"
 import { prototypeTool } from "../tools/prototype.ts"
 import { briefCloseTool, briefRetroTool, briefDecideTool, briefEnsureTool, briefGrillTool, briefMigrateTool, briefResumeTool } from "../store/sessions.ts"
-import { findingsTool, stakesTool } from "../tools/findings.ts"
+import { findingsTool } from "../tools/findings.ts"
 import { briefWikiOf } from "../store/session-wiki.ts"
 import { statusTool } from "../tools/status.ts"
 import { prTool } from "../tools/pr.ts"
@@ -34,7 +34,7 @@ export function registeredToolNames(cfg: Config): string[] {
     )
     if (cfg.spec) names.push("spec_write", "ticket_draft", "ticket_approve")
   }
-  names.push("task_stakes", "task_findings", "task_submit", "task_verify", "task_pr", "repo_map")
+  names.push("task_findings", "task_submit", "task_verify", "task_pr", "repo_map")
   if (cfg.worktrees) names.push("task_worktree", "task_worktree_remove")
   names.push("task_close", "state_migrate")
   if (cfg.status) names.push("task_status")
@@ -158,7 +158,6 @@ export async function registerTools({ ctx, cfg, store }: Services) {
           add(ticketApproveTool(store, cfg))
         }
       }
-      add(stakesTool(cfg, store))
       add(findingsTool(cfg, store))
       add(submitTool(store))
       add(verifyTool(cfg, store))

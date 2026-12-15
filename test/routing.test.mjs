@@ -99,7 +99,7 @@ test("narration names the route on the subagent result and the tool title while 
 
 test("high stakes do not change the profile worker", async () => {
   const h = await host()
-  assert.match(await h.stakes({ task: "T-1", stakes: "high" }), /^Stakes: high\nHigh stakes\. Stakes do not choose the model/)
+  assert.match(await h.stakes({ task: "T-1", stakes: "high" }), /^Stakes: high/)
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.description, `[impl] T-1 x · ${PROVIDER}/tier-mid`)
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
@@ -109,37 +109,6 @@ test("high stakes do not change the profile worker", async () => {
   assert.match(record, new RegExp(`model: ${PROVIDER}/tier-mid`))
   assert.match(record, /corrected: impl\/low -> impl/)
   assert.equal(await exists(h.state("routing.jsonl")), false)
-})
-
-test("an implement route does not wait for task_stakes", async () => {
-  const h = await host()
-  const sent = await h.delegate("worker", "[impl/low] T-1 x")
-  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-  assert.match(sent.description, /^\[impl\] T-1/)
-})
-
-test("complexity off still implements without task_stakes", async () => {
-  const h = await host({ complexity: false })
-  const sent = await h.delegate("worker", "[impl/low] T-1 x")
-  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-})
-
-test("low stakes with low complexity still sends the profile worker", async () => {
-  const h = await host()
-  assert.match(await h.stakes({ task: "T-1", stakes: "low" }), /worker "\[impl\] T-1"/)
-  const sent = await h.delegate("worker", "[impl/low] T-1 x")
-  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-})
-
-test("low stakes with normal complexity still sends the worker", async () => {
-  const h = await host()
-  await h.stakes({ task: "T-1", stakes: "low" })
-  const sent = await h.delegate("worker", "[impl/normal] T-1 x")
-  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-  const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
-  assert.match(record, /stakes: low/)
-  assert.match(record, /tier: worker/)
-  assert.match(record, /corrected: impl\/normal -> impl/)
 })
 
 test("a successful route records model, profile role and the impl rewrite", async () => {

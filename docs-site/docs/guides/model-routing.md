@@ -22,7 +22,7 @@ Each profile names four required models: `chief`, `scout`, `worker`, and `review
 | `[impl]`, `[impl/low]`, `[impl/normal]`, `[impl/high]`, `[escalate]` | profile worker |
 | `[review]`, `[review/standards]`, `[review/spec]` | profile reviewer |
 
-Stakes do not choose the model. `task_stakes` tells the chief to send `[impl]`. It does not tell the chief to implement the task. The prompt still favours the worker for implementation, even though the chief has broad home-repo edit rights.
+Stakes do not choose the model. Stakes are set on `task_open`. They do not tell the chief to implement the task. The prompt still favours the worker for implementation, even though the chief has broad home-repo edit rights.
 
 If the reviewer model is the same listed model as the worker, narration says independence is unverified. The route still runs.
 

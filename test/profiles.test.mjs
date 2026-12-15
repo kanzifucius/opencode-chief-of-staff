@@ -326,10 +326,3 @@ test("chief self-impl does not refuse a low rating in profile mode", async () =>
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
-test("profile routing tells the chief to send [impl] for a low low-stakes task", async () => {
-  const h = await fullHost({ chiefSelfImpl: true, discoverAgents: false })
-  const stakes = await h.stakes({ task: "T-1", stakes: "low" })
-  assert.match(stakes, /worker "\[impl\] T-1"/)
-  assert.doesNotMatch(stakes, /implement yourself/i)
-  assert.doesNotMatch(stakes, /do not send a worker/i)
-})

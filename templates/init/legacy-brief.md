@@ -2,7 +2,7 @@
 
 Goal: the outcome and why it matters, in a paragraph.
 Pointers: files to read. Paths, not pasted content.
-Scope: what may change, and what must not. Note high stakes when a mistake is costly (production, auth, payments, secrets, schema, irreversible); record that with task_stakes on the task.
+Scope: what may change, and what must not. Note high stakes when a mistake is costly (production, auth, payments, secrets, schema, irreversible); record that with `stakes` on task_open.
 
 Done when: the commands that must pass (for example `npm test`)
 
