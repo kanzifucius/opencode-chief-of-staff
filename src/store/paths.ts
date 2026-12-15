@@ -147,8 +147,17 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
     if (!create && !existsSync(dbPath()) && !legacyJsonPending()) return undefined
     mkdirSync(file(), { recursive: true })
     db = openChiefDb(dbPath())
-    migrated = migrateJsonKinds(db, file)
-    return { db, ready: migrated }
+    const attempt = migrateJsonKinds(db, file)
+    migrated = attempt
+    // A failed import must not stay cached: the next call retries (the insert is idempotent).
+    attempt.catch(() => {
+      if (migrated === attempt) migrated = undefined
+      if (db) {
+        try { db.close() } catch {}
+        db = undefined
+      }
+    })
+    return { db, ready: attempt }
   }
   const awaitDb = async (create: boolean) => {
     const opened = ensureDb(create)

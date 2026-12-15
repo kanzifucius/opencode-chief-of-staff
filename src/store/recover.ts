@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises"
+import { runFile } from "./exec.ts"
 import path from "node:path"
 import { isSqliteKind } from "./db.ts"
 import { listTaskHistory, taskGeneration, type TerminalTask } from "./history.ts"
@@ -186,7 +187,7 @@ async function alignWorktree(store: Store, taskId: string, task: TaskFile | unde
       await upsertTask(store, taskId, { worktree: "" })
       return [change("worktree", "applied", `Cleared the missing worktree path ${taskPath} on ${taskId}. The directory was not created.`, { task: taskId })]
     }
-    await saveWorktree(store, taskId, adoptedRecord(task, taskPath))
+    await saveWorktree(store, taskId, await adoptedRecord(task, taskPath))
     return [change("worktree", "applied", `Recorded the existing worktree ${taskPath} for ${taskId} as adopted. The directory was left in place.`, { task: taskId })]
   }
   if (task && record && taskPath && recordPath && taskPath === recordPath) {
@@ -636,11 +637,21 @@ function recordFromTask(record: Json, task: TaskFile, path: string): Json {
   }
 }
 
-function adoptedRecord(task: TaskFile, path: string): Worktree {
+// The main checkout is the parent of the shared git dir; an unreadable worktree falls back to its own path.
+async function cloneOf(worktree: string) {
+  try {
+    const { stdout } = await runFile("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: worktree })
+    const common = stdout.trim()
+    if (common) return path.basename(common) === ".git" ? path.dirname(common) : common
+  } catch {}
+  return worktree
+}
+
+async function adoptedRecord(task: TaskFile, path: string): Promise<Worktree> {
   return {
     task: task.task,
     repo: task.repo ?? "",
-    clone: task.repo ?? "",
+    clone: await cloneOf(path),
     path,
     branch: task.branch ?? "",
     created: false,

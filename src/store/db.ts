@@ -54,7 +54,7 @@ export function openChiefDb(dbPath: string): ChiefDb {
     .prepare("SELECT value FROM meta WHERE key = ?")
     .get("schema_version") as { value: string } | undefined;
   if (!version) {
-    db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)").run(
+    db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(
       "schema_version",
       SCHEMA_VERSION,
     );
@@ -224,7 +224,7 @@ export async function migrateJsonKinds(
         .get(kind, id);
       if (!existing) {
         db.prepare(
-          "INSERT INTO records (kind, id, payload) VALUES (?, ?, ?)",
+          "INSERT OR IGNORE INTO records (kind, id, payload) VALUES (?, ?, ?)",
         ).run(kind, id, text);
       }
       await rm(target, { force: true });
