@@ -117,27 +117,6 @@ test("pr.draft defaults off so a pull request is ready for review", () => {
   assert.equal(resolveConfig({ prDraft: true }).prDraft, true)
 })
 
-test("features.seams defaults on, explicit false wins, and accepts the grouped name", () => {
-  resetConfigDeprecationWarnings()
-  assert.equal(resolveConfig({}).seams, true)
-  assert.equal(resolveConfig({ features: { seams: false } }).seams, false)
-  assert.equal(resolveConfig({ features: { seams: true } }).seams, true)
-})
-
-test("features.prototype defaults on, explicit false wins, and accepts the grouped name", () => {
-  resetConfigDeprecationWarnings()
-  assert.equal(resolveConfig({}).prototype, true)
-  assert.equal(resolveConfig({ features: { prototype: false } }).prototype, false)
-  assert.equal(resolveConfig({ features: { prototype: true } }).prototype, true)
-})
-
-test("features.bugLoop defaults on, explicit false wins, and accepts the grouped name", () => {
-  resetConfigDeprecationWarnings()
-  assert.equal(resolveConfig({}).bugLoop, true)
-  assert.equal(resolveConfig({ features: { bugLoop: false } }).bugLoop, false)
-  assert.equal(resolveConfig({ features: { bugLoop: true } }).bugLoop, true)
-})
-
 test("ambiguous top-level names: non-objects stay flat, objects are groups", () => {
   resetConfigDeprecationWarnings()
   const warnings = []

@@ -267,7 +267,7 @@ type Closure = {
 }
 
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "seams" | "frontier" | "completionRequirements">,
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "reviewAxes" | "frontier" | "completionRequirements">,
   store: Store,
   input: CloseInput,
   options: CloseOptions = {},
@@ -299,16 +299,6 @@ async function validateClose(cfg: Parameters<typeof closeTask>[0], store: Store,
   const { terminal } = decision.effects[0]
   const missing = terminal === "completed" && completionBlock(task, cfg.completionRequirements)
   if (missing) throw new Error(missing)
-  if (journal?.stage !== "checklist" && !input.force && cfg.seams && task?.stakes === "high") {
-    const report = await readOptional(await reportPath(store, input.task)) ?? ""
-    if (!/^Red:\s*\S/m.test(report)) {
-      const reportRel = (await reportPath(store, input.task)).slice(store.home.length + 1)
-      throw new Error(
-        `${input.task} is high-stakes and the report has no Red: line. Write the failing test command as Red: in ${reportRel}, then call task_close. Pass force to abandon.`,
-      )
-    }
-  }
-
   return terminal
 }
 

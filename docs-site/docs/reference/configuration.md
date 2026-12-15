@@ -26,10 +26,8 @@ Names that are both a group and a legacy flat flag (`agents`, `sidebar`): a non-
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
 | `features.grill` | `true` | Chief-session `task_open` refuses until the grill is confirmed or skipped. Needs `features.briefs`. A one-line skip is enough for a single known fix. |
 | `features.spec` | `true` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. The first task does not. |
-| `features.seams` | `true` | High close needs a `Red:` line. Implement does not wait for seams. |
 | `features.reviewAxes` | `true` | Refuse `[review]`. Send `[review/standards]` and `[review/spec]`. |
 | `features.frontier` | `true` | Implement and review wait until every `blockedBy` task is done or archived as completed. |
-| `features.bugLoop` | `true` | A `kind: bug` task refuses implement until Done when has failed once. A task that is not a bug proceeds. |
 
 Those workflow flags are on when the key is omitted. An explicit `false` wins.
 
@@ -37,11 +35,8 @@ Those workflow flags are on when the key is omitted. An explicit `false` wins.
 "features": {
   "grill": false,
   "spec": false,
-  "seams": false,
   "reviewAxes": false,
-  "prototype": false,
-  "frontier": false,
-  "bugLoop": false
+  "frontier": false
 },
 "close": { "retro": false }
 ```
@@ -57,10 +52,10 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 5. Implement a ready task. An unsatisfied dependency waits. Implement does not wait for seams.
 6. `[review/standards]` and `[review/spec]`, then `task_findings`.
 7. `task_verify`, then `task_pr`.
-8. `task_close`. High close needs a `Red:` line.
+8. `task_close`.
 10. `brief_retro` with one proposal, or with `none` and a reason, then `brief_close`. Close copies settled decisions and `## Terms` into the wiki.
 
-Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.seams`, `features.reviewAxes`, `features.prototype`, `features.frontier`, `features.bugLoop`, or `close.retro`.
+Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.reviewAxes`, `features.frontier`, or `close.retro`.
 
 ## Models
 

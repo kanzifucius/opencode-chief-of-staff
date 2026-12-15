@@ -19,7 +19,7 @@ import { plantBriefFile, plantTaskFile, plantWorktreeFile, reportPath, taskPath,
 
 const when = "`npm test`"
 const ac = "The task ships."
-const cfg = { closeWikiLine: false, reviewAxes: false, seams: false, frontier: false }
+const cfg = { closeWikiLine: false, reviewAxes: false, frontier: false }
 const REFUSED = `${RECOVER_USAGE}\nPass an action and an optional task id. Flags are refused, and this command has not changed files.`
 
 test("a consistent project recovers nothing and writes nothing", async () => {

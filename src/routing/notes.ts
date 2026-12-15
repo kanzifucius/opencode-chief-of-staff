@@ -131,14 +131,11 @@ export async function handoffNotes(
     if (cfg.briefs && kind !== "review") {
       job.report = await reportPath(store, task)
       mine.push(renderTemplate("handoff/report.md", { report: job.report, replyLines: cfg.replyLines }))
-      if (cfg.seams && kind === "impl" && recorded?.stakes === "high") {
+      if (kind === "impl" && recorded?.stakes === "high") {
         mine.push(renderTemplate("handoff/test-first.md"))
       }
-      if (recorded?.prototype) {
-        mine.push(renderTemplate("handoff/prototype.md", { verdict: recorded.prototype }))
-      }
-      if (recorded?.prototypeOf) {
-        mine.push(renderTemplate("handoff/prototype-task.md", { prototypeOf: recorded.prototypeOf }))
+      if (kind === "impl" && recorded?.kind === "bug") {
+        mine.push(renderTemplate("handoff/bug.md"))
       }
     }
     if (axis && cfg.reviewAxes) {

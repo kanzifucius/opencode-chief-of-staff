@@ -2,7 +2,7 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { DONE_WHEN_ACCEPTED_FORMAT } from "../policy/brief.ts"
 import type { Store } from "../store/paths.ts"
-import { loadTask, parseSeamsInput, seamsEmpty, upsertTask } from "../store/tasks.ts"
+import { parseSeamsInput } from "../store/tasks.ts"
 import { openTask, type OpenInput, type OpenResult } from "../application/open.ts"
 export * from "../application/open.ts"
 
@@ -32,14 +32,13 @@ export function formatOpen(result: OpenResult, stateDir = ".chief") {
   return `Opened ${result.task}. Title: ${result.title}. Call brief_ensure for this chief session, then task_open again with the session so the checklist is regenerated — do not write a legacy brief file. Use this id for the worktree and every later tool. Do not rename it.`
 }
 
-export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "spec" | "bugLoop">) {
+export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "spec">) {
   const grillGate = Boolean(cfg?.grill && cfg.briefs)
   const specGate = Boolean(cfg?.spec && cfg.briefs)
   return {
     name: "task_open",
     description:
       renderTemplate("tools/open.md", { stateDir: store.stateDir })
-      + (cfg?.bugLoop ? renderTemplate("tools/open-bug.md") : "")
       + renderTemplate("tools/open-bind.md")
       + (grillGate ? renderTemplate("tools/open-grill.md") : "")
       + (specGate ? renderTemplate("tools/open-spec.md") : "")
@@ -110,35 +109,6 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "
         stakes: readStakes((input as { stakes?: unknown }).stakes),
       }, { grill: grillGate, spec: specGate })
       return { content: formatOpen(result, store.stateDir) }
-    },
-  }
-}
-
-export function seamsTool(store: Store) {
-  return {
-    name: "task_seams",
-    description: renderTemplate("tools/seams.md", { stateDir: store.stateDir }),
-    input: {
-      type: "object",
-      properties: {
-        task: { type: "string", description: renderTemplate("tools/seams-task.md") },
-        seams: {
-          description: renderTemplate("tools/seams-value.md"),
-        },
-      },
-      required: ["task", "seams"],
-      additionalProperties: false,
-    },
-    options: { codemode: false },
-    execute: async (raw: unknown) => {
-      const input = raw as { task?: unknown; seams?: unknown }
-      const task = String(input.task ?? "").trim()
-      const existing = await loadTask(store, task)
-      if (!existing) throw new Error(`No task record for ${task}. Call task_open first.`)
-      const seams = parseSeamsInput(input.seams)
-      if (!seams || seamsEmpty(seams)) throw new Error("task_seams needs at least one seam.")
-      await upsertTask(store, task, { seams })
-      return { content: `Recorded seams for ${task}.` }
     },
   }
 }

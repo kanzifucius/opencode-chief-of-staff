@@ -40,7 +40,7 @@ export type OpenInput = {
   seams?: Seams
   // Optional. `bug` marks a defect. Omitted keeps the feature-task path.
   kind?: string
-  // Optional. high escalates shell and edit to ask and, with features.seams, makes close need a Red: line.
+  // Optional. high escalates shell and edit to ask and asks the worker for a test-first Red: line.
   stakes?: "low" | "high"
 }
 

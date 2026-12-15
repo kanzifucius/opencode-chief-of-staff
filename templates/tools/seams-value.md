@@ -1,1 +1,0 @@
-A short string stored as written, or a list of { name, catches, misses }.

@@ -141,7 +141,7 @@ async function gitFixture() {
   return { home, put, invoice, tax, contract, note, app: path.join(home, "repos/app") }
 }
 
-const WORKFLOW_FLAGS = ["grill", "spec", "seams", "reviewAxes", "frontier", "bugLoop", "prototype"]
+const WORKFLOW_FLAGS = ["grill", "spec", "reviewAxes", "frontier"]
 
 function isolateWorkflow(options) {
   const features = { ...(options.features && typeof options.features === "object" ? options.features : {}) }
@@ -411,9 +411,6 @@ async function host(fx, options, models) {
     ...fx, world, at, state, located, stateDir, putState,
     tools: at.tools, toolNames: registeredToolNames(resolveConfig(routed)), agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
-    seams: call("task_seams"),
-    prototype: call("task_prototype"),
-    bugLoop: call("task_bug_loop"),
     briefEnsure: call("brief_ensure"),
     briefResume: call("brief_resume"),
     briefClose: call("brief_close"),

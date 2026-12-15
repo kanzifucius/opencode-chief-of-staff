@@ -56,7 +56,6 @@ export type NextInput = {
   reviewSettled?: boolean
   mandatory?: string
   profileRefusal?: string
-  prep?: string
   budget?: string
   verify?: "pass" | "fail"
   verifyRequired?: boolean
@@ -147,7 +146,6 @@ export function recommendNext(input: NextInput) {
     return `Findings for ${input.id} were not reproduced. Call task_findings with none if the review path is clear.`
   if (input.mandatory) return input.mandatory
   if (input.profileRefusal && input.status !== "done") return input.profileRefusal
-  if (input.prep && input.status !== "done" && input.status !== "in-review") return input.prep
   if (input.budget && input.status !== "done" && input.status !== "in-review") return input.budget
   if (input.status === "done" && input.verifyRequired && input.verify !== "pass")
     return `Call task_verify ${input.id}. It must pass before close.`

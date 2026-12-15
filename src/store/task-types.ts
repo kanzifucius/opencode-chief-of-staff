@@ -91,18 +91,8 @@ export type TaskFile = {
   verifyDetail?: string
   // bug marks a defect. Omitted kind is a feature task and keeps today's implement path.
   kind?: "bug"
-  // One Done when command that already failed. Set by task_verify on a bug fail, or by task_bug_loop.
-  bugLoop?: string
   // Test seams beside Done when. A string is stored as written. A list is named boundaries.
   seams?: Seams
-  // Prototype verdict that settled an open design choice. One line, stored as written.
-  prototype?: string
-  // The question that verdict settled.
-  prototypeQuestion?: string
-  // Product task this throwaway prototype serves. task_pr refuses this branch unless prototypeImplements.
-  prototypeOf?: string
-  // Chief said this prototype verdict is the implementation, so task_pr may open a PR.
-  prototypeImplements?: boolean
   // Cumulative child-session spend from the host (tokens + USD). Updated on idle / after a run finishes.
   spend?: TaskSpend
   // Dependency install after task_worktree when installDeps is on: pass, fail, or skipped (no command).

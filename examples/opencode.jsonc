@@ -7,8 +7,8 @@
       "options": {
         // Profile routing uses the four aliases below.
         // Start the chief session on github-copilot/tier-strong.
-        // Every part is on by default, including grill, spec, seams, reviewAxes,
-        // frontier, bugLoop, prototype, and close.retro. Switch one off with false.
+        // Every part is on by default, including grill, spec, reviewAxes,
+        // frontier, and close.retro. Switch one off with false.
         // "features": { "grill": false },
         // "close": { "retro": false },
         // "briefs": false,

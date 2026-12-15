@@ -9,7 +9,6 @@ import { workflowEvents } from "../store/events.ts"
 import { listTaskHistory } from "../store/history.ts"
 import { isTaskId, type Store } from "../store/paths.ts"
 import { dependencyIndex, frontierRefusal, listTasks, loadTask, type TaskFile } from "../store/tasks.ts"
-import { bugReproduced } from "./bug.ts"
 
 export const EXPLAIN_USAGE = "Usage: /chief-explain <task-id>"
 
@@ -43,7 +42,6 @@ async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionPr
   const mismatch = modelMismatchFact(task, cfg.strictActual)
   const budget = budgetBlocks({ label: "impl", description: "", spend: task.spend, budgetUsd: cfg.taskBudgetUsd })
   const routing = routingLines(cfg, sessionProfile, task, routingNotes(mismatch, await latestRouting(store, task.task)))
-  const prep = await prepStep(cfg, store, task)
   const implement = `Send worker "[impl] ${task.task}".`
   const action = recommendNext({
     id: task.task,
@@ -61,7 +59,6 @@ async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionPr
     reviewSettled: reviewSettled(task),
     mandatory,
     profileRefusal: routing.refusal,
-    prep,
     budget,
     verify: task.verify,
     verifyRequired,
@@ -172,11 +169,6 @@ async function latestRouting(store: Store, task: string) {
   const event = [...events].reverse().find((item) => item.kind === "routing")
   const reason = event?.reasons.find(Boolean)?.replace(/\s+/g, " ").trim()
   return reason ? [`Latest routing event: ${reason}`] : []
-}
-
-async function prepStep(cfg: Config, store: Store, task: TaskFile) {
-  if (cfg.bugLoop && task.kind === "bug" && !(await bugReproduced(store, task)))
-    return `Bug ${task.task} has no failing Done when command yet. Call task_verify so Done when fails, or run one Done when command and call task_bug_loop with that command, then send [impl] again.`
 }
 
 function withRoute(action: string, implement: string, routing: ReturnType<typeof routingLines>) {

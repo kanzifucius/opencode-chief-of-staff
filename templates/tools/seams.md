@@ -1,1 +1,0 @@
-Record test seams on an open task record under {{stateDir}}/sessions/. Pass a short string, or a list of { name, catches, misses }. Use this after task_open when a high task still has no seams. Regenerates the session checklist when the task is bound.

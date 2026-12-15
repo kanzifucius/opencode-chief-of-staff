@@ -173,7 +173,7 @@ test("task_worktree_remove removes what was created and leaves what was adopted"
 
 test("an implementation needs a brief and, if it touches a sub-repo, a worktree", async () => {
   const h = await fullHost()
-  await h.stakes({ task: "T-1", stakes: "high" })
+  await h.stakes({ task: "T-1", stakes: "low" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\./)
   await h.brief("T-1", "# T-1\nGoal: x\n")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Scope; Done when\)/)

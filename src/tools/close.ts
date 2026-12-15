@@ -53,13 +53,12 @@ export function formatCloseBatch(attempts: CloseAttempt[]) {
 
 const taskId = { type: "string", description: renderTemplate("tools/task-id.md") } as const
 
-function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "seams">) {
+function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine">) {
   const wiki =
     cfg.closeWikiLine !== false
       ? renderTemplate("tools/close-wiki.md", { wikiPath: cfg.wikiPath })
       : renderTemplate("tools/close-wiki-off.md")
-  const red = cfg.seams ? renderTemplate("tools/close-seams.md") : ""
-  return renderTemplate("tools/close.md", { wiki, red })
+  return renderTemplate("tools/close.md", { wiki })
 }
 
 export function closeTool(cfg: Config, store: Store, options: CloseOptions = {}) {

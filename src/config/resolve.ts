@@ -67,21 +67,12 @@ export const DEFAULTS = {
   // When true, [review] is refused and the chief sends [review/standards] and [review/spec].
   // On by default. An explicit false still wins.
   reviewAxes: true,
-  // When true, high close needs a Red: line in the report. Implement does not wait for seams.
-  // On by default. An explicit false still wins.
-  seams: true,
   // When true, a second task on a session brief needs a spec file with at least one seam.
   // On by default. Needs features.briefs. An explicit false still wins.
   spec: true,
-  // When true, an open design choice refuses [impl/*] until task_prototype records a verdict.
-  // On by default. An explicit false still wins.
-  prototype: true,
   // When true, [impl/*] and [review] refuse while a blockedBy id is still open.
   // On by default. An explicit false still wins.
   frontier: true,
-  // When true, a task opened with kind: bug refuses [impl/*] until Done when has failed once.
-  // On by default. An explicit false still wins.
-  bugLoop: true,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,

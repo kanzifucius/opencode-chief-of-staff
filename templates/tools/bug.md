@@ -1,1 +1,0 @@
-Record that one Done when command already failed for a bug task. Writes bug_loop on the task record under {{stateDir}}/sessions/. The command must be one of that task's Done when commands. Use this after you have run the command yourself. task_verify can record the same fail. Neither tool marks the task done.

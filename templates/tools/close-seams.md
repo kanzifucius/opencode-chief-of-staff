@@ -1,1 +1,0 @@
- When features.seams is on, a high task also needs a Red: line in the report unless force.

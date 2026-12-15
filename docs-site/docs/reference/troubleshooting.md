@@ -39,10 +39,6 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`[escalate]` refused.** Pass the existing `sessionID`. A review cannot reuse a session.
 
-**High task waits on seams.** Call `task_seams`. That gate is on by default. Set `features.seams` to `false` to turn it off.
-
-**Bug implement refused.** Call `task_verify`, or run one Done when command and call `task_bug_loop`.
-
 **Spend exceeds the budget.** Ask the user, then include `budget-ok` in the description.
 
 **Model mismatch.** `models.strictActual` at `"refuse"` blocks further routed work. Fix the route, or set the flag to `"flag"` or `"off"`.
@@ -67,8 +63,6 @@ Repeated idle notifications from the same review axis session preserve your deci
 **Close refused on a dirty worktree.** Commit, merge, or drop the branch. Force does not skip worktree safety.
 
 **Close refused after `task_pr` recorded a pull request.** Close looks up that request. Merge it, or drop the branch. An open request, a request closed without merging, and a lookup that cannot reach `gh`, `az`, or `glab` all refuse. The reply names which of those happened. A merged request lets close proceed even when the local tree has moved or the local branch is gone.
-
-**`task_pr` refused on a prototype branch.** Record that the verdict is the implementation, or open the product task instead.
 
 **`task_pr` refused after `pr-creator` said blocked.** Check review, findings, and verify. A `[pr]` report that says blocked sets `pr_status`, not implementation `status`. Call `task_pr` again without `force` once those gates pass.
 

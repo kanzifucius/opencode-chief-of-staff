@@ -157,7 +157,7 @@ async function writeSessionSpecLocked(store: Store, sessionID: string, input: Sp
   const seamLines = collectSeams(input.seams, tasks)
   if (seamLines.length === 0) {
     throw new Error(
-      "spec_write needs at least one seam. Record seams on a task with task_seams or task_open, or pass seams.",
+      "spec_write needs at least one seam. Record seams on a task with task_open, or pass seams.",
     )
   }
   const text = renderSpec(brief, { ...input, problem, solution, implementation, testing, outOfScope }, seamLines)

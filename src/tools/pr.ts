@@ -546,11 +546,6 @@ async function openGitlabMr(
 }
 
 async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
-  if (task.prototypeOf && !task.prototypeImplements) {
-    throw new Error(
-      `${task.task} is a throwaway prototype for ${task.prototypeOf}. Do not open a pull request unless the chief records that the verdict is the implementation. Call task_prototype with implements true.`,
-    )
-  }
   const block = mandatoryBlock(task)
   if (block) throw new Error(block)
   if (task.reviewStale && !force) throw new Error(`${task.task}: stale review. Implementation changed or cannot be checked. Repeat the review before task_pr.`)

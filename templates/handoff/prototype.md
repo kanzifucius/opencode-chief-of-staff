@@ -1,1 +1,0 @@
-Prototype verdict: {{verdict}}. Quote this verdict. Do not cherry-pick a prototype branch wholesale.

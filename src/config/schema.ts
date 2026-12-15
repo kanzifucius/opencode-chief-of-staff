@@ -25,11 +25,8 @@ const FEATURE_FIELDS: ConfigField[] = [
   { group: "features", nested: "continuationRetries", flat: "continuationRetries", legacy: true },
   { group: "features", nested: "installDeps", flat: "installDeps", legacy: true, coerce: "bool" },
   { group: "features", nested: "reviewAxes", flat: "reviewAxes", coerce: "bool" },
-  { group: "features", nested: "seams", flat: "seams", coerce: "bool" },
   { group: "features", nested: "spec", flat: "spec", coerce: "bool" },
-  { group: "features", nested: "prototype", flat: "prototype", coerce: "bool" },
   { group: "features", nested: "frontier", flat: "frontier", coerce: "bool" },
-  { group: "features", nested: "bugLoop", flat: "bugLoop", coerce: "bool" },
 ]
 
 const MODEL_FIELDS: ConfigField[] = [

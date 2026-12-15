@@ -3,11 +3,9 @@ import { indexTool } from "../tools/areas.ts"
 import { closeTool } from "../tools/close.ts"
 import { parseDelegate, type Config } from "../config/resolve.ts"
 import { mapTool } from "../tools/maps.ts"
-import { bugLoopTool } from "../tools/bug.ts"
-import { openTool, seamsTool } from "../tools/open.ts"
+import { openTool } from "../tools/open.ts"
 import { specWriteTool } from "../tools/spec.ts"
 import { ticketApproveTool, ticketDraftTool } from "../tools/tickets.ts"
-import { prototypeTool } from "../tools/prototype.ts"
 import { briefCloseTool, briefRetroTool, briefDecideTool, briefEnsureTool, briefGrillTool, briefMigrateTool, briefResumeTool } from "../store/sessions.ts"
 import { findingsTool } from "../tools/findings.ts"
 import { briefWikiOf } from "../store/session-wiki.ts"
@@ -21,7 +19,7 @@ import type { Services } from "./services.ts"
 
 // Names the home instance registers, in registration order. Tests compare the stub host to this list.
 export function registeredToolNames(cfg: Config): string[] {
-  const names = ["task_open", "task_seams", "task_prototype", "task_bug_loop"]
+  const names = ["task_open"]
   if (cfg.briefs) {
     names.push(
       "brief_ensure",
@@ -141,9 +139,6 @@ export async function registerTools({ ctx, cfg, store }: Services) {
         editor.add((cfg.narrate ? withActivity(guarded) : guarded) as unknown as Parameters<typeof editor.add>[0])
       }
       add(openTool(store, cfg))
-      add(seamsTool(store))
-      add(prototypeTool(store))
-      add(bugLoopTool(store))
       if (cfg.briefs) {
         add(briefEnsureTool(store))
         add(briefResumeTool(store))

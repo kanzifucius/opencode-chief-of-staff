@@ -1,1 +1,0 @@
- With features.bugLoop on, [impl/*] for a bug refuses until task_verify records fail or task_bug_loop records a Done when command.

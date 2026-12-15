@@ -1,7 +1,6 @@
 import { budgetBlocks } from "../store/cost.ts"
 import type { Config, DelegateEntry } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
-import { bugReproduced } from "../tools/bug.ts"
 import { mapMaxLines, resolveMapRepo } from "../tools/maps.ts"
 import { reviewSettled } from "../policy/review.ts"
 import type { Store } from "../store/paths.ts"
@@ -49,11 +48,6 @@ export async function applyRouteGates(
   if (kind === "impl" && route.label !== "impl") {
     route.relabel("impl")
     route.applyMapped(delegates.get(route.label!), true)
-  }
-  if (kind === "impl" && cfg.bugLoop && recorded?.kind === "bug" && !(await bugReproduced(store, recorded))) {
-    throw reject(
-      `Bug ${task} has no failing Done when command yet. Call task_verify so Done when fails, or run one Done when command and call task_bug_loop with that command, then send [impl] again.`,
-    )
   }
   if (repair && recorded?.reviewStale) throw reject(`Stale review for ${task}. Implementation changed or cannot be checked. Repeat the review before repair.`)
   const axesStarted = Boolean(recorded?.reviewStandards || recorded?.reviewSpec || recorded?.status === "in-review")

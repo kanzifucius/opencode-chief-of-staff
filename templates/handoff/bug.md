@@ -1,0 +1,1 @@
+Bug: before changing product code, run a Done when command and see it fail. Say in the report which command failed first.

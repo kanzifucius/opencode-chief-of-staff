@@ -112,8 +112,6 @@ export async function runVerify(
       at: runAt,
       commands: results.map((item) => ({ command: item.command, code: item.code })),
     }),
-    // A bug fail is the reproduction mark. Keep the command if a later verify passes.
-    ...(record?.kind === "bug" && failed ? { bugLoop: failed.command } : {}),
   })
   return { status, commands: results, at: runAt }
 }
