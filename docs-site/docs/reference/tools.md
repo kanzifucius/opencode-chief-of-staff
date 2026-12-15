@@ -4,6 +4,12 @@ description: "Every plugin tool, what it does, and when it is registered."
 keywords: ["tools", "task_open", "brief_ensure", "task_close"]
 ---
 
+## Chief-only tools
+
+Delegated agents (`scout`, `worker`, `reviewer`, `pr-creator`) are refused on gate tools such as `task_findings`, `task_close`, `task_open`, `task_stakes`, `brief_grill`, `brief_close`, `task_worktree`, `task_worktree_remove` and `state_migrate`, and on `task_pr` with `force`. Only the chief decides. Delegates keep the few tools they need: `task_submit`, `task_verify` (reviewer, pr-creator), `task_pr` (pr-creator), `repo_map` (scout), `task_status` and `repo_index`. A refused call tells the agent to report with `task_submit`.
+
+**Safety limits.** Git and other subprocesses time out after 120 seconds and run with `GIT_TERMINAL_PROMPT=0`, so a missing credential fails instead of hanging. A lock left by a stopped process is reclaimed after 5 minutes. `task_pr` refuses to push the configured `git.statusBase` as well as `main` and `master`. If the worktree lockdown cannot be applied, it fails closed rather than leaving the child unrestricted. Task front matter values are flattened or escaped, so a newline in a title cannot inject a key.
+
 ## Check completion readiness
 
 Run `/chief-check <task-id>` to see criteria, reported checks, review verdicts, findings and the next action. It applies the same completion and worktree checks as `/chief-close` without changing files. Close checks again when you run it.

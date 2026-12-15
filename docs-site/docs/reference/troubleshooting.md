@@ -92,7 +92,7 @@ Repeated idle notifications from the same review axis session preserve your deci
 
 **Concurrent task opens.** When several `task_open` calls derive the same ID, each gets a distinct ID (for example, `shared`, `shared-2`). If you supply the same explicit ID twice, only one call succeeds. A failed write before publication leaves the ID available for retry.
 
-**Timed out waiting for task lock.** Writers wait up to three seconds for the same task. Retry the operation. If a process stopped abruptly, stop all writers sharing the store before removing the empty `locks/<task>` directory named in the error.
+**Timed out waiting for task lock.** Writers wait up to three seconds for the same task. Retry the operation. Locks left by a stopped process are reclaimed after 5 minutes. If one still blocks you, stop all writers sharing the store before removing the empty `locks/<task>` directory named in the error.
 
 **One task, one repository.** A change across two repos is two tasks.
 
