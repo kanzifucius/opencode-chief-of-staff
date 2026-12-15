@@ -397,6 +397,19 @@ test("a reviewer with no report still cannot write", async () => {
   )
 })
 
+test("a failed worktree lock fails the run closed", async () => {
+  const h = await fullHost()
+  await ready(h)
+  h.world.updateFails = true
+  const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
+  await h.idle(h.at, child)
+  const result = { content: "done", metadata: {} }
+  await h.at.hooks["execute.after"]({
+    tool: "subagent", status: "completed", id: "c1", sessionID: "chief", agent: "chief", messageID: "m1", input: {}, result,
+  })
+  assert.match(result.content, /could not lock edits to the worktree/)
+})
+
 test("a failed move does not lock permissions", async () => {
   const h = await fullHost()
   await ready(h)

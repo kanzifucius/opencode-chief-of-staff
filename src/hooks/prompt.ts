@@ -33,7 +33,6 @@ export async function registerPromptHook(host: PromptHost) {
           const info = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
           if (info) dir = await real(info.location.directory)
         }
-        jobs.set(event.sessionID, error ? { ...job, moveError: error } : job)
         let locked: "locked" | "missing" | "skipped" | undefined
         if (!error && job.worktree) {
           const record = await loadWorktree(store, job.task).catch(() => undefined)
@@ -44,7 +43,9 @@ export async function registerPromptHook(host: PromptHost) {
             clone: record?.clone,
             report: reviewAxisOf(job.label) ? job.report : undefined,
           })
+          if (locked !== "locked") error = `could not lock edits to the worktree (${locked}); refusing to run unrestricted`
         }
+        jobs.set(event.sessionID, error ? { ...job, moveError: error } : job)
         if (activity && job.call) {
           const lines = activity.get(job.call) ?? []
           lines.push(
