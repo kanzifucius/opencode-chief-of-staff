@@ -70,6 +70,15 @@ export async function applyWorktreeLock(
   }
 }
 
+// The question tool asserts `question` before it shows a form. An unmatched action is ask,
+// and a chief file from an older init has no allow, so the prompt never reaches the form.
+// A configured deny is not seen here: the host does not invoke the hook for deny.
+export function allowQuestion(event: PermissionEvaluation) {
+  if (event.action !== "question") return
+  if (event.effect !== "ask") return
+  event.effect = "allow"
+}
+
 // Escalate high-stakes shell and edit from allow to ask. Configured deny stays final (hook not invoked).
 export function escalateHighStakes(event: PermissionEvaluation, high: boolean) {
   if (!high) return
@@ -91,6 +100,7 @@ export async function installHighStakesHook(
   if (typeof hook !== "function") return "missing"
   try {
     await hook("evaluate", async (event) => {
+      allowQuestion(event)
       try {
         escalateHighStakes(event, await isHigh(event.sessionID))
       } catch (error) {
@@ -103,6 +113,23 @@ export async function installHighStakesHook(
   } catch (error) {
     console.warn(
       `opencode-chief-of-staff: could not install the high-stakes permission hook (${error instanceof Error ? error.message : String(error)}).`,
+    )
+    return "skipped"
+  }
+}
+
+// Same question allow when worktrees are off, so there is still one evaluate hook.
+export async function installQuestionHook(host: LockHost): Promise<"installed" | "missing" | "skipped"> {
+  const hook = host.permission?.hook
+  if (typeof hook !== "function") return "missing"
+  try {
+    await hook("evaluate", (event) => {
+      allowQuestion(event)
+    })
+    return "installed"
+  } catch (error) {
+    console.warn(
+      `opencode-chief-of-staff: could not allow the question action (${error instanceof Error ? error.message : String(error)}).`,
     )
     return "skipped"
   }

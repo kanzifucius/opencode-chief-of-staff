@@ -24,6 +24,7 @@ async function boot(form, extra = {}) {
   const commands = {}
   const synthetics = []
   const titles = []
+  const forms = []
   await plugin.setup({
     location: { directory: home },
     options: { formTimeoutMs: extra.formTimeoutMs },
@@ -49,6 +50,7 @@ async function boot(form, extra = {}) {
       form: {
         create: async (input) => {
           titles.push(input.title)
+          forms.push(input)
           return { id: `frm_${titles.length}` }
         },
         get: form ?? (async () => ({
@@ -60,17 +62,18 @@ async function boot(form, extra = {}) {
       },
     },
   })
-  return { home, commands, synthetics, titles }
+  return { home, commands, synthetics, titles, forms }
 }
 
 test("bare chief-init previews the plan and writes after confirm", async () => {
-  const { home, commands, synthetics, titles } = await boot()
+  const { home, commands, synthetics, titles, forms } = await boot()
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
   assert.deepEqual(titles, [
     "Permission rules",
     "Where and what to install",
     "Write this install?",
   ])
+  assert.ok(forms.every((form) => form.metadata?.kind === "question"))
   const texts = synthetics.map((item) => item.text)
   assert.ok(texts.some((text) => /Would create/.test(text)))
   assert.ok(texts.some((text) => /Writing the confirmed install/.test(text)))

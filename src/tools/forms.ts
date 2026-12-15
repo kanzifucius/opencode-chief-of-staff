@@ -54,9 +54,13 @@ export type FormMultiselectField = {
 
 export type FormField = FormStringField | FormBooleanField | FormMultiselectField
 
+/** Marks a session form as OpenCode's questions tool form. */
+export const QUESTION_METADATA = { kind: "question" } as const
+
 export type FormDef = {
   title: string
   fields: [FormField, ...FormField[]]
+  metadata?: { kind: "question" }
 }
 
 /**
