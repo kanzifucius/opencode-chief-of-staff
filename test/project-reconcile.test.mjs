@@ -8,6 +8,7 @@ import { reconcileProject } from "../src/store/reconcile.ts"
 import { runSessionKey } from "../src/store/runs.ts"
 import { entryFromTask, renderSessionBrief } from "../src/store/session-codec.ts"
 import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
+import { plantBriefFile, plantTaskFile, plantWorktreeFile, reportPath, unboundReport } from "./folder-fixture.mjs"
 
 const when = "`npm test`"
 const ac = "The task ships."
@@ -21,23 +22,22 @@ async function putTask(store, fields) {
     ac,
     ...fields,
   })
-  await mkdir(store.file("tasks"), { recursive: true })
-  await writeFile(store.file("tasks", `${file.task}.md`), renderTask(file))
+  await plantTaskFile(store, file, renderTask(file))
   return taskSnapshot(file)
 }
 
 async function putBrief(store, session, tasks, extra = []) {
-  await mkdir(store.file("sessions"), { recursive: true })
-  await writeFile(store.file("sessions", `${session}.md`), renderSessionBrief({
+  const entries = [...tasks.map((task) => entryFromTask(task, true)), ...extra]
+  await plantBriefFile(store, session, renderSessionBrief({
     session,
     sessions: [session],
     title: session,
     status: "open",
     updated: "2026-01-01T00:00:00.000Z",
     decisions: [],
-    tasks: [...tasks.map((task) => entryFromTask(task, true)), ...extra],
+    tasks: entries,
     body: "",
-  }))
+  }), [...tasks.map((task) => task.task), ...extra.map((entry) => entry.id).filter(Boolean)])
 }
 
 async function treeFor(store, task, { exists = true, ...extra } = {}) {
@@ -53,7 +53,7 @@ async function treeFor(store, task, { exists = true, ...extra } = {}) {
     task: extra.task ?? task.task,
   }
   if (exists) await mkdir(record.path, { recursive: true })
-  await store.save("worktrees", extra.fileId ?? task.task, record)
+  await plantWorktreeFile(store, extra.fileId ?? task.task, record)
   return record
 }
 
@@ -102,17 +102,17 @@ test("live work, a finished archive, and a matching checklist are consistent and
   await putBrief(store, brief, tasks, [{ id: "archived", title: "Archived", open: false, status: "done" }])
   await treeFor(store, tasks.find((task) => task.task === "live-run"))
   await treeFor(store, liveDone)
-  const missingReport = store.file("reports", "live-run.md")
+  const missingReport = await reportPath(store, "live-run")
   await store.save("runs", "cos-aaaaaaaa", {
     runId: "cos-aaaaaaaa", task: "live-run", label: "impl", agent: "worker", parent: "chief",
     routedAt: "2026-01-01T00:00:00.000Z", child: "child-run", startedAt: "2026-01-01T00:01:00.000Z",
     report: missingReport, reportWritten: true,
   })
   await store.save("run-sessions", runSessionKey("child-run"), { ref: "cos-aaaaaaaa" })
-  await mkdir(store.file("reports"), { recursive: true })
-  const doneReport = store.file("reports", "live-done.md")
+  const doneReport = await reportPath(store, "live-done")
+  await mkdir(path.dirname(doneReport), { recursive: true })
   await writeFile(doneReport, "status: done\n")
-  await writeFile(store.file("reports", "live-done-standards.md"), "standards\n")
+  await writeFile(await reportPath(store, "live-done", "-standards"), "standards\n")
   await store.save("runs", "cos-bbbbbbbb", {
     runId: "cos-bbbbbbbb", task: "live-done", label: "impl", agent: "worker", parent: "chief",
     routedAt: "2026-01-01T00:00:00.000Z", child: "child-done", startedAt: "2026-01-01T00:02:00.000Z",
@@ -123,7 +123,7 @@ test("live work, a finished archive, and a matching checklist are consistent and
   await store.save("runs", "cos-cccccccc", {
     runId: "cos-cccccccc", task: "archived", label: "impl", agent: "worker", parent: "chief",
     routedAt: "2026-01-01T00:00:00.000Z", finishedAt: "2026-01-01T00:04:00.000Z", outcome: "done",
-    report: store.file("reports", "archived.md"), reportWritten: true,
+    report: await reportPath(store, "archived"), reportWritten: true,
   })
   await store.save("history", "archive-archived", {
     task: "archived", title: "Archived", terminal: "completed", briefSession: brief,
@@ -149,7 +149,8 @@ test("an interrupted closure is resumable, a held lock and a stale generation ar
   assert.deepEqual(open.findings.map((finding) => finding.remedy), ["resume-closure"])
   assert.match(open.findings[0].summary, /stopped at wiki/)
 
-  await mkdir(store.file("tasks", "demo.md.lock"))
+  await mkdir(store.file("locks"), { recursive: true })
+  await mkdir(store.file("locks", "demo"))
   const held = await reconcileProject(store)
   assert.deepEqual(held.findings, [])
   await store.remove("closures", "demo")
@@ -242,11 +243,11 @@ test("worktree disagreements name reassociation, and a present matching tree doe
   await putTask(store, { task: "share-b", title: "B", status: "running", worktree: shared, branch: "cos/share-b", repo: "demo" })
   await treeFor(store, { task: "share-a", branch: "cos/share-a", repo: "demo" }, { path: shared })
   await treeFor(store, { task: "share-b", branch: "cos/share-b", repo: "demo" }, { path: shared })
-  await store.save("worktrees", "orphan", { task: "orphan", path: path.join(store.home, "trees", "orphan"), branch: "cos/orphan", repo: "demo", created: true })
+  await plantWorktreeFile(store, "orphan", { task: "orphan", path: path.join(store.home, "trees", "orphan"), branch: "cos/orphan", repo: "demo", created: true })
   await store.save("history", "old", {
     task: "old-task", title: "Old", terminal: "completed", closedAt: "2026-01-02T00:00:00.000Z", revision: "abc",
   })
-  await store.save("worktrees", "old-task", {
+  await plantWorktreeFile(store, "old-task", {
     task: "old-task", path: path.join(store.home, "trees", "old-task"), branch: "cos/old-task", repo: "demo", created: true,
   })
 
@@ -266,7 +267,7 @@ test("worktree disagreements name reassociation, and a present matching tree doe
 test("runs and reports: unfinished work is kept, claimed and orphaned files are not", async () => {
   const { left: store } = await independentStores()
   await putTask(store, { task: "active", title: "Active", status: "running" })
-  const report = store.file("reports", "active.md")
+  const report = await reportPath(store, "active")
   await store.save("runs", "cos-11111111", {
     runId: "cos-11111111", task: "active", child: "child", startedAt: "2026-01-01T00:00:00.000Z",
     report, reportWritten: true,
@@ -274,7 +275,7 @@ test("runs and reports: unfinished work is kept, claimed and orphaned files are 
   await store.save("run-sessions", runSessionKey("child"), { ref: "cos-11111111" })
   await store.save("runs", "cos-22222222", {
     runId: "cos-22222222", task: "active", finishedAt: "2026-01-01T00:01:00.000Z", outcome: "interrupted",
-    report: store.file("reports", "never.md"),
+    report: await reportPath(store, "active", "-never"),
   })
   await store.save("runs", "cos-33333333", {
     runId: "cos-33333333", task: "active", finishedAt: "2026-01-01T00:02:00.000Z", outcome: "done",
@@ -285,13 +286,13 @@ test("runs and reports: unfinished work is kept, claimed and orphaned files are 
     runId: "cos-66666666", task: "active", child: "unindexed", startedAt: "2026-01-01T00:05:00.000Z",
   })
   await store.save("run-sessions", "abcd", { ref: "cos-99999999" })
-  await mkdir(store.file("reports"), { recursive: true })
-  await writeFile(store.file("reports", "ghost.md"), "orphan\n")
+  await mkdir(path.dirname(unboundReport(store, "ghost.md")), { recursive: true })
+  await writeFile(unboundReport(store, "ghost.md"), "orphan\n")
   await writeFile(store.file("runs", "cos-55555555.json"), "{")
   await store.save("history", "kept", {
     task: "kept", title: "Kept", terminal: "completed", closedAt: "2026-01-03T00:00:00.000Z", revision: "abc",
   })
-  await writeFile(store.file("reports", "kept.md"), "left behind\n")
+  await writeFile(unboundReport(store, "kept.md"), "left behind\n")
 
   const before = await snapshot(store.file())
   const result = await reconcileProject(store)

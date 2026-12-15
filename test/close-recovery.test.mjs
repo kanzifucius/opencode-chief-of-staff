@@ -7,6 +7,8 @@ import { findSessionBrief, syncSessionChecklist } from "../src/store/sessions.ts
 import { closeTask } from "../src/tools/close.ts"
 import { listTaskHistory } from "../src/store/history.ts"
 import { upsertTask } from "../src/store/tasks.ts"
+import { taskPath } from "../src/store/layout.ts"
+import { saveWorktree } from "../src/store/worktrees.ts"
 
 for (const stage of ["validated", "archive", "worktree", "wiki", "checklist", "cleanup"]) {
   test(`retry interrupted ${stage} checkpoint across stores`, async () => {
@@ -17,9 +19,9 @@ for (const stage of ["validated", "archive", "worktree", "wiki", "checklist", "c
     const task = "retry"
     await upsertTask(left, task, { briefSession, status: "queued", review: "finished", title: "Same" })
     await syncSessionChecklist(left, briefSession)
-    const file = left.file("tasks", `${task}.md`)
+    const file = await taskPath(left, task)
     const original = await readFile(file)
-    await left.save("worktrees", task, { created: false, path: left.home })
+    await saveWorktree(left, task, { created: false, path: left.home })
     const failing = { ...left, async save(kind, id, value) {
       if (kind === "closures" && value.stage === stage) {
         if (stage === "validated") await left.save(kind, id, value)

@@ -1,1 +1,1 @@
-What must outlast this session goes in files: `{{state}}/` for work in flight, `{{wikiPath}}/` for what should outlast the task. Session briefs live under `{{state}}/sessions/`; task records under `{{state}}/tasks/`. Those are the only places you may edit.
+What must outlast this session goes in files: `{{state}}/` for work in flight, `{{wikiPath}}/` for what should outlast the task. Each session brief and its tasks, reports and worktree records live in `{{state}}/sessions/<key>/`. A closed brief moves to `{{state}}/archive/<key>/`. Those are the only places you may edit.

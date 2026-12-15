@@ -137,16 +137,33 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
   }
 }
 
-// Ids already used as filenames under the store's stateDir (tasks, briefs, reports, worktrees). Skips _template and similar.
+// Ids already used in the store: the index, every session and archive folder, and any flat folder still present.
 export async function takenTaskIds(store: Store) {
   const taken = new Set<string>()
-  for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
-    const names = await listOptional(store.file(kind))
+  const add = (names: string[]) => {
     for (const name of names) {
-      if (name.startsWith("_")) continue
-      if (name.endsWith(".md")) taken.add(name.slice(0, -3))
+      if (name.startsWith("_") || name.startsWith(".")) continue
+      if (name.endsWith(".md")) {
+        const stem = name.slice(0, -3)
+        taken.add(stem)
+        taken.add(stem.replace(/-(?:standards|spec|pr)$/, ""))
+      }
       else if (name.endsWith(".json")) taken.add(name.slice(0, -5))
+      else taken.add(name)
     }
+  }
+  add(await listOptional(store.file("index")).catch(() => [] as string[]))
+  for (const root of ["sessions", "archive"] as const) {
+    const folders = await listOptional(store.file(root)).catch(() => [] as string[])
+    for (const folder of folders) {
+      if (folder.startsWith(".") || (root === "sessions" && folder.startsWith("_") && folder !== "_unbound")) continue
+      for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
+        add(await listOptional(store.file(root, folder, kind)).catch(() => [] as string[]))
+      }
+    }
+  }
+  for (const kind of ["tasks", "briefs", "reports", "worktrees"] as const) {
+    add(await listOptional(store.file(kind)).catch(() => [] as string[]))
   }
   return taken
 }

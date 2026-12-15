@@ -15,7 +15,8 @@ import {
 } from "../store/sessions.ts"
 import { exists, git, isTaskId, type Store } from "../store/paths.ts"
 import { listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
-import { branchLanded, unbind, type Worktree } from "../store/worktrees.ts"
+import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
+import { legacyBriefPath, readIndex, removeIndex, reportPath, taskPath, worktreePath } from "../store/layout.ts"
 import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "../tools/pr-state.ts"
 
 export type CloseInput = {
@@ -126,13 +127,13 @@ async function removeWorktreeIfSafe(
   lookupPr: PrLookup,
   archive?: (commit?: string) => Promise<void>,
 ) {
-  const record = await store.load<Worktree>("worktrees", id)
+  const record = await loadWorktree(store, id)
   if (!record) {
-    // A lost worktrees/<id>.json must not leave a live tree behind after task files are deleted.
+    // A lost worktree record must not leave a live tree behind after task files are deleted.
     const orphan = taskFile.worktree?.trim()
     if (orphan && (await exists(orphan))) {
       throw new Error(
-        `${orphan} still exists but ${store.stateDir}/worktrees/${id}.json is missing. Recreate the worktree record (call task_worktree again, or remove the directory by hand), then call task_close again. Close does not leave an unrecorded worktree behind.`,
+        `${orphan} still exists but its worktree record is missing from the task folder. Recreate the worktree record (call task_worktree again, or remove the directory by hand), then call task_close again. Close does not leave an unrecorded worktree behind.`,
       )
     }
     await archive?.()
@@ -177,22 +178,29 @@ async function removeWorktreeIfSafe(
   return notes
 }
 
+// Deletes the task's files in its folder, then its index entry last, so a crash leaves an entry that
+// points at nothing rather than files nothing can find.
 async function deleteArtefacts(store: Store, task: string) {
   const deleted: string[] = []
-  for (const [kind, name] of [
-    ["briefs", `${task}.md`],
-    ["reports", `${task}.md`],
-    ["reports", `${task}-standards.md`],
-    ["reports", `${task}-spec.md`],
-    ["reports", `${task}-pr.md`],
-    ["worktrees", `${task}.json`],
-    ["tasks", `${task}.md`],
-  ] as const) {
-    const file = store.file(kind, name)
+  const folder = await readIndex(store, task)
+  const files = [
+    await legacyBriefPath(store, task),
+    await reportPath(store, task),
+    await reportPath(store, task, "-standards"),
+    await reportPath(store, task, "-spec"),
+    await reportPath(store, task, "-pr"),
+    await worktreePath(store, task),
+    await taskPath(store, task),
+  ]
+  for (const file of files) {
     if (await exists(file)) {
       await rm(file, { force: true })
-      deleted.push(`${store.stateDir}/${kind}/${name}`)
+      deleted.push(file.slice(store.home.length + 1))
     }
+  }
+  if (folder) {
+    await removeIndex(store, task)
+    deleted.push(`${store.stateDir}/index/${task}`)
   }
   return deleted
 }
@@ -292,10 +300,11 @@ async function validateClose(cfg: Parameters<typeof closeTask>[0], store: Store,
   const missing = terminal === "completed" && completionBlock(task, cfg.completionRequirements)
   if (missing) throw new Error(missing)
   if (journal?.stage !== "checklist" && !input.force && cfg.seams && task?.complexity?.level === "high") {
-    const report = await readOptional(store.file("reports", `${input.task}.md`)) ?? ""
+    const report = await readOptional(await reportPath(store, input.task)) ?? ""
     if (!/^Red:\s*\S/m.test(report)) {
+      const reportRel = (await reportPath(store, input.task)).slice(store.home.length + 1)
       throw new Error(
-        `${input.task} is rated high and the report has no Red: line. Write the failing test command as Red: in ${store.stateDir}/reports/${input.task}.md, then call task_close. Pass force to abandon.`,
+        `${input.task} is rated high and the report has no Red: line. Write the failing test command as Red: in ${reportRel}, then call task_close. Pass force to abandon.`,
       )
     }
   }
@@ -323,7 +332,7 @@ export async function checkTask(cfg: Config, store: Store, id: string) {
     const journal = saved?.key === (await taskGeneration(store, id)).key ? saved : undefined
     const terminal = await validateClose(cfg, store, active, { task: id, terminal: journal?.terminal, force: journal?.force }, journal)
     if (!journal || journal.stage === "validated" || journal.stage === "archive") {
-      if (journal && JSON.stringify(await store.load("worktrees", id)) !== JSON.stringify(journal.binding))
+      if (journal && JSON.stringify(await loadWorktree(store, id)) !== JSON.stringify(journal.binding))
         throw new Error(`Worktree binding changed during close for ${id}. Check the worktree before retrying.`)
       await removeWorktreeIfSafe(cfg, store, active, id, lookupPrMerge)
     }
@@ -342,7 +351,7 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
   const result: CloseResult = journal?.result ?? { task: id, notes: [], deleted: [], wikiFile: undefined, wikiLine: undefined }
   const { notes } = result
   const state: Closure = journal ?? {
-    binding: await store.load<Worktree>("worktrees", id),
+    binding: await loadWorktree(store, id),
     key, terminal, force: Boolean(input.force), outcome: input.outcome,
     wikiPath: cfg.wikiPath, stage: "validated", result,
   }
@@ -351,15 +360,15 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
     await store.save("closures", id, state)
   }
   if (state.stage === "validated" || state.stage === "archive") {
-    if (journal && JSON.stringify(await store.load("worktrees", id)) !== JSON.stringify(state.binding))
+    if (journal && JSON.stringify(await loadWorktree(store, id)) !== JSON.stringify(state.binding))
       throw new Error(`Worktree binding changed during close for ${id}. Check the worktree before retrying.`)
     const removed = await removeWorktreeIfSafe(cfg, store, task!, id, options.lookupPr ?? lookupPrMerge, async commit => {
       if (!journal) {
         state.commit = commit
         if (cfg.closeWikiLine !== false) {
           const resolved = await resolveTaskBrief(store, id, task?.briefSession)
-          const brief = resolved?.text ?? (await readOptional(store.file("briefs", `${id}.md`)) ?? "")
-          const report = await readOptional(store.file("reports", `${id}.md`)) ?? ""
+          const brief = resolved?.text ?? (await readOptional(await legacyBriefPath(store, id)) ?? "")
+          const report = await readOptional(await reportPath(store, id)) ?? ""
           const doneWhen = doneWhenOf(brief)
           const outcome = outcomeOf(report, input.outcome)
           const title = titleOf(brief, task)
@@ -388,7 +397,7 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
     await checkOffOpenChecklistEntries(store, task!, id, notes)
     await checkpoint("checklist")
   }
-  const current = await store.load<Worktree>("worktrees", id)
+  const current = await loadWorktree(store, id)
   if (current && JSON.stringify(current) !== JSON.stringify(state.binding))
     throw new Error(`Worktree binding changed during close for ${id}. Check the worktree before retrying.`)
   const tree = state.binding?.path ?? task?.worktree

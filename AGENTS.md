@@ -28,7 +28,7 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 
 Profile routing is the only router. A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
 
-Working state defaults to `.chief/`. When `paths.stateDir` is unset and a legacy `state/` folder already exists, that folder is kept. There is no rename migration. Store kinds include `tasks/`, `sessions/`, `briefs/`, `reports/`, `worktrees/`, and `profiles/`.
+Working state defaults to `.chief/`. When `paths.stateDir` is unset and a legacy `state/` folder already exists, that folder is kept. There is no rename migration. Each session brief lives in `sessions/<key>/` with `brief.md`, `spec.md`, and that brief's `tasks/`, `reports/`, `worktrees/`, and legacy `briefs/`. Tasks with no brief sit in `sessions/_unbound/`. `brief_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. A store still on the flat layout (`sessions/<key>.md`, or top-level `tasks/`, `reports/`, `worktrees/`, or `briefs/`) refuses task tools until `state_migrate` or `/chief-init` moves it. Other store kinds include `profiles/`, `events/`, `history/`, `closures/`, `runs/`, `run-sessions/`, and `locks/`.
 
 A session moved into a sub-repo worktree gets a second plugin instance. Both instances register agents, guards, and tools. The instance whose directory is the home repo routes `subagent` calls and runs the chief write gate.
 

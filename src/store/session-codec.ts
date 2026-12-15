@@ -1,13 +1,20 @@
 import { parseBriefId, parseSessionId, type BriefId, type SessionId } from "./identifiers.ts"
-import { listOptional, readOptional } from "./optional.ts"
+import { readOptional } from "./optional.ts"
 import { copyFile, mkdir } from "node:fs/promises"
 import { writeAtomic } from "./atomic.ts"
-import type { Store } from "./paths.ts"
+import { exists, type Store } from "./paths.ts"
+import {
+  FLAT_LAYOUT_MESSAGE,
+  briefFile,
+  flatLayoutPresent,
+  legacyBriefPath as legacyBriefFile,
+  listBriefFolders,
+} from "./layout.ts"
 import { formatSeams, loadTask, type Seams, type TaskFile } from "./tasks.ts"
 import { stripDoneWhenPrefix } from "../policy/brief.ts"
 import { readTemplate } from "../templates.ts"
 
-// One durable session brief, stored under sessions/<key>.md.
+// One durable session brief, stored under sessions/<key>/brief.md.
 // The file key (`session`) is either a human slug (preferred for multi-chat work) or the first
 // OpenCode session id. Several OpenCode chief chats may attach via `sessions:`; task files still
 // point at the file key through brief_session. Tasks are the checklist source of truth: the
@@ -371,24 +378,36 @@ export function renderSessionBrief(brief: SessionBrief) {
   return `${renderFrontMatter(brief)}${body.trimEnd()}\n`
 }
 
+// The brief lives at sessions/<key>/brief.md while open, and at archive/<key>/brief.md once brief_close moved it.
+// A brief that does not exist yet resolves to its sessions folder, where brief_ensure will write it.
 export function sessionBriefPath(store: Store, sessionID: string) {
-  return store.file("sessions", `${sessionID}.md`)
+  return store.file("sessions", sessionID, "brief.md")
+}
+
+export async function briefFolderOf(store: Store, sessionID: string) {
+  if (await exists(store.file("sessions", sessionID, "brief.md"))) return `sessions/${sessionID}`
+  if (await exists(store.file("archive", sessionID, "brief.md"))) return `archive/${sessionID}`
+  return `sessions/${sessionID}`
+}
+
+export async function sessionBriefFile(store: Store, sessionID: string) {
+  return briefFile(store, await briefFolderOf(store, sessionID))
 }
 
 export async function loadSessionBrief(store: Store, sessionID: string) {
   if (!isSessionId(sessionID)) return undefined
-  const text = await readOptional(sessionBriefPath(store, sessionID))
+  if (await flatLayoutPresent(store)) throw new Error(`${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
+  const text = await readOptional(await sessionBriefFile(store, sessionID))
   return text === undefined ? undefined : parseSessionBrief(sessionID, text)
 }
 
 export async function listSessionBriefs(store: Store): Promise<SessionBrief[]> {
-  const names = await listOptional(store.file("sessions"))
+  if (await flatLayoutPresent(store)) throw new Error(`${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}`)
   const briefs: SessionBrief[] = []
-  for (const name of names) {
-    if (!name.endsWith(".md") || name.startsWith("_") || name.endsWith(".spec.md")) continue
-    const key = name.slice(0, -3)
-    const brief = await loadSessionBrief(store, key)
-    if (brief) briefs.push(brief)
+  for (const folder of await listBriefFolders(store)) {
+    const key = folder.split("/")[1] ?? ""
+    const text = await readOptional(briefFile(store, folder))
+    if (text !== undefined && isSessionId(key)) briefs.push(parseSessionBrief(key, text))
   }
   return briefs
 }
@@ -475,7 +494,8 @@ export async function saveSessionBrief(
   const sessions =
     brief.sessions.length > 0 ? [...new Set(brief.sessions)] : [brief.session]
   const next = { ...brief, sessions, updated: new Date().toISOString() }
-  const path = sessionBriefPath(store, brief.session)
+  const path = await sessionBriefFile(store, brief.session)
+  await mkdir(store.file(...(await briefFolderOf(store, brief.session)).split("/")), { recursive: true })
   const existing = await readOptional(path)
   let bodySource = next.body
   if (existing) {
@@ -568,7 +588,7 @@ export async function resolveTaskBrief(
       if (entry) {
         return {
           source: "session",
-          path: sessionBriefPath(store, sessionBrief.session),
+          path: await sessionBriefFile(store, sessionBrief.session),
           text: taskSliceText(sessionBrief, entry),
           entry,
           sessionBrief,
@@ -576,7 +596,7 @@ export async function resolveTaskBrief(
       }
     }
   }
-  const legacyPath = store.file("briefs", `${taskId}.md`)
+  const legacyPath = await legacyBriefFile(store, taskId)
   const text = await readOptional(legacyPath)
   if (text === undefined) return undefined
   return { source: "legacy", path: legacyPath, text }

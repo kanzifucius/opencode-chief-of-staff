@@ -28,7 +28,13 @@ const DRAFT = [
 ]
 
 async function taskNames(h) {
-  return (await readdir(h.state("tasks")).catch(() => [])).filter((name) => name.endsWith(".md")).sort()
+  const names = []
+  for (const root of ["sessions", "archive"]) {
+    for (const folder of await readdir(h.state(root)).catch(() => [])) {
+      names.push(...(await readdir(h.state(root, folder, "tasks")).catch(() => [])))
+    }
+  }
+  return names.filter((name) => name.endsWith(".md")).sort()
 }
 
 test("ticket tools are registered only when features.spec is on", async () => {
@@ -65,7 +71,7 @@ test("ticket_draft does not create task files", async () => {
   const out = await h.ticketDraft({ session: "ses_draft", tickets: DRAFT })
   assert.match(out, /No task was opened/)
   assert.deepEqual(await taskNames(h), before)
-  const brief = await readFile(h.state("sessions/ses_draft.md"), "utf8")
+  const brief = await readFile(await h.located("sessions/ses_draft.md"), "utf8")
   assert.match(brief, /^## Tickets$/m)
   assert.match(brief, /^Approved: no$/m)
   assert.match(brief, /^- title: Fix rounding$/m)
@@ -120,7 +126,7 @@ test("an unapproved edge refuses, then the approved blocker opens both tasks", a
     ...OPEN,
   })
   assert.match(second, /Opened round-two/)
-  const brief = await readFile(h.state("sessions/ses_approve.md"), "utf8")
+  const brief = await readFile(await h.located("sessions/ses_approve.md"), "utf8")
   assert.match(brief, /^Approved: yes$/m)
   assert.match(brief, /blocked by: round-one/)
 })
@@ -193,7 +199,7 @@ test("checklist regeneration leaves the ticket draft in place", async () => {
   await h.ticketDraft({ session: "ses_keep", tickets: DRAFT })
   await h.ticketApprove({ session: "ses_keep" })
   await h.open({ title: "Fix rounding", task: "keep-one", session: "ses_keep", ...OPEN })
-  const brief = await readFile(h.state("sessions/ses_keep.md"), "utf8")
+  const brief = await readFile(await h.located("sessions/ses_keep.md"), "utf8")
   assert.match(brief, /^## Tickets$/m)
   assert.match(brief, /^Approved: yes$/m)
   assert.match(brief, /^- title: Show rounding$/m)

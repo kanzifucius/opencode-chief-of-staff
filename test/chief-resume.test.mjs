@@ -11,6 +11,7 @@ import { entryFromTask, renderSessionBrief } from "../src/store/session-codec.ts
 import { recommendContinuation } from "../src/store/resume.ts"
 import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
 import { chiefResume, RESUME_USAGE, renderContinuation } from "../src/tools/resume.ts"
+import { plantBriefFile, plantTaskFile } from "./folder-fixture.mjs"
 
 const when = "`npm test`"
 const ac = "The task ships."
@@ -133,7 +134,8 @@ test("an interrupted close is recommended and not repaired", async () => {
   assert.deepEqual((await recommendContinuation(store)).continueWith, [{ task: "halted", action: "resume-close" }])
   assert.deepEqual(await snapshot(store.home), before)
 
-  await mkdir(store.file("tasks", "halted.md.lock"))
+  await mkdir(store.file("locks"), { recursive: true })
+  await mkdir(store.file("locks", "halted"))
   const held = await snapshot(store.home)
   const hidden = await chiefResume(store)
   assert.match(hidden, /^Continue halted\. Nothing was changed\./)
@@ -164,8 +166,7 @@ test("repair arguments are refused before the project is read", async () => {
   assert.equal(await chiefResume(blocked, "--fix"), REFUSED)
   assert.equal(await chiefResume(blocked, "ope-sprint extra"), REFUSED)
   await assert.rejects(() => chiefResume(blocked, "   "), /Interrupted at sessions/)
-  const tasks = interruptAt(store, "tasks")
-  assert.equal(await chiefResume(tasks, "no-such-brief"), "No session brief for no-such-brief. Check the session, slug, or attached chat.")
+  assert.equal(await chiefResume(store, "no-such-brief"), "No session brief for no-such-brief. Check the session, slug, or attached chat.")
 })
 
 test("/chief-resume replies, refuses repair arguments, and does not write", async () => {
@@ -262,14 +263,12 @@ async function putTask(store, fields) {
     ac,
     ...fields,
   })
-  await mkdir(store.file("tasks"), { recursive: true })
-  await writeFile(store.file("tasks", `${file.task}.md`), renderTask(file))
+  await plantTaskFile(store, file, renderTask(file))
   return taskSnapshot(file)
 }
 
 async function putBrief(store, brief) {
-  await mkdir(store.file("sessions"), { recursive: true })
-  await writeFile(store.file("sessions", `${brief.session}.md`), renderSessionBrief({
+  await plantBriefFile(store, brief.session, renderSessionBrief({
     session: brief.session,
     slug: brief.slug,
     sessions: brief.sessions ?? [brief.session],
@@ -280,7 +279,7 @@ async function putBrief(store, brief) {
     decisions: brief.decisions ?? [],
     tasks: (brief.tasks ?? []).map((task) => entryFromTask(task, true)),
     body: "",
-  }))
+  }), (brief.tasks ?? []).map((task) => task.task))
 }
 
 function archive(id, terminal, closedAt, revision, extra = {}) {

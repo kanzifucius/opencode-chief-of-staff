@@ -1,10 +1,11 @@
-import { listOptional, readOptional } from "./optional.ts"
-import { readFile, rm } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises"
+import { readOptional } from "./optional.ts"
 import { writeAtomic } from "./atomic.ts"
 import { briefHeadings } from "../policy/context.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
 import { listTasks, upsertTask } from "./tasks.ts"
+import { folderPath, legacyBriefPath, listTaskFolders, UNBOUND_FOLDER } from "./layout.ts"
 import {
   applyDecisionLine,
   findSessionBrief,
@@ -17,7 +18,7 @@ import {
   parseFrontMatter,
   renderDecisionLine,
   saveSessionBrief,
-  sessionBriefPath,
+  sessionBriefFile,
   type BriefDecision,
   type GrillMark,
   type SessionBrief,
@@ -110,10 +111,10 @@ export async function ensureSessionBrief(
       if (!brief.slug) {
         const withSlug = await saveSessionBrief(store, { ...brief, slug })
         await syncSessionChecklist(store, withSlug.session)
-        return toEnsureResult(withSlug, sessionBriefPath(store, withSlug.session), false, attached)
+        return toEnsureResult(withSlug, await sessionBriefFile(store, withSlug.session), false, attached)
       }
       await syncSessionChecklist(store, brief.session)
-      return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
+      return toEnsureResult(brief, await sessionBriefFile(store, brief.session), false, attached)
     }
     if (mine) {
       if (mine.slug && mine.slug !== slug) {
@@ -126,7 +127,7 @@ export async function ensureSessionBrief(
         : await saveSessionBrief(store, { ...mine, slug })
       const { brief, attached } = await attachOpenCodeSession(store, stamped, sessionID)
       await syncSessionChecklist(store, brief.session)
-      return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
+      return toEnsureResult(brief, await sessionBriefFile(store, brief.session), false, attached)
     }
     const title = (input.title ?? "").trim() || slug
     const brief: SessionBrief = {
@@ -146,13 +147,13 @@ export async function ensureSessionBrief(
     }
     const saved = await saveSessionBrief(store, brief)
     await syncSessionChecklist(store, saved.session)
-    return toEnsureResult(saved, sessionBriefPath(store, saved.session), true, true)
+    return toEnsureResult(saved, await sessionBriefFile(store, saved.session), true, true)
   }
 
   if (mine) {
     const { brief, attached } = await attachOpenCodeSession(store, mine, sessionID)
     await syncSessionChecklist(store, brief.session)
-    return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
+    return toEnsureResult(brief, await sessionBriefFile(store, brief.session), false, attached)
   }
 
   const title = (input.title ?? "").trim() || "Session"
@@ -172,7 +173,7 @@ export async function ensureSessionBrief(
   }
   const saved = await saveSessionBrief(store, brief)
   await syncSessionChecklist(store, saved.session)
-  return toEnsureResult(saved, sessionBriefPath(store, saved.session), true, true)
+  return toEnsureResult(saved, await sessionBriefFile(store, saved.session), true, true)
 }
 
 // Attach this OpenCode session to an existing open brief (by slug, or the latest open brief).
@@ -196,7 +197,7 @@ export async function resumeSessionBrief(
   const mine = await findSessionBrief(store, sessionID)
   if (mine) {
     await syncSessionChecklist(store, mine.session)
-    return toEnsureResult(mine, sessionBriefPath(store, mine.session), false, false)
+    return toEnsureResult(mine, await sessionBriefFile(store, mine.session), false, false)
   }
 
   // Newest `updated` first. Tie-break on session key so equal timestamps (same ms) stay deterministic across hosts.
@@ -214,11 +215,11 @@ export async function resumeSessionBrief(
   }
   const { brief, attached } = await attachOpenCodeSession(store, open[0], sessionID)
   await syncSessionChecklist(store, brief.session)
-  return toEnsureResult(brief, sessionBriefPath(store, brief.session), false, attached)
+  return toEnsureResult(brief, await sessionBriefFile(store, brief.session), false, attached)
 }
 
 export function formatEnsure(result: EnsureResult, stateDir = ".chief") {
-  const rel = `${stateDir}/sessions/${result.session}.md`
+  const rel = `${stateDir}/sessions/${result.session}/brief.md`
   const slugBit = result.slug ? ` Slug: ${result.slug}.` : ""
   const attachedBit = result.sessions.length
     ? ` Attached OpenCode sessions: ${result.sessions.join(", ")}.`
@@ -300,7 +301,7 @@ export async function openBriefForWrite(store: Store, sessionID: string) {
 }
 
 export async function replaceBriefBody(store: Store, session: string, body: string) {
-  const path = sessionBriefPath(store, session)
+  const path = await sessionBriefFile(store, session)
   const existing = await readFile(path, "utf8")
   const parsed = parseFrontMatter(existing)
   const header = existing.slice(0, existing.length - parsed.body.length)
@@ -520,6 +521,18 @@ export type MigrateResult = {
 
 // One-shot migrate: ensure session brief, link open tasks that still use legacy briefs/<id>.md.
 // Does not silently delete legacy files unless cleanup is set.
+async function moveLegacyBrief(store: Store, id: string, key: string) {
+  const to = folderPath(store, `sessions/${key}`, "briefs", `${id}.md`)
+  for (const from of [folderPath(store, UNBOUND_FOLDER, "briefs", `${id}.md`), store.file("briefs", `${id}.md`)]) {
+    if (from === to) continue
+    const text = await readFile(from, "utf8").catch(() => undefined)
+    if (text === undefined) continue
+    await mkdir(folderPath(store, `sessions/${key}`, "briefs"), { recursive: true })
+    await rename(from, to)
+    return
+  }
+}
+
 export async function migrateLegacyBriefs(
   store: Store,
   sessionID: string,
@@ -532,10 +545,20 @@ export async function migrateLegacyBriefs(
   const skipped: string[] = []
   const removedLegacy: string[] = []
 
-  const names = await listOptional(store.file("briefs"))
-  const legacyIds = names
-    .filter((name) => name.endsWith(".md") && !name.startsWith("_"))
-    .map((name) => name.slice(0, -3))
+  // Legacy per-task briefs sit in the flat briefs/ folder until state_migrate, and after it in
+  // sessions/_unbound/briefs/ (or a session folder's briefs/ once bound).
+  const legacyPaths = new Map<string, string>()
+  const scan = async (dir: string) => {
+    for (const name of await readdir(dir).catch(() => [] as string[])) {
+      if (!name.endsWith(".md") || name.startsWith("_")) continue
+      const id = name.slice(0, -3)
+      if (!legacyPaths.has(id)) legacyPaths.set(id, `${dir}/${name}`)
+    }
+  }
+  await scan(folderPath(store, UNBOUND_FOLDER, "briefs"))
+  await scan(store.file("briefs"))
+  for (const folder of await listTaskFolders(store)) await scan(folderPath(store, folder, "briefs"))
+  const legacyIds = [...legacyPaths.keys()].sort()
 
   const tasks = await listTasks(store)
   const byId = new Map(tasks.map((task) => [task.task, task]))
@@ -565,7 +588,7 @@ export async function migrateLegacyBriefs(
       continue
     }
 
-    const legacyPath = store.file("briefs", `${id}.md`)
+    const legacyPath = legacyPaths.get(id)!
     const text = await readOptional(legacyPath)
     if (text === undefined) {
       skipped.push(`${id} (missing file)`)
@@ -593,8 +616,13 @@ export async function migrateLegacyBriefs(
     linked.push(id)
     if (input.cleanup) {
       await rm(legacyPath, { force: true })
-      removedLegacy.push(`${store.stateDir}/briefs/${id}.md`)
+      // Binding moves the task folder; the brief may have moved with it.
+      const moved = await legacyBriefPath(store, id)
+      await rm(moved, { force: true })
+      removedLegacy.push(legacyPath.slice(store.home.length + 1))
     }
+    // Binding moved the task files; a kept legacy brief follows into the session folder.
+    if (!input.cleanup) await moveLegacyBrief(store, id, brief.session)
   }
 
   // Goal/Scope may have been lifted onto the brief above; persist those, then regenerate checklist from tasks.
@@ -614,7 +642,7 @@ export async function migrateLegacyBriefs(
 }
 
 export function formatMigrate(result: MigrateResult, stateDir = ".chief") {
-  const rel = `${stateDir}/sessions/${result.session}.md`
+  const rel = `${stateDir}/sessions/${result.session}/brief.md`
   const lines = [
     result.created
       ? `Created session brief ${result.session} at ${rel} and migrated legacy briefs.`
@@ -624,7 +652,7 @@ export function formatMigrate(result: MigrateResult, stateDir = ".chief") {
     result.removedLegacy.length
       ? `Removed legacy files: ${result.removedLegacy.join(", ")}`
       : "Legacy brief files left on disk (pass cleanup to remove after linking).",
-    "New work: call brief_ensure + task_open. Do not write new briefs/<id>.md files. The ## Tasks checklist is generated from task records.",
+    "New work: call brief_ensure + task_open. Do not write new legacy brief files. The ## Tasks checklist is generated from task records.",
   ]
   return lines.filter(Boolean).join("\n")
 }

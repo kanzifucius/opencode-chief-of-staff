@@ -11,6 +11,7 @@ import { independentStores } from './harness.mjs'
 import { completeRun } from '../src/application/complete-run.ts'
 import { routeRun, bindRun, runForSession } from '../src/store/runs.ts'
 import { loadTask, upsertTask } from '../src/store/tasks.ts'
+import { reportPath } from '../src/store/layout.ts'
 
 async function fixture(label) {
   const { left: store } = await independentStores()
@@ -97,7 +98,7 @@ test('concurrent retries preserve one result and idle applies review policy desp
   const replies = await Promise.all([tool.execute(payload, input), tool.execute(payload, input)])
   assert.equal(replies.filter(r => r.content.startsWith('Already')).length, 1)
   await assert.rejects(tool.execute({ ...payload, status: 'blocked' }, input), /Conflicting/)
-  const path = input.store.file('reports', 'demo.md')
+  const path = await reportPath(input.store, 'demo')
   assert.match(await readFile(path, 'utf8'), /status: done.*Fixed.*Tests passed.*a\.ts/s)
   await writeFile(path, 'status: blocked')
   await completeRun(input)
@@ -108,8 +109,9 @@ test('concurrent retries preserve one result and idle applies review policy desp
 test('Markdown fallback completes a run and refuses late submission', async () => {
   const input = await fixture('impl')
   const { mkdir } = await import('node:fs/promises')
-  await mkdir(input.store.file('reports'), { recursive: true })
-  await writeFile(input.store.file('reports', 'demo.md'), 'status: blocked')
+  const path = await reportPath(input.store, 'demo')
+  await mkdir(input.store.file('sessions', '_unbound', 'reports'), { recursive: true })
+  await writeFile(path, 'status: blocked')
   await completeRun(input)
   assert.equal((await loadTask(input.store, 'demo')).status, 'blocked')
   await assert.rejects(submitTool(input.store).execute(payload, input), /finished/)

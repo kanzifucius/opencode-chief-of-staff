@@ -6,6 +6,18 @@ import { mkdir } from "node:fs/promises"
 import { withFileLock, writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { exists, git, type Store } from "./paths.ts"
+import {
+  assertFolderLayout,
+  folderForBrief,
+  folderPath,
+  legacyBriefPath,
+  listTaskFolders,
+  moveTaskFiles,
+  readIndex,
+  reportPath,
+  taskPath,
+  writeIndex,
+} from "./layout.ts"
 import type { Worktree } from "./worktrees.ts"
 
 import { parseTask, renderTask } from "./task-codec.ts"
@@ -31,7 +43,7 @@ export async function frontierRefusal(store: Store, task: string) {
 }
 
 export async function loadTask(store: Store, task: string) {
-  const text = await readOptional(store.file("tasks", `${task}.md`))
+  const text = await readOptional(await taskPath(store, task))
   return text === undefined ? undefined : checkReviews(store, parseTask(task, text))
 }
 
@@ -40,12 +52,22 @@ export async function taskForSession(store: Store, sessionID: string) {
   return files.find((file) => file.session === sessionID)
 }
 
+// Walks every task folder. The folders are the source of truth; the index only speeds up single reads.
 export async function listTasks(store: Store) {
-  const names = await listOptional(store.file("tasks"))
-  const files = await Promise.all(
-    names.filter((n) => n.endsWith(".md")).map((n) => loadTask(store, n.slice(0, -3))),
-  )
-  return files.filter((f): f is TaskFile => f !== undefined).sort((a, b) => a.task.localeCompare(b.task))
+  await assertFolderLayout(store)
+  const files: TaskFile[] = []
+  for (const folder of await listTaskFolders(store)) {
+    const names = await listOptional(folderPath(store, folder, "tasks"))
+    const loaded = await Promise.all(
+      names.filter((name) => name.endsWith(".md")).map(async (name) => {
+        const task = name.slice(0, -3)
+        const text = await readOptional(folderPath(store, folder, "tasks", name))
+        return text === undefined ? undefined : checkReviews(store, parseTask(task, text))
+      }),
+    )
+    files.push(...loaded.filter((file): file is TaskFile => file !== undefined))
+  }
+  return files.sort((a, b) => a.task.localeCompare(b.task))
 }
 
 export type TaskWriteOptions = {
@@ -68,19 +90,27 @@ export function onTaskWrite(hook: TaskWriteHook) {
   writeHooks.push(hook)
 }
 
+// One lock per task id, independent of which session folder holds the file, so a rebind cannot split the lock.
 export async function withTaskLock<T>(store: Store, task: string, write: () => Promise<T>) {
-  await mkdir(store.file("tasks"), { recursive: true })
-  const lock = store.file("tasks", `${task}.md.lock`)
-  return withFileLock(lock, "task", write)
+  await mkdir(store.file("locks"), { recursive: true })
+  return withFileLock(store.file("locks", task), "task", write)
 }
 
 export async function saveTask(store: Store, file: TaskFile) {
   return withTaskLock(store, file.task, async () => persistTask(store, file, await loadTask(store, file.task)))
 }
 
+// Writes the task into its brief's folder (or the unbound folder). A new task gets its index entry
+// first, so a crash between the two leaves an entry that points at nothing, which readers treat as missing.
+// A task whose brief binding moved is moved to the new folder before the write.
 async function persistTask(store: Store, file: TaskFile, before?: TaskFile, event?: EventContext) {
+  const folder = await folderForBrief(store, file.briefSession)
+  const current = await readIndex(store, file.task)
+  if (!current) await writeIndex(store, file.task, folder)
+  else if (current !== folder) await moveTaskFiles(store, file.task, folder)
+  await mkdir(folderPath(store, folder, "tasks"), { recursive: true })
   const next = { ...file, updated: new Date().toISOString() }
-  await writeAtomic(store.file("tasks", `${file.task}.md`), renderTask(next))
+  await writeAtomic(folderPath(store, folder, "tasks", `${file.task}.md`), renderTask(next))
   await recordChanges(store, before, next, event)
   return next
 }
@@ -105,7 +135,7 @@ export async function upsertTask(
 }
 
 export async function titleFromBrief(store: Store, task: string) {
-  const brief = await readOptional(store.file("briefs", `${task}.md`)) ?? ""
+  const brief = await readOptional(await legacyBriefPath(store, task)) ?? ""
   return /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
 }
 
@@ -150,6 +180,6 @@ export async function statusFrom(
   requireReview = false,
 ): Promise<TaskStatus> {
   if (!facts.exists) return "queued"
-  const report = await readOptional(store.file("reports", `${facts.task}.md`)) ?? ""
+  const report = await readOptional(await reportPath(store, facts.task)) ?? ""
   return statusFromReport(facts, report, current, requireReview)
 }

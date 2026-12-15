@@ -20,9 +20,9 @@ export type OpenContext = {
 
 export function formatOpen(result: OpenResult, stateDir = ".chief") {
   if (result.briefSession) {
-    return `Opened ${result.task} on session brief ${result.briefSession}. Title: ${result.title}. Checklist regenerated under ${stateDir}/sessions/${result.briefSession}.md from task records. Use this id for the worktree and every later tool. Do not rename it.`
+    return `Opened ${result.task} on session brief ${result.briefSession}. Title: ${result.title}. Checklist regenerated in ${stateDir}/sessions/${result.briefSession}/brief.md from task records. Use this id for the worktree and every later tool. Do not rename it.`
   }
-  return `Opened ${result.task}. Title: ${result.title}. Call brief_ensure for this chief session, then task_open again with the session so the checklist is regenerated — do not write ${stateDir}/briefs/${result.task}.md. Use this id for the worktree and every later tool. Do not rename it.`
+  return `Opened ${result.task}. Title: ${result.title}. Call brief_ensure for this chief session, then task_open again with the session so the checklist is regenerated — do not write a legacy brief file. Use this id for the worktree and every later tool. Do not rename it.`
 }
 
 export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "spec" | "bugLoop">) {

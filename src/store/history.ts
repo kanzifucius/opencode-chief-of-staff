@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import { mkdir, open } from "node:fs/promises"
 import { withFileLock } from "./atomic.ts"
 import type { Store } from "./paths.ts"
+import { taskPath } from "./layout.ts"
 import { terminalStates, type TerminalState, type TaskFile } from "./task-domain.ts"
 
 export { terminalStates, type TerminalState } from "./task-domain.ts"
@@ -25,7 +26,7 @@ export async function listTaskHistory(store: Store, id?: string) {
 
 export async function taskGeneration(store: Store, task: string) {
   // A retry sees the same active file. A recreated ID can have byte-identical legacy data.
-  const handle = await open(store.file("tasks", `${task}.md`), "r")
+  const handle = await open(await taskPath(store, task), "r")
   let key: string
   let revision: string
   try {

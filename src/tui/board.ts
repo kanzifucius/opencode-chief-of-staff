@@ -6,12 +6,13 @@ import {
   findSessionBrief,
   loadSessionBrief,
   resolveTaskBrief,
-  sessionBriefPath,
+  sessionBriefFile,
 } from "../store/sessions.ts"
 import { fromHome, type Store } from "../store/paths.ts"
+import { FLAT_LAYOUT_MESSAGE, flatLayoutPresent } from "../store/layout.ts"
 import type { TaskSpend } from "../store/cost.ts"
 import { factsFor, listTasks, dependencyIndex, titleFromBrief, type Findings, type TaskStatus } from "../store/tasks.ts"
-import type { Worktree } from "../store/worktrees.ts"
+import { listWorktrees } from "../store/worktrees.ts"
 import { briefGaps } from "../policy/brief.ts"
 
 // Re-export so existing imports of the brief rules from the board keep working.
@@ -136,7 +137,7 @@ function shortLevel(level: "low" | "normal" | "high" | undefined) {
 export async function taskRows(store: Store): Promise<TaskRow[]> {
   const files = await listTasks(store)
   const deps = await dependencyIndex(store, files)
-  const trees = await store.all<Worktree>("worktrees")
+  const trees = await listWorktrees(store)
   const ids = new Set<string>([...files.map((file) => file.task), ...trees.map((tree) => tree.task)])
   const rows: TaskRow[] = []
   for (const task of [...ids].sort()) {
@@ -495,6 +496,10 @@ export async function presentBoard(
   options: PresentBoardOptions = {},
 ) {
   const width = options.width ?? 116
+  if (await flatLayoutPresent(store)) {
+    await dialog.alert({ title: "Chief of staff", message: `${store.stateDir}/ ${FLAT_LAYOUT_MESSAGE}` })
+    return
+  }
   for (;;) {
     const all = await taskRows(store)
     const briefKeys =
@@ -503,8 +508,8 @@ export async function presentBoard(
     const rows = filterRowsBySession(all, options.sessionFilter, briefKeys)
     if (rows.length === 0) {
       const hint = options.sessionFilter
-        ? `No tasks for session ${options.sessionFilter} in ${store.stateDir}/tasks.`
-        : `No tasks in ${store.stateDir}/tasks.`
+        ? `No tasks for session ${options.sessionFilter} in ${store.stateDir}/sessions.`
+        : `No tasks in ${store.stateDir}/sessions.`
       await dialog.alert({ title: "Chief of staff", message: hint })
       return
     }
@@ -534,7 +539,7 @@ export async function presentBoard(
       }),
     })
     if (options.showSessionBrief !== false && sessionBrief) {
-      const raw = await readOptional(sessionBriefPath(store, sessionBrief.session))
+      const raw = await readOptional(await sessionBriefFile(store, sessionBrief.session))
       await dialog.alert({
         title: sessionBrief.title,
         message: sessionBriefScreen(sessionBrief.title, raw),

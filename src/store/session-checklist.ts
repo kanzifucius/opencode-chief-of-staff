@@ -3,7 +3,7 @@ import type { Store } from "./paths.ts"
 import { listTasks, loadTask, onTaskWrite, upsertTask, type TaskFile } from "./tasks.ts"
 import {
   applyTasksBlock,
-  sessionBriefPath,
+  sessionBriefFile,
   entryFromTask,
   findSessionBrief,
   loadSessionBrief,
@@ -51,7 +51,7 @@ export async function syncSessionChecklist(
   }
 
   // Legacy upserts take task locks. Finish them before acquiring the canonical brief lock.
-  const lock = `${sessionBriefPath(store, brief.session)}.lock`
+  const lock = `${await sessionBriefFile(store, brief.session)}.lock`
   return withFileLock(lock, "brief", async () => {
     const current = await loadSessionBrief(store, brief.session)
     if (!current) return undefined

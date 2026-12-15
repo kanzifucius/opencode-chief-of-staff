@@ -130,8 +130,10 @@ test("chief-close and task_close agree on refusal and forced abandonment", async
 })
 
 async function seedTask(home, id, { title = id, status = "queued" } = {}) {
-  const dir = path.join(home, ".chief", "tasks")
+  const dir = path.join(home, ".chief", "sessions", "_unbound", "tasks")
   await mkdir(dir, { recursive: true })
+  await mkdir(path.join(home, ".chief", "index"), { recursive: true })
+  await writeFile(path.join(home, ".chief", "index", id), "sessions/_unbound\n")
   await writeFile(
     path.join(dir, `${id}.md`),
     `---\ntask: ${id}\ntitle: ${title}\nstatus: ${status}\n${status === "done" ? "review: finished\nfindings: none\nverify: pass\n" : ""}updated: 2026-01-01T00:00:00.000Z\n---\n\n# ${title}\n`,
@@ -139,20 +141,20 @@ async function seedTask(home, id, { title = id, status = "queued" } = {}) {
 }
 
 async function seedReport(home, id, outcome) {
-  const dir = path.join(home, ".chief", "reports")
+  const dir = path.join(home, ".chief", "sessions", "_unbound", "reports")
   await mkdir(dir, { recursive: true })
   await writeFile(path.join(dir, `${id}.md`), `${outcome}\n`)
 }
 
 async function seedBrief(home, key, { title = key, slug, status = "open", openTasks = [] } = {}) {
-  const dir = path.join(home, ".chief", "sessions")
+  const dir = path.join(home, ".chief", "sessions", key)
   await mkdir(dir, { recursive: true })
   const tasks = openTasks
     .map((id) => `- [ ] \`${id}\` — ${id}`)
     .concat([])
     .join("\n")
   await writeFile(
-    path.join(dir, `${key}.md`),
+    path.join(dir, "brief.md"),
     [
       "---",
       `session: ${key}`,
@@ -339,7 +341,7 @@ test("chief-close multi-select closes each ticked task and reports a refusal", a
   assert.match(summary, /still-open: refused/)
   assert.match(summary, /still-open is queued, not done/)
   assert.match(summary, /ready-b: closed/)
-  await access(path.join(home, ".chief", "tasks", "still-open.md"))
+  await access(path.join(home, ".chief", "sessions", "_unbound", "tasks", "still-open.md"))
   await assert.rejects(() => access(path.join(home, ".chief", "tasks", "ready-a.md")))
   await assert.rejects(() => access(path.join(home, ".chief", "tasks", "ready-b.md")))
   const wiki = await readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8")

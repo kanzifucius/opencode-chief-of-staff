@@ -4,6 +4,7 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { resolveTaskBrief } from "../store/sessions.ts"
 import { exists, isTaskId, type Store } from "../store/paths.ts"
+import { legacyBriefPath } from "../store/layout.ts"
 import { loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
 
 const run = promisify(execFile)
@@ -74,7 +75,7 @@ export async function runVerify(
   const record = await loadTask(store, task)
   const resolved = await resolveTaskBrief(store, task, record?.briefSession)
   if (!resolved) {
-    const briefPath = store.file("briefs", `${task}.md`)
+    const briefPath = await legacyBriefPath(store, task)
     throw new Error(
       `No brief for ${task}. Set doneWhen on the task (task_open / task record) or write ${briefPath}.`,
     )

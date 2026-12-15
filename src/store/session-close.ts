@@ -1,8 +1,10 @@
-import { rm } from "node:fs/promises"
+import { mkdir, rename, rm } from "node:fs/promises"
 import type { FormDef, FormStringField } from "../tools/forms.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
 import { listTasks } from "./tasks.ts"
+import { briefFile, listIndex, writeIndex } from "./layout.ts"
+import { exists } from "./paths.ts"
 import {
   applyHeadingLine,
   findSessionBrief,
@@ -11,7 +13,7 @@ import {
   loadSessionBrief,
   oneLine,
   saveSessionBrief,
-  sessionBriefPath,
+  sessionBriefFile,
   TASKS_BEGIN,
   TASKS_END,
   type SessionBrief,
@@ -64,8 +66,28 @@ async function removeChecklistBackup(briefPath: string) {
   await rm(`${briefPath}.bak`, { force: true })
 }
 
+// Move a closed brief's whole folder to archive/<key>/ and point the index entries of any task still
+// in it (a force close leaves open tasks) at the new folder. Returns the brief path after the move.
+async function archiveBriefFolder(store: Store, key: string) {
+  const from = store.file("sessions", key)
+  const to = store.file("archive", key)
+  if (!(await exists(from))) return briefFile(store, `archive/${key}`)
+  await mkdir(store.file("archive"), { recursive: true })
+  // A second close can recreate sessions/<key>/ for a leftover bak. The archived brief stays the copy that is kept.
+  if (await exists(to) && (await exists(briefFile(store, `archive/${key}`))) && !(await exists(briefFile(store, `sessions/${key}`)))) {
+    await rm(from, { recursive: true, force: true })
+    return briefFile(store, `archive/${key}`)
+  }
+  if (await exists(to)) throw new Error(`${store.stateDir}/archive/${key} already exists. Move or remove it by hand, then close again.`)
+  await rename(from, to)
+  for (const [id, folder] of await listIndex(store)) {
+    if (folder === `sessions/${key}`) await writeIndex(store, id, `archive/${key}`)
+  }
+  return briefFile(store, `archive/${key}`)
+}
+
 // Explicit session close only — never auto-fold when the last task closes.
-// Marks status closed and keeps the brief file. Removes the checklist migration bak.
+// Marks status closed, keeps the brief, removes the checklist migration bak, and moves the folder to archive/<key>/.
 // `sessionID` may be a file key, slug, or attached OpenCode session id.
 export async function closeSessionBrief(
   store: Store,
@@ -75,13 +97,15 @@ export async function closeSessionBrief(
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
   const brief = await findSessionBrief(store, sessionID)
   if (!brief) throw new Error(`No session brief for ${sessionID}.`)
-  const path = sessionBriefPath(store, brief.session)
+  const path = await sessionBriefFile(store, brief.session)
   if (brief.status === "closed") {
     const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
     await removeChecklistBackup(path)
+    // A brief closed by an older run may still sit in sessions/; finish the move.
+    const moved = await archiveBriefFolder(store, brief.session)
     return {
       session: brief.session,
-      path,
+      path: moved,
       archived: false,
       alreadyClosed: true,
       openTasks: [],
@@ -103,9 +127,10 @@ export async function closeSessionBrief(
   const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
   const closed = await saveSessionBrief(store, { ...brief, status: "closed" })
   await removeChecklistBackup(path)
+  const moved = await archiveBriefFolder(store, brief.session)
   return {
     session: closed.session,
-    path,
+    path: moved,
     archived: true,
     alreadyClosed: false,
     openTasks,
@@ -115,7 +140,9 @@ export async function closeSessionBrief(
 }
 
 export function formatBriefClose(result: CloseBriefResult, stateDir = ".chief") {
-  const rel = `${stateDir}/sessions/${result.session}.md`
+  const rel = result.path.includes("/archive/")
+    ? `${stateDir}/archive/${result.session}/brief.md`
+    : `${stateDir}/sessions/${result.session}/brief.md`
   if (result.alreadyClosed) {
     return `Session brief ${result.session} is already closed at ${rel} (kept on disk). brief_resume will not offer it as open.`
   }

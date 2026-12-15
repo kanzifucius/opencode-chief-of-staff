@@ -11,6 +11,7 @@ import { reconcileProject } from "../src/store/reconcile.ts"
 import { entryFromTask, renderSessionBrief } from "../src/store/session-codec.ts"
 import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
 import { DOCTOR_USAGE, projectDoctor, renderDoctor } from "../src/tools/doctor.ts"
+import { plantBriefFile, plantTaskFile, plantWorktreeFile, reportPath, unboundReport } from "./folder-fixture.mjs"
 
 const when = "`npm test`"
 const ac = "The task ships."
@@ -39,7 +40,7 @@ test("a consistent project is one line, including live work", async () => {
   await store.save("runs", "cos-running", {
     runId: "cos-running", task: "ok-run", label: "impl", agent: "worker", parent: "chief",
     routedAt: "2026-01-01T00:00:00.000Z", startedAt: "2026-01-01T00:01:00.000Z",
-    report: store.file("reports", "ok-run.md"), reportWritten: true,
+    report: await reportPath(store, "ok-run"), reportWritten: true,
   })
   const before = await snapshot(store.home)
   assert.equal(await projectDoctor(store, "  \n"), HEALTHY)
@@ -113,7 +114,8 @@ test("a held task lock stays out of the report", async () => {
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "wiki", terminal: "completed", force: false })
   assert.match(await projectDoctor(store), /Now\n- Closure for halted stopped at wiki/)
-  await mkdir(store.file("tasks", "halted.md.lock"))
+  await mkdir(store.file("locks"), { recursive: true })
+  await mkdir(store.file("locks", "halted"))
   const before = await snapshot(store.home)
   assert.equal(await projectDoctor(store), HEALTHY)
   assert.deepEqual(await snapshot(store.home), before)
@@ -190,8 +192,8 @@ async function plantMixed(store) {
   await treeFor(store, split, { path: recorded })
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "archive", terminal: "completed", force: false })
-  await mkdir(store.file("reports"), { recursive: true })
-  await writeFile(store.file("reports", "stray.md"), "orphan\n")
+  await mkdir(path.dirname(unboundReport(store, "stray.md")), { recursive: true })
+  await writeFile(unboundReport(store, "stray.md"), "orphan\n")
   await store.save("runs", "cos-orphan", { runId: "cos-orphan", label: "impl", agent: "worker" })
 }
 
@@ -204,23 +206,22 @@ async function putTask(store, fields) {
     ac,
     ...fields,
   })
-  await mkdir(store.file("tasks"), { recursive: true })
-  await writeFile(store.file("tasks", `${file.task}.md`), renderTask(file))
+  await plantTaskFile(store, file, renderTask(file))
   return taskSnapshot(file)
 }
 
 async function putBrief(store, session, tasks, extra = []) {
-  await mkdir(store.file("sessions"), { recursive: true })
-  await writeFile(store.file("sessions", `${session}.md`), renderSessionBrief({
+  const entries = [...tasks.map((task) => entryFromTask(task, true)), ...extra]
+  await plantBriefFile(store, session, renderSessionBrief({
     session,
     sessions: [session],
     title: session,
     status: "open",
     updated: "2026-01-01T00:00:00.000Z",
     decisions: [],
-    tasks: [...tasks.map((task) => entryFromTask(task, true)), ...extra],
+    tasks: entries,
     body: "",
-  }))
+  }), [...tasks.map((task) => task.task), ...extra.map((entry) => entry.id).filter(Boolean)])
 }
 
 async function treeFor(store, task, extra = {}) {
@@ -236,7 +237,7 @@ async function treeFor(store, task, extra = {}) {
     task: extra.task ?? task.task,
   }
   if (extra.exists !== false) await mkdir(record.path, { recursive: true })
-  await store.save("worktrees", task.task, record)
+  await plantWorktreeFile(store, task.task, record)
   return record
 }
 

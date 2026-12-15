@@ -1,7 +1,17 @@
+import path from "node:path"
 import { stripDoneWhenPrefix } from "../policy/brief.ts"
 import { taskGeneration } from "./history.ts"
+import {
+  assertFolderLayout,
+  folderPath,
+  listTaskFolders,
+  reportPath,
+  worktreePath,
+} from "./layout.ts"
 import { listOptional, readOptional } from "./optional.ts"
 import { exists, type Store } from "./paths.ts"
+import { listTasks } from "./tasks.ts"
+import { listWorktrees } from "./worktrees.ts"
 import { runSessionKey } from "./runs.ts"
 import {
   entryFromTask,
@@ -160,7 +170,7 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
   const archives = await readArchives(store, push)
   const runs = await readJsonMap(store, "runs")
   const sessions = await readJsonMap(store, "run-sessions")
-  const worktrees = await readJsonMap(store, "worktrees")
+  const worktrees = await readWorktrees(store)
   const closures = await readClosures(store, push)
   const keys = await generationKeys(store, tasks)
   const briefs = await listSessionBriefs(store)
@@ -180,7 +190,7 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
   }
 
   await noteBadJson(store, "runs", "run", push)
-  await noteBadJson(store, "worktrees", "worktree", push)
+  await noteBadWorktrees(store, push)
   await noteBadJson(store, "run-sessions", "run", push)
   const deletesReports = (id: string) => journalFor(id)?.stage === "cleanup" && tasks.has(id)
   await compareRuns(runs, sessions, tasks, known, deletesReports, push)
@@ -194,33 +204,79 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
   return { consistent: findings.length === 0, findings }
 }
 
+function stateRel(store: Store, file: string) {
+  return path.relative(store.file(), file).split(path.sep).join("/")
+}
+
 async function lockedTasks(store: Store) {
   const locked = new Set<string>()
-  for (const name of await listOptional(store.file("tasks"))) {
-    if (name.endsWith(".md.lock")) locked.add(name.slice(0, -".md.lock".length))
+  for (const name of await listOptional(store.file("locks"))) {
+    if (!name.startsWith(".")) locked.add(name)
   }
   return locked
 }
 
 async function readTasks(store: Store, push: (finding: ReconciliationFinding) => void) {
+  await assertFolderLayout(store)
   const tasks = new Map<string, TaskFile>()
-  for (const name of await listOptional(store.file("tasks"))) {
-    if (!name.endsWith(".md") || name.startsWith(".")) continue
-    const id = name.slice(0, -3)
-    const body = await readOptional(store.file("tasks", name))
-    if (body === undefined) continue
-    try {
-      tasks.set(id, parseTask(id, body))
-    } catch {
-      push({
-        category: "task",
-        remedy: "resolve-orphan",
-        task: id,
-        summary: `Task file ${store.stateDir}/tasks/${name} could not be read. Restore the file or remove it.`,
-      })
+  let unreadable = false
+  for (const folder of await listTaskFolders(store)) {
+    for (const name of await listOptional(folderPath(store, folder, "tasks"))) {
+      if (!name.endsWith(".md") || name.startsWith(".")) continue
+      const id = name.slice(0, -3)
+      const file = folderPath(store, folder, "tasks", name)
+      const body = await readOptional(file)
+      if (body === undefined) continue
+      try {
+        tasks.set(id, parseTask(id, body))
+      } catch {
+        unreadable = true
+        push({
+          category: "task",
+          remedy: "resolve-orphan",
+          task: id,
+          summary: `Task file ${store.stateDir}/${stateRel(store, file)} could not be read. Restore the file or remove it.`,
+        })
+      }
     }
   }
+  if (!unreadable) {
+    const listed = await listTasks(store)
+    tasks.clear()
+    for (const file of listed) tasks.set(file.task, file)
+  }
   return tasks
+}
+
+type WorktreeScan = { records: Map<string, Json>; where: Map<string, string> }
+
+async function readWorktrees(store: Store): Promise<WorktreeScan> {
+  await assertFolderLayout(store)
+  const records = new Map<string, Json>()
+  const where = new Map<string, string>()
+  let unreadable = false
+  for (const folder of await listTaskFolders(store)) {
+    for (const name of await listOptional(folderPath(store, folder, "worktrees"))) {
+      if (!name.endsWith(".json") || name.startsWith(".")) continue
+      const file = folderPath(store, folder, "worktrees", name)
+      const body = await readOptional(file)
+      if (body === undefined) continue
+      try {
+        const value = JSON.parse(body) as unknown
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          unreadable = true
+          continue
+        }
+        const id = name.slice(0, -5)
+        records.set(id, value as Json)
+        where.set(id, `${store.stateDir}/${stateRel(store, file)}`)
+      } catch {
+        unreadable = true
+      }
+    }
+  }
+  if (!unreadable) await listWorktrees(store)
+  return { records, where }
 }
 
 async function readArchives(store: Store, push: (finding: ReconciliationFinding) => void) {
@@ -288,6 +344,35 @@ function applicableJournal(journal: ClosureJournal | undefined, taskPresent: boo
   if (!journal?.stage || !isClosureStage(journal.stage)) return undefined
   if (taskPresent && journal.key !== key) return undefined
   return journal
+}
+
+async function noteBadWorktrees(store: Store, push: (finding: ReconciliationFinding) => void) {
+  await assertFolderLayout(store)
+  for (const folder of await listTaskFolders(store)) {
+    for (const name of await listOptional(folderPath(store, folder, "worktrees"))) {
+      if (!name.endsWith(".json") || name.startsWith(".")) continue
+      const file = folderPath(store, folder, "worktrees", name)
+      const body = await readOptional(file)
+      if (body === undefined) continue
+      const shown = `${store.stateDir}/${stateRel(store, file)}`
+      try {
+        const value = JSON.parse(body) as unknown
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          push({
+            category: "worktree",
+            remedy: "resolve-orphan",
+            summary: `${shown} is not a record. Restore the file or remove it.`,
+          })
+        }
+      } catch {
+        push({
+          category: "worktree",
+          remedy: "resolve-orphan",
+          summary: `${shown} is not valid JSON. Restore the file or remove it.`,
+        })
+      }
+    }
+  }
 }
 
 async function noteBadJson(
@@ -445,7 +530,7 @@ async function compareRuns(
 
 async function compareWorktrees(
   store: Store,
-  worktrees: ReadonlyMap<string, Json>,
+  worktrees: WorktreeScan,
   tasks: ReadonlyMap<string, TaskFile>,
   archives: readonly Archive[],
   ownsWorktree: (id: string) => boolean,
@@ -454,16 +539,17 @@ async function compareWorktrees(
 ) {
   const archived = new Set(archives.map((archive) => archive.task))
   const paths = new Map<string, string[]>()
-  for (const [id, record] of worktrees) {
+  for (const [id, record] of worktrees.records) {
     const named = text(record.task)
     const taskId = named || id
     const tree = text(record.path)
     if (named && named !== id) {
+      const file = worktrees.where.get(id) ?? `${store.stateDir}/sessions/_unbound/worktrees/${id}.json`
       push({
         category: "worktree",
         remedy: "reassociate-worktree",
         task: named,
-        summary: `${store.stateDir}/worktrees/${id}.json says task ${named}, not ${id}. Reassociate the record with the task it names.`,
+        summary: `${file} says task ${named}, not ${id}. Reassociate the record with the task it names.`,
       })
     }
     if (tree) {
@@ -534,15 +620,16 @@ async function compareWorktrees(
   }
 
   for (const task of tasks.values()) {
-    if (!task.worktree || ownsWorktree(task.task) || worktrees.has(task.task)) continue
-    if ([...worktrees.values()].some((record) => text(record.task) === task.task)) continue
+    if (!task.worktree || ownsWorktree(task.task) || worktrees.records.has(task.task)) continue
+    if ([...worktrees.records.values()].some((record) => text(record.task) === task.task)) continue
     const present = await exists(task.worktree)
+    const file = `${store.stateDir}/${stateRel(store, await worktreePath(store, task.task))}`
     push({
       category: "worktree",
       remedy: "reassociate-worktree",
       task: task.task,
       summary: present
-        ? `Task ${task.task} names ${task.worktree}, but ${store.stateDir}/worktrees/${task.task}.json is missing. The directory is still on disk. Call task_worktree again so close can record it.`
+        ? `Task ${task.task} names ${task.worktree}, but ${file} is missing. The directory is still on disk. Call task_worktree again so close can record it.`
         : `Task ${task.task} names ${task.worktree}, but there is no worktree record and the path is not on disk. Clear the path or call task_worktree again.`,
     })
   }
@@ -565,31 +652,39 @@ async function compareReports(
   keepsReports: (id: string) => boolean,
   push: (finding: ReconciliationFinding) => void,
 ) {
-  for (const name of await listOptional(store.file("reports"))) {
-    if (!name.endsWith(".md") || name.startsWith(".") || name.startsWith("_")) continue
-    const id = reportTaskId(name.slice(0, -3), known)
-    if (tasks.has(id) || keepsReports(id)) continue
-    if (!known.has(id)) {
+  await assertFolderLayout(store)
+  for (const folder of await listTaskFolders(store)) {
+    for (const name of await listOptional(folderPath(store, folder, "reports"))) {
+      if (!name.endsWith(".md") || name.startsWith(".") || name.startsWith("_")) continue
+      const id = reportTaskId(name.slice(0, -3), known)
+      if (tasks.has(id) || keepsReports(id)) continue
+      const walked = folderPath(store, folder, "reports", name)
+      const suffix = name.startsWith(`${id}-`) ? name.slice(id.length, -3) : ""
+      const expected = id ? await reportPath(store, id, suffix) : walked
+      const file = expected === walked ? expected : walked
+      const shown = `${store.stateDir}/${stateRel(store, file)}`
+      if (!known.has(id)) {
+        push({
+          category: "report",
+          remedy: "resolve-orphan",
+          summary: `Report ${shown} has no active task, terminal archive, or closure. Remove the orphaned report or restore the task.`,
+        })
+        continue
+      }
       push({
         category: "report",
         remedy: "resolve-orphan",
-        summary: `Report ${store.stateDir}/reports/${name} has no active task, terminal archive, or closure. Remove the orphaned report or restore the task.`,
+        task: id,
+        summary: `Report ${shown} remains after ${id} was archived. Remove the orphaned report.`,
       })
-      continue
     }
-    push({
-      category: "report",
-      remedy: "resolve-orphan",
-      task: id,
-      summary: `Report ${store.stateDir}/reports/${name} remains after ${id} was archived. Remove the orphaned report.`,
-    })
   }
 }
 
 async function compareClosures(
   closures: ReadonlyMap<string, ClosureJournal>,
   tasks: ReadonlyMap<string, TaskFile>,
-  worktrees: ReadonlyMap<string, Json>,
+  worktrees: WorktreeScan,
   keys: ReadonlyMap<string, string>,
   push: (finding: ReconciliationFinding) => void,
 ) {
@@ -606,7 +701,7 @@ async function compareClosures(
     const task = tasks.get(id)
     if (task && journal.key !== keys.get(id)) continue
     if (!task && journal.stage === "cleanup") continue
-    const record = worktrees.get(id)
+    const record = worktrees.records.get(id)
     const drift = task && record && journal.binding !== undefined && canonical(record) !== canonical(journal.binding)
       ? " The worktree record no longer matches the closure binding, so task_close will refuse until they match."
       : ""

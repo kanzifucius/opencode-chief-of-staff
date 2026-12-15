@@ -86,7 +86,7 @@ test("task_pr dryRun writes a draft and lists commands without pushing", async (
   assert.equal(result.mode, "dry-run")
   assert.equal(ran.length, 0)
   assert.match(result.body, /## Summary/)
-  const draft = await readFile(path.join(h.home, h.stateDir, "reports/T-1-pr.md"), "utf8")
+  const draft = await readFile(await h.located("reports/T-1-pr.md"), "utf8")
   assert.match(draft, /Round|T-1/)
   assert.match(formatPr(result), /dry-run/)
 })
@@ -168,7 +168,7 @@ test("task_pr pushes and creates a draft PR, never force-pushing", async () => {
   assert.equal(result.prUrl, "https://github.com/org/app/pull/42")
   assert.equal(result.prNumber, 42)
   assert.equal(result.draft, true)
-  const file = await readFile(path.join(h.home, h.stateDir, "tasks/T-3.md"), "utf8")
+  const file = await readFile(await h.located("tasks/T-3.md"), "utf8")
   assert.match(file, /^pr_url: https:\/\/github.com\/org\/app\/pull\/42$/m)
   assert.match(file, /^pr_number: 42$/m)
   assert.match(file, /^pr_draft: true$/m)
@@ -212,8 +212,8 @@ test("task_pr ask path prompts and respects denial; missing gh yields body-only 
     },
   )
   assert.equal(result.mode, "body-only")
-  assert.match(await readFile(path.join(h.home, h.stateDir, "tasks/T-4.md"), "utf8"), /branch_pushed: true/)
-  assert.match(await readFile(path.join(h.home, h.stateDir, "reports/T-4-pr.md"), "utf8"), /## Summary/)
+  assert.match(await readFile(await h.located("tasks/T-4.md"), "utf8"), /branch_pushed: true/)
+  assert.match(await readFile(await h.located("reports/T-4-pr.md"), "utf8"), /## Summary/)
 })
 
 test("task_pr tool is registered and dryRun works through the host", async () => {
@@ -329,7 +329,7 @@ test("task_pr creates a ready-for-review GitHub PR by default", async () => {
   assert.equal(result.mode, "created")
   assert.equal(result.draft, false)
   assert.match(formatPr(result), /\(ready\)/)
-  const file = await readFile(path.join(h.home, h.stateDir, "tasks/T-12.md"), "utf8")
+  const file = await readFile(await h.located("tasks/T-12.md"), "utf8")
   assert.match(file, /^pr_draft: false$/m)
 })
 
@@ -575,8 +575,8 @@ test("task_pr on Azure DevOps pushes and does not call gh", async () => {
   assert.ok(ran.some((item) => path.basename(item.command) === "az" && item.args[0] === "repos" && item.args[1] === "show"))
   assert.equal(ran.some((item) => path.basename(item.command) === "gh" && item.args[0] === "pr"), false)
   assert.doesNotMatch(result.commands.join("\n"), /gh pr create/)
-  assert.match(await readFile(path.join(h.home, h.stateDir, "reports/T-9-pr.md"), "utf8"), /## Summary/)
-  assert.match(await readFile(path.join(h.home, h.stateDir, "tasks/T-9.md"), "utf8"), /^branch_pushed: true$/m)
+  assert.match(await readFile(await h.located("reports/T-9-pr.md"), "utf8"), /## Summary/)
+  assert.match(await readFile(await h.located("tasks/T-9.md"), "utf8"), /^branch_pushed: true$/m)
 })
 
 test("task_pr uses az when that tool can see an Azure DevOps remote", async () => {

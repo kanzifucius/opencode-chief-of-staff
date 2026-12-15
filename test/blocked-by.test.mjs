@@ -14,7 +14,7 @@ const ac = "WHEN the task is done, the system SHALL pass its checks."
 
 async function readyBrief(h, session) {
   await h.briefEnsure({ title: "Edges", session })
-  const raw = await readFile(h.state(`sessions/${session}.md`), "utf8")
+  const raw = await readFile(await h.located(`sessions/${session}.md`), "utf8")
   await h.putState(
     `sessions/${session}.md`,
     raw.replace(/^Goal:.*$/m, "Goal: ship the edge").replace(/^Scope:.*$/m, "Scope: task records"),
@@ -58,7 +58,7 @@ test("task_open stores blockedBy and status, board, sidebar and the checklist sh
   const brief = await loadSessionBrief(openStore(h.home, h.stateDir), "ses_edges")
   const entry = brief.tasks.find((item) => item.id === "edge-b")
   assert.deepEqual(entry.blockedBy, ["edge-a"])
-  assert.match(await readFile(h.state("sessions/ses_edges.md"), "utf8"), /blocked by: edge-a/)
+  assert.match(await readFile(await h.located("sessions/ses_edges.md"), "utf8"), /blocked by: edge-a/)
 
   const sidebar = buildSidebarModel({
     sessionID: "ses_edges",

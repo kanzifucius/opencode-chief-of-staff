@@ -27,6 +27,8 @@ export {
   resolveTaskBrief,
   saveSessionBrief,
   sessionBriefPath,
+  sessionBriefFile,
+  briefFolderOf,
   taskSliceText,
   tasksOf,
   tasksSectionOf,

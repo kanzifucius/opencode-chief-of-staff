@@ -11,7 +11,7 @@ const ac = "WHEN the task is done, the system SHALL pass its checks."
 
 async function readyBrief(h, title) {
   await h.briefEnsure({ title, session: SESSION })
-  const raw = await readFile(h.state(`sessions/${SESSION}.md`), "utf8")
+  const raw = await readFile(await h.located(`sessions/${SESSION}.md`), "utf8")
   await h.putState(
     `sessions/${SESSION}.md`,
     raw.replace(/^Goal:.*$/m, "Goal: ship the frontier").replace(/^Scope:.*$/m, "Scope: task records"),
@@ -52,7 +52,7 @@ test("flag on refuses implement until the blocker is done", async () => {
     h.delegate("reviewer", "[review] front-wait x"),
     /front-wait is waiting on front-base/,
   )
-  const file = h.state("tasks", "front-base.md")
+  const file = await h.located("tasks", "front-base.md")
   await writeFile(file, (await readFile(file, "utf8")).replace(/^status: .*/m, "status: done"))
   const sent = await h.delegate("worker", "[impl/normal] front-wait x")
   assert.equal(sent.agent, "worker")
@@ -67,7 +67,7 @@ test("flag on refuses a missing blocker and allows lookup while waiting", async 
   await h.worktree({ task: "front-wait", repo: "app" })
   const lookup = await h.delegate("scout", "[lookup] front-wait x")
   assert.equal(lookup.agent, "scout")
-  await rm(h.state("tasks", "front-base.md"))
+  await rm(await h.located("tasks", "front-base.md"))
   assert.match(await h.status({ task: "front-base" }), /missing.*legacy/i)
   assert.match(await h.status({}), /front-base:missing/)
   await assert.rejects(h.delegate("worker", "[impl/normal] front-wait x"), /missing.*legacy/i)

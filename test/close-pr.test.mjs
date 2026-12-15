@@ -28,7 +28,7 @@ async function readyClose(h) {
   git(worktree, "commit", "-q", "-m", "work")
   await h.putState("reports/T-1.md", "status: done\nOpened the pull request.\n")
   const text = await h.taskFile("T-1")
-  await writeFile(h.state("tasks", "T-1.md"), text.replace(/^status: .+$/m, "status: done"))
+  await writeFile(await h.located("tasks", "T-1.md"), text.replace(/^status: .+$/m, "status: done"))
   await upsertTask(openStore(h.home, h.stateDir), "T-1", {
     review: "finished",
     findings: "none",
@@ -101,7 +101,7 @@ test("task_close closes when the recorded pull request is merged and the local t
   assert.match(formatClose(result), /deleted the merged branch task\/T-1/)
   assert.equal(await exists(worktree), false)
   assert.equal(git(h.app, "branch", "--list", "task/T-1"), "")
-  assert.equal(await exists(h.state("tasks/T-1.md")), false)
+  assert.equal(await exists(await h.located("tasks/T-1.md")), false)
 })
 
 test("task_close closes a merged pull request after the worktree path is gone and the branch remains", async () => {
@@ -113,7 +113,7 @@ test("task_close closes a merged pull request after the worktree path is gone an
   const result = await closeWith(h, async () => ({ kind: "merged" }))
   assert.match(formatClose(result), /Closed T-1/)
   assert.equal(git(h.app, "branch", "--list", "task/T-1"), "")
-  assert.equal(await exists(h.state("tasks/T-1.md")), false)
+  assert.equal(await exists(await h.located("tasks/T-1.md")), false)
 })
 
 test("task_close still refuses a dirty worktree when the recorded pull request is merged", async () => {
@@ -124,7 +124,7 @@ test("task_close still refuses a dirty worktree when the recorded pull request i
     closeWith(h, async () => ({ kind: "merged" })),
     /uncommitted changes[\s\S]*does not remove a dirty worktree/,
   )
-  assert.equal(await exists(h.state("tasks/T-1.md")), true)
+  assert.equal(await exists(await h.located("tasks/T-1.md")), true)
 })
 
 test("task_close refuses an open, closed, or unchecked recorded pull request", async () => {
@@ -135,7 +135,7 @@ test("task_close refuses an open, closed, or unchecked recorded pull request", a
     /https:\/\/github.com\/org\/app\/pull\/7 is still open[\s\S]*does not remove an unmerged worktree/,
   )
   assert.equal(await exists(openTree), true)
-  assert.equal(await exists(open.state("tasks/T-1.md")), true)
+  assert.equal(await exists(await open.located("tasks/T-1.md")), true)
 
   const closed = await fullHost()
   await readyClose(closed)
@@ -143,7 +143,7 @@ test("task_close refuses an open, closed, or unchecked recorded pull request", a
     closeWith(closed, async () => ({ kind: "closed" }), { task: "T-1", force: true }),
     /closed without being merged/,
   )
-  assert.equal(await exists(closed.state("tasks/T-1.md")), true)
+  assert.equal(await exists(await closed.located("tasks/T-1.md")), true)
 
   const unchecked = await fullHost()
   await readyClose(unchecked)
@@ -151,7 +151,7 @@ test("task_close refuses an open, closed, or unchecked recorded pull request", a
     closeWith(unchecked, async () => ({ kind: "unchecked", reason: "gh is not on the path" })),
     /Could not check whether https:\/\/github.com\/org\/app\/pull\/7 is merged \(gh is not on the path\)/,
   )
-  assert.equal(await exists(unchecked.state("reports/T-1.md")), true)
+  assert.equal(await exists(await unchecked.located("reports/T-1.md")), true)
 })
 
 test("task_close keeps the old unmerged refusal when the task has no recorded pull request", async () => {

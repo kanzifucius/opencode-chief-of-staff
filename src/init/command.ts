@@ -158,7 +158,7 @@ export function formatInit(result: InitResult) {
     result.skipped.length ? `Already present: ${result.skipped.join(", ")}` : undefined,
     ...result.notes,
     result.modeGuidance ? INIT_MODE_HELP : undefined,
-    `Next: call brief_ensure for this chief session (pattern in ${stateDir}/sessions/_template.md), then task_open. Do not write new ${stateDir}/briefs/<id>.md files; call brief_migrate if open legacy briefs remain. Fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four github-copilot tier aliases. Profile routing is the default, on the balanced profile: start the chief session on github-copilot/tier-strong. The default agent is chief.`,
+    `Next: call brief_ensure for this chief session (pattern in ${stateDir}/sessions/_template.md), then task_open. Do not write new legacy brief files; call brief_migrate if open legacy briefs remain. Fill in each area file's repos: front matter (or clone each sub-repo under repos/), and set the four github-copilot tier aliases. Profile routing is the default, on the balanced profile: start the chief session on github-copilot/tier-strong. The default agent is chief.`,
   ].filter(Boolean).join("\n")
 }
 
@@ -369,7 +369,7 @@ export function initCommand(
   return {
     name: "chief-init",
     description:
-      `Create the home-repo skeleton: ${stateDir}/ (including ${stateDir}/briefs/_template.md), ${wikiPath}/, and gitignore entries for ${stateDir}/ and repos/`
+      `Create the home-repo skeleton: ${stateDir}/ (including ${stateDir}/sessions/_template.md), ${wikiPath}/, and gitignore entries for ${stateDir}/ and repos/. A store still on the flat layout is moved into one folder per session brief.`
       + (cfg?.areas !== false ? `, and an ${cfg?.areaRoot ?? "areas"}/ template when no area files exist yet` : "")
       + ". Asks whether default_agent, AGENTS.md and the agent files go in this repo (the default if you confirm) or in the OpenCode user config. Local writes .opencode/agents/."
       + " Re-run modes: skip (default — create only what is missing), merge (add missing sections/keys/lines and agent frontmatter), overwrite (replace agent files and templates after `.bak`; never wiki/areas/briefs)."

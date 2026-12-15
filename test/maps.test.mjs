@@ -15,7 +15,7 @@ test("[map] needs a repo name and routes on the profile scout model", async () =
   assert.match(sent.prompt, /at most 300 lines/)
   assert.match(sent.prompt, /wiki\/maps\/app\.md/)
   assert.match(sent.prompt, /A gather does not require this map/)
-  assert.equal(await readFile(h.state("tasks", "app.md"), "utf8").then(() => true, () => false), false)
+  assert.equal(await readFile(await h.located("tasks", "app.md"), "utf8").then(() => true, () => false), false)
 })
 
 test("repo_map writes wiki/maps/<repo>.md and rejects over the line cap", async () => {

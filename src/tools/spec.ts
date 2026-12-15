@@ -2,11 +2,13 @@ import { readFile, mkdir, writeFile } from "node:fs/promises"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import {
+  briefFolderOf,
   findSessionBrief,
   renderDecisionLine,
   saveSessionBrief,
   type SessionBrief,
 } from "../store/sessions.ts"
+import { specFile } from "../store/layout.ts"
 import type { Store } from "../store/paths.ts"
 import { formatSeams, parseSeamsInput, type Seams, type TaskFile } from "../store/tasks.ts"
 import { markdownTasks, type TaskRepository } from "../store/task-repository.ts"
@@ -28,12 +30,13 @@ type SpecContext = { sessionID?: string }
 
 const SEAM_LINE = /^\s*(?:Seam|Seams):\s+\S/
 
-export function sessionSpecPath(store: Store, session: string) {
-  return store.file("sessions", `${session}.spec.md`)
+// The spec sits in the brief's folder: sessions/<key>/spec.md, or archive/<key>/spec.md once closed.
+export async function sessionSpecPath(store: Store, session: string) {
+  return specFile(store, await briefFolderOf(store, session))
 }
 
-export function sessionSpecRef(store: Store, session: string) {
-  return `${store.stateDir}/sessions/${session}.spec.md`
+export async function sessionSpecRef(store: Store, session: string) {
+  return `${store.stateDir}/${await briefFolderOf(store, session)}/spec.md`
 }
 
 function testingSection(text: string) {
@@ -63,9 +66,9 @@ export async function specGateRefusal(store: Store, brief: SessionBrief, reposit
   const tasks = await repository.list()
   const bound = tasks.filter((task) => boundToBrief(task, brief))
   if (bound.length === 0) return undefined
-  const path = sessionSpecPath(store, brief.session)
+  const path = await sessionSpecPath(store, brief.session)
   const text = await readFile(path, "utf8").catch(() => undefined)
-  const ref = sessionSpecRef(store, brief.session)
+  const ref = await sessionSpecRef(store, brief.session)
   if (text === undefined) {
     return `Session brief ${brief.session} already has a task. Missing spec ${ref}. Call spec_write before opening another task on this brief.`
   }
@@ -152,9 +155,9 @@ export async function writeSessionSpec(store: Store, sessionID: string, input: S
     )
   }
   const text = renderSpec(brief, { ...input, problem, solution, implementation, testing, outOfScope }, seamLines)
-  await mkdir(store.file("sessions"), { recursive: true })
-  await writeFile(sessionSpecPath(store, brief.session), text)
-  const spec = sessionSpecRef(store, brief.session)
+  await mkdir(store.file("sessions", brief.session), { recursive: true })
+  await writeFile(await sessionSpecPath(store, brief.session), text)
+  const spec = await sessionSpecRef(store, brief.session)
   await saveSessionBrief(store, { ...brief, spec })
   return { session: brief.session, spec }
 }

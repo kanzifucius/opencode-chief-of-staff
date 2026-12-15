@@ -92,7 +92,7 @@ test("confirmed with an empty Decisions section refuses", async () => {
     () => h.briefGrill({ session: "ses_empty", status: "confirmed", reason: "looks fine" }),
     /nothing to decide/,
   )
-  const path = h.state("sessions/ses_empty.md")
+  const path = await h.located("sessions/ses_empty.md")
   const text = await readFile(path, "utf8")
   await writeFile(path, text.replace(/^status: open$/m, "status: open\ngrill: confirmed\ngrill_reason: looks fine"))
   await assert.rejects(

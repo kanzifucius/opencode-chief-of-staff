@@ -5,7 +5,8 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import type { Store } from "../store/paths.ts"
 import { displayModel, factsFor, listTasks, loadTask, dependencyIndex, missingAdvice, statusFrom, statusLine, titleFromBrief, upsertTask } from "../store/tasks.ts"
-import type { Worktree } from "../store/worktrees.ts"
+import { listWorktrees, type Worktree } from "../store/worktrees.ts"
+import { folderForBrief } from "../store/layout.ts"
 
 const URGENCY: Record<string, number> = {
   "needs-decision": 0,
@@ -19,13 +20,14 @@ const URGENCY: Record<string, number> = {
 const STATUS_HEADER =
   "task\ttitle\tstatus\tagent\tmodel\tmatch\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\tbrief_session\tbrief_path\tpr_url"
 
-function briefAndPr(task: { briefSession?: string; prUrl?: string } | undefined) {
+async function briefAndPr(store: Store, task: { briefSession?: string; prUrl?: string } | undefined) {
   const key = task?.briefSession?.trim()
-  return [key || "-", key ? `sessions/${key}.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
+  const folder = key ? await folderForBrief(store, key) : undefined
+  return [key || "-", folder && folder !== "sessions/_unbound" ? `${folder}/brief.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
 }
 
 export function statusTool(cfg: Config, store: Store) {
-  const tasksPath = `${store.stateDir}/tasks`
+  const tasksPath = `${store.stateDir}/sessions`
   return {
     name: "task_status",
     description: renderTemplate("tools/status.md", { tasksPath }) + (cfg.areas ? renderTemplate("tools/status-areas.md") : ""),
@@ -41,7 +43,7 @@ export function statusTool(cfg: Config, store: Store) {
     execute: async (raw: unknown) => {
       const input = (raw ?? {}) as { task?: string; base?: string }
       const base = input.base
-      const recorded = await store.all<Worktree>("worktrees")
+      const recorded = await listWorktrees(store)
       const files = await listTasks(store)
       const ids = new Set<string>([
         ...recorded.map((r) => r.task),
@@ -82,7 +84,7 @@ export function statusTool(cfg: Config, store: Store) {
             status,
             area,
             line: withBlockers(
-              `${task}\t${label}\t${status}\t${agent}\t${model}\t${match}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)\t${briefAndPr(before)}`,
+              `${task}\t${label}\t${status}\t${agent}\t${model}\t${match}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)\t${await briefAndPr(store, before)}`,
               before?.blockedBy,
             ),
           })
@@ -104,7 +106,7 @@ export function statusTool(cfg: Config, store: Store) {
             `${statusLine(facts, status, title, before?.agent, {
               display: displayModel(before),
               match: before?.modelMatch,
-            })}\t${briefAndPr(before)}`,
+            })}\t${await briefAndPr(store, before)}`,
             before?.blockedBy,
           ),
         })

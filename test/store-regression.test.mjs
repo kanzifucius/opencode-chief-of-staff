@@ -4,6 +4,7 @@ import { test } from "node:test"
 import { barrier, fullHost, independentStores, interruptAt } from "./harness.mjs"
 import { openStore } from "../src/store/paths.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
+import { taskPath } from "../src/store/layout.ts"
 import { syncSessionChecklist, updateSessionTask } from "../src/store/sessions.ts"
 import { reviewComplete } from "../src/policy/review.ts"
 
@@ -28,7 +29,7 @@ for (const first of ["reviewSpec", "reviewStandards"]) {
     const second = first === "reviewSpec" ? "reviewStandards" : "reviewSpec"
     await upsertTask(left, "change", { status: "in-review", [first]: "finished" })
     const patch = { [second]: "finished" }
-    await assert.rejects(upsertTask(interruptAt(right, "tasks"), "change", patch), /Interrupted at tasks/)
+    await assert.rejects(upsertTask(interruptAt(right, "sessions", "_unbound", "tasks"), "change", patch), /Interrupted at sessions\/_unbound\/tasks/)
     const pending = await loadTask(reopen(), "change")
     assert.equal(pending[first], "finished")
     assert.equal(reviewComplete(pending), false)
@@ -44,14 +45,24 @@ test("rebuilding after interrupted checklist sync and replaying completion keeps
   const store = openStore(h.home, h.stateDir)
   const peer = openStore(h.home, h.stateDir)
   await upsertTask(store, "change", { title: "Ship", briefSession: session, status: "running" })
-  const brief = () => readFile(store.file("sessions", `${session}.md`), "utf8")
+  const brief = () => readFile(store.file("sessions", session, "brief.md"), "utf8")
   assert.match(await brief(), /- \[ \] `change`/)
-  await assert.rejects(upsertTask(interruptAt(store, "sessions", `${session}.md`), "change", { status: "done" }), /Interrupted at sessions/)
+  // Folder lookup touches the brief path before the task write; the checklist sync touches it again.
+  let briefReads = 0
+  const interrupted = {
+    ...store,
+    file(...parts) {
+      if (parts.join("/") === `sessions/${session}/brief.md` && ++briefReads > 1)
+        throw new Error(`Interrupted at ${parts.join("/")}`)
+      return store.file(...parts)
+    },
+  }
+  await assert.rejects(upsertTask(interrupted, "change", { status: "done" }), /Interrupted at sessions/)
   assert.equal((await loadTask(peer, "change")).status, "done")
   await syncSessionChecklist(peer, session)
   assert.match(await brief(), /`change` — Ship\n\s+status: done/)
   // Closure removes the live record before recording the closed ledger entry.
-  await rm(peer.file("tasks", "change.md"))
+  await rm(await taskPath(peer, "change"))
   for (const writer of [peer, store])
     await updateSessionTask(writer, session, "change", { open: false, status: "done" })
   await syncSessionChecklist(store, session)

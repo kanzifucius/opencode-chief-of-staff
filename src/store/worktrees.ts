@@ -1,4 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises"
+import { readOptional } from "./optional.ts"
+import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { ensureClone, loadAreas, type RepoPointer } from "../tools/areas.ts"
 import { branchName, repoRoots, type Config } from "../config/resolve.ts"
@@ -7,6 +9,7 @@ import { installInWorktree, installLine, type InstallResult } from "./install.ts
 import { covers, exists, git, inside, real, type Store } from "./paths.ts"
 import { parseWorktreeId } from "./identifiers.ts"
 import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
+import { folderPath, listTaskFolders, readIndex, worktreePath, UNBOUND_FOLDER } from "./layout.ts"
 import {
   branchNoteFromWt,
   worktrunkCommandOf,
@@ -14,6 +17,44 @@ import {
   wtSwitch,
   type WorktreeBackend,
 } from "./worktrunk.ts"
+
+// Worktree records live in the task's folder: <folder>/worktrees/<task>.json.
+export async function loadWorktree(store: Store, task: string): Promise<Worktree | undefined> {
+  const text = await readOptional(await worktreePath(store, task))
+  if (text === undefined) return undefined
+  try {
+    return JSON.parse(text) as Worktree
+  } catch {
+    return undefined
+  }
+}
+
+export async function saveWorktree(store: Store, task: string, record: Worktree) {
+  const folder = (await readIndex(store, task)) ?? UNBOUND_FOLDER
+  await mkdir(folderPath(store, folder, "worktrees"), { recursive: true })
+  await writeAtomic(folderPath(store, folder, "worktrees", `${task}.json`), JSON.stringify(record, null, 2) + "\n")
+}
+
+export async function removeWorktree(store: Store, task: string) {
+  await rm(await worktreePath(store, task), { force: true })
+}
+
+export async function listWorktrees(store: Store): Promise<Worktree[]> {
+  const found: Worktree[] = []
+  for (const folder of await listTaskFolders(store)) {
+    for (const name of await readdir(folderPath(store, folder, "worktrees")).catch(() => [] as string[])) {
+      if (!name.endsWith(".json")) continue
+      const text = await readOptional(folderPath(store, folder, "worktrees", name))
+      if (text === undefined) continue
+      try {
+        found.push(JSON.parse(text) as Worktree)
+      } catch (error) {
+        throw new Error(`${folder}/worktrees/${name} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+  }
+  return found
+}
 
 export type Worktree = {
   task: string
@@ -149,7 +190,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   if (!containers.some((item) => covers(item, target)) && !beside)
     throw new Error(`${target} is outside the sub-repo root (${containers.join(", ")}).`)
 
-  const records = await store.all<Worktree>("worktrees")
+  const records = await listWorktrees(store)
   const before = records.find((r) => r.task === input.task)
   const taken = records.find((r) => r.task !== input.task && r.path === target)
   if (taken) throw new Error(`${target} is the worktree of ${taken.task}. One task per worktree.`)
@@ -197,7 +238,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     ...(base && baseCommit ? { base, baseCommit } : {}),
   }
   const same = before !== undefined && before.path === at && before.branch === head
-  if (!same) await store.save("worktrees", worktreeId, worktree)
+  if (!same) await saveWorktree(store, input.task, worktree)
   return { worktree, same, cloned, pointer }
 }
 
@@ -262,7 +303,7 @@ export async function unbind(
   landed = false,
   retainRecord = false,
 ) {
-  const record = await store.load<Worktree>("worktrees", task)
+  const record = await loadWorktree(store, task)
   if (!record) throw new Error(`No worktree recorded for ${task}.`)
   const notes: string[] = []
   if (!record.created) notes.push(`${record.path} was adopted, not created here, so it is left in place`)
@@ -299,7 +340,7 @@ export async function unbind(
       notes.push(deleted ? `deleted the merged branch ${record.branch}` : `kept the branch ${record.branch}: it is not merged`)
     }
   }
-  if (!retainRecord) await store.remove("worktrees", task)
+  if (!retainRecord) await removeWorktree(store, task)
   return notes
 }
 
@@ -319,7 +360,7 @@ export async function worktreeFor(cfg: Config, store: Store, task: string, touch
     if (holder) return path.relative(holder, file).split(path.sep)[0]
     return pointerDirs.find((pointer) => inside(pointer.dir, file))?.name
   }
-  const record = await store.load<Worktree>("worktrees", task)
+  const record = await loadWorktree(store, task)
   if (!record) {
     const repos = [...new Set(touched.map(repoOf).filter((name): name is string => Boolean(name)))]
     if (touched.length > 0 && repos.length === 0) return undefined

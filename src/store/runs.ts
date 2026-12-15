@@ -3,11 +3,13 @@ import type { Check } from "../policy/evidence.ts"
 import { implementationRevision } from "./revision.ts"
 import { createHash } from "node:crypto"
 import { mkdir, stat } from "node:fs/promises"
+import path from "node:path"
 import type { Job } from "../routing/router.ts"
 import { withFileLock, writeAtomic } from "./atomic.ts"
 import { sessionSpendFrom, type SessionSpend } from "./cost.ts"
 import { parseRunId, type RunId } from "./identifiers.ts"
 import type { Store } from "./paths.ts"
+import { reportPath } from "./layout.ts"
 
 export type RunResult = {
   status: "done" | "blocked" | "needs-decision"
@@ -114,8 +116,9 @@ export async function submitRun(store: Store, child: string, task: string, resul
       throw new Error(`Conflicting result for ${run.runId}.`)
     }
     if (run.finishedAt) throw new Error(`Run ${run.runId} has finished.`)
-    await mkdir(store.file("reports"), { recursive: true })
-    await writeAtomic(run.report ?? store.file("reports", `${task}.md`), markdown)
+    const report = run.report ?? await reportPath(store, task)
+    await mkdir(path.dirname(report), { recursive: true })
+    await writeAtomic(report, markdown)
     run.result = result
     await store.save("runs", run.runId, run)
     await appendEvent(store, { kind: "lifecycle", action: "submitted", actor: child, task,

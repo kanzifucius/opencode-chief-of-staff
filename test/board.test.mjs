@@ -34,10 +34,12 @@ const exists = (p) => readFile(p).then(() => true, () => false)
 async function homeWith(task, brief) {
   const home = await mkdtemp(path.join(tmpdir(), "chief-board-"))
   const store = openStore(home)
-  await mkdir(store.file("tasks"), { recursive: true })
-  await mkdir(store.file("briefs"), { recursive: true })
-  await writeFile(store.file("tasks", "T-1.md"), task)
-  if (brief !== undefined) await writeFile(store.file("briefs", "T-1.md"), brief)
+  await mkdir(store.file("sessions", "_unbound", "tasks"), { recursive: true })
+  await mkdir(store.file("sessions", "_unbound", "briefs"), { recursive: true })
+  await mkdir(store.file("index"), { recursive: true })
+  await writeFile(store.file("index", "T-1"), "sessions/_unbound\n")
+  await writeFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), task)
+  if (brief !== undefined) await writeFile(store.file("sessions", "_unbound", "briefs", "T-1.md"), brief)
   return { home, store }
 }
 
@@ -130,7 +132,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
     "",
   ].join("\n")
   const { store } = await homeWith(task, "# T-1 Fix rounding\nScope: billing\n")
-  const before = await readFile(store.file("tasks", "T-1.md"), "utf8")
+  const before = await readFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), "utf8")
   const rows = await taskRows(store)
   assert.equal(rows[0].status, "running")
   assert.equal(rows[0].title, "Fix rounding")
@@ -162,7 +164,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   assert.equal(alerts[0].title, "T-1 — Fix rounding")
   assert.match(alerts[0].message, /Missing: Goal/)
   assert.match(alerts[0].message, /Missing: Done when/)
-  assert.equal(await readFile(store.file("tasks", "T-1.md"), "utf8"), before)
+  assert.equal(await readFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), "utf8"), before)
   assert.equal(await exists(store.file("routing.jsonl")), false)
   assert.equal(await exists(store.file("context", "T-1.md")), false)
 })
@@ -180,7 +182,7 @@ test("an empty task list says so and writes nothing", async () => {
     },
   }, store, async () => {})
   assert.match(alerts[0].message, /No tasks/)
-  assert.equal(await exists(store.file("tasks")), false)
+  assert.equal(await exists(store.file("sessions", "_unbound", "tasks")), false)
 })
 
 test("the TUI prompt keeps local unless global is chosen", async () => {

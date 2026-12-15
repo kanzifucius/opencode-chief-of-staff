@@ -50,22 +50,27 @@ erDiagram
 
 | Path | What it holds |
 | --- | --- |
-| `<stateDir>/tasks/<id>.md` | Task record |
-| `<stateDir>/sessions/<key>.md` | Session brief and generated checklist |
-| `<stateDir>/sessions/<key>.md.bak` | Copy of a legacy unmarked brief. Checklist sync writes it once, before it rewrites `## Tasks`. `brief_close` removes it. The brief file stays. |
-| `<stateDir>/sessions/<key>.spec.md` | Spec written by `spec_write` |
+| `<stateDir>/sessions/<key>/brief.md` | Session brief and generated checklist |
+| `<stateDir>/sessions/<key>/brief.md.bak` | Copy of a legacy unmarked brief. Checklist sync writes it once, before it rewrites `## Tasks`. `brief_close` removes it when the folder moves to archive. |
+| `<stateDir>/sessions/<key>/spec.md` | Spec written by `spec_write` |
+| `<stateDir>/sessions/<key>/tasks/<id>.md` | Task record for a bound task |
+| `<stateDir>/sessions/_unbound/` | Tasks opened with no brief, and unbound legacy briefs |
+| `<stateDir>/archive/<key>/` | A closed brief's folder, moved whole by `brief_close` |
+| `<stateDir>/index/<id>` | The folder that holds that task, so one id is found with one read |
+| `<stateDir>/layout.json` | Layout version. Version 2 is the folder layout. |
 | `<stateDir>/sessions/_template.md` | Copied by `/chief-init` from `templates/init/session-brief.md` |
-| `<stateDir>/briefs/<id>.md` | Legacy per-task brief, dual-read only |
-| `<stateDir>/reports/<id>.md` | Latest child report for the task. A `[pr]` report writes `pr_status` and leaves implementation `status` unchanged. |
-| `<stateDir>/reports/<id>-standards.md` and `<id>-spec.md` | Review-axis reports |
-| `<stateDir>/reports/<id>-pr.md` | Pull request body written by `task_pr` on `dryRun`, or when no host tool can create the request. `task_close` deletes it with the other per-task files. |
-| `<stateDir>/worktrees/<id>.json` | Worktree record |
+| `<stateDir>/sessions/<key>/briefs/<id>.md` | Legacy per-task brief, dual-read only |
+| `<stateDir>/sessions/<key>/reports/<id>.md` | Latest child report for the task. A `[pr]` report writes `pr_status` and leaves implementation `status` unchanged. |
+| `<stateDir>/sessions/<key>/reports/<id>-standards.md` and `<id>-spec.md` | Review-axis reports |
+| `<stateDir>/sessions/<key>/reports/<id>-pr.md` | Pull request body written by `task_pr` on `dryRun`, or when no host tool can create the request. `task_close` deletes it with the other per-task files. |
+| `<stateDir>/sessions/<key>/worktrees/<id>.json` | Worktree record |
 | `<stateDir>/profiles/<session-id>.json` | Session profile override from `/profile` |
 | `<stateDir>/events/<eventId>.json` | Immutable lifecycle, routing, or review event. Interrupted `.tmp` files are ignored. `features.historyDays` can remove old events; run records and terminal archives stay. `/chief-history` reads events and archives for one task and does not write them. |
 | `<stateDir>/runs/<ref>.json` | One delegated run: task, agent, requested and actual model, timestamps, outcome, report, and spend. Retries and parallel runs each keep their own file. |
 | `<stateDir>/run-sessions/<hash>.json` | Child session index back to that run. |
 | `<stateDir>/closures/<id>.json` | Closure journal for one task generation: validated, archive, worktree, wiki, checklist, then cleanup. |
 | `<stateDir>/history/<key>.json` | Terminal task archive. A reused id keeps a separate generation. |
+| `<stateDir>/locks/<id>` | Per-task write lock |
 
 Committed, outside the state folder: `paths.wiki/closed-tasks.md`, `paths.wiki/decisions.md`, `paths.wiki/terms.md`, `paths.wiki/maps/<repo>.md`, and `paths.areas/*.md`. `brief_close` appends the last two from the session brief.
 
@@ -77,7 +82,7 @@ Tasks are the checklist source of truth. The block between `<!-- chief:tasks:beg
 
 A finding has a category (`run`, `task`, `worktree`, `report`, `closure`, `dependency`, or `checklist`) and a remedy (`resume-closure`, `rebuild-checklist`, `reassociate-worktree`, `resolve-orphan`, or `reconcile-dependency`). The summary names the records and the recovery. Live work is not a finding. A queued, running, blocked, needs-decision, in-review, or done task stays healthy while the records agree. So does an unfinished run, a pending `blockedBy` edge, an open checklist entry that matches its task, and a worktree that matches the task. A closure journal for an older generation of the same id is ignored, which is the same rule as `task_close`.
 
-While `tasks/<id>.md.lock` exists, findings for that id are omitted. A close that still holds the lock is not reported as interrupted. A lock left by a crash hides that id until the lock directory is removed.
+While `locks/<id>` exists, findings for that id are omitted. A close that still holds the lock is not reported as interrupted. A lock left by a crash hides that id until the lock directory is removed.
 
 `/chief-resume` calls `recommendContinuation` in `src/store/resume.ts`. That function reads open session briefs (or one named brief), terminal archives from `listTaskHistory`, workflow events, and the `reconcileProject` findings. It reconstructs the goal, decisions, completed attempts, interrupted attempts, and ready work, then recommends continuation. Completed and closed attempts are not started again. An interrupted close is recommended as resuming that close. The function does not attach a chat, write, or repair.
 
@@ -179,7 +184,7 @@ stateDiagram-v2
 
 `src/policy/finish.ts` decides when review and verify are required. `task_close` and `task_pr` require a finished review and a passing verify on every task. Idle status and `task_status` use the same review rule. `task_pr` uses those review, findings, and verify checks. A blocked `[pr]` report does not make a finished task blocked. `force` skips done and verify on close. It does not skip review, findings, or worktree safety.
 
-`brief_close` sets `status: closed` and keeps the file. It removes `sessions/<key>.md.bak` when that checklist backup exists. Open checklist tasks refuse unless `force`. `close.retro` is on by default, so a missing `Retro:` line also refuses unless `force`. Set `close.retro` to `false` to archive without that line. A refused close leaves the backup. Before the archive, it copies settled decisions and `## Terms` into the wiki. A second close leaves those lines unchanged. Task close does not require a retro. Closing the last task does not archive the brief. `task_close` deletes `reports/<id>-pr.md` with the other per-task files, and only after the worktree gates pass.
+`brief_close` sets `status: closed`, keeps the brief, and moves `sessions/<key>/` to `archive/<key>/`. It removes `brief.md.bak` when that checklist backup exists. A store that still has the flat layout refuses task tools until `state_migrate` or `/chief-init` moves it. Open checklist tasks refuse unless `force`. `close.retro` is on by default, so a missing `Retro:` line also refuses unless `force`. Set `close.retro` to `false` to archive without that line. A refused close leaves the backup. Before the archive, it copies settled decisions and `## Terms` into the wiki. A second close leaves those lines unchanged. Task close does not require a retro. Closing the last task does not archive the brief. `task_close` deletes `reports/<id>-pr.md` with the other per-task files, and only after the worktree gates pass.
 
 ## The session move
 
