@@ -24,6 +24,7 @@ import { repoRoots, type Config } from "../config/resolve.ts"
 import { runFile as run } from "./exec.ts"
 
 export const exists = (p: string) => stat(p).then(() => true, () => false)
+export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 export const isTaskId = (id: string): id is TaskId => parseTaskId(id) !== undefined
 // Cap for derived ids so branch names, worktree folders and wiki lines stay readable.
 export const TASK_ID_MAX = 48

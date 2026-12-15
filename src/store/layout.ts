@@ -77,7 +77,7 @@ export async function listIndex(store: Store): Promise<Map<string, string>> {
   const names = await listOptional(store.file("index"))
   const found = new Map<string, string>()
   for (const name of names) {
-    if (!isTaskId(name)) continue
+    if (name.endsWith(".tmp") || !isTaskId(name)) continue
     const folder = await readIndex(store, name)
     if (folder) found.set(name, folder)
   }

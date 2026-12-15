@@ -103,10 +103,10 @@ export const TASKS_BEGIN = "<!-- chief:tasks:begin -->"
 export const TASKS_END = "<!-- chief:tasks:end -->"
 
 export function parseFrontMatter(text: string): { meta: Record<string, string>; body: string } {
-  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text)
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
   const meta: Record<string, string> = {}
   if (!match) return { meta, body: text }
-  for (const line of match[1].split("\n")) {
+  for (const line of match[1].split(/\r?\n/)) {
     const i = line.indexOf(":")
     if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim()
   }

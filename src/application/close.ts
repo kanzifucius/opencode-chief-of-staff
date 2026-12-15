@@ -13,7 +13,7 @@ import {
   resolveTaskBrief,
   syncSessionChecklist,
 } from "../store/sessions.ts"
-import { exists, git, isTaskId, type Store } from "../store/paths.ts"
+import { escapeRegExp, exists, git, isTaskId, type Store } from "../store/paths.ts"
 import { listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
 import { legacyBriefPath, readIndex, removeIndex, reportPath, taskPath, worktreePath } from "../store/layout.ts"
@@ -53,10 +53,10 @@ function doneWhenOf(brief: string) {
 }
 
 function titleOf(brief: string, task: TaskFile | undefined) {
-  if (task?.title) return task.title.replace(new RegExp(`^${task.task}\\s+`), "").trim() || task.title
+  if (task?.title) return task.title.replace(new RegExp(`^${escapeRegExp(task.task)}\\s+`), "").trim() || task.title
   const heading = /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
   if (!heading) return undefined
-  return heading.replace(new RegExp(`^${task?.task ?? ""}\\s+`), "").trim() || heading
+  return heading.replace(new RegExp(`^${escapeRegExp(task?.task ?? "")}\\s+`), "").trim() || heading
 }
 
 function outcomeOf(report: string, given: string | undefined) {

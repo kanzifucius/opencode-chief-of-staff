@@ -84,6 +84,12 @@ export async function containerRoots(cfg: Config, home: string) {
 }
 
 const topLevel = async (dir: string) => real(await git(dir, "rev-parse", "--show-toplevel"))
+/** Refuse a branch git itself would reject (spaces, "..", a leading dash), before it reaches a git argument. */
+export async function assertBranchName(cwd: string, branch: string) {
+  const ok = branch.length > 0 && !branch.startsWith("-") && await git(cwd, "check-ref-format", "--branch", branch).then(() => true, () => false)
+  if (!ok) throw new Error(`"${branch}" is not a valid git branch name. Change the branch or git.branchTemplate.`)
+}
+
 // The first entry of `git worktree list` is the main checkout.
 const mainCheckout = async (dir: string) =>
   real((await git(dir, "worktree", "list", "--porcelain")).split("\n")[0].replace(/^worktree /, ""))
@@ -205,6 +211,7 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   const repo = path.basename(clone)
   const branchCfg = pointerBranchTemplate ? { ...cfg, branchTemplate: pointerBranchTemplate } : cfg
   const branch = input.branch ?? branchName(branchCfg, input.task, repo)
+  await assertBranchName(clone, branch)
   const place = placeFor(store.home, containers, clone)
   const wanted = input.path
     ? path.resolve(store.home, input.path)

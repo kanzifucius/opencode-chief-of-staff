@@ -75,7 +75,13 @@ export function dbLoad<T>(
     .prepare("SELECT payload FROM records WHERE kind = ? AND id = ?")
     .get(kind, id) as { payload: string } | undefined;
   if (!row) return undefined;
-  return JSON.parse(row.payload) as T;
+  try {
+    return JSON.parse(row.payload) as T;
+  } catch (error) {
+    throw new Error(
+      `chief.sqlite ${kind}/${id} holds unreadable JSON: ${(error as Error).message}`,
+    );
+  }
 }
 
 export function dbAll<T>(db: ChiefDb, kind: string): T[] {
@@ -92,10 +98,16 @@ export function dbEntries<T>(
     id: string;
     payload: string;
   }[];
-  return rows.map((row) => ({
-    id: row.id,
-    value: JSON.parse(row.payload) as T,
-  }));
+  // A corrupt row is skipped so one bad record does not hide the rest.
+  const found: { id: string; value: T }[] = [];
+  for (const row of rows) {
+    try {
+      found.push({ id: row.id, value: JSON.parse(row.payload) as T });
+    } catch {
+      continue;
+    }
+  }
+  return found;
 }
 
 export function dbSave(db: ChiefDb, kind: string, id: string, value: unknown) {

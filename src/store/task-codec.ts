@@ -31,10 +31,10 @@ export function renderSeams(seams: Seams): string {
 }
 
 export function parseTask(task: string, text: string): TaskFile {
-  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text)
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
   const meta: Record<string, string> = {}
   if (match) {
-    for (const line of match[1].split("\n")) {
+    for (const line of match[1].split(/\r?\n/)) {
       const i = line.indexOf(":")
       if (i > 0) {
         const key = line.slice(0, i).trim()
@@ -89,8 +89,8 @@ export function parseTask(task: string, text: string): TaskFile {
     corrected: meta.corrected || undefined,
     routeProfile: meta.route_profile || undefined,
     profileAdvanced: meta.profile_advanced === "true" ? true : undefined,
-    completionRuns: meta.completionRuns ? JSON.parse(meta.completionRuns) : undefined,
-    reviewFindings: meta.reviewFindings ? JSON.parse(meta.reviewFindings) : undefined,
+    completionRuns: readJson(meta.completionRuns),
+    reviewFindings: readJson(meta.reviewFindings),
     findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
     verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
     verifyDetail: meta.verify_detail || undefined,

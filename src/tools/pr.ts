@@ -7,7 +7,7 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
 import { findSessionBrief, resolveTaskBrief } from "../store/sessions.ts"
-import { exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
+import { escapeRegExp, exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
 import { legacyBriefPath, reportPath } from "../store/layout.ts"
 import { factsFor, isPrLabel, loadTask, upsertTask, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
@@ -97,11 +97,11 @@ function titleOf(task: TaskFile, briefText: string, given?: string) {
   const trimmed = given?.trim()
   if (trimmed) return trimmed
   if (task.title) {
-    const stripped = task.title.replace(new RegExp(`^${task.task}\\s+`), "").trim()
+    const stripped = task.title.replace(new RegExp(`^${escapeRegExp(task.task)}\\s+`), "").trim()
     if (stripped) return stripped
   }
   const heading = /^#\s+(.+)$/m.exec(briefText)?.[1]?.trim()
-  if (heading) return heading.replace(new RegExp(`^${task.task}\\s+`), "").trim() || heading
+  if (heading) return heading.replace(new RegExp(`^${escapeRegExp(task.task)}\\s+`), "").trim() || heading
   return task.task
 }
 
