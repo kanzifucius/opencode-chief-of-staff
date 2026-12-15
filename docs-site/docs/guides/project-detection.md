@@ -22,6 +22,6 @@ Strict writes the same roles with no standing tools. The worker can still edit a
 
 ## What you see
 
-A bare `/chief-init` posts the standing tool list before the first form. The first form asks whether to accept the proposal, accept the strict default, or keep the current permission rules. Keep is the default. `/chief-init --dry-run` prints the proposal, then the file plan, and writes nothing. The plan lists files that would be created, updated, backed up, or left alone, and it names wiki, area, and brief files as untouched. Pass a mode, `--scope`, `--permissions`, `--agents`, or `--area` with `--dry-run` to plan that choice. `--dry-run --ask` opens the wizard, prints the plan from those answers, and writes nothing.
+A bare `/chief-init` asks in chat. Keep is the recommended permission choice, and local is the recommended scope. Nothing is written until you confirm and the model runs `/chief-init --no-ask` with those choices. `/chief-init --dry-run` prints the proposal, then the file plan, and writes nothing. The plan lists files that would be created, updated, backed up, or left alone, and it names wiki, area, and brief files as untouched. Pass a mode, `--scope`, `--permissions`, `--agents`, or `--area` with `--dry-run` to plan that choice. `--dry-run --ask` is the same plan and writes nothing.
 
 The proposal is the input to [role-permission confirmation](role-permissions.md). Accept writes `permissions.source` as `detected` and stores the standing tool list. Strict writes `strict` and stores no standing tools.

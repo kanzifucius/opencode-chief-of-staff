@@ -1,7 +1,6 @@
-// Bare /chief-init asks three forms, previews the plan, and writes only after confirm.
-// A cancel writes nothing. Flagged runs stay on the formless path.
+// Bare /chief-init is a chat prompt and writes nothing. Flagged runs still write.
 import assert from "node:assert/strict"
-import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
+import { mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -23,6 +22,7 @@ async function boot(form, extra = {}) {
   await writeFile(path.join(home, "opencode.jsonc"), extra.config ?? "{}\n")
   const commands = {}
   const synthetics = []
+  const prompts = []
   const titles = []
   const forms = []
   await plugin.setup({
@@ -47,6 +47,9 @@ async function boot(form, extra = {}) {
       synthetic: async (input) => {
         synthetics.push(input)
       },
+      prompt: async (input) => {
+        prompts.push(input)
+      },
       form: {
         create: async (input) => {
           titles.push(input.title)
@@ -62,63 +65,31 @@ async function boot(form, extra = {}) {
       },
     },
   })
-  return { home, commands, synthetics, titles, forms }
+  return { home, commands, synthetics, prompts, titles, forms }
 }
 
-test("bare chief-init previews the plan and writes after confirm", async () => {
-  const { home, commands, synthetics, titles, forms } = await boot()
+test("bare chief-init prompts in chat and writes nothing", async () => {
+  const { home, commands, prompts, titles } = await boot()
   await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
-  assert.deepEqual(titles, [
-    "Permission rules",
-    "Where and what to install",
-    "Write this install?",
-  ])
-  assert.ok(forms.every((form) => form.metadata?.kind === "question"))
-  const texts = synthetics.map((item) => item.text)
-  assert.ok(texts.some((text) => /Would create/.test(text)))
-  assert.ok(texts.some((text) => /Writing the confirmed install/.test(text)))
-  assert.match(synthetics.at(-1).text, /Chief of staff home initialised/)
-  assert.equal(await exists(path.join(home, "wiki/index.md")), true)
-  assert.doesNotMatch(await readFile(path.join(home, "opencode.jsonc"), "utf8"), /"profile"/)
-})
-
-test("confirm skip-write leaves the disk unchanged", async () => {
-  const { home, commands, synthetics } = await boot(async () => ({
-    state: { status: "answered", answer: { scope: "local", confirm: "skip-write", permissions: "keep" } },
-  }))
-  await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
-  assert.match(synthetics.at(-1).text, /Nothing was written/)
+  assert.deepEqual(titles, [])
+  assert.equal(prompts.length, 1)
+  assert.equal(prompts[0].sessionID, "ses")
+  assert.equal(prompts[0].delivery, "steer")
+  assert.match(prompts[0].text, /Do not call the question tool/)
+  assert.match(prompts[0].text, /do not open a form/)
+  assert.match(prompts[0].text, /\/chief-init --no-ask --permissions keep --scope local/)
+  assert.match(prompts[0].text, /brief_ensure/)
   assert.equal(await exists(path.join(home, "wiki/index.md")), false)
 })
 
-test("a wizard timeout writes nothing", async () => {
-  const { home, commands, synthetics } = await boot(async () => ({ state: { status: "pending" } }), { formTimeoutMs: 50 })
-  await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
-  assert.match(synthetics.at(-1).text, /timed out/i)
-  assert.match(synthetics.at(-1).text, /Nothing was written/)
+test("--ask alone is the same chat prompt", async () => {
+  const { home, commands, prompts, titles } = await boot()
+  await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "--ask" }, delivery: "queue" })
+  assert.deepEqual(titles, [])
+  assert.equal(prompts.length, 1)
+  assert.equal(prompts[0].delivery, "queue")
+  assert.match(prompts[0].text, /\/chief-init --no-ask --permissions keep --scope local/)
   assert.equal(await exists(path.join(home, "wiki/index.md")), false)
-})
-
-test("unticking pr-creator writes no pr-creator file", async () => {
-  const config = '{\n  "plugins": [{ "package": "opencode-chief-of-staff", "options": { "features": { "init": true } } }]\n}\n'
-  const { home, commands } = await boot(async () => ({
-    state: {
-      status: "answered",
-      answer: {
-        scope: "local",
-        permissions: "keep",
-        confirm: "write",
-        mode: "skip",
-        area: "sample",
-        profile: "keep",
-        agents: ["chief", "scout", "worker", "reviewer"],
-      },
-    },
-  }), { config })
-  await commands["chief-init"].execute({ sessionID: "ses", prompt: { text: "" }, delivery: "steer" })
-  assert.equal(await exists(path.join(home, ".opencode/agents/chief.md")), true)
-  assert.equal(await exists(path.join(home, ".opencode/agents/pr-creator.md")), false)
-  assert.match(await readFile(path.join(home, "opencode.jsonc"), "utf8"), /"prCreator": false/)
 })
 
 test("--yes still installs without the wizard forms", async () => {

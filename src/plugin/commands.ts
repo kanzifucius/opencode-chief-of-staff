@@ -5,8 +5,7 @@ import { taskHistory } from "../tools/history.ts"
 import { chiefRecover } from "../tools/recover.ts"
 import { chiefResume } from "../tools/resume.ts"
 import { awaitFormAnswer, QUESTION_METADATA, type FormDef } from "../tools/forms.ts"
-import { initCommand, SCOPE_FORM, scopeOf, type ScopeChoice } from "../init/command.ts"
-import { PERMISSION_FORM, permissionChoiceOf } from "../init/permissions-write.ts"
+import { initCommand } from "../init/command.ts"
 import { closeBriefCommand, closeBriefOf, type CloseBriefChoice } from "../store/sessions.ts"
 import { profileCommand } from "../routing/profile-command.ts"
 import { briefWikiOf } from "../store/session-wiki.ts"
@@ -75,23 +74,12 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         await ctx.agent.transform((agent) => {
           agent.default("chief")
         })
-      }, async (sessionID): Promise<ScopeChoice> => {
-        const result = await askForm(sessionID, {
-          title: SCOPE_FORM.title,
-          fields: [SCOPE_FORM.field],
-        })
-        if (result.kind === "cancelled") return "cancel"
-        return scopeOf(result.answer.scope)
-      }, cfg, async (sessionID) => {
-        const result = await askForm(sessionID, {
-          title: PERMISSION_FORM.title,
-          fields: [PERMISSION_FORM.field],
-        })
-        if (result.kind === "cancelled") return "cancel"
-        return permissionChoiceOf(result.answer.permissions)
-      }, note, async (sessionID, form) => {
-        const wizardTimeout = formTimeoutMs < 60_000 ? formTimeoutMs : Math.max(formTimeoutMs, 300_000)
-        return await askForm(sessionID, form, wizardTimeout)
+      }, cfg, note, async (sessionID, text, delivery) => {
+        if (typeof ctx.session.prompt === "function") {
+          await ctx.session.prompt({ sessionID, text, delivery })
+          return
+        }
+        await say(sessionID, text, delivery)
       })
       const close = closeCommand(store, cfg, say, async (sessionID, form): Promise<CloseChoice> => {
         const result = await askForm(sessionID, form)
