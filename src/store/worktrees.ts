@@ -12,10 +12,13 @@ import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
 import { folderPath, listTaskFolders, readIndex, worktreePath, UNBOUND_FOLDER } from "./layout.ts"
 import {
   branchNoteFromWt,
+  ensureWorktrunkCopyIgnoredHook,
   worktrunkCommandOf,
+  wtCopyIgnored,
   wtRemove,
   wtSwitch,
   type WorktreeBackend,
+  type WtCopyIgnoredResult,
 } from "./worktrunk.ts"
 
 // Worktree records live in the task's folder: <folder>/worktrees/<task>.json.
@@ -222,6 +225,11 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   let created = before?.created ?? false
   let base = before?.base
   let baseCommit = before?.baseCommit
+  let copyIgnored: WtCopyIgnoredResult | undefined
+  if (backend === "worktrunk") {
+    // Configure every known clone so interactive `wt switch` also copies gitignored files.
+    await ensureWorktrunkCopyIgnoredAcrossRepos(cfg, store.home)
+  }
   if (await exists(target)) {
     const own = await topLevel(target).catch(() => undefined)
     if (own !== target) throw new Error(`${target} exists but is not the top of a git worktree.`)
@@ -232,14 +240,17 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     await mkdir(path.dirname(target), { recursive: true })
     const has = await git(clone, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).then(() => true, () => false)
     if (backend === "worktrunk") {
+      const command = worktrunkCommandOf(cfg)
       await wtSwitch({
-        command: worktrunkCommandOf(cfg),
+        command,
         clone,
         branch,
         path: target,
         create: !has,
         base: has ? undefined : start.ref,
       })
+      // --no-hooks skips post-start; run copy-ignored so .env and caches still land.
+      copyIgnored = await wtCopyIgnored({ command, worktree: target })
     } else if (has) {
       await git(clone, "worktree", "add", target, branch)
     } else {
@@ -260,7 +271,30 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   }
   const same = before !== undefined && before.path === at && before.branch === head
   if (!same) await saveWorktree(store, input.task, worktree)
-  return { worktree, same, cloned, pointer }
+  return { worktree, same, cloned, pointer, copyIgnored }
+}
+
+/** Write the Worktrunk copy-ignored post-start hook into every clone under the configured repo roots (and area pointers). */
+export async function ensureWorktrunkCopyIgnoredAcrossRepos(cfg: Config, home: string) {
+  const clones = new Set<string>()
+  for (const root of await containerRoots(cfg, home).catch(() => [] as string[])) {
+    if (!(await exists(root))) continue
+    for (const name of await readdir(root).catch(() => [] as string[])) {
+      if (name.endsWith(".wt")) continue
+      const candidate = path.join(root, name)
+      if (!(await exists(path.join(candidate, ".git")))) continue
+      clones.add(await real(candidate))
+    }
+  }
+  if (cfg.areas) {
+    const areas = await loadAreas(cfg, home).catch(() => undefined)
+    for (const pointer of areas?.all ?? []) {
+      const dir = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
+      if (!(await exists(path.join(dir, ".git")))) continue
+      clones.add(await real(dir))
+    }
+  }
+  for (const clone of clones) await ensureWorktrunkCopyIgnoredHook(clone)
 }
 
 function backendOf(record: Worktree, _cfg?: Pick<Config, "worktreeBackend">): WorktreeBackend {
@@ -423,7 +457,7 @@ export function worktreeTool(cfg: Config, store: Store) {
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
-      const { worktree, same, cloned, pointer } = await bind(cfg, store, raw as Request)
+      const { worktree, same, cloned, pointer, copyIgnored } = await bind(cfg, store, raw as Request)
       let install: InstallResult | undefined
       if (cfg.installDeps) {
         const before = cfg.tasks ? await loadTask(store, worktree.task) : undefined
@@ -461,8 +495,13 @@ export function worktreeTool(cfg: Config, store: Store) {
       const installNote = install
         ? `\n${installLine(install)}${install.status === "fail" ? " [impl/*] and [review] will be refused until install passes. Fix the command, then call task_worktree again." : ""}`
         : ""
+      const copyNote = copyIgnored
+        ? copyIgnored.ok
+          ? "\nCopied gitignored files from the primary worktree (Worktrunk copy-ignored)."
+          : `\nWorktrunk copy-ignored did not finish: ${copyIgnored.detail ?? "unknown error"}.`
+        : ""
       return {
-        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).${started}\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${installNote}${outside}`,
+        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).${started}\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${copyNote}${installNote}${outside}`,
       }
     },
   }

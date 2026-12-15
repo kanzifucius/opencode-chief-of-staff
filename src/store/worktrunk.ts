@@ -1,7 +1,23 @@
 import { execFile } from "node:child_process"
+import { mkdir } from "node:fs/promises"
+import path from "node:path"
 import { promisify } from "node:util"
+import { writeAtomic } from "./atomic.ts"
+import { readOptional } from "./optional.ts"
 
 const run = promisify(execFile)
+
+/** Project Worktrunk config path (relative to a clone). */
+export const WORKTRUNK_PROJECT_CONFIG = path.join(".config", "wt.toml")
+
+/** Command Worktrunk runs to copy gitignored files (.env, caches, …) into a new worktree. */
+export const COPY_IGNORED_STEP = "wt step copy-ignored"
+
+const COPY_IGNORED_MARKER = "wt step copy-ignored"
+const COPY_IGNORED_LINE = 'copy = "wt step copy-ignored"'
+const COPY_IGNORED_ALT_LINE = 'chief-copy = "wt step copy-ignored"'
+const COPY_IGNORED_COMMENT =
+  "# Managed by opencode-chief-of-staff: copy gitignored files (.env, caches) into new worktrees.\n"
 
 export type WorktreeBackend = "git" | "worktrunk"
 
@@ -87,10 +103,92 @@ export type WtSwitchResult = {
   raw: Record<string, unknown>
 }
 
+export type CopyIgnoredHookStatus = "created" | "updated" | "unchanged"
+
+/**
+ * Ensure a clone's `.config/wt.toml` has a post-start hook that runs `wt step copy-ignored`.
+ * Idempotent: leaves the file alone when that step is already configured.
+ * Manual `wt switch` then copies gitignored files; the plugin still uses `--no-hooks` and
+ * calls {@link wtCopyIgnored} itself after creating a worktree.
+ */
+export async function ensureWorktrunkCopyIgnoredHook(clone: string): Promise<CopyIgnoredHookStatus> {
+  const file = path.join(clone, WORKTRUNK_PROJECT_CONFIG)
+  const existing = await readOptional(file)
+  if (existing !== undefined && existing.includes(COPY_IGNORED_MARKER)) return "unchanged"
+
+  const body =
+    existing === undefined || !existing.trim()
+      ? `${COPY_IGNORED_COMMENT}[post-start]\n${COPY_IGNORED_LINE}\n`
+      : mergeCopyIgnoredHook(existing)
+
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeAtomic(file, body)
+  return existing === undefined || !existing.trim() ? "created" : "updated"
+}
+
+function mergeCopyIgnoredHook(existing: string): string {
+  const lines = existing.split(/\r?\n/)
+  let postStart = -1
+  let pipeline = false
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!.trim()
+    if (line === "[[post-start]]") {
+      pipeline = true
+      break
+    }
+    if (line === "[post-start]") {
+      postStart = i
+      break
+    }
+  }
+
+  if (pipeline) {
+    const base = existing.endsWith("\n") ? existing : `${existing}\n`
+    return `${base}\n${COPY_IGNORED_COMMENT}[[post-start]]\n${COPY_IGNORED_LINE}\n`
+  }
+
+  if (postStart >= 0) {
+    let end = postStart + 1
+    while (end < lines.length && !/^\s*\[/.test(lines[end]!)) end++
+    const hasCopyKey = lines.slice(postStart + 1, end).some((line) => /^\s*copy\s*=/.test(line))
+    lines.splice(postStart + 1, 0, hasCopyKey ? COPY_IGNORED_ALT_LINE : COPY_IGNORED_LINE)
+    const joined = lines.join("\n")
+    return joined.endsWith("\n") ? joined : `${joined}\n`
+  }
+
+  const base = existing.endsWith("\n") ? existing : `${existing}\n`
+  return `${base}\n${COPY_IGNORED_COMMENT}[post-start]\n${COPY_IGNORED_LINE}\n`
+}
+
+export type WtCopyIgnoredResult = {
+  ok: boolean
+  detail?: string
+}
+
+/**
+ * Copy gitignored files from the primary worktree into `worktree`.
+ * Used after `wt switch --no-hooks` so agent automation still gets `.env` and caches.
+ */
+export async function wtCopyIgnored(input: {
+  command: string
+  worktree: string
+}): Promise<WtCopyIgnoredResult> {
+  await assertWorktrunk(input.command)
+  const args = ["-C", input.worktree, "step", "copy-ignored", "--format=json"]
+  try {
+    await runner(input.command, args)
+    return { ok: true }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return { ok: false, detail }
+  }
+}
+
 /**
  * Create or adopt a worktree via Worktrunk.
  * Uses documented automation flags: -C, --no-cd, --no-hooks, --yes, --format=json, optional --path/--create/--base.
  * Hooks are skipped so agent automation does not hang on project-hook approvals; chief installDeps remains the install path.
+ * After a create, callers should run {@link wtCopyIgnored} (and keep `.config/wt.toml` via {@link ensureWorktrunkCopyIgnoredHook}).
  */
 export async function wtSwitch(input: {
   command: string

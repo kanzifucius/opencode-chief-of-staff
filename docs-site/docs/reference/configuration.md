@@ -134,7 +134,7 @@ An agent file with the same name as a registered agent is applied on top of it. 
 | --- | --- | --- |
 | `git.push` | `"deny"` | `"deny"` refuses `git push` from agent shells. `"ask"` prompts. `"allow"` lets it through. Does not control `task_pr`. |
 | `git.statusBase` | `"main"` | Branch name used as `origin/<statusBase>` when creating a worktree, and as the fallback `task_status` compares with when the task has no stored base. |
-| `git.worktrees` | `"git"` | `"git"` or `"worktrunk"`. Worktrunk needs `wt` on `PATH`, or `git.worktrunk`. It does not fall back to git. |
+| `git.worktrees` | `"git"` | `"git"` or `"worktrunk"`. Worktrunk needs `wt` on `PATH`, or `git.worktrunk`. It does not fall back to git. When set to `"worktrunk"`, `task_worktree` writes a `post-start` `wt step copy-ignored` hook into each clone's `.config/wt.toml` (idempotent) and runs that step after creating a worktree, so gitignored files such as `.env` are copied even though agent switches use `--no-hooks`. |
 | `git.worktrunk` | `""` (means `wt`) | Path or command for the Worktrunk binary. |
 | `pr.push` | `"ask"` | How `task_pr` may push. Independent of `git.push`. Ask uses a real OpenCode session id, never a placeholder. |
 | `pr.draft` | `false` | When `true`, create a draft. The caller can pass `ready` to open a ready-for-review request anyway. |

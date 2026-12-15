@@ -1,1 +1,1 @@
-Give a task its own worktree of a sub-repo (created with the Worktrunk `wt` CLI), or adopt one that exists, and record it.
+Give a task its own worktree of a sub-repo (created with the Worktrunk `wt` CLI), or adopt one that exists, and record it. Ensures each clone has a copy-ignored post-start hook and copies gitignored files after a create.
