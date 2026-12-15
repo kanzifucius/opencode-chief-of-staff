@@ -190,7 +190,7 @@ export function proposalText(roles: RolePermissionSet, strict: boolean) {
     `Tools: ${strict ? "none" : STANDING_TOOLS.join(", ")}.`,
   ]
   if (strict) lines.push("The worker can edit and commit. Every project command stays denied until you add rules.")
-  else lines.push("The worker may run any shell command except git push (when denied), sudo, and rm.")
+  else lines.push("The worker may run any shell command except git push (when denied), sudo, and rm, and may use paths outside the worktree without an OpenCode ask.")
   for (const role of Object.keys(roles) as PermissionRole[]) {
     lines.push(`${role}:`)
     for (const rule of roles[role]) lines.push(`  - { action: ${rule.action}, resource: ${JSON.stringify(rule.resource)}, effect: ${rule.effect} }`)

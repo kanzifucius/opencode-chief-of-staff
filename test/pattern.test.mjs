@@ -76,7 +76,7 @@ test("registers the built-in agents with their permission rules", async () => {
   assert.match(h.agents.scout.system, /paths you read, what you found, and what you ruled out/)
   assert.doesNotMatch(h.agents.worker.system, /context file/)
   assert.match(h.agents.chief.system, /session Goal\/Scope plus that task's slice|brief is the whole task/)
-  assert.deepEqual(rules("worker"), ["* * allow", "question * allow", "shell git push * deny"])
+  assert.deepEqual(rules("worker"), ["* * allow", "question * allow", "external_directory * allow", "shell git push * deny"])
   assert.equal(h.agents.chief.mode, "primary")
   assert.equal(h.agents.worker.mode, "all")
   assert.match(h.agents.chief.system, /task_worktree/)

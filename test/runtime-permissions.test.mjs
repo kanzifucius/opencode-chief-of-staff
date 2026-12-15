@@ -12,6 +12,7 @@ test("no permissions block keeps today's registered rules", () => {
   const worker = agentSpecs(cfg).find((spec) => spec.id === "worker")
   assert.deepEqual(worker.permissions, [
     { action: "question", resource: "*", effect: "allow" },
+    { action: "external_directory", resource: "*", effect: "allow" },
     { action: "shell", resource: "git push *", effect: "deny" },
   ])
 })
@@ -50,6 +51,7 @@ test("a bad permissions source leaves today's rules in place", () => {
   const worker = agentSpecs(cfg).find((spec) => spec.id === "worker")
   assert.deepEqual(worker.permissions, [
     { action: "question", resource: "*", effect: "allow" },
+    { action: "external_directory", resource: "*", effect: "allow" },
     { action: "shell", resource: "git push *", effect: "deny" },
   ])
 })

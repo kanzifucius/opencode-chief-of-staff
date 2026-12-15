@@ -97,7 +97,6 @@ function toolAllows(strict: boolean) {
 
 /** Safety denials that still apply when the worker otherwise matches OpenCode's build agent. */
 function workerTail(cfg: Pick<Config, "push">) {
-  // Build allows external_directory by default. Worktree lockdown still scopes product edits.
   return [...pushDeny(cfg), deny("shell", "sudo *"), deny("shell", "rm *")]
 }
 
@@ -115,9 +114,11 @@ function workerRules(strict: boolean, cfg: Pick<Config, "push">): Rule[] {
     ]
   }
   // Accept matches OpenCode's build agent: broad tools, env asks, no git push / sudo / rm.
+  // Explicit external_directory allow so OpenCode does not ask for paths outside the worktree.
   return [
     allow("question", "*"),
     allow("shell", "*"),
+    allow("external_directory", "*"),
     ...readAllows(),
     ...workerTail(cfg),
   ]

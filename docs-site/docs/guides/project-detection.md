@@ -16,7 +16,7 @@ Accept allows these shell prefixes for the reviewer:
 
 A rule ending in ` *` also matches the command with no extra arguments. `npm *` matches `npm`, `npm test`, and `npm publish`. For the reviewer, `sudo`, `rm`, and paths outside the worktree stay denied, because those denies come after the tool allows.
 
-The accepted worker allows shell broadly (`shell` `*`), with the same env read asks as the scout. It still denies `git push *` when `git.push` is `deny`, and it denies `sudo *` and `rm *`. It does not deny `external_directory` (worktree lockdown still scopes product edits). The proposal still denies edit for the reviewer. At runtime an axis reviewer may write only its report file. The scout and `pr-creator` do not get the standing tools.
+The accepted worker allows shell broadly (`shell` `*`), with the same env read asks as the scout. It allows `external_directory *` so OpenCode does not ask for paths outside the worktree (worktree lockdown still scopes product edits). It still denies `git push *` when `git.push` is `deny`, and it denies `sudo *` and `rm *`. The proposal still denies edit for the reviewer. At runtime an axis reviewer may write only its report file. The scout and `pr-creator` do not get the standing tools.
 
 Strict writes the same roles with no standing tools. The worker keeps inspect, `git add`, and `git commit` only (no broad shell). The worker can still edit.
 

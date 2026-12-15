@@ -26,6 +26,7 @@ test("worker matches OpenCode build; reviewer keeps the standing tools", () => {
   assert.ok(STANDING_TOOLS.includes("./gradlew *"))
   assert.equal(has(roles.worker, "shell", "*", "allow"), true)
   assert.equal(has(roles.worker, "question", "*", "allow"), true)
+  assert.equal(has(roles.worker, "external_directory", "*", "allow"), true)
   assert.equal(has(roles.worker, "external_directory", "*", "deny"), false)
   for (const tool of STANDING_TOOLS) {
     assert.equal(has(roles.reviewer, "shell", tool, "allow"), true, tool)
@@ -33,6 +34,7 @@ test("worker matches OpenCode build; reviewer keeps the standing tools", () => {
   assert.equal(has(roles.reviewer, "shell", "*", "deny"), true)
   assert.equal(has(roles.scout, "shell", "npm *", "allow"), false)
   const host = [{ action: "*", resource: "*", effect: "allow" }]
+  assert.equal(lastMatch([...host, ...roles.worker], "external_directory", "/tmp/other"), "allow")
   assert.equal(lastMatch([...host, ...roles.worker], "shell", "npm test"), "allow")
   assert.equal(lastMatch([...host, ...roles.worker], "shell", "npm publish"), "allow")
   assert.equal(lastMatch([...host, ...roles.worker], "shell", "pytest tests"), "allow")
