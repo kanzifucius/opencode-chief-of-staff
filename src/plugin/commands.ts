@@ -35,13 +35,12 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
     await ctx.session.synthetic({ sessionID, text, description: text, delivery, resume: false })
   }
 
-  // /profile is a routing control, so it registers even when features.init is off.
+  // /profile is a routing control, so it registers.
   await ctx.command.transform((editor) => {
     editor.add(profileCommand(cfg, store, say))
   })
 
-  if (cfg.init)
-    await ctx.command.transform((editor) => {
+  await ctx.command.transform((editor) => {
       const askForm = async (sessionID: string, form: FormDef, timeoutMs = formTimeoutMs) => {
         const created = await ctx.session.form.create({
           sessionID,

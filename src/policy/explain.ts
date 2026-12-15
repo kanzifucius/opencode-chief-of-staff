@@ -146,7 +146,7 @@ function edgeLine(input: BlockerInput) {
   const open = input.edges.filter((edge) => edge.state !== "completed")
   if (open.length) {
     const reasons = open.map((edge) => edge.state === "pending" ? edge.id : `${edge.id} (${edge.state})`)
-    return `blockedBy records ${reasons.join(", ")}. features.frontier is off, so [impl] and [review] can start while these edges are open.`
+    return `blockedBy records ${reasons.join(", ")}.`
   }
   if (input.edges.length === 1) return `blockedBy ${input.edges[0].id} is completed.`
   if (input.edges.length) return `blockedBy ${input.edges.map((edge) => edge.id).join(", ")} are completed.`

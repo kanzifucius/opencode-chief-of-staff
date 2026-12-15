@@ -10,12 +10,11 @@ const OPEN = {
   ac: "WHEN opened, the task SHALL exist.",
 }
 
-test("features.grill defaults on, explicit false wins, and a flat grill key is ignored", () => {
+test("the grill gate follows features.workflow and a flat grill key is ignored", () => {
   assert.equal(resolveConfig({}).grill, true)
-  assert.equal(resolveConfig({ features: { grill: false } }).grill, false)
-  assert.equal(resolveConfig({ features: { grill: true } }).grill, true)
+  assert.equal(resolveConfig({ features: { workflow: "light" } }).grill, false)
+  assert.equal(resolveConfig({ features: { workflow: "full" } }).grill, true)
   assert.equal(resolveConfig({ grill: false }).grill, true)
-  assert.equal(resolveConfig({ features: { grill: null } }).grill, true)
 })
 
 test("product defaults refuse an unmarked grill, and a one-line skip opens the task", async () => {

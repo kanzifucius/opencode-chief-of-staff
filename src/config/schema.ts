@@ -10,20 +10,14 @@ export type ConfigField = {
 }
 
 const FEATURE_FIELDS: ConfigField[] = [
+  { group: "features", nested: "workflow", flat: "workflow" },
   { group: "features", nested: "briefs", flat: "briefs", coerce: "bool" },
-  { group: "features", nested: "grill", flat: "grill", coerce: "bool" },
   { group: "features", nested: "worktrees", flat: "worktrees", coerce: "bool" },
-  { group: "features", nested: "status", flat: "status", coerce: "bool" },
-  { group: "features", nested: "init", flat: "init", coerce: "bool" },
   { group: "features", nested: "areas", flat: "areas", coerce: "bool" },
-  { group: "features", nested: "cloneMissing", flat: "cloneMissing", coerce: "bool" },
-  { group: "features", nested: "narrate", flat: "narrate", coerce: "bool" },
   { group: "features", nested: "continuation", flat: "continuation", coerce: "bool" },
   { group: "features", nested: "historyDays", flat: "historyDays" },
   { group: "features", nested: "continuationRetries", flat: "continuationRetries" },
   { group: "features", nested: "installDeps", flat: "installDeps", coerce: "bool" },
-  { group: "features", nested: "spec", flat: "spec", coerce: "bool" },
-  { group: "features", nested: "frontier", flat: "frontier", coerce: "bool" },
 ]
 
 const MODEL_FIELDS: ConfigField[] = [

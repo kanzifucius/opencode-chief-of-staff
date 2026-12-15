@@ -23,9 +23,11 @@ export const DEFAULTS = {
   // Parts. Routing by label is always on; switch the others off to use less.
   // An [impl/*] or [review] needs Goal/Scope/Done when from the session brief task entry.
   briefs: true,
-  // When true, task_open from a chief session refuses until the session brief grill is confirmed or skipped.
-  // On by default. Needs features.briefs. An explicit false still wins.
+  // features.workflow: "full" turns on the grill gate and the spec and ticket gates; "light" turns them off.
+  // grill and spec are derived from it in resolveConfig.
+  workflow: "full" as "light" | "full",
   grill: true,
+  spec: true,
   // task_worktree, and the move of each [impl/*] and [review] child into its task's worktree.
   worktrees: true,
   // How `git push` is handled: "deny" refuses it, "ask" prompts the user, "allow" lets it through.
@@ -48,28 +50,11 @@ export const DEFAULTS = {
   // When true, register the built-in pr-creator agent and default `[pr]` → pr-creator (mid, worktree).
   // User `delegate.pr` entries still win when set.
   prCreator: true,
-  // task_status: refresh each task's status from git (and from its report).
-  status: true,
-  // /chief-init: create the state folder, wiki/ and repos/ gitignore entries, then ask whether default_agent, AGENTS.md and the agent files are local or global.
-  init: true,
   // Area files and repo pointers (progressive disclosure). Powers repo_index and clone-if-missing.
   areas: true,
-  // When task_worktree finds no clone, clone from the repo's recorded pointer URL only.
-  cloneMissing: true,
-  // Shows what the plugin is doing on the tool the agent called: a live title while it runs,
-  // and the routing, move and finish lines on the subagent result.
-  narrate: true,
   // After task_worktree succeeds, run a dependency install in the worktree before the first [impl/*].
   // Off by default: installs need network and can be long. Prefer per-repo settings.install; else lockfile detection.
   installDeps: false,
-  // When true, [review] is refused and the chief sends [review/standards] and [review/spec].
-  // On by default. An explicit false still wins.
-  // When true, a second task on a session brief needs a spec file with at least one seam.
-  // On by default. Needs features.briefs. An explicit false still wins.
-  spec: true,
-  // When true, [impl/*] and [review] refuse while a blockedBy id is still open.
-  // On by default. An explicit false still wins.
-  frontier: true,
   // On chief/worker idle, if the bound task is still running (or a review still in-review),
   // inject a short steer to finish the next gated step or mark needs-decision/blocked.
   continuation: true,
@@ -299,6 +284,9 @@ export function resolveConfig(
     profileOrder: parseProfileOrder(given.profileOrder, DEFAULTS.profileOrder),
     profiles,
   }
+  cfg.workflow = given.workflow === "light" ? "light" : "full"
+  cfg.grill = cfg.workflow === "full"
+  cfg.spec = cfg.workflow === "full"
   assertProfileConfig(cfg)
   return cfg
 }

@@ -424,7 +424,7 @@ export function worktreeTool(cfg: Config, store: Store) {
     description:
       renderTemplate(cfg.worktreeBackend === "worktrunk" ? "tools/worktree-worktrunk.md" : "tools/worktree-git.md")
       + renderTemplate("tools/worktree-run.md")
-      + (cfg.areas && cfg.cloneMissing ? renderTemplate("tools/worktree-clone.md") : "")
+      + (cfg.areas ? renderTemplate("tools/worktree-clone.md") : "")
       + (cfg.installDeps ? renderTemplate("tools/worktree-install.md") : ""),
     input: {
       type: "object",

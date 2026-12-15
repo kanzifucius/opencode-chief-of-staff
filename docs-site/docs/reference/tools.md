@@ -20,7 +20,7 @@ Tools register on the home-repo plugin instance and on each worktree instance th
 
 Every plugin tool, including `task_verify` and `task_pr`, is a direct tool. Agents call them by name. They are not Code Mode catalog tools. At startup the plugin warns once if a mapped `pr-creator` or `[pr]` target cannot reach `task_pr` or `task_verify` that way.
 
-When `features.narrate` is on, each tool updates the row title while it runs.
+Each tool updates the row title while it runs.
 
 ## `task_submit`
 
@@ -114,7 +114,7 @@ When several workers update tasks on the same brief, checklist regeneration runs
 | `brief_close` | Marks the session brief closed, keeps the file, and moves `sessions/<key>/` to `archive/<key>/`. Refuses while checklist tasks are still open unless `force`. When `close.retro` is on, also refuses until a `Retro:` line is recorded. Pass `retro` (one proposal) or `retroNone` (a reason) on the call to record it. `force` archives and reports that the retro was skipped. Copies settled `brief_decide` lines into `paths.wiki/decisions.md` and any `## Terms` into `paths.wiki/terms.md`. Each line is dated. A claim about code cites `repo@commit` for the merged task commit, or the branch head if that branch is still present. Does not copy the session transcript. A second close does not duplicate a line already written. With no decisions and no terms, the wiki write is skipped. `task_close` still writes its own `closed-tasks.md` line when `close.wikiLine` is on. |
 | `brief_decide` | Appends `D<n>: <question>. <answer>. <date>.` under `## Decisions`, outside the generated task markers. Pass `grill: confirmed` or `grill: skipped` plus a one-line `reason` to mark the grill, alone or with the last decision. Confirmed is refused when `## Decisions` is empty unless the reason says there was nothing to decide. Skipped requires a reason. |
 
-## Spec and tickets (`features.briefs` and `features.spec`)
+## Spec and tickets (`features.workflow` full)
 
 | Tool | What it does |
 | --- | --- |
@@ -127,7 +127,7 @@ When several workers update tasks on the same brief, checklist regeneration runs
 | Tool | Flag | What it does |
 | --- | --- | --- |
 | `task_worktree` | `features.worktrees` | Creates the worktree, or adopts an existing one, and records it. One task per worktree. Always fetches `origin` and branches from `origin/<git.statusBase>` (default `origin/main`). An optional `base` may only name that status branch. With areas and `cloneMissing`, clones a missing repo from the area-file URL only. Per-repo `settings.branchTemplate` overrides the plugin template. With `git.worktrees` `"worktrunk"`, ensures every known clone has a Worktrunk `copy-ignored` post-start hook and runs `wt step copy-ignored` after a create (agent switches keep `--no-hooks`). With `installDeps` on, installs dependencies and records pass or fail. |
-| `task_status` | `features.status` | Refreshes each task from git and from its report. Writes the task files and prints id, title, status, agent, `brief_session`, the brief path `sessions/<key>/brief.md`, and `pr_url` when set. A `[pr]` report does not change implementation `status`. Its claimed status is stored as `pr_status`. A full refresh prints `Ready:` with open tasks whose blockers are done or archived as completed. Groups by area when area files exist. |
+| `task_status` | always | Refreshes each task from git and from its report. Writes the task files and prints id, title, status, agent, `brief_session`, the brief path `sessions/<key>/brief.md`, and `pr_url` when set. A `[pr]` report does not change implementation `status`. Its claimed status is stored as `pr_status`. A full refresh prints `Ready:` with open tasks whose blockers are done or archived as completed. Groups by area when area files exist. |
 | `repo_index` | `features.areas` | Lists areas, lists an area's repos, or resolves one repo by name. Does not clone. Includes a reformat instruction when an area file is still in the old loose format. |
 
 ### Dependency outcomes

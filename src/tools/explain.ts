@@ -33,7 +33,7 @@ function parseExplainArgs(text: string): { ok: true; task: string } | { ok: fals
 async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionProfile: string) {
   const files = await listTasks(store)
   const deps = await dependencyIndex(store, files)
-  const waiting = cfg.frontier ? await frontierRefusal(store, task.task) : undefined
+  const waiting = await frontierRefusal(store, task.task)
   const review = reviewView(task)
   const open = !reviewComplete(task)
   const mandatory = mandatoryBlock(task)

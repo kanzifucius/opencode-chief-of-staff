@@ -19,12 +19,10 @@ const SPEC = {
   seams: "invoice total",
 }
 
-test("features.spec defaults on, explicit false wins, and a flat spec key is ignored", () => {
+test("the spec gate follows features.workflow and a flat spec key is ignored", () => {
   assert.equal(resolveConfig({}).spec, true)
-  assert.equal(resolveConfig({ features: { spec: false } }).spec, false)
-  assert.equal(resolveConfig({ features: { spec: true } }).spec, true)
+  assert.equal(resolveConfig({ features: { workflow: "light" } }).spec, false)
   assert.equal(resolveConfig({ spec: false }).spec, true)
-  assert.equal(resolveConfig({ features: { spec: null } }).spec, true)
 })
 
 test("spec_write is registered only when features.spec is on", async () => {
@@ -117,23 +115,6 @@ test("a spec with no seam in Testing decisions still blocks the second task", as
     () => h.open({ title: "Second", task: "seam-two", session: "ses_seam", ...OPEN }),
     /no seam in Testing decisions/,
   )
-})
-
-test("spec_write refuses an ungrilled brief only when features.grill is also on", async () => {
-  const plain = await fullHost({ features: { spec: true } })
-  await plain.briefEnsure({ title: "Grill off", session: "ses_plain" })
-  const wrote = await plain.specWrite({ ...SPEC, session: "ses_plain" })
-  assert.match(wrote, /Wrote spec/)
-
-  const both = await fullHost({ features: { spec: true, grill: true } })
-  await both.briefEnsure({ title: "Grill on", session: "ses_both" })
-  await assert.rejects(
-    () => both.specWrite({ ...SPEC, session: "ses_both" }),
-    /not grilled\. Call brief_decide/,
-  )
-  await both.briefGrill({ session: "ses_both", status: "skipped", reason: "single known fix" })
-  const after = await both.specWrite({ ...SPEC, session: "ses_both" })
-  assert.match(after, /Wrote spec/)
 })
 
 test("legacy task_open with no session stays open when features.spec is on", async () => {

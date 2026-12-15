@@ -4,7 +4,7 @@ description: "The four slash commands and the /chief subcommands."
 keywords: ["commands", "chief-init", "chief-close", "profile", "doctor", "recover"]
 ---
 
-Four commands are registered. `/profile` always registers. The other three need `features.init`.
+Four commands are registered. `/profile` is a routing control; the chief commands are always registered.
 
 | Command | What it does |
 | --- | --- |

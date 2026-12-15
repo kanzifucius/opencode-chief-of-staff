@@ -62,10 +62,9 @@ test("each part can be switched off", async () => {
   assert.equal(spec.toolNames.includes("ticket_draft"), true)
   assert.equal(spec.toolNames.includes("ticket_approve"), true)
   assert.deepEqual(Object.keys(installed.commands).sort(), ["chief", "chief-close", "chief-init", "profile"])
-  const narrowed = await fullHost({ status: false, init: false, areas: false })
+  const narrowed = await fullHost({ areas: false })
   assert.deepEqual(Object.keys(narrowed.tools), narrowed.toolNames)
-  assert.deepEqual(Object.keys((await fullHost({ status: false, init: false })).commands), ["profile"])
-  const bare = await fullHost({ briefs: false, status: false, init: false, areas: false })
+  const bare = await fullHost({ briefs: false, areas: false })
   assert.deepEqual(Object.keys(bare.tools), bare.toolNames)
 })
 
@@ -697,8 +696,8 @@ test("task_worktree clones a missing repo from its area pointer only", async () 
   assert.match(git(path.join(h.home, "repos/newsvc.wt/T-9"), "rev-parse", "--abbrev-ref", "HEAD"), /task\/T-9/)
   // No pointer: refuse rather than take an arbitrary URL
   await assert.rejects(h.worktree({ task: "T-10", repo: "ghost" }), /no clone URL in an area file/)
-  // cloneMissing off: still refuses without a local clone
-  const off = await fullHost({ cloneMissing: false })
+  // areas off: still refuses without a local clone
+  const off = await fullHost({ areas: false })
   await off.put("areas/x.md", areaMarkdown([{ name: "ghost", path: "repos/ghost", clone: bare }]))
   await assert.rejects(off.worktree({ task: "T-11", repo: "ghost" }), /Clone it under/)
 })

@@ -28,7 +28,7 @@ export async function createServices(ctx: Context) {
   const continuationSteers = new Map<string, number>()
   // Last model seen on experimental.model.resolve / model.request for a bound child (liveCapture).
   const liveModels = new Map<string, string>()
-  const activity = cfg.narrate ? new Map<string, string[]>() : undefined
+  const activity = new Map<string, string[]>()
   let modelNotes: string[] = []
   let agentNotes: string[] = []
   let areaIssues: Awaited<ReturnType<typeof loadAreas>>["issues"] = []

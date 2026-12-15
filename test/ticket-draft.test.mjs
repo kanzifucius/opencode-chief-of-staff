@@ -202,23 +202,6 @@ test("checklist regeneration leaves the ticket draft in place", async () => {
   assert.match(brief, /`keep-one`/)
 })
 
-test("ticket_draft refuses an ungrilled brief only when features.grill is also on", async () => {
-  const plain = await fullHost({ features: { spec: true } })
-  await plain.briefEnsure({ title: "Grill off", session: "ses_ticket_plain" })
-  const wrote = await plain.ticketDraft({ session: "ses_ticket_plain", tickets: DRAFT })
-  assert.match(wrote, /Drafted 2 tickets/)
-
-  const both = await fullHost({ features: { spec: true, grill: true } })
-  await both.briefEnsure({ title: "Grill on", session: "ses_ticket_both" })
-  await assert.rejects(
-    () => both.ticketDraft({ session: "ses_ticket_both", tickets: DRAFT }),
-    /not grilled\. Call brief_decide/,
-  )
-  await both.briefGrill({ session: "ses_ticket_both", status: "skipped", reason: "single known fix" })
-  const after = await both.ticketDraft({ session: "ses_ticket_both", tickets: DRAFT })
-  assert.match(after, /Drafted 2 tickets/)
-})
-
 test("legacy task_open with no session stays open when features.spec is on", async () => {
   const h = await fullHost({ features: { spec: true } })
   const out = await h.open({ title: "Legacy ticket", task: "legacy-ticket", ...OPEN })

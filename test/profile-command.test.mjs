@@ -37,7 +37,7 @@ async function profileHost(options = {}) {
   return host({ tasks: true, chiefSelfImpl: false, models: profileModels, ...options })
 }
 
-test("/profile registers when features.init is off", async () => {
+test("/profile registers on a routing-only host", async () => {
   const h = await profileHost()
   assert.equal(typeof h.commands.profile?.execute, "function")
 })
@@ -152,7 +152,3 @@ test("the soft budget still refuses implement after /profile", async () => {
   await assert.rejects(h.delegate("worker", "[impl] T-1 x"), /budget/)
 })
 
-test("features.init false still registers /profile on a full host", async () => {
-  const h = await fullHost({ status: false, init: false })
-  assert.deepEqual(Object.keys(h.commands), ["profile"])
-})

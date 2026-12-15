@@ -78,7 +78,7 @@ export async function registerBeforeHook(host: BeforeHost) {
         }
       }
       // Self-impl is a chief product edit, not a delegation. Refuse it while that task's blocker is open.
-      if (store && cfg.frontier && event.agent === "chief" && (WRITE_TOOLS as readonly string[]).includes(event.tool)) {
+      if (store && event.agent === "chief" && (WRITE_TOOLS as readonly string[]).includes(event.tool)) {
         const target = editTarget(event.input)
         // A patch tool carries its paths in the patch text, so no single target can be checked.
         if (!target || !protectedChiefPath(store, cfg, target)) {

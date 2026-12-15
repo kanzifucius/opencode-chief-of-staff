@@ -161,13 +161,11 @@ export function grouped(options = {}) {
   return out
 }
 
-const WORKFLOW_FLAGS = ["grill", "spec", "frontier"]
-
+// Tests default to the light workflow. A test that asks for features.grill or features.spec gets the full one.
 function isolateWorkflow(options) {
-  const features = { ...(options.features && typeof options.features === "object" ? options.features : {}) }
-  for (const key of WORKFLOW_FLAGS) {
-    if (!(key in features) && !(key in options)) features[key] = false
-  }
+  const given = options.features && typeof options.features === "object" ? options.features : {}
+  const { grill, spec, ...features } = given
+  if (!("workflow" in features)) features.workflow = grill || spec ? "full" : "light"
   const close = { ...(options.close && typeof options.close === "object" ? options.close : {}) }
   if (!("retro" in close) && !("closeRetro" in options)) close.retro = false
   return { ...options, features, close }
@@ -431,7 +429,13 @@ async function host(fx, options, models) {
     ...fx, world, at, state, located, stateDir, putState,
     tools: at.tools, toolNames: registeredToolNames(resolveConfig(routed)), agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
-    briefEnsure: call("brief_ensure"),
+    // A test that asks only for features.spec gets the full workflow; skip the grill so it can open tasks.
+    briefEnsure: async (input) => {
+      const text = await call("brief_ensure")(input)
+      const specOnly = options?.useDefaultWorkflow !== true && options?.features?.spec && !options?.features?.grill
+      if (specOnly && /^Created /.test(text)) await call("brief_decide")({ session: input?.session, grill: "skipped", reason: "spec-only test" })
+      return text
+    },
     briefResume: (input = {}, ...r) => call("brief_ensure")({ ...input, resume: true }, ...r),
     briefClose: call("brief_close"),
     briefDecide: call("brief_decide"),

@@ -528,7 +528,7 @@ export async function ensureClone(cfg: Config, store: Store, repoName: string) {
     return { path: target, cloned: false as const, pointer }
   }
 
-  if (!cfg.cloneMissing) {
+  if (!cfg.areas) {
     throw new Error(`No sub-repo at ${target}. Clone it under ${root} first${pointer?.clone ? ` (pointer clone: ${pointer.clone})` : ""}.`)
   }
   if (!pointer?.clone) {

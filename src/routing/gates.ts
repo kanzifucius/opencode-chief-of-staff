@@ -33,7 +33,7 @@ export async function applyRouteGates(
   if (kind === "map" && !task)
     throw reject(`Put the repo name straight after the label, for example "[map] app".`)
   const recorded = task && kind !== "map" ? await loadTask(store, task) : undefined
-  if (cfg.frontier && task && (kind === "impl" || kind === "review")) {
+  if (task && (kind === "impl" || kind === "review")) {
     const blocked = await frontierRefusal(store, task)
     if (blocked) throw reject(blocked)
   }

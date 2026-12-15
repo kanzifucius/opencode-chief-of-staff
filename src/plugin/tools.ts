@@ -30,7 +30,7 @@ export function registeredToolNames(cfg: Config): string[] {
   names.push("task_findings", "task_submit", "task_verify", "task_pr", "repo_map")
   if (cfg.worktrees) names.push("task_worktree")
   names.push("task_close")
-  if (cfg.status) names.push("task_status")
+  names.push("task_status")
   if (cfg.areas) names.push("repo_index")
   return names
 }
@@ -131,7 +131,7 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       const add = <T extends RunningTool>(tool: T) => {
         const guarded = chiefOnly(tool)
         registered[tool.name] = guarded
-        editor.add((cfg.narrate ? withActivity(guarded) : guarded) as unknown as Parameters<typeof editor.add>[0])
+        editor.add(withActivity(guarded) as unknown as Parameters<typeof editor.add>[0])
       }
       add(openTool(store, cfg))
       if (cfg.briefs) {
@@ -173,7 +173,7 @@ export async function registerTools({ ctx, cfg, store }: Services) {
         add(worktreeTool(cfg, store))
       }
       add(closeTool(cfg, store))
-      if (cfg.status) add(statusTool(cfg, store))
+      add(statusTool(cfg, store))
       if (cfg.areas) add(indexTool(cfg, store))
       for (const warning of requiredToolWarnings(cfg, registered)) {
         if (requiredToolWarned.has(warning)) continue

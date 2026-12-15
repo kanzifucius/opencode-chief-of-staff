@@ -18,22 +18,16 @@ Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `features.briefs`, `features.worktrees`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
+| `features.workflow` | `"full"` | `"full"` turns on the grill gate (chief-session `task_open` refuses until the grill is confirmed or skipped) and the spec and ticket gates (`spec_write`, `ticket_draft`, `ticket_approve`; a second `task_open` needs a spec seam and an approved ticket draft). `"light"` turns all three off. A one-line skip is enough for a single known fix. |
+| `features.briefs`, `features.worktrees`, `features.areas`, `features.continuation` | `true` | Switch a part off with `false`. `features.areas` also lets `task_worktree` clone a missing repo from its recorded area pointer. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
 | `features.historyDays` | `0` | Days to keep workflow events. `0` keeps them. A positive whole number removes older events on the next append. Run records and terminal archives stay. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
-| `features.grill` | `true` | Chief-session `task_open` refuses until the grill is confirmed or skipped. Needs `features.briefs`. A one-line skip is enough for a single known fix. |
-| `features.spec` | `true` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. The first task does not. |
-| `features.frontier` | `true` | Implement and review wait until every `blockedBy` task is done or archived as completed. |
 
-Those workflow flags are on when the key is omitted. An explicit `false` wins.
+Parts are on when the key is omitted. An explicit `false` (or `"light"` for the workflow) wins.
 
 ```jsonc
-"features": {
-  "grill": false,
-  "spec": false,
-  "frontier": false
-},
+"features": { "workflow": "light" },
 "close": { "retro": false }
 ```
 
@@ -51,7 +45,7 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 8. `task_close`.
 10. `brief_close` with `retro` (one proposal) or `retroNone` (a reason). Close copies settled decisions and `## Terms` into the wiki.
 
-Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.frontier`, or `close.retro`.
+Set `features.workflow` to `"light"` to drop the grill, spec and ticket gates, or `close.retro` to `false` to drop the retro. Dependency waiting (`blockedBy`) is always on.
 
 ## Models
 
@@ -176,12 +170,7 @@ Set a bind to `"none"` or `""` to disable it. Sidebar binds apply only while the
       "features": {
         "briefs": false,
         "worktrees": false,
-        "tasks": false,
-        "status": false,
-        "init": false,
         "areas": false,
-        "cloneMissing": false,
-        "narrate": false,
         "continuation": false
       },
       "git": { "push": "allow" }

@@ -266,7 +266,7 @@ type Closure = {
 }
 
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "frontier" | "completionRequirements">,
+  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "completionRequirements">,
   store: Store,
   input: CloseInput,
   options: CloseOptions = {},
@@ -393,7 +393,7 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
   if (tree && state.binding?.created !== false && await exists(tree))
     throw new Error(`${tree} still exists. Check the worktree before retrying task_close.`)
   result.deleted = await deleteArtefacts(store, id)
-  if (cfg.frontier && terminal === "completed") {
+  if (terminal === "completed") {
     const remaining = await listTasks(store)
     const deps = await dependencyIndex(store, remaining)
     const ready = remaining

@@ -1,4 +1,4 @@
-// blockedBy is stored on the task and shown. It does not refuse implement.
+// blockedBy is stored on the task and shown. Implement waits for open blockers.
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
@@ -106,8 +106,7 @@ test("an unknown blocker, another brief, and a cycle are refused; implement stil
   )
 
   await h.open({ title: "Wait", task: "one-wait", session: "ses_one", doneWhen, ac, blockedBy: ["one-a"] })
-  const sent = await h.delegate("worker", "[impl/low] one-wait x")
-  assert.match(sent.prompt, /one-wait/)
+  await assert.rejects(() => h.delegate("worker", "[impl/low] one-wait x"), /waiting on one-a/)
 
   const text = await h.taskFile("one-wait")
   await h.putState("tasks/one-wait.md", text.replace(/^status: .+$/m, "status: blocked"))

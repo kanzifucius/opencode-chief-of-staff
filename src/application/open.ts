@@ -9,7 +9,7 @@ import { ticketGateRefusal } from "../tools/tickets.ts"
 
 const NOTHING_TO_DECIDE = /nothing to decide/i
 
-// When features.grill is on, a chief-session open waits for a confirmed or skipped grill.
+// When features.workflow is full, a chief-session open waits for a confirmed or skipped grill.
 // Confirmed also needs a decision line, unless the reason says there was nothing to decide.
 function grillRefusal(brief: SessionBrief): string | undefined {
   if (brief.grill === "skipped") return undefined

@@ -66,7 +66,7 @@ test("review rules name the standing gates and the open axis", () => {
   assert.match(blockerLines({
     archived: false,
     edges: [{ id: "invoice-api", state: "pending" }],
-  }).join("\n"), /features.frontier is off/)
+  }).join("\n"), /blockedBy records invoice-api\./)
 })
 
 test("routing facts name the session profile, the route cursor, and the next profile", () => {
@@ -178,18 +178,6 @@ test("a finished task recommends the close check", async () => {
   assert.match(text, /Active profile: balanced/)
   assert.match(text, /No route profile is recorded/)
   assert.match(text, /Next: Run \/chief check billing-fix before \/chief-close billing-fix\./)
-})
-
-test("open edges do not refuse work when the frontier gate is off", async () => {
-  const { left: store } = await independentStores()
-  await seed(store, { task: "invoice-api", title: "Invoice", status: "queued" })
-  await seed(store, { task: "billing-fix", title: "Billing", status: "queued", blockedBy: ["invoice-api"] })
-  const text = await taskExplain(config({
-    features: { frontier: false },
-  }), store, "billing-fix", "chief")
-  assert.match(text, /blockedBy records invoice-api\. features.frontier is off/)
-  assert.match(text, /Next: Send worker "\[impl\] billing-fix"\./)
-  assert.doesNotMatch(text, /Start only a ready task/)
 })
 
 test("a failed verify names the next profile, and the last profile asks the user", async () => {

@@ -7,16 +7,14 @@ import {
   resolveConfig,
 } from "../src/config/resolve.ts"
 
-test("features.frontier defaults on, explicit false wins, and has no flat alias", () => {
-  resetConfigDeprecationWarnings()
-  const warnings = []
-  assert.equal(resolveConfig({}, { warn: (message) => warnings.push(message) }).frontier, true)
-  assert.equal(resolveConfig({ features: { frontier: false } }, { warn: (message) => warnings.push(message) }).frontier, false)
-  const grouped = resolveConfig({ features: { frontier: true } }, { warn: (message) => warnings.push(message) })
-  assert.equal(grouped.frontier, true)
-  assert.equal(warnings.length, 0)
-  const flat = resolveConfig({ frontier: false }, { warn: (message) => warnings.push(message) })
-  assert.equal(flat.frontier, true)
+test("features.workflow is full by default, light turns the grill and spec gates off, and an unknown value is full", () => {
+  const cfg = (features) => resolveConfig(features ? { features } : {})
+  assert.deepEqual([cfg().workflow, cfg().grill, cfg().spec], ["full", true, true])
+  assert.deepEqual([cfg({ workflow: "light" }).workflow, cfg({ workflow: "light" }).grill, cfg({ workflow: "light" }).spec], ["light", false, false])
+  assert.equal(cfg({ workflow: "nope" }).workflow, "full")
+  assert.equal(cfg({ workflow: null }).workflow, "full")
+  const removed = resolveConfig({ features: { grill: false, spec: false, frontier: false } })
+  assert.equal(removed.workflow, "full")
 })
 
 test("grouped options flatten into the internal Config fields", () => {
@@ -174,17 +172,17 @@ test("nullish grouped paths and feature flags fall back to defaults", () => {
   resetConfigDeprecationWarnings()
   const cfg = resolveConfig({
     paths: { areas: null, wiki: null, home: null, stateDir: null },
-    features: { init: null },
+    features: { areas: null },
   })
   assert.equal(cfg.areaRoot, "areas")
   assert.equal(cfg.wikiPath, "wiki")
   assert.equal(cfg.home, "")
   assert.equal(cfg.stateDir, "")
-  assert.equal(cfg.init, true)
+  assert.equal(cfg.areas, true)
 })
 
 test("explicit false feature flags still win after coercion", () => {
   resetConfigDeprecationWarnings()
-  const cfg = resolveConfig({ features: { init: false } })
-  assert.equal(cfg.init, false)
+  const cfg = resolveConfig({ features: { areas: false } })
+  assert.equal(cfg.areas, false)
 })

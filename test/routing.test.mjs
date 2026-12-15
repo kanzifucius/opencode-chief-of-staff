@@ -98,9 +98,6 @@ test("narration names the route on the subagent result and the tool title while 
   })
   assert.match(result.metadata.title, /^Routed \[lookup\] via scout on profile balanced \(/)
   assert.match(result.content, /^Chief of staff: Routed \[lookup\] via scout on profile balanced \([\s\S]*\n\nFound it\.$/)
-  const quiet = await host({ narrate: false })
-  await quiet.delegate("scout", "[lookup] x")
-  assert.equal(quiet.at.hooks["execute.after"], undefined)
 })
 
 test("high stakes do not change the profile worker", async () => {
