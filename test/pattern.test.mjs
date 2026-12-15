@@ -56,21 +56,21 @@ test("registers the built-in agents with their permission rules", async () => {
   const rules = (id) => h.agents[id].permissions.map((r) => `${r.action} ${r.resource} ${r.effect}`)
   assert.deepEqual(rules("chief"), [
     "* * allow",
-    "edit * deny", "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow",
+    "edit * allow",
     "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow", "subagent pr-creator allow",
     "question * allow",
     "shell * allow",
     "external_directory * allow",
     "shell git push * deny",
   ])
-  assert.match(h.agents.chief.system, /never edit product code/i)
+  assert.match(h.agents.chief.system, /full rights to edit the home repo/i)
   assert.match(h.agents.chief.system, /Favour sub-agents/i)
   assert.doesNotMatch(h.agents.chief.system, /skip the worker and implement/)
   assert.deepEqual(
     (await fullHost({ chiefSelfImpl: false, discoverAgents: false })).agents.chief.permissions
       .map((r) => `${r.action} ${r.resource} ${r.effect}`)
       .filter((line) => line.startsWith("edit ")),
-    ["edit * deny", "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow"],
+    ["edit * allow"],
   )
   assert.deepEqual(rules("reviewer"), ["* * allow", "edit * deny", "shell git push * deny"])
   assert.deepEqual(rules("pr-creator"), ["* * allow", "edit * deny", "edit .chief/** allow", "shell git push * deny"])
@@ -1177,8 +1177,7 @@ test("/chief-init leaves an existing wiki and existing area files alone", async 
   assert.equal(await exists(path.join(h.home, "wiki")), false)
   assert.equal(await exists(path.join(h.home, "areas/billing.md")), false)
   assert.match(await readFile(path.join(h.home, "docs/wiki/index.md"), "utf8"), /Existing wiki/)
-  assert.equal(h.agents.chief.permissions.some((rule) => rule.resource === "docs/wiki/**" && rule.effect === "allow"), true)
-  assert.equal(h.agents.chief.permissions.some((rule) => rule.resource === "areas/**" && rule.effect === "allow"), true)
+  assert.equal(h.agents.chief.permissions.some((rule) => rule.action === "edit" && rule.resource === "*" && rule.effect === "allow"), true)
 })
 
 test("with worktrees off nothing is moved, and briefs still apply", async () => {

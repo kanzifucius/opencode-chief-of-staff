@@ -12,7 +12,7 @@ The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/per
 
 | Role | What the proposal does |
 | --- | --- |
-| `chief` | Denies product edits. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Allows the `question` action, broad shell, and `external_directory *` so OpenCode does not ask when the chief needs to act. Still denies `git push *` (when `git.push` is deny), `sudo *`, and `rm *`. The prompt still favours sub-agents. |
+| `chief` | Allows full edit on the home repo (`edit *`). Denies other subagents, then allows the built-in and allowlisted ones. Allows the `question` action, broad shell, and `external_directory *` so OpenCode does not ask when the chief needs to act. Still denies `git push *` (when `git.push` is deny), `sudo *`, and `rm *`. The prompt still favours sub-agents for lookup, implementation and review. |
 | `scout` | Denies edit and shell, then allows inspect commands and reads. Reading `*.env` and `*.env.*` asks. `*.env.example` is allowed. |
 | `worker` | Matches OpenCode's default `build` agent: allows shell and questions broadly, with the same env read asks as the scout. Allows `external_directory *` so OpenCode does not ask for paths outside the worktree (worktree lockdown still scopes product edits). Denies `git push *` when `git.push` is `deny`, and still denies `sudo *` and `rm *`. |
 | `reviewer` | Denies edit and shell. Allows inspect and the standing tools. Same reads as the scout. The proposal does not grant product edits. |
@@ -34,7 +34,7 @@ A bare `/chief-init` asks in chat whether to accept the proposal, accept the str
 
 | Choice | What is written |
 | --- | --- |
-| Accept | Broad chief shell, build-like worker shell, standing tools for the reviewer. `permissions.source` is `detected`. |
+| Accept | Full chief edit on the home repo plus broad shell, build-like worker shell, standing tools for the reviewer. `permissions.source` is `detected`. |
 | Strict | Narrow worker shell; no standing tools for the reviewer. `permissions.source` is `strict`. |
 | Keep | Permission rules stay as they are. The config block is not written. |
 

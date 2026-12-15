@@ -359,13 +359,14 @@ test("chief self-impl does not refuse a low rating in profile mode", async () =>
 
 test("profile routing tells the chief to send [impl] for a low low-stakes task", async () => {
   const h = await fullHost({ chiefSelfImpl: true, discoverAgents: false })
-  assert.match(h.agents.chief.description, /Never edits product code/)
+  assert.match(h.agents.chief.description, /May edit the home repo/)
   assert.doesNotMatch(h.agents.chief.description, /Implements simple/)
   assert.equal(
-    h.agents.chief.permissions.some((rule) => rule.action === "edit" && rule.resource === "*" && rule.effect === "deny"),
+    h.agents.chief.permissions.some((rule) => rule.action === "edit" && rule.resource === "*" && rule.effect === "allow"),
     true,
   )
-  assert.match(h.agents.chief.system, /never edit product code/i)
+  assert.match(h.agents.chief.system, /Favour sub-agents/i)
+  assert.match(h.agents.chief.system, /full rights to edit the home repo/i)
   assert.doesNotMatch(h.agents.chief.system, /skip the worker and implement/)
   await h.size({ task: "T-1", paths: [h.invoice] })
   const rated = await h.rate({ task: "T-1", files: [h.invoice], ...known })

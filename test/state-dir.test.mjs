@@ -82,12 +82,12 @@ test("initHome on a legacy state/ install keeps that folder and gitignores it", 
 test("chief permissions and prompts use the resolved stateDir", () => {
   const legacy = agentSpecs(resolveConfig({ stateDir: "state" }))
   const chief = legacy.find((spec) => spec.id === "chief")
-  assert.ok(chief.permissions.some((rule) => rule.resource === "state/**" && rule.effect === "allow"))
+  assert.ok(chief.permissions.some((rule) => rule.action === "edit" && rule.resource === "*" && rule.effect === "allow"))
   assert.match(chief.prompt, /`state\/sessions\/<key>\//)
   assert.doesNotMatch(chief.prompt, /`\.chief\/briefs/)
 
   const next = agentSpecs(resolveConfig(undefined))
   const fresh = next.find((spec) => spec.id === "chief")
-  assert.ok(fresh.permissions.some((rule) => rule.resource === ".chief/**" && rule.effect === "allow"))
+  assert.ok(fresh.permissions.some((rule) => rule.action === "edit" && rule.resource === "*" && rule.effect === "allow"))
   assert.match(fresh.prompt, /`\.chief\/sessions\/<key>\//)
 })

@@ -56,7 +56,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Chief model mismatch.** `[lookup]`, `[size]`, and `[map]` warn and continue. Other labels refuse. Switch the session model to the profile chief model, or run `/profile` to pick a profile whose chief model matches this session. The plugin does not switch the profile for you. Changing `models.profile` affects sessions that have not run `/profile`.
 
-**Low task tells the chief to implement itself.** That next step is gone. A low task tells the chief to send `[impl]`. The chief does not edit product code.
+**Low task tells the chief to implement itself.** That next step is gone. A low task tells the chief to send `[impl]`. The prompt still favours the worker for implementation, even though the chief has broad home-repo rights.
 
 ## Open, review, close
 

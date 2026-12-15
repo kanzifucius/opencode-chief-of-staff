@@ -366,7 +366,7 @@ function warnLeftoverKeys(raw: Record<string, unknown> | undefined, warn: (messa
   if (chiefSelfImpl !== undefined && chiefSelfImpl !== null) {
     emitDeprecation(
       "leftover:features.chiefSelfImpl",
-      "features.chiefSelfImpl is leftover and is ignored. The chief never edits product code.",
+      "features.chiefSelfImpl is leftover and is ignored. The chief favours sub-agents for implementation.",
       warn,
     )
   }
