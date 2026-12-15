@@ -28,8 +28,6 @@ test("models.liveCapture defaults on so refuse certifies from model.resolve", ()
 
 test("idle records actual model, resolved alias and match on the task", async () => {
   const h = await fullHost({
-    sizing: false,
-    complexity: false,
     continuation: false,
     modelMeta: { "tier-mid": { modelID: "claude-sonnet-5.5" } },
   })
@@ -47,7 +45,7 @@ test("idle records actual model, resolved alias and match on the task", async ()
 })
 
 test("idle prefers assistant message model over session selection", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, continuation: false })
+  const h = await fullHost({ continuation: false })
   await h.brief("T-2")
   await h.worktree({ task: "T-2", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-2 msg"))
@@ -64,8 +62,6 @@ test("idle prefers assistant message model over session selection", async () => 
 
 test("default liveCapture registers model.resolve and certifies from it", async () => {
   const h = await fullHost({
-    sizing: false,
-    complexity: false,
     continuation: false,
   })
   assert.equal(resolveConfig({}).liveCapture, true)
@@ -92,8 +88,6 @@ test("default liveCapture registers model.resolve and certifies from it", async 
 
 test("liveCapture off skips model.resolve and still certifies from the session model", async () => {
   const h = await fullHost({
-    sizing: false,
-    complexity: false,
     continuation: false,
     liveCapture: false,
   })
@@ -111,8 +105,6 @@ test("liveCapture off skips model.resolve and still certifies from the session m
 
 test("a missing live capture hook still certifies from the session model", async () => {
   const h = await fullHost({
-    sizing: false,
-    complexity: false,
     continuation: false,
     liveHookFails: true,
   })
@@ -131,8 +123,6 @@ test("a missing live capture hook still certifies from the session model", async
 
 test("a live capture hook that never fires falls back without a false refusal", async () => {
   const h = await fullHost({
-    sizing: false,
-    complexity: false,
     continuation: false,
   })
   await h.brief("T-3d")
@@ -150,8 +140,6 @@ test("a live capture hook that never fires falls back without a false refusal", 
 
 test("strictActual flag marks needs-decision on mismatch", async () => {
   const h = await fullHost({
-    sizing: false,
-    complexity: false,
     continuation: false,
     strictActual: "flag",
   })
@@ -170,8 +158,6 @@ test("strictActual flag marks needs-decision on mismatch", async () => {
 test("strictActual refuse blocks the next routed work on a mismatched task", async () => {
   // Default is refuse; pass it explicitly so the intent of this case stays obvious.
   const h = await fullHost({
-    sizing: false,
-    complexity: false,
     continuation: false,
     strictActual: "refuse",
   })
@@ -185,7 +171,7 @@ test("strictActual refuse blocks the next routed work on a mismatched task", asy
 })
 
 test("default strictActual refuse blocks without an explicit option", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, continuation: false })
+  const h = await fullHost({ continuation: false })
   assert.equal(resolveConfig({}).strictActual, "refuse")
   await h.brief("T-7")
   await h.worktree({ task: "T-7", repo: "app" })
@@ -217,7 +203,7 @@ test("board and sidebar surface model mismatch", () => {
 })
 
 test("task_status lists model and match columns", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, continuation: false })
+  const h = await fullHost({ continuation: false })
   await h.brief("T-6")
   await h.worktree({ task: "T-6", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-6 status"))

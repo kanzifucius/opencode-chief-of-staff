@@ -11,7 +11,6 @@ import {
 import { fullHost, PROVIDER, routingHost as host } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
-const known = { cause_known: true, design_choice: false }
 const tokens = (input, output) => ({
   input,
   output,
@@ -104,8 +103,6 @@ test("a second child session adds to the cumulative spend", async () => {
 
 test("soft budget blocks implement and [escalate] unless budget-ok", async () => {
   const h = await host({ chiefSelfImpl: false, taskBudgetUsd: 0.05 })
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], cause_known: false, design_choice: false })
   await h.stakes({ task: "T-1", stakes: "low" })
   const { upsertTask } = await import("../src/store/tasks.ts")
   const { openStore } = await import("../src/store/paths.ts")
@@ -122,7 +119,6 @@ test("soft budget blocks implement and [escalate] unless budget-ok", async () =>
   const ok = await h.delegate("worker", "[impl/high] T-1 budget-ok continue")
   assert.equal(ok.model, `${PROVIDER}/tier-mid`)
   assert.match(ok.description, /^\[impl\] T-1/)
-  await h.size({ task: "T-2", paths: h.small })
   await upsertTask(store, "T-2", {
     spend: {
       cost: 1,

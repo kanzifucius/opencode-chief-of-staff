@@ -13,7 +13,6 @@ import {
 } from "../src/policy/context.ts"
 import { fullHost, routingHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
 
 function contextEvent(overrides = {}) {
   return {
@@ -74,8 +73,6 @@ test("handoffNote names a session brief task slice", () => {
 
 test("isReadOnlyLabel covers review, scout labels and scout/reviewer agents", () => {
   assert.equal(isReadOnlyLabel("review", "worker"), true)
-  assert.equal(isReadOnlyLabel("gather/deep", "worker"), true)
-  assert.equal(isReadOnlyLabel("size", "worker"), true)
   assert.equal(isReadOnlyLabel("lookup", "worker"), true)
   assert.equal(isReadOnlyLabel("impl/low", "worker"), false)
   assert.equal(isReadOnlyLabel("impl/low", "scout"), true)
@@ -160,7 +157,7 @@ test("an unbound chief session is left alone aside from scout write stripping", 
 })
 
 test("the stub host registers a context hook that injects the brief for a bound child", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   assert.equal(typeof h.at.hooks.context, "function")
   await h.brief("T-1", `# T-1\nGoal: fix tax\nScope: tax.ts\nDone when: npm test\n`)
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
@@ -203,7 +200,7 @@ test("a report path does not keep write for a scout", () => {
 })
 
 test("a bound review child loses write tools on the context request", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   await h.brief("T-2", `# T-2\nGoal: review\nScope: app\nDone when: npm test\n`)
   const sent = await h.delegate("reviewer", "[review] T-2")
   const child = await h.start(sent)
@@ -218,8 +215,6 @@ test("a bound review child loses write tools on the context request", async () =
 test("routing-only hosts still register context when a store exists", async () => {
   const h = await routingHost({ briefs: false, tasks: true })
   assert.equal(typeof h.at.hooks.context, "function")
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   // Without briefs there is no pending job / prompt binding for impl; context still runs and leaves tools alone.
   const event = contextEvent({ sessionID: "chief", agent: "chief" })
   await h.at.hooks.context(event)

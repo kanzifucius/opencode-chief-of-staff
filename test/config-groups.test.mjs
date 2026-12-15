@@ -36,8 +36,6 @@ test("grouped options flatten into the internal Config fields", () => {
       pr: { push: "allow", draft: false, closes: true },
       budget: { taskUsd: 1.5 },
       paths: { repos: ["repos", "../other"], wiki: "docs/wiki", areas: "domains" },
-      sizing: { lightMaxTokens: 1000 },
-      complexity: { highMinDirs: 9 },
       verify: { timeoutMs: 5_000 },
       close: { wikiLine: false },
       context: { replyLines: 3, mapMaxLines: 50 },
@@ -67,8 +65,6 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.deepEqual(cfg.subRepoRoot, ["repos", "../other"])
   assert.equal(cfg.wikiPath, "docs/wiki")
   assert.equal(cfg.areaRoot, "domains")
-  assert.equal(cfg.lightMaxTokens, 1000)
-  assert.equal(cfg.highMinDirs, 9)
   assert.equal(cfg.verifyTimeoutMs, 5_000)
   assert.equal(cfg.closeWikiLine, false)
   assert.equal(cfg.replyLines, 3)
@@ -146,11 +142,7 @@ test("ambiguous top-level names: non-objects stay flat, objects are groups", () 
   resetConfigDeprecationWarnings()
   const warnings = []
   const warn = (message) => warnings.push(message)
-  assert.equal(resolveConfig({ sizing: false, complexity: false }, { warn }).sizing, false)
-  assert.equal(resolveConfig({ sizing: false }, { warn }).complexity, true)
   assert.equal(resolveConfig({ sidebar: false }, { warn }).sidebar, false)
-  assert.equal(resolveConfig({ sizing: { lightMaxTokens: 12 } }, { warn }).lightMaxTokens, 12)
-  assert.equal(resolveConfig({ sizing: { lightMaxTokens: 12 } }, { warn }).sizing, true)
   assert.equal(
     resolveConfig({ agents: { allow: ["docs"] }, discoverAgents: false }, { warn }).allowAgents[0],
     "docs",

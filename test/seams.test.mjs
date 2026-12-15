@@ -7,8 +7,6 @@ import { loadSessionBrief } from "../src/store/sessions.ts"
 import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost, PROVIDER, routingHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
-const high = { cause_known: false, design_choice: false }
 const seam = {
   name: "invoice rounding",
   catches: "half-up at the service boundary",
@@ -16,8 +14,6 @@ const seam = {
 }
 
 async function rateHigh(h, task) {
-  await h.size({ task, paths: h.small })
-  await h.rate({ task, files: [h.invoice], ...high })
   await h.stakes({ task, stakes: "high" })
 }
 
@@ -100,7 +96,7 @@ test("task_seams records a seam and the next high implement includes it", async 
 })
 
 test("task_open stores a short seams string and the handoff names it", async () => {
-  const h = await fullHost({ seams: true, sizing: false, complexity: false, worktrees: false, areas: false })
+  const h = await fullHost({ seams: true, worktrees: false, areas: false })
   await h.open({
     title: "String seam",
     task: "string-seam",
@@ -127,8 +123,6 @@ test("task_open stores a short seams string and the handoff names it", async () 
 
 test("low complexity with no seams still implements when features.seams is on", async () => {
   const h = await routingHost({ seams: true, chiefSelfImpl: false })
-  await h.size({ task: "low-no-seams", paths: h.small })
-  await h.rate({ task: "low-no-seams", files: [h.invoice], ...known })
   await h.stakes({ task: "low-no-seams", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/low] low-no-seams x")
   assert.match(sent.description, /^\[impl\] low-no-seams/)
@@ -149,16 +143,7 @@ test("high close refuses a report with no Red: line when features.seams is on", 
     findings: "none",
     review: "finished",
     verify: "pass",
-    complexity: {
-      task: "high-close",
-      level: "high",
-      files: 1,
-      dirs: 1,
-      cause_known: false,
-      design_choice: false,
-      paths: [],
-      at: new Date().toISOString(),
-    },
+    stakes: "high",
   })
   await h.putState("reports/high-close.md", "status: done\nChecks passed.\n")
   await assert.rejects(h.close({ task: "high-close" }), /no Red: line/)
@@ -179,16 +164,7 @@ test("force abandons a high task whose report has no Red: line", async () => {
     status: "running",
     findings: "none",
     review: "finished",
-    complexity: {
-      task: "high-abandon",
-      level: "high",
-      files: 1,
-      dirs: 1,
-      cause_known: false,
-      design_choice: false,
-      paths: [],
-      at: new Date().toISOString(),
-    },
+    stakes: "high",
   })
   await h.putState("reports/high-abandon.md", "status: blocked\n")
   assert.match(await h.close({ task: "high-abandon", force: true }), /Closed high-abandon/)

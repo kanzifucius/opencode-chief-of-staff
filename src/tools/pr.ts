@@ -130,14 +130,12 @@ function fileTree(paths: string[]) {
 
 function doorFor(task: TaskFile) {
   if (task.stakes === "high") return "one-way"
-  if (task.complexity?.level === "high") return "one-way"
   return "two-way"
 }
 
 function blastFor(task: TaskFile, scope?: string) {
   if (task.stakes === "high") return "high-stakes"
   if (scope && /schema|auth|payment|secret|migrat/i.test(scope)) return "contracts"
-  if (task.complexity?.level === "high") return "wide"
   return "local"
 }
 
@@ -157,10 +155,7 @@ export function scaffoldPrBody(input: {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .find((line) => line && !/^#/.test(line) && !/^status\s*:/i.test(line))
-  const paths = input.paths ?? [
-    ...(input.task.size?.paths ?? []),
-    ...(input.task.complexity?.paths ?? []),
-  ]
+  const paths = input.paths ?? []
   const after =
     verify === "pass"
       ? `task_verify pass${verifyDetail ? ` (${verifyDetail.slice(0, 120)})` : ""}`

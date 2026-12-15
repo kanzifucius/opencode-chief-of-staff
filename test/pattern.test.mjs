@@ -20,7 +20,6 @@ import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
 
-const known = { cause_known: true, design_choice: false }
 
 function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n" } = {}) {
   const lines = ["---", "repos:"]
@@ -42,8 +41,6 @@ function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n
 
 // A task sized, rated, briefed and given a worktree: ready to delegate.
 async function ready(h, task = "T-1") {
-  await h.size({ task, paths: [h.invoice, h.tax, h.contract] })
-  await h.rate({ task, files: [h.invoice], ...known })
   await h.stakes({ task, stakes: "high" })
   await h.brief(task)
   await h.worktree({ task, repo: "app" })
@@ -51,14 +48,9 @@ async function ready(h, task = "T-1") {
 }
 
 test("each part can be switched off", async () => {
-  const h = await routingHost({ sizing: false, complexity: false })
+  const h = await routingHost()
   assert.deepEqual(Object.keys(h.tools), h.toolNames)
   assert.equal((await h.delegate("worker", "[impl/normal] fix the rounding")).model, `${PROVIDER}/tier-mid`)
-  assert.equal((await h.delegate("scout", "[gather] anything")).prompt, "P")
-  const sized = await routingHost({ complexity: false })
-  assert.deepEqual(Object.keys(sized.tools), sized.toolNames)
-  assert.match(await sized.size({ task: "T-1", paths: sized.small }), /No gathering\. Next: send the worker\./)
-  assert.equal((await sized.delegate("worker", "[impl/high] T-1 x")).description, `[impl] T-1 x · ${PROVIDER}/tier-mid`)
   const installed = await fullHost()
   assert.deepEqual(Object.keys(installed.tools), installed.toolNames)
   assert.equal(installed.toolNames.includes("ticket_draft"), false)
@@ -80,8 +72,6 @@ test("each part can be switched off", async () => {
 test("full host default profile routing uses the balanced worker", async () => {
   const h = await fullHost({ chiefSelfImpl: false })
   assert.deepEqual(Object.keys(h.tools), h.toolNames)
-  await h.size({ task: "T-1", paths: [h.note] })
-  await h.rate({ task: "T-1", files: [h.note], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 tidy the wiki")
@@ -183,8 +173,6 @@ test("task_worktree_remove removes what was created and leaves what was adopted"
 
 test("an implementation needs a brief and, if it touches a sub-repo, a worktree", async () => {
   const h = await fullHost()
-  await h.size({ task: "T-1", paths: [h.invoice, h.tax, h.contract] })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\./)
   await h.brief("T-1", "# T-1\nGoal: x\n")
@@ -192,8 +180,6 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
   await h.brief("T-1", "# T-1\nGoal: x\nScope: x\nDone when: true\n")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /accepted form: Done when: `npm test`/)
   await h.brief("T-1")
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No worktree recorded for T-1, which touches app, contract under .*repos\. Call task_worktree/)
-  await assert.rejects(h.delegate("reviewer", "[review] T-1"), /No worktree recorded for T-1/)
   await h.worktree({ task: "T-1", repo: "app" })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   const worktree = path.join(h.home, "repos/app.wt/T-1")
@@ -206,13 +192,8 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
   assert.equal(lines.length, 5)
 })
 
-test("a task with no records needs a worktree; a task that stays in the home repo does not", async () => {
-  const h = await fullHost({ sizing: false, complexity: false })
-  await h.brief("T-1")
-  await assert.rejects(h.delegate("worker", "[impl/normal] T-1 x"), /No worktree recorded for T-1\. Call task_worktree/)
+test("a task with no worktree record stays in the home repo", async () => {
   const home = await fullHost()
-  await home.size({ task: "T-2", paths: [home.note] })
-  await home.rate({ task: "T-2", files: [home.note], ...known })
   await home.stakes({ task: "T-2", stakes: "high" })
   await home.brief("T-2")
   const sent = await home.delegate("worker", "[impl/low] T-2 tidy the wiki")
@@ -225,15 +206,11 @@ test("a task with no records needs a worktree; a task that stays in the home rep
   assert.equal(await exists(home.state("routing.jsonl")), false)
 })
 
-test("a task changes one repository, and its worktree must still exist", async () => {
+test("a recorded worktree must still exist", async () => {
   const h = await fullHost()
-  await h.size({ task: "T-1", paths: [h.invoice, h.contract] })
-  await h.rate({ task: "T-1", files: [h.invoice, h.contract], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /T-1 changes files outside its worktree's repository \(app\): .*api-contract\.md\. One task per repository/)
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.delegate("worker", "[impl/low] T-1 x")
   await rm(path.join(h.home, "repos/app.wt/T-1"), { recursive: true })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /The worktree recorded for T-1 .* no longer exists/)
@@ -567,8 +544,6 @@ test("a review is a fresh session in the same worktree, with no report file", as
 
 test("a high task stays open until its review has finished", async () => {
   const h = await fullHost()
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  await h.rate({ task: "T-1", files: [h.invoice], cause_known: true, design_choice: true })
   await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
@@ -586,13 +561,10 @@ test("a high task stays open until its review has finished", async () => {
   assert.match(after, /review: finished/)
   assert.match(after, /findings: pending/)
   assert.match(after, /status: done/)
-  assert.match(after, /"level":"high"/)
-  assert.match(after, /"load":"light"/)
+  assert.match(after, /stakes: high/)
   assert.match(after, /base: origin\/main/)
   assert.match(await h.status({ task: "T-1" }), /T-1\t-\tdone\t/)
   assert.equal(await exists(h.state("routing.jsonl")), false)
-  assert.equal(await exists(h.state("size")), false)
-  assert.equal(await exists(h.state("complexity")), false)
   assert.equal(await exists(h.state("context")), false)
 })
 
@@ -901,8 +873,6 @@ test("per-repo settings.branchTemplate overrides the plugin option", async () =>
 
 test("with worktrees off nothing is moved, and briefs still apply", async () => {
   const h = await fullHost({ worktrees: false })
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1/)
   await h.brief("T-1")
@@ -973,8 +943,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   assert.equal(await exists(await h.located("briefs/T-1.md")), true)
 
   const high = await fullHost()
-  await high.size({ task: "T-2", paths: [high.invoice] })
-  await high.rate({ task: "T-2", files: [high.invoice], cause_known: true, design_choice: true })
+  await high.stakes({ task: "T-2", stakes: "high" })
   await high.brief("T-2")
   await high.worktree({ task: "T-2", repo: "app" })
   await high.putState("reports/T-2.md", "status: done\n")

@@ -95,7 +95,7 @@ export function isReadOnlyLabel(label: string | undefined, agent: string): boole
   const name = (label ?? "").trim()
   if (!name) return false
   if (name === "review" || name.startsWith("review/")) return true
-  return /^(size|gather|lookup)(\/|$)/.test(name)
+  return /^(lookup)(\/|$)/.test(name)
 }
 
 export function stripWriteTools(tools: Record<string, unknown> | undefined, keep: readonly string[] = []) {

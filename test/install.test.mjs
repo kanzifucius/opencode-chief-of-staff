@@ -8,7 +8,6 @@ import { test } from "node:test"
 import { detectInstallCommand, installInWorktree, installLine } from "../src/store/install.ts"
 import { fullHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
 
 function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n" } = {}) {
   const lines = ["---", "repos:"]
@@ -110,8 +109,6 @@ test("a failed install is recorded and refuses implement until task_worktree ret
   assert.match(out, /\[impl\/\*\] and \[review\] will be refused/)
   assert.match(await h.taskFile("T-1"), /^install: fail$/m)
 
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   await assert.rejects(
@@ -136,8 +133,6 @@ test("installDeps with no command skips and still allows implement", async () =>
   assert.match(out, /Install: skipped/)
   assert.match(await h.taskFile("T-1"), /^install: skipped$/m)
 
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 x")

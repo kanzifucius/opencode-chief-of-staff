@@ -7,12 +7,9 @@ import { openStore } from "../src/store/paths.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
 import { fullHost, PROVIDER } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: true }
 const exists = (file) => access(file).then(() => true, () => false)
 
 async function highReady(h, task = "T-1") {
-  await h.size({ task, paths: [h.invoice] })
-  await h.rate({ task, files: [h.invoice], ...known })
   await h.stakes({ task, stakes: "high" })
   await h.brief(task)
   await h.worktree({ task, repo: "app" })
@@ -25,7 +22,7 @@ async function highReady(h, task = "T-1") {
 }
 
 test("an interrupted implementation retains the host observation", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, continuation: false })
+  const h = await fullHost({ continuation: false })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))

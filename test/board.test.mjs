@@ -137,8 +137,6 @@ test("the task list shows status, worktree, branch and ahead, and does not write
     "worktree: repos/app.wt/T-1",
     "branch: task/T-1",
     "base: origin/main",
-    'size: {"load":"light","files":1,"repos":1,"bytes":10,"tokens":3,"paths":[],"task":"T-1","at":"2026-01-01T00:00:00.000Z"}',
-    'complexity: {"level":"low","files":1,"dirs":1,"cause_known":true,"design_choice":false,"paths":[],"task":"T-1","at":"2026-01-01T00:00:00.000Z"}',
     "stakes: low",
     "agent: senior-worker",
     "review: finished",
@@ -158,8 +156,6 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   assert.equal(rows[0].ahead, "-")
   assert.equal(rows[0].base, "origin/main")
   assert.equal(rows[0].agent, "senior-worker")
-  assert.equal(rows[0].load, "light")
-  assert.equal(rows[0].complexity, "low")
   assert.equal(rows[0].stakes, "low")
   assert.equal(rows[0].review, "finished")
   assert.equal(rows[0].findings, "pending")
@@ -233,10 +229,10 @@ test("ctrl+shift+b and /chief-board open the task panel", () => {
 
 test("kanban columns group by status and window on narrow widths", () => {
   const rows = [
-    { task: "T-1", title: "Auth", status: "running", worktree: "-", branch: "feat/auth", ahead: "3", base: "main", agent: "worker", load: "heavy", complexity: "high", stakes: "high", review: "finished" },
-    { task: "T-2", title: "Docs", status: "done", worktree: "-", branch: "docs", ahead: "0", base: "main", load: "light", complexity: "low", stakes: "low" },
-    { task: "T-3", title: "Fix", status: "queued", worktree: "-", branch: "feat/t3", ahead: "0", base: "main", load: "light", complexity: "low", stakes: "low" },
-    { task: "T-4", title: "Pay", status: "needs-decision", worktree: "-", branch: "feat/pay", ahead: "1", base: "main", agent: "pr", load: "heavy", complexity: "high", stakes: "high", findings: "pending" },
+    { task: "T-1", title: "Auth", status: "running", worktree: "-", branch: "feat/auth", ahead: "3", base: "main", agent: "worker", stakes: "high", review: "finished" },
+    { task: "T-2", title: "Docs", status: "done", worktree: "-", branch: "docs", ahead: "0", base: "main", stakes: "low" },
+    { task: "T-3", title: "Fix", status: "queued", worktree: "-", branch: "feat/t3", ahead: "0", base: "main", stakes: "low" },
+    { task: "T-4", title: "Pay", status: "needs-decision", worktree: "-", branch: "feat/pay", ahead: "1", base: "main", agent: "pr", stakes: "high", findings: "pending" },
   ]
   const columns = groupColumns(rows)
   assert.equal(columns.map((column) => column.id).join(","), "queued,running,blocked,decide,review,done")
@@ -261,7 +257,6 @@ test("kanban columns group by status and window on narrow widths", () => {
   assert.equal(cardFlags({ review: "finished", findings: "pending" }), "★R !")
   assert.equal(cardFlags({ prNumber: 12 }), "PR#12")
   assert.equal(cardFlags({ branchPushed: true }), "pushed")
-  assert.match(cardLines(rows[0]).join("\n"), /heavy hi/)
   assert.match(cardLines(rows[0]).join("\n"), /^T-1 Auth\nworker\n/)
   assert.match(cardLines(rows[0]).join("\n"), /★R/)
   assert.match(cardLines(rows[3]).join("\n"), /!$/)

@@ -11,8 +11,6 @@
         // frontier, bugLoop, prototype, and close.retro. Switch one off with false.
         // "features": { "grill": false },
         // "close": { "retro": false },
-        // "sizing": false,
-        // "complexity": false,
         // "briefs": false,
         // "worktrees": false,
         // "agents": false,

@@ -42,8 +42,6 @@ export type TaskRow = {
   spend?: TaskSpend
   verify?: "pass" | "fail"
   verifyDetail?: string
-  load?: "light" | "heavy"
-  complexity?: "low" | "normal" | "high"
   stakes?: "low" | "high"
   review?: "finished"
   findings?: Findings
@@ -125,13 +123,6 @@ function place(home: string, value: string | undefined) {
   return path.isAbsolute(value) ? fromHome(home, value) : value
 }
 
-function shortLevel(level: "low" | "normal" | "high" | undefined) {
-  if (level === "low") return "low"
-  if (level === "normal") return "mid"
-  if (level === "high") return "hi"
-  return undefined
-}
-
 // Reads the task record and, when a worktree is recorded, how far HEAD is ahead of the stored base.
 // Does not write the task, the brief, or a log. Closed tasks are absent: task_close deletes their files.
 export async function taskRows(store: Store): Promise<TaskRow[]> {
@@ -173,8 +164,6 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       spend: file?.spend,
       verify: file?.verify,
       verifyDetail: file?.verifyDetail,
-      load: file?.size?.load,
-      complexity: file?.complexity?.level,
       stakes: file?.stakes,
       review: file?.review,
       findings: file?.findings,
@@ -308,8 +297,6 @@ export function cardTitle(row: Pick<TaskRow, "task" | "title">) {
 
 // Compact card body for a column cell (matches the design mock-up lines).
 export function cardLines(row: TaskRow) {
-  const load = row.load ?? "-"
-  const complexity = shortLevel(row.complexity) ?? "-"
   const stakes = row.stakes ? `stakes ${row.stakes === "high" ? "hi" : "lo"}` : "stakes -"
   const flags = cardFlags(row)
   const ahead = `ahead ${row.ahead}${flags ? ` ${flags}` : ""}`
@@ -321,7 +308,7 @@ export function cardLines(row: TaskRow) {
     const clipped = shown.length > 22 ? `${shown.slice(0, 21)}…` : shown
     lines.push(row.modelMatch === "mismatch" ? `model! ${clipped}` : clipped)
   }
-  lines.push(`${load} ${complexity}`, stakes, row.branch === "-" ? "-" : row.branch, ahead)
+  lines.push(stakes, row.branch === "-" ? "-" : row.branch, ahead)
   if (row.blockedBy?.length) {
     const waiting = row.ready === false ? "waiting" : "ready"
     lines.push(`${waiting} · blocked by ${(row.dependencies ?? row.blockedBy).join(", ")}`)

@@ -1,6 +1,5 @@
 import type { TaskSpend } from "./cost.ts"
 import type { ModelMatch } from "../config/model-cert.ts"
-import type { Rating, Size } from "../tools/sizing.ts"
 
 export const terminalStates = ["completed", "cancelled", "abandoned", "superseded"] as const
 export type TerminalState = typeof terminalStates[number]
@@ -23,7 +22,7 @@ export type TaskStatus = "queued" | "running" | "blocked" | "needs-decision" | "
 
 export type PrStatus = "done" | "blocked" | "needs-decision"
 
-// Consequence of a mistake, separate from size (reading load) and complexity (cause / design / span).
+// Consequence of a mistake, a property of the task, not of its size.
 export type Stakes = "low" | "high"
 
 // After a review finishes, findings stay pending until the chief confirms or clears them.
@@ -65,8 +64,6 @@ export type TaskFile = {
   reviewStandardsSession?: string
   reviewSpecSession?: string
   reviewSpec?: ReviewVerdict
-  size?: Size
-  complexity?: Rating
   stakes?: Stakes
   // What the router last chose for this task: tier, model, dispatched agent, and any label or stakes correction.
   // Profile role stored by the route: scout, worker, reviewer, or prCreator. An old task file may still hold a tier name.

@@ -2,17 +2,14 @@ import { budgetBlocks } from "../store/cost.ts"
 import type { Config, DelegateEntry } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { bugReproduced } from "../tools/bug.ts"
-import { mapMaxLines, mapsForPaths, resolveMapRepo } from "../tools/maps.ts"
+import { mapMaxLines, resolveMapRepo } from "../tools/maps.ts"
 import { reviewSettled } from "../policy/review.ts"
-import { loadLine } from "../tools/sizing.ts"
 import type { Store } from "../store/paths.ts"
 import { frontierRefusal, loadTask, type TaskFile } from "../store/tasks.ts"
 import type { ResolvedRoute, RouteInput } from "./labels.ts"
 
 export type GateResult = {
   recorded: TaskFile | undefined
-  size: TaskFile["size"]
-  rated: TaskFile["complexity"]
   notes: string[]
 }
 
@@ -31,8 +28,7 @@ export async function applyRouteGates(
   const work = route.work
   const repair = route.repair
   const gated =
-    (cfg.sizing && (kind === "size" || kind === "gather" || kind === "impl")) ||
-    (cfg.complexity && kind === "impl") ||
+    (kind === "impl") ||
     ((cfg.briefs || cfg.worktrees) && work)
   if (gated && !task) throw reject(`Put the task id straight after the label, for example "[${label}] billing-fix-invoice short title".`)
   if (kind === "map" && !task)
@@ -42,40 +38,17 @@ export async function applyRouteGates(
     const blocked = await frontierRefusal(store, task)
     if (blocked) throw reject(blocked)
   }
-  const size = cfg.sizing && gated ? recorded?.size : undefined
-  const rated = cfg.complexity && gated && (kind === "impl" || kind === "review") ? recorded?.complexity : undefined
   const notes: string[] = []
 
-  if (cfg.sizing && kind === "size")
-    notes.push(renderTemplate("handoff/size.md", { task }))
   if (kind === "map") {
     const target = await resolveMapRepo(cfg, store.home, task)
     const cap = mapMaxLines(cfg)
     const wiki = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
     notes.push(renderTemplate("handoff/map.md", { name: target.name, path: target.path, cap, wiki }))
   }
-  if (cfg.sizing && (kind === "gather" || kind === "impl") && !size && (cfg.lowNeedsSize || rated?.level !== "low"))
-    throw reject(`No size recorded for ${task}. If you can name every file the task needs, call task_size yourself; otherwise send scout "[size] ${task}".`)
-  if (kind === "gather" && size) {
-    if (!size.gather)
-      throw reject(`${task} is light (${loadLine(size)}). No gathering; ${cfg.complexity ? "call task_complexity, then send the worker" : "send the worker"}.`)
-    if (label !== size.gather) {
-      route.relabel(size.gather)
-      route.applyMapped(delegates.get(route.label!), true)
-    }
-    notes.push(renderTemplate("handoff/gather.md", { paths: size.paths.join(", ") }))
-    const maps = await mapsForPaths(cfg, store.home, size.paths)
-    if (maps.length)
-      notes.push(renderTemplate("handoff/maps.md", { maps: maps.map((m) => m.rel).join(", ") }))
-  }
   if (kind === "impl" && route.label !== "impl") {
     route.relabel("impl")
     route.applyMapped(delegates.get(route.label!), true)
-  }
-  if (kind === "impl" && cfg.prototype && recorded?.complexity?.design_choice && !recorded.prototype?.trim()) {
-    throw reject(
-      `Design choice is still open for ${task}. Settle it in the grill and call task_complexity with design_choice false, or record the runnable answer with task_prototype, then send [impl] again.`,
-    )
   }
   if (kind === "impl" && cfg.bugLoop && recorded?.kind === "bug" && !(await bugReproduced(store, recorded))) {
     throw reject(
@@ -118,5 +91,5 @@ export async function applyRouteGates(
       `Model mismatch for ${task}: requested ${recorded.model ?? "(none)"}, actual ${recorded.modelActual ?? "(unknown)"}. Fix the route or set models.strictActual to flag/off before continuing.`,
     )
   }
-  return { recorded, size, rated, notes }
+  return { recorded, notes }
 }

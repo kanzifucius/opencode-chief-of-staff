@@ -124,7 +124,7 @@ export function switchableProfiles(cfg: Pick<Config, "profile" | "profileOrder" 
 }
 
 export function roleForLabel(label: string): ProfileRole | undefined {
-  if (label === "lookup" || label === "size" || label === "map" || label === "gather" || label === "gather/deep")
+  if (label === "lookup" || label === "map")
     return "scout"
   if (label === "impl" || label.startsWith("impl/") || label === "escalate") return "worker"
   if (label === "review" || label.startsWith("review/")) return "reviewer"

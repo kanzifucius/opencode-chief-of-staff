@@ -10,7 +10,6 @@ import { listTaskHistory } from "../store/history.ts"
 import { isTaskId, type Store } from "../store/paths.ts"
 import { dependencyIndex, frontierRefusal, listTasks, loadTask, type TaskFile } from "../store/tasks.ts"
 import { bugReproduced } from "./bug.ts"
-import { implementNextLine } from "./sizing.ts"
 
 export const EXPLAIN_USAGE = "Usage: /chief-explain <task-id>"
 
@@ -45,9 +44,7 @@ async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionPr
   const budget = budgetBlocks({ label: "impl", description: "", spend: task.spend, budgetUsd: cfg.taskBudgetUsd })
   const routing = routingLines(cfg, sessionProfile, task, routingNotes(mismatch, await latestRouting(store, task.task)))
   const prep = await prepStep(cfg, store, task)
-  const implement = task.complexity
-    ? implementNextLine(cfg, task.task, task.complexity.level, task.stakes).replace(/^Next: /, "")
-    : `Send worker "[impl] ${task.task}".`
+  const implement = `Send worker "[impl] ${task.task}".`
   const action = recommendNext({
     id: task.task,
     archived: false,
@@ -178,12 +175,6 @@ async function latestRouting(store: Store, task: string) {
 }
 
 async function prepStep(cfg: Config, store: Store, task: TaskFile) {
-  const rated = task.complexity
-  if (cfg.sizing && !task.size && (cfg.lowNeedsSize || rated?.level !== "low"))
-    return `No size recorded for ${task.task}. If you can name every file the task needs, call task_size yourself; otherwise send scout "[size] ${task.task}".`
-  if (cfg.complexity && !rated) return `Call task_complexity for ${task.task}.`
-  if (cfg.prototype && rated?.design_choice && !task.prototype?.trim())
-    return `Design choice is still open for ${task.task}. Settle it in the grill and call task_complexity with design_choice false, or record the runnable answer with task_prototype, then send [impl] again.`
   if (cfg.bugLoop && task.kind === "bug" && !(await bugReproduced(store, task)))
     return `Bug ${task.task} has no failing Done when command yet. Call task_verify so Done when fails, or run one Done when command and call task_bug_loop with that command, then send [impl] again.`
 }

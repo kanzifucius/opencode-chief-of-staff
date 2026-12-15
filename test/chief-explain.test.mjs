@@ -188,7 +188,7 @@ test("open edges do not refuse work when the frontier gate is off", async () => 
   await seed(store, { task: "invoice-api", title: "Invoice", status: "queued" })
   await seed(store, { task: "billing-fix", title: "Billing", status: "queued", blockedBy: ["invoice-api"] })
   const text = await taskExplain(config({
-    features: { frontier: false, sizing: false, complexity: false, prototype: false, bugLoop: false },
+    features: { frontier: false, prototype: false, bugLoop: false },
   }), store, "billing-fix", "chief")
   assert.match(text, /blockedBy records invoice-api\. features.frontier is off/)
   assert.match(text, /Next: Send worker "\[impl\] billing-fix"\./)
@@ -197,7 +197,7 @@ test("open edges do not refuse work when the frontier gate is off", async () => 
 
 test("a failed verify names the next profile, and the last profile asks the user", async () => {
   const { left: store } = await independentStores()
-  const quiet = { features: { sizing: false, complexity: false, prototype: false, bugLoop: false } }
+  const quiet = { features: { prototype: false, bugLoop: false } }
   await seed(store, { task: "billing-fix", title: "Billing", status: "running", verify: "fail", routeProfile: "economy" })
   const advanced = await taskExplain(config(quiet), store, "billing-fix", "chief")
   assert.match(advanced, /Task route profile: economy/)
@@ -210,7 +210,7 @@ test("a failed verify names the next profile, and the last profile asks the user
 
 test("install, model mismatch, and budget use the existing refusal", async () => {
   const { left: store } = await independentStores()
-  const quiet = { features: { sizing: false, complexity: false, prototype: false, bugLoop: false } }
+  const quiet = { features: { prototype: false, bugLoop: false } }
   await seed(store, { task: "install-fix", title: "Install", status: "running", install: "fail" })
   assert.match(await taskExplain(config(quiet), store, "install-fix", "chief"), /Next: Dependency install for install-fix failed/)
 

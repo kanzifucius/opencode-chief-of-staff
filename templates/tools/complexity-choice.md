@@ -1,1 +1,0 @@
-True only if the implementer must choose between approaches and neither the task nor the docs settle which.

@@ -406,37 +406,13 @@ export async function unbind(
   return notes
 }
 
-// The worktree an [impl/*] or [review] for this task must run in. `touched` is every file in the task's size
-// and complexity records, `changed` the files it expects to edit. Undefined means the task stays in the home repo.
-export async function worktreeFor(cfg: Config, store: Store, task: string, touched: string[], changed: string[]) {
-  const roots = await containerRoots(cfg, store.home)
-  const pointers = cfg.areas ? (await loadAreas(cfg, store.home)).all : []
-  const pointerDirs = await Promise.all(pointers.map(async (pointer) => ({
-    name: pointer.name,
-    dir: await real(path.isAbsolute(pointer.path) ? pointer.path : path.resolve(store.home, pointer.path)),
-  })))
-  const inScope = (file: string) =>
-    roots.some((item) => inside(item, file)) || pointerDirs.some((pointer) => inside(pointer.dir, file))
-  const repoOf = (file: string) => {
-    const holder = roots.find((item) => inside(item, file))
-    if (holder) return path.relative(holder, file).split(path.sep)[0]
-    return pointerDirs.find((pointer) => inside(pointer.dir, file))?.name
-  }
+// The worktree an [impl/*] or [review] for this task must run in. Without a recorded worktree the task stays in the home repo.
+export async function worktreeFor(cfg: Config, store: Store, task: string) {
+  void cfg
   const record = await loadWorktree(store, task)
-  if (!record) {
-    const repos = [...new Set(touched.map(repoOf).filter((name): name is string => Boolean(name)))]
-    if (touched.length > 0 && repos.length === 0) return undefined
-    throw new Error(
-      `No worktree recorded for ${task}${repos.length ? `, which touches ${repos.join(", ")} under ${roots.join(" or ")}` : ""}. Call task_worktree with the task id and the sub-repo, then delegate again.`,
-    )
-  }
+  if (!record) return undefined
   if (!(await exists(path.join(record.path, ".git"))))
     throw new Error(`The worktree recorded for ${task} (${record.path}) no longer exists. Call task_worktree_remove, then task_worktree.`)
-  const foreign = changed.filter((file) => inScope(file) && !inside(record.clone, file) && !inside(record.path, file))
-  if (foreign.length)
-    throw new Error(
-      `${task} changes files outside its worktree's repository (${record.repo}): ${foreign.join(", ")}. One task per repository: split it, with a task id and a worktree for each part.`,
-    )
   return record
 }
 
@@ -528,7 +504,7 @@ export function worktreeRemoveTool(cfg: Config, store: Store) {
         // Validate the reviewed revision under the task lock before removing its checkout.
         await upsertTask(store, input.task, async task => {
           await remove()
-          const open = task?.reviewStale || (task?.complexity?.level === "high" && task.review !== "finished")
+          const open = task?.reviewStale || (task?.stakes === "high" && task.review !== "finished")
           return {
             status: open ? (task?.status ?? "in-review") : "done",
             worktree: undefined,

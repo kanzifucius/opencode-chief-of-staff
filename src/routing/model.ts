@@ -56,7 +56,7 @@ export type ModelChoice = {
   chiefMismatch: string
 }
 
-const READ_ONLY_CHIEF_LABELS = new Set(["lookup", "size", "map"])
+const READ_ONLY_CHIEF_LABELS = new Set(["lookup", "map"])
 
 export async function selectRouteModel(
   cfg: Config,

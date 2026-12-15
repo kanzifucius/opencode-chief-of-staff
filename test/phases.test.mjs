@@ -4,7 +4,6 @@ import { test } from "node:test"
 import { openPhases, phaseRefIn, phasesOf, resolvePhase } from "../src/policy/phases.ts"
 import { fullHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
 
 const multi = `# T-1
 Goal: ship the change
@@ -44,8 +43,6 @@ test("phaseRefIn and resolvePhase accept an index or a name", () => {
 
 test("a brief with several open phases requires a named phase on implement", async () => {
   const h = await fullHost()
-  await h.size({ task: "T-1", paths: [h.note] })
-  await h.rate({ task: "T-1", files: [h.note], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1", multi)
   await assert.rejects(
@@ -70,8 +67,6 @@ test("a brief with several open phases requires a named phase on implement", asy
 
 test("briefs without ## Phases, or with at most one open phase, stay bare-implement", async () => {
   const h = await fullHost()
-  await h.size({ task: "T-1", paths: [h.note] })
-  await h.rate({ task: "T-1", files: [h.note], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1")
   const plain = await h.delegate("worker", "[impl/low] T-1 x")

@@ -44,12 +44,12 @@ test("scaffoldPrBody emits Matt-style Summary, Evidence and Merge Danger", () =>
       stakes: "high",
       verify: "pass",
       branch: "task/billing-fix",
-      size: { paths: ["src/billing/invoice.ts"], load: "light", bytes: 1, tokens: 1, repos: 1, gather: "" },
       updated: "",
       body: "",
     },
     briefText: "Goal: round cents\nScope: billing only\nAC: half-up\nDone when: `npm test`\n",
     report: "status: done\nRounded invoice totals.\n",
+    paths: ["src/billing/invoice.ts"],
   })
   assert.match(body, /^## Summary/m)
   assert.match(body, /^## Evidence/m)
@@ -118,7 +118,6 @@ test("task_pr refuses dirty trees, default branch, pending findings and failed v
   await upsertTask(store, "T-2", {
     stakes: "low",
     verify: "pass",
-    complexity: { level: "high", paths: [], dirs: 1, causeKnown: true, designChoice: false },
     review: undefined,
   })
   await assert.rejects(
@@ -681,7 +680,6 @@ test("a blocked pr-creator report leaves a finished task done and task_pr procee
   await upsertTask(store, "T-6", {
     status: "done",
     stakes: "high",
-    complexity: { level: "high", paths: [], dirs: 1, causeKnown: true, designChoice: false },
     review: "finished",
     findings: "none",
     verify: "pass",

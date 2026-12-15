@@ -17,8 +17,6 @@ import { fullHost, git } from "./harness.mjs"
 const exists = (p) => access(p).then(() => true, () => false)
 
 async function readyClose(h) {
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  await h.rate({ task: "T-1", files: [h.invoice], cause_known: true, design_choice: false })
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })

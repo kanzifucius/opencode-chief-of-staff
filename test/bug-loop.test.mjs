@@ -5,11 +5,8 @@ import { openStore } from "../src/store/paths.ts"
 import { loadTask } from "../src/store/tasks.ts"
 import { fullHost, PROVIDER, routingHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
 
 async function rate(h, task) {
-  await h.size({ task, paths: h.small ?? [h.invoice] })
-  await h.rate({ task, files: [h.invoice], ...known })
   await h.stakes({ task, stakes: "high" })
 }
 

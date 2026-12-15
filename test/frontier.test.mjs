@@ -4,7 +4,6 @@ import { readFile, rm, writeFile } from "node:fs/promises"
 import { test } from "node:test"
 import { fullHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
 const SESSION = "chief-frontier"
 const doneWhen = "`npm test`"
 const ac = "WHEN the task is done, the system SHALL pass its checks."
@@ -20,8 +19,6 @@ async function readyBrief(h, title) {
 
 async function prepared(h, task) {
   const extra = await h.put("repos/app/src/other.ts", "export const other = 1\n")
-  await h.size({ task, paths: [h.invoice, h.tax, extra] })
-  await h.rate({ task, files: [h.invoice, h.tax, extra], ...known })
   await h.stakes({ task, stakes: "low" })
 }
 
@@ -78,8 +75,6 @@ test("flag on refuses a chief product edit for the only waiting task", async () 
   await readyBrief(h, "Self impl")
   await h.open({ session: SESSION, task: "front-base", title: "Base", doneWhen, ac })
   await h.open({ session: SESSION, task: "front-self", title: "Self", doneWhen, ac, blockedBy: ["front-base"] })
-  await h.size({ task: "front-self", paths: [h.invoice] })
-  await h.rate({ task: "front-self", files: [h.invoice], ...known })
   await h.stakes({ task: "front-self", stakes: "low" })
   await assert.rejects(
     h.at.hooks["execute.before"]({

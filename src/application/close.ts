@@ -299,12 +299,12 @@ async function validateClose(cfg: Parameters<typeof closeTask>[0], store: Store,
   const { terminal } = decision.effects[0]
   const missing = terminal === "completed" && completionBlock(task, cfg.completionRequirements)
   if (missing) throw new Error(missing)
-  if (journal?.stage !== "checklist" && !input.force && cfg.seams && task?.complexity?.level === "high") {
+  if (journal?.stage !== "checklist" && !input.force && cfg.seams && task?.stakes === "high") {
     const report = await readOptional(await reportPath(store, input.task)) ?? ""
     if (!/^Red:\s*\S/m.test(report)) {
       const reportRel = (await reportPath(store, input.task)).slice(store.home.length + 1)
       throw new Error(
-        `${input.task} is rated high and the report has no Red: line. Write the failing test command as Red: in ${reportRel}, then call task_close. Pass force to abandon.`,
+        `${input.task} is high-stakes and the report has no Red: line. Write the failing test command as Red: in ${reportRel}, then call task_close. Pass force to abandon.`,
       )
     }
   }

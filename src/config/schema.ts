@@ -11,8 +11,6 @@ export type ConfigField = {
 }
 
 const FEATURE_FIELDS: ConfigField[] = [
-  { group: "features", nested: "sizing", flat: "sizing", legacy: true, coerce: "bool" },
-  { group: "features", nested: "complexity", flat: "complexity", legacy: true, coerce: "bool" },
   { group: "features", nested: "briefs", flat: "briefs", legacy: true, coerce: "bool" },
   { group: "features", nested: "grill", flat: "grill", coerce: "bool" },
   { group: "features", nested: "worktrees", flat: "worktrees", legacy: true, coerce: "bool" },
@@ -79,17 +77,6 @@ const PATH_FIELDS_SCHEMA: ConfigField[] = [
   { group: "paths", nested: "branchTemplate", flat: "branchTemplate", legacy: true, coerce: "path" },
 ]
 
-const SIZING_FIELDS: ConfigField[] = [
-  { group: "sizing", nested: "lightMaxTokens", flat: "lightMaxTokens", legacy: true },
-  { group: "sizing", nested: "deepMinRepos", flat: "deepMinRepos", legacy: true },
-  { group: "sizing", nested: "lowNeedsSize", flat: "lowNeedsSize", legacy: true, coerce: "bool" },
-]
-
-const COMPLEXITY_FIELDS: ConfigField[] = [
-  { group: "complexity", nested: "highMinDirs", flat: "highMinDirs", legacy: true },
-  { group: "complexity", nested: "lowMaxFiles", flat: "lowMaxFiles", legacy: true },
-]
-
 const VERIFY_FIELDS: ConfigField[] = [
   { group: "completion", nested: "requirements", flat: "completionRequirements" },
   { group: "verify", nested: "timeoutMs", flat: "verifyTimeoutMs", legacy: true },
@@ -128,8 +115,6 @@ export const CONFIG_FIELDS: ConfigField[] = [
   ...PR_FIELDS,
   ...BUDGET_FIELDS,
   ...PATH_FIELDS_SCHEMA,
-  ...SIZING_FIELDS,
-  ...COMPLEXITY_FIELDS,
   ...VERIFY_FIELDS,
   ...CLOSE_FIELDS,
   ...CONTEXT_FIELDS,

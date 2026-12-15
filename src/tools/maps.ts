@@ -116,7 +116,7 @@ export async function writeMap(
 
 export function formatMap(result: MapResult, home: string) {
   const rel = path.relative(home, result.file).split(path.sep).join("/")
-  return `Map: ${result.repo} (${result.lines} lines) → ${rel}\n${result.same ? "Already recorded" : "Recorded"}. Navigation only; not evidence for a gather.`
+  return `Map: ${result.repo} (${result.lines} lines) → ${rel}\n${result.same ? "Already recorded" : "Recorded"}. Navigation only; not evidence.`
 }
 
 export function mapTool(cfg: Config, store: Store) {

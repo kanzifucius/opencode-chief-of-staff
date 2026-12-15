@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { fullHost } from "./harness.mjs"
 
 test("session-bound task gates and prompts from the checklist slice", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   await h.briefEnsure({ title: "Route sprint", session: "ses_route" })
   await h.open({
     title: "Fix tax",
@@ -45,7 +45,7 @@ test("session-bound task gates and prompts from the checklist slice", async () =
 })
 
 test("legacy brief path still gates when brief_session is absent", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   await h.open({ title: "Legacy route", task: "legacy-route", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
   await assert.rejects(h.delegate("worker", "[impl/low] legacy-route x"), /No brief for legacy-route/)
   await h.brief("legacy-route", "# legacy-route\nGoal: x\nScope: x\nDone when: `npm test`\n")
@@ -54,7 +54,7 @@ test("legacy brief path still gates when brief_session is absent", async () => {
 })
 
 test("incomplete session entry is refused with a clear gap message", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   await h.briefEnsure({ title: "Thin", session: "ses_thin" })
   await h.open({
     title: "Thin task",
@@ -71,7 +71,7 @@ test("incomplete session entry is refused with a clear gap message", async () =>
 })
 
 test("non-runnable Done when names the accepted form", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   await h.briefEnsure({ title: "Format", session: "ses_fmt" })
   await h.open({
     title: "Format task",

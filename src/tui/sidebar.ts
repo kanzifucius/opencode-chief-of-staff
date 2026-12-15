@@ -9,10 +9,7 @@ import type { SessionBrief } from "../store/sessions.ts"
 // Built-in route labels from routing.ts (kept local to avoid a cycle through board → sessions).
 const BUILTIN_LABELS = new Set([
   "lookup",
-  "size",
   "map",
-  "gather",
-  "gather/deep",
   "impl/low",
   "impl/normal",
   "impl/high",

@@ -21,10 +21,6 @@ export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number]
 // Defaults. Override any of them with plugin options in opencode.jsonc.
 export const DEFAULTS = {
   // Parts. Routing by label is always on; switch the others off to use less.
-  // task_size, and the rule that a heavy task is gathered before it is implemented.
-  sizing: true,
-  // task_complexity, and the correction of [impl/*] labels to the recorded level.
-  complexity: true,
   // An [impl/*] or [review] needs Goal/Scope/Done when from the session brief task entry (or a legacy briefs/<id>.md until migrated).
   briefs: true,
   // When true, task_open from a chief session refuses until the session brief grill is confirmed or skipped.
@@ -115,19 +111,6 @@ export const DEFAULTS = {
   // Soft per-task USD budget. 0 means off. When a task's cumulative cost exceeds this,
   // further [impl], the rated implement aliases, and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
-
-  // Context load. Heavy (more tokens than this): the chief sends a scout, which replies instead of writing a file.
-  lightMaxTokens: 30_000,
-  // Deep (this many repos or more): that gathering uses [gather/deep]. The scout model stays the profile scout.
-  deepMinRepos: 3,
-  // Set to false to let a task rated low skip the size record.
-  lowNeedsSize: true,
-
-  // Complexity, from the rubric answers. High: the cause is unknown, a design choice is open,
-  // or the change spans this many directories.
-  highMinDirs: 3,
-  // Low: none of those, and at most this many files change. Otherwise normal.
-  lowMaxFiles: 2,
 
   // Where the sub-repo clones and their worktrees live, relative to the home repo (or absolute).
   // A list allows more than one folder, for example ["repos", "../kanzi"].
@@ -242,7 +225,7 @@ export function flattenOptions(
 
   for (const [key, value] of Object.entries(raw)) {
     if (key === "denyPush" || key === "askPush") continue
-    // Group names that also exist as flat fields (`sizing`, `agents`, `sidebar`, …):
+    // Group names that also exist as flat fields (`agents`, `sidebar`, …):
     // an object is the nested group; a non-object is the legacy flat value.
     if (GROUP_NAMES.has(key) && isPlainObject(value)) continue
     // Unknown top-level keys (other than groups) are ignored quietly — same as before.

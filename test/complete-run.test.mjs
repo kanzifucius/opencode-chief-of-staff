@@ -4,7 +4,7 @@ import { completionEvidence, missingEvidence } from '../src/policy/evidence.ts'
 import test from 'node:test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { submitTool } from '../src/tools/submit.ts'
-import { findingsTool } from '../src/tools/sizing.ts'
+import { findingsTool } from '../src/tools/findings.ts'
 import { transition } from '../src/policy/workflow.ts'
 import assert from 'node:assert/strict'
 import { independentStores } from './harness.mjs'
@@ -145,7 +145,7 @@ const extra = { kind: 'manual', name: 'risk assessment' }
 
 test('category policies add high stakes checks and retain independent review evidence', () => {
   for (const [label, category] of Object.entries({ 'impl/normal': 'implementation', escalate: 'bug',
-    gather: 'research', docs: 'documentation', design: 'design', 'review/spec': 'review' })) {
+    lookup: 'research', docs: 'documentation', design: 'design', 'review/spec': 'review' })) {
     const requirements = { [category]: { low: [baseline], high: [extra] } }
     const rules = resolveConfig({ completion: { requirements } }).completionRequirements
     const job = { label, runId: 'cos-12345678' }

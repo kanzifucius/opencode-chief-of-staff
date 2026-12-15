@@ -5,10 +5,7 @@ import { parseTaskId, type TaskId } from "../store/identifiers.ts"
 // Class label at the start of a delegation's description -> tier.
 export const ROUTES: Record<string, string> = {
   "lookup": "cheap",
-  "size": "cheap",
   "map": "cheap",
-  "gather": "wide",
-  "gather/deep": "mid",
   "impl/low": "cheap",
   "impl/normal": "mid",
   "impl/high": "strong",

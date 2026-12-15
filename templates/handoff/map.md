@@ -1,1 +1,1 @@
-Repo: {{name}} at {{path}}. Survey its layout and entry points only. Produce a compact map (no code dumps), then call repo_map with repo "{{name}}" and that markdown (at most {{cap}} lines; writes {{wiki}}/maps/{{name}}.md). Do not choose the next step. A gather does not require this map.
+Repo: {{name}} at {{path}}. Survey its layout and entry points only. Produce a compact map (no code dumps), then call repo_map with repo "{{name}}" and that markdown (at most {{cap}} lines; writes {{wiki}}/maps/{{name}}.md). Do not choose the next step.

@@ -11,11 +11,8 @@ import {
 } from "../src/policy/continuation.ts"
 import { fullHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
 
 async function ready(h, task = "T-1") {
-  await h.size({ task, paths: [h.invoice, h.tax, h.contract] })
-  await h.rate({ task, files: [h.invoice], ...known })
   await h.stakes({ task, stakes: "high" })
   await h.brief(task)
   await h.worktree({ task, repo: "app" })
@@ -157,8 +154,6 @@ test("home watching after a move does not steer; in-review impl does not steer",
   await h.idle(h.at, child)
   assert.equal(h.messages.length, 0)
 
-  await h.size({ task: "T-2", paths: [h.invoice] })
-  await h.rate({ task: "T-2", files: [h.invoice], cause_known: true, design_choice: true })
   await h.stakes({ task: "T-2", stakes: "high" })
   await h.brief("T-2")
   await h.worktree({ task: "T-2", repo: "app" })

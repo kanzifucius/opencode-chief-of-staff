@@ -28,7 +28,7 @@ function oneLine(raw: unknown): string {
 }
 
 // Records that the chief already ran one Done when command and it failed.
-// The gate trusts this mark the same way it trusts a complexity rating.
+// The gate trusts this mark.
 export function bugLoopTool(store: Store) {
   return {
     name: "task_bug_loop",

@@ -45,8 +45,6 @@ export async function handoffNotes(
   const task = route.task
   const label = route.label
   const recorded = gate.recorded
-  const size = gate.size
-  const rated = gate.rated
   const followUp = route.followUp
   const axis = route.axis
 
@@ -117,8 +115,7 @@ export async function handoffNotes(
       }
     }
     if (cfg.worktrees) {
-      const touched = [...(size?.paths ?? []), ...(rated?.paths ?? [])]
-      const worktree = await worktreeFor(cfg, store, task, touched, rated?.paths ?? []).catch(async (error: Error) => {
+      const worktree = await worktreeFor(cfg, store, task).catch(async (error: Error) => {
         throw reject(error.message)
       })
       if (worktree) {
@@ -134,7 +131,7 @@ export async function handoffNotes(
     if (cfg.briefs && kind !== "review") {
       job.report = await reportPath(store, task)
       mine.push(renderTemplate("handoff/report.md", { report: job.report, replyLines: cfg.replyLines }))
-      if (cfg.seams && kind === "impl" && rated?.level === "high") {
+      if (cfg.seams && kind === "impl" && recorded?.stakes === "high") {
         mine.push(renderTemplate("handoff/test-first.md"))
       }
       if (recorded?.prototype) {

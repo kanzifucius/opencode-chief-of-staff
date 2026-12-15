@@ -1,7 +1,7 @@
 import type { TaskFile } from "../store/task-types.ts"
 
 // Review is required on every task before close or task_pr.
-export function reviewRequired(_task?: Pick<TaskFile, "complexity">) {
+export function reviewRequired(_task?: TaskFile) {
   return true
 }
 

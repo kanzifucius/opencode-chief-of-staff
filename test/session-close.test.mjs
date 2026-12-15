@@ -11,7 +11,6 @@ import { loadSessionBrief } from "../src/store/sessions.ts"
 import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
 
 test("task_verify runs Done when from the session checklist entry", async () => {
   const h = await fullHost({ verifyTimeoutMs: 15_000 })
@@ -30,8 +29,6 @@ test("task_verify runs Done when from the session checklist entry", async () => 
       .replace(/^Goal:.*$/m, "Goal: verify slice")
       .replace(/^Scope:.*$/m, "Scope: tests"),
   )
-  await h.size({ task: "check-pass", paths: [h.invoice] })
-  await h.rate({ task: "check-pass", files: [h.invoice], ...known })
   await h.worktree({ task: "check-pass", repo: "app" })
   assert.match(await h.verify({ task: "check-pass" }), /^Verify: pass/)
 })
@@ -93,8 +90,6 @@ test("task_close deletes the pull-request body report with the other per-task fi
 
 test("task_close refuses an unmerged worktree and leaves the pull-request body report", async () => {
   const h = await fullHost()
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  await h.rate({ task: "T-1", files: [h.invoice], cause_known: true, design_choice: false })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   await upsertTask(openStore(h.home, h.stateDir), "T-1", { status: "done", findings: "none", review: "finished", verify: "pass" })
@@ -187,8 +182,6 @@ test("task_close still checks off a checklist entry when brief_session is stale"
 
 test("task_close refuses when a worktree directory remains without a worktrees record", async () => {
   const h = await fullHost()
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.brief("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")

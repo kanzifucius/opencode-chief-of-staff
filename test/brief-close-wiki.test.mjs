@@ -98,8 +98,6 @@ test("a code claim cites the merged task commit", async () => {
     date: "2026-12-13",
   })
   await h.open({ title: "Cite item", task: "cite-item", session: "ses_cite", ...done })
-  await h.size({ task: "cite-item", paths: [h.invoice] })
-  await h.rate({ task: "cite-item", files: [h.invoice], cause_known: true, design_choice: false })
   await h.worktree({ task: "cite-item", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/cite-item")
   await writeFile(path.join(worktree, "src/invoice.ts"), "export const rounded = true\n")

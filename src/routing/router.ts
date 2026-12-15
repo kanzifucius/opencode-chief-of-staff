@@ -75,7 +75,7 @@ export function makeRouter(
         choice.chiefMismatch,
       ].filter(Boolean)
       const correctedNote = noteParts.length ? ` ${noteParts.join(" ")}` : ""
-      const namedTask = task && (/^(size|gather|impl|review|map)/.test(String(label)) || String(label).startsWith("agent/") || Boolean(route.mapped))
+      const namedTask = task && (/^(impl|review|map)/.test(String(label)) || String(label).startsWith("agent/") || Boolean(route.mapped))
         ? ` ${task}`
         : ""
       const via = route.pinnedModel && choice.pickedModel

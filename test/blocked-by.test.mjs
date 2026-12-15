@@ -22,7 +22,7 @@ async function readyBrief(h, session) {
 }
 
 test("task_open stores blockedBy and status, board, sidebar and the checklist show it", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   await readyBrief(h, "ses_edges")
   await h.open({ title: "First", task: "edge-a", session: "ses_edges", doneWhen, ac })
   const opened = await h.open({
@@ -73,7 +73,7 @@ test("task_open stores blockedBy and status, board, sidebar and the checklist sh
 })
 
 test("an unknown blocker, another brief, and a cycle are refused; implement still starts", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   await readyBrief(h, "ses_one")
   await readyBrief(h, "ses_two")
   await h.open({ title: "One", task: "one-a", session: "ses_one", doneWhen, ac })
@@ -118,7 +118,7 @@ test("an unknown blocker, another brief, and a cycle are refused; implement stil
 })
 
 test("a done blocker leaves the dependent ready, and a task with no blockedBy stays ready", async () => {
-  const h = await fullHost({ sizing: false, complexity: false, worktrees: false, areas: false, cloneMissing: false })
+  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   await readyBrief(h, "ses_done")
   await h.open({ title: "Base", task: "done-a", session: "ses_done", doneWhen, ac })
   await h.open({ title: "Next", task: "done-b", session: "ses_done", doneWhen, ac, blockedBy: ["done-a"] })

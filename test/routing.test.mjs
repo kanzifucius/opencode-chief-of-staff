@@ -1,4 +1,4 @@
-// Routing, sizing and the complexity rubric, with the other parts switched off: the plugin used for routing alone.
+// Routing, with the other parts switched off: the plugin used for routing alone.
 // Driven by a stub host: no OpenCode server and no model.
 import assert from "node:assert/strict"
 import { access, readFile } from "node:fs/promises"
@@ -9,144 +9,21 @@ import { PROVIDER, routingHost as host } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
 
-const known = { cause_known: true, design_choice: false }
-
-test("registers both tools", async () => {
-  const h = await host()
-  assert.match(await h.size({ task: "T-1", paths: h.small }), /^Load: files=4 repos=2 bytes=1000 approx_tokens=250\nContext load: light\. No gathering\. Next: call task_complexity for T-1\./)
-  assert.match(
-    await h.rate({ task: "T-1", files: [h.invoice], ...known }),
-    /^Complexity: low \(files=1 dirs=1 cause_known=yes design_choice=no\)\nNext: call task_stakes for T-1\. Then worker "\[impl\] T-1"\./,
-  )
-})
-
-test("an implementation needs a task id and a size record", async () => {
-  const h = await host()
-  await assert.rejects(h.delegate("worker", "[impl/normal]"), /Put the task id straight after the label/)
-  // The first word after the label is the task id, whatever it is.
-  await assert.rejects(h.delegate("worker", "[impl/normal] fix the rounding"), /No size recorded for fix/)
-  await assert.rejects(h.delegate("worker", "[impl/normal] T-1 x"), /No size recorded for T-1/)
-  await h.size({ task: "T-1", paths: h.small })
-  const sent = await h.delegate("worker", "[impl/low] T-1 x")
-  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-  assert.match(sent.description, /^\[impl\] T-1/)
-  assert.equal(sent.prompt, "P")
-})
 
 test("rated implement labels rewrite to impl and keep the profile worker", async () => {
   const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   const up = await h.delegate("worker", "[impl/high] T-1 x")
   assert.equal(up.description, `[impl] T-1 x · ${PROVIDER}/tier-mid`)
   assert.equal(up.model, `${PROVIDER}/tier-mid`)
-  await h.size({ task: "T-2", paths: h.large.slice(0, 6) })
-  await h.rate({ task: "T-2", files: [h.invoice, h.orders[0], h.orders[1]], ...known })
   await h.stakes({ task: "T-2", stakes: "low" })
   const down = await h.delegate("worker", "[impl/low] T-2 x")
   assert.equal(down.description, `[impl] T-2 x · ${PROVIDER}/tier-mid`)
   assert.equal(down.model, `${PROVIDER}/tier-mid`)
 })
 
-test("the rubric maps answers to a level", async () => {
-  const h = await host()
-  const level = async (input) => /^Complexity: (\w+)/.exec(await h.rate({ task: "T-1", ...known, ...input }))[1]
-  assert.equal(await level({ files: [h.invoice] }), "low")
-  assert.equal(await level({ files: [h.invoice, h.tax] }), "low")
-  assert.equal(await level({ files: [h.invoice, h.tax, h.orders[0]] }), "normal")
-  assert.equal(await level({ files: [h.invoice, ...h.orders] }), "normal")
-  assert.equal(await level({ files: [h.invoice], cause_known: false }), "high")
-  assert.equal(await level({ files: [h.invoice], design_choice: true }), "high")
-  assert.equal(await level({ files: [h.invoice, h.orders[0], h.rounding] }), "high")
-  assert.equal(await level({ files: [path.join(h.home, "repos/app/src/billing/new-file.ts")] }), "low")
-  const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
-  assert.match(record, /"level":"low"/)
-  assert.match(record, /"files":1/)
-  assert.equal(await exists(h.state("complexity", "T-1.json")), false)
-  assert.equal(await exists(h.state("size", "T-1.json")), false)
-})
-
-test("a rating must stay inside the size record", async () => {
-  const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await assert.rejects(h.rate({ task: "T-1", files: [h.invoice, h.orders[0]], ...known }), /Not in the size record for T-1: .*discount\.ts\. Call task_size again/)
-  await assert.rejects(h.rate({ task: "T-1", files: [], ...known }), /No files given/)
-  await assert.rejects(h.rate({ task: "no good", files: [h.invoice], ...known }), /is not a task id/)
-})
-
-test("a rating before sizing asks for the size record", async () => {
-  const h = await host()
-  assert.match(await h.rate({ task: "T-1", files: [h.invoice], ...known }), /Required next: a size record\. Call task_size for T-1, or send scout "\[size\] T-1"\./)
-  assert.match(await h.size({ task: "T-1", paths: h.small }), /call task_stakes for T-1\. Then worker "\[impl\] T-1"/)
-})
-
-test("a light task cannot be gathered", async () => {
-  const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await assert.rejects(h.delegate("scout", "[gather] T-1 x"), /T-1 is light .* No gathering/)
-  await assert.rejects(h.delegate("scout", "[gather] T-9 x"), /No size recorded for T-9/)
-})
-
-test("a heavy task asks the scout to reply, and the worker is not given a findings file", async () => {
-  const h = await host()
-  assert.match(await h.size({ task: "T-2", paths: h.large }), /^Load: files=11 repos=2 bytes=127000 approx_tokens=31750\nContext load: heavy\. Required next: scout "\[gather\] T-2" replies with the paths it read, what it found, and what it ruled out\. Then call task_complexity for T-2\./)
-  await h.rate({ task: "T-2", files: [h.invoice, ...h.orders], ...known })
-  await h.stakes({ task: "T-2", stakes: "low" })
-  const gather = await h.delegate("scout", "[gather/deep] T-2 x")
-  assert.equal(gather.description, `[gather] T-2 x · ${PROVIDER}/tier-cheap`)
-  assert.equal(gather.model, `${PROVIDER}/tier-cheap`)
-  assert.match(gather.prompt, /Do not write a file/)
-  assert.match(gather.prompt, /Do not choose the repo, the size, or the next step/)
-  assert.match(gather.prompt, /paths you read, what you found, and what you ruled out/)
-  const first = await h.delegate("worker", "[impl/normal] T-2 x")
-  assert.equal(first.model, `${PROVIDER}/tier-mid`)
-  assert.doesNotMatch(first.prompt, /Context file|state\/context/)
-  assert.equal(await exists(h.state("context", "T-2.md")), false)
-  assert.equal(await exists(h.state("routing.jsonl")), false)
-})
-
-test("a heavy task without a size record is rejected", async () => {
-  const h = await host()
-  await assert.rejects(h.delegate("worker", "[impl/normal] T-2 x"), /No size recorded for T-2/)
-  assert.equal(await exists(h.state("context", "T-2.md")), false)
-})
-
-test("three repos keep the gathering on the profile scout", async () => {
-  const h = await host()
-  assert.match(await h.size({ task: "T-3", paths: [...h.large, h.third] }), /repos=3 .*\nContext load: heavy\. Required next: scout "\[gather\/deep\] T-3"/)
-  const gather = await h.delegate("scout", "[gather] T-3 x")
-  assert.equal(gather.description, `[gather/deep] T-3 x · ${PROVIDER}/tier-cheap`)
-  assert.equal(gather.model, `${PROVIDER}/tier-cheap`)
-})
-
-test("bad size input is refused", async () => {
-  const h = await host()
-  await assert.rejects(h.size({ task: "T-1", paths: [path.dirname(h.invoice)] }), /a directory: list its files/)
-  await assert.rejects(h.size({ task: "T-1", paths: [h.invoice + ".missing"] }), /does not exist/)
-  await assert.rejects(h.size({ task: "T-1", paths: [] }), /No files given/)
-  await assert.rejects(h.size({ task: "../T-1", paths: h.small }), /is not a task id/)
-})
-
-test("repeating a call records nothing new", async () => {
-  const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  assert.match(await h.size({ task: "T-1", paths: [...h.small].reverse() }), /Already recorded\./)
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
-  assert.match(await h.rate({ task: "T-1", files: [h.invoice], ...known }), /Already recorded\./)
-  const task = await readFile(await h.located("tasks", "T-1.md"), "utf8")
-  assert.match(task, /"load":"light"/)
-  assert.match(task, /"level":"low"/)
-  assert.equal(await exists(h.state("routing.jsonl")), false)
-  assert.match(await h.rate({ task: "T-1", files: [h.invoice], cause_known: false, design_choice: false }), /^Complexity: high .*\n.*\nRecorded\./)
-})
-
 test("labels that are not gated still route", async () => {
   const h = await host()
-  const size = await h.delegate("scout", "[size] T-7 what does it need")
-  assert.equal(size.model, `${PROVIDER}/tier-cheap`)
-  assert.match(size.prompt, /Task id: T-7\./)
-  assert.match(size.prompt, /Do not choose the repo, the size, or the next step/)
   assert.equal((await h.delegate("scout", "[lookup] where is the retry limit")).model, `${PROVIDER}/tier-cheap`)
   assert.equal((await h.delegate("reviewer", "[review] T-7")).model, `${PROVIDER}/tier-strong#high`)
   await assert.rejects(h.delegate("worker", "do the thing"), /Start the description with one class label/)
@@ -191,8 +68,6 @@ test("a new child's description carries the routed model for the session title",
   assert.equal(titleWithModel("[review] T-1", `${PROVIDER}/tier-strong#high`), `[review] T-1 · ${PROVIDER}/tier-strong#high`)
   assert.equal(titleWithModel(`[review] T-1 · ${PROVIDER}/tier-strong#high`, `${PROVIDER}/tier-strong#high`), `[review] T-1 · ${PROVIDER}/tier-strong#high`)
   const h = await host()
-  const size = await h.delegate("scout", "[size] T-7 what does it need")
-  assert.equal(size.description, `[size] T-7 what does it need · ${PROVIDER}/tier-cheap`)
   const review = await h.delegate("reviewer", "[review] T-7")
   assert.equal(review.description, `[review] T-7 · ${PROVIDER}/tier-strong#high`)
   const pass = await host({ allowAgents: ["pr"], discoverAgents: false, listedAgents: ["pr"] })
@@ -208,24 +83,8 @@ test("review is unlimited and stays on the profile reviewer", async () => {
   }
 })
 
-test("options override the defaults", async () => {
-  const h = await host({ lowNeedsSize: false, lightMaxTokens: 100, lowMaxFiles: 1 })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
-  await h.stakes({ task: "T-1", stakes: "low" })
-  const sent = await h.delegate("worker", "[impl/low] T-1 no size record")
-  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-  assert.match(await h.rate({ task: "T-4", files: [h.invoice, h.tax], ...known }), /^Complexity: normal .*\nRequired next: a size record/)
-  await assert.rejects(h.delegate("worker", "[impl/normal] T-4 x"), /No size recorded for T-4/)
-  assert.match(await h.size({ task: "T-4", paths: h.small }), /Context load: heavy/)
-  assert.equal((await h.delegate("scout", "[gather] T-4 x")).model, `${PROVIDER}/tier-cheap`)
-})
-
 test("narration names the route on the subagent result and the tool title while a tool runs", async () => {
   const h = await host()
-  const seen = []
-  const sized = await h.tools.task_size.execute({ task: "T-1", paths: h.small }, { progress: async (update) => seen.push(update.title) })
-  assert.deepEqual(seen, ["task_size T-1"])
-  assert.match(sized.metadata.title, /^Load: files=4 /)
   const sent = await h.delegate("scout", "[lookup] where is the retry limit")
   const result = { content: "Found it.", metadata: {} }
   await h.at.hooks["execute.after"]({
@@ -234,22 +93,12 @@ test("narration names the route on the subagent result and the tool title while 
   assert.match(result.metadata.title, /^Routed \[lookup\] via scout on profile balanced \(/)
   assert.match(result.content, /^Chief of staff: Routed \[lookup\] via scout on profile balanced \([\s\S]*\n\nFound it\.$/)
   const quiet = await host({ narrate: false })
-  const plain = await quiet.tools.task_size.execute({ task: "T-1", paths: quiet.small })
-  assert.equal(plain.metadata, undefined)
   await quiet.delegate("scout", "[lookup] x")
   assert.equal(quiet.at.hooks["execute.after"], undefined)
 })
 
-test("by default a task rated low still needs a size record", async () => {
-  const h = await host()
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No size recorded for T-1/)
-})
-
 test("high stakes do not change the profile worker", async () => {
   const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   assert.match(await h.stakes({ task: "T-1", stakes: "high" }), /^Stakes: high\nHigh stakes\. Stakes do not choose the model/)
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.description, `[impl] T-1 x · ${PROVIDER}/tier-mid`)
@@ -264,8 +113,6 @@ test("high stakes do not change the profile worker", async () => {
 
 test("an implement route does not wait for task_stakes", async () => {
   const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   assert.match(sent.description, /^\[impl\] T-1/)
@@ -273,15 +120,12 @@ test("an implement route does not wait for task_stakes", async () => {
 
 test("complexity off still implements without task_stakes", async () => {
   const h = await host({ complexity: false })
-  await h.size({ task: "T-1", paths: h.small })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
 test("low stakes with low complexity still sends the profile worker", async () => {
   const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   assert.match(await h.stakes({ task: "T-1", stakes: "low" }), /worker "\[impl\] T-1"/)
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
@@ -289,8 +133,6 @@ test("low stakes with low complexity still sends the profile worker", async () =
 
 test("low stakes with normal complexity still sends the worker", async () => {
   const h = await host()
-  await h.size({ task: "T-1", paths: [...h.small, h.orders[0]] })
-  await h.rate({ task: "T-1", files: [h.invoice, h.tax, h.orders[0]], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/normal] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
@@ -302,8 +144,6 @@ test("low stakes with normal complexity still sends the worker", async () => {
 
 test("a successful route records model, profile role and the impl rewrite", async () => {
   const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/high] T-1 x")
   const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
@@ -315,8 +155,6 @@ test("a successful route records model, profile role and the impl rewrite", asyn
 
 test("pending findings block escalate and repair until confirmed", async () => {
   const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
   const { upsertTask } = await import("../src/store/tasks.ts")
@@ -346,8 +184,6 @@ test("a delegate map sends a custom label to that agent and keeps its model", as
   assert.match(record, /agent: pr/)
   assert.match(record, /tier: prCreator/)
   assert.match(record, new RegExp(`model: ${PROVIDER}/tier-mid`))
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], cause_known: false, design_choice: false })
   await h.stakes({ task: "T-1", stakes: "low" })
   const high = await h.delegate("worker", "[impl/high] T-1 x")
   assert.equal(high.agent, "senior-worker")
@@ -359,8 +195,6 @@ test("a delegate map sends a custom label to that agent and keeps its model", as
 test("delegate work true attaches the brief and worktree notes like implement", async () => {
   const { fullHost } = await import("./harness.mjs")
   const h = await fullHost({
-    sizing: false,
-    complexity: false,
     delegate: { "[pr]": { agent: "pr", work: true } },
     discoverAgents: false,
     listedAgents: ["pr"],
@@ -411,8 +245,6 @@ test("discovery fills the pass-through allowlist from ctx.agent.list", async () 
 
 test("a successful built-in route records the dispatched agent", async () => {
   const h = await host()
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
   assert.match(await readFile(await h.located("tasks", "T-1.md"), "utf8"), /agent: worker/)
@@ -572,7 +404,6 @@ test("models.strictTiers refuse aborts setup when a profile model is missing", a
 
 test("route time fails closed when the profile worker is missing", async () => {
   const h = await host({ strictTiers: "off" }, ["tier-cheap", "tier-strong"])
-  await h.size({ task: "T-1", paths: h.small })
   await assert.rejects(
     h.delegate("worker", "[impl] T-1 x"),
     /Profile model ".*tier-mid" is not in the model list/,

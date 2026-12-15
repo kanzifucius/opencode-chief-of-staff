@@ -18,15 +18,15 @@ Each profile names four required models: `chief`, `scout`, `worker`, and `review
 
 | Label | Role model |
 | --- | --- |
-| `[lookup]`, `[size]`, `[map]`, `[gather]`, `[gather/deep]` | profile scout |
+| `[lookup]`, `[map]` | profile scout |
 | `[impl]`, `[impl/low]`, `[impl/normal]`, `[impl/high]`, `[escalate]` | profile worker |
 | `[review]`, `[review/standards]`, `[review/spec]` | profile reviewer |
 
-Size still decides whether a heavy task gathers. A light task still refuses gather. Complexity and stakes do not choose the model. `task_complexity` and `task_stakes` tell the chief to send `[impl]`. They do not tell the chief to implement the task. The prompt still favours the worker for implementation, even though the chief has broad home-repo edit rights.
+Stakes do not choose the model. `task_stakes` tells the chief to send `[impl]`. It does not tell the chief to implement the task. The prompt still favours the worker for implementation, even though the chief has broad home-repo edit rights.
 
 If the reviewer model is the same listed model as the worker, narration says independence is unverified. The route still runs.
 
-The plugin checks the chief session model against the chief model of the profile this route uses. That profile is the session profile from `/profile`, or `models.profile` when the session has no override, unless the task already recorded a later route profile. A known mismatch on `[lookup]`, `[size]`, or `[map]` warns and the route continues. A known mismatch on any other label refuses the route. The message tells you to switch the session model or run `/profile`. The plugin does not switch the profile to match the session model. The person chose the profile. Changing it would also change the scout, worker, and reviewer models. A missing session model warns once and the route continues.
+The plugin checks the chief session model against the chief model of the profile this route uses. That profile is the session profile from `/profile`, or `models.profile` when the session has no override, unless the task already recorded a later route profile. A known mismatch on `[lookup]` or `[map]` warns and the route continues. A known mismatch on any other label refuses the route. The message tells you to switch the session model or run `/profile`. The plugin does not switch the profile to match the session model. The person chose the profile. Changing it would also change the scout, worker, and reviewer models. A missing session model warns once and the route continues.
 
 ### Failed verify
 

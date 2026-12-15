@@ -6,7 +6,6 @@ function verdict(value?: string) {
 
 import { spendOf, type TaskSpend } from "./cost.ts"
 import { dimensions, displayStatus } from "../policy/task-lifecycle.ts"
-import type { Rating, Size } from "../tools/sizing.ts"
 import { isStatus, isStakes, isFindings, isModelMatch, isPrStatus, isInstallStatus, namedSeam, seamsEmpty,
   type NamedSeam, type Seams, type TaskFile, type TaskStatus } from "./task-domain.ts"
 
@@ -77,8 +76,6 @@ export function parseTask(task: string, text: string): TaskFile {
     reviewStandardsSession: meta.review_standards_session,
     reviewSpecSession: meta.review_spec_session,
     reviewSpec: verdict(meta.review_spec),
-    size: readJson<Size>(meta.size),
-    complexity: readJson<Rating>(meta.complexity),
     stakes: meta.stakes && isStakes(meta.stakes) ? meta.stakes : undefined,
     tier: meta.tier || undefined,
     model: meta.model || undefined,
@@ -179,8 +176,6 @@ export function renderTask(file: TaskFile) {
     ...(file.reviewStandardsSession ? [`review_standards_session: ${file.reviewStandardsSession}`] : []),
     ...(file.reviewSpecSession ? [`review_spec_session: ${file.reviewSpecSession}`] : []),
     ...(file.reviewSpec ? [`review_spec: ${file.reviewSpec}`] : []),
-    ...(file.size ? [`size: ${JSON.stringify(file.size)}`] : []),
-    ...(file.complexity ? [`complexity: ${JSON.stringify(file.complexity)}`] : []),
     ...(file.stakes ? [`stakes: ${file.stakes}`] : []),
     ...(file.tier ? [`tier: ${file.tier}`] : []),
     ...(file.model ? [`model: ${file.model}`] : []),

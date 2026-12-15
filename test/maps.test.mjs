@@ -1,4 +1,4 @@
-// Compact sub-repo maps: [map] routing, repo_map line cap, and optional gather navigation notes.
+// Compact sub-repo maps: [map] routing, repo_map line cap, and navigation notes.
 import assert from "node:assert/strict"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -14,7 +14,6 @@ test("[map] needs a repo name and routes on the profile scout model", async () =
   assert.match(sent.prompt, /call repo_map/)
   assert.match(sent.prompt, /at most 300 lines/)
   assert.match(sent.prompt, /wiki\/maps\/app\.md/)
-  assert.match(sent.prompt, /A gather does not require this map/)
   assert.equal(await readFile(await h.located("tasks", "app.md"), "utf8").then(() => true, () => false), false)
 })
 
@@ -31,18 +30,3 @@ test("repo_map writes wiki/maps/<repo>.md and rejects over the line cap", async 
   await assert.rejects(h.map({ repo: "app", content: over }), /301 lines; the limit is 300/)
 })
 
-test("gather does not require a map, and names one when present as navigation only", async () => {
-  const h = await host()
-  await h.size({ task: "T-2", paths: h.large })
-  const bare = await h.delegate("scout", "[gather] T-2 x")
-  assert.equal(bare.model, `${PROVIDER}/tier-cheap`)
-  assert.doesNotMatch(bare.prompt, /Navigation maps/)
-  assert.match(bare.prompt, /Do not write a file/)
-
-  await mkdir(path.join(h.home, "wiki/maps"), { recursive: true })
-  await writeFile(path.join(h.home, "wiki/maps/app.md"), "# app\n\n## Layout\n- src/\n")
-  const withMap = await h.delegate("scout", "[gather] T-2 x")
-  assert.match(withMap.prompt, /Navigation maps \(read first for orientation only; not evidence\): wiki\/maps\/app\.md/)
-  assert.match(withMap.prompt, /not evidence/)
-  assert.doesNotMatch(withMap.prompt, /wiki\/maps\/contract\.md/)
-})

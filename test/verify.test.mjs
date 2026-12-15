@@ -5,7 +5,6 @@ import { upsertTask } from "../src/store/tasks.ts"
 import { commandsFromDoneWhen, ranNoChecks } from "../src/tools/verify.ts"
 import { fullHost } from "./harness.mjs"
 
-const known = { cause_known: true, design_choice: false }
 
 test("commandsFromDoneWhen prefers backticks then splits", () => {
   assert.deepEqual(commandsFromDoneWhen("Done when: `npm test` and `npm run lint`\n"), ["npm test", "npm run lint"])
@@ -15,8 +14,6 @@ test("commandsFromDoneWhen prefers backticks then splits", () => {
 
 test("task_verify runs Done when in the worktree and gates close until it passes", async () => {
   const h = await fullHost({ verifyTimeoutMs: 15_000 })
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "high" })
   await h.brief("T-1", "# T-1\nGoal: x\nDone when: `node -e \"process.exit(1)\"`\n")
   await h.worktree({ task: "T-1", repo: "app" })

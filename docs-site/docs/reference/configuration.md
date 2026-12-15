@@ -14,13 +14,13 @@ Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or
 
 New flags accept the grouped name only. A top-level `grill`, `frontier`, `spec`, `closeRetro`, `profile`, `profileOrder`, `profiles`, or `historyDays` key is ignored. A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
 
-Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `agents`, `sidebar`): a non-object value is the flat flag; an object is the nested group.
+Names that are both a group and a legacy flat flag (`agents`, `sidebar`): a non-object value is the flat flag; an object is the nested group.
 
 ## Features
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `features.sizing`, `features.complexity`, `features.briefs`, `features.worktrees`, `features.tasks`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
+| `features.briefs`, `features.worktrees`, `features.tasks`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
 | `features.historyDays` | `0` | Days to keep workflow events. `0` keeps them. A positive whole number removes older events on the next append. Run records and terminal archives stay. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
@@ -28,7 +28,6 @@ Names that are both a group and a legacy flat flag (`sizing`, `complexity`, `age
 | `features.spec` | `true` | Register `spec_write`, `ticket_draft`, and `ticket_approve`. A second `task_open` needs a spec seam and an approved ticket draft. The first task does not. |
 | `features.seams` | `true` | High close needs a `Red:` line. Implement does not wait for seams. |
 | `features.reviewAxes` | `true` | Refuse `[review]`. Send `[review/standards]` and `[review/spec]`. |
-| `features.prototype` | `true` | Open design choice refuses implement until `task_prototype`. Settling the choice and calling `task_complexity` with `design_choice: false` clears the gate. |
 | `features.frontier` | `true` | Implement and review wait until every `blockedBy` task is done or archived as completed. |
 | `features.bugLoop` | `true` | A `kind: bug` task refuses implement until Done when has failed once. A task that is not a bug proceeds. |
 
@@ -53,13 +52,12 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 
 1. `brief_ensure`, then grill. Confirm with `brief_grill`, or skip with a one-line reason for a single known fix.
 2. First `task_open`. A second task needs `spec_write` with a Testing decisions seam, then `ticket_draft` and `ticket_approve`.
-3. Size, optional map, gather if heavy.
-4. If a design choice is still open, settle it or call `task_prototype`.
-5. Worktree. A `kind: bug` task must fail Done when once before implement.
-6. Implement a ready task. An unsatisfied dependency waits. Implement does not wait for seams.
-7. `[review/standards]` and `[review/spec]`, then `task_findings`.
-8. `task_verify`, then `task_pr`.
-9. `task_close`. High close needs a `Red:` line.
+3. Optional map.
+4. Worktree. A `kind: bug` task must fail Done when once before implement.
+5. Implement a ready task. An unsatisfied dependency waits. Implement does not wait for seams.
+6. `[review/standards]` and `[review/spec]`, then `task_findings`.
+7. `task_verify`, then `task_pr`.
+8. `task_close`. High close needs a `Red:` line.
 10. `brief_retro` with one proposal, or with `none` and a reason, then `brief_close`. Close copies settled decisions and `## Terms` into the wiki.
 
 Turn one step off with the matching key set to `false`: `features.grill`, `features.spec`, `features.seams`, `features.reviewAxes`, `features.prototype`, `features.frontier`, `features.bugLoop`, or `close.retro`.
@@ -156,11 +154,6 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | `paths.worktree` | `"{repo}.wt/{task}"` | New worktree path relative to the clone root. |
 | `paths.branch` | `"task/{task}"` | Branch when `paths.branchTemplate` is empty. |
 | `paths.branchTemplate` | `""` | For example `"feat/{wi}-{task}"`. |
-| `sizing.lightMaxTokens` | `30000` | Above this a task is heavy. |
-| `sizing.deepMinRepos` | `3` | Repo count that sends gather to `[gather/deep]`. In profile routing that label still uses the scout model. |
-| `sizing.lowNeedsSize` | `true` | `false` lets a low-rated task skip the size record. |
-| `complexity.highMinDirs` | `3` | Directories from which a change is rated high. |
-| `complexity.lowMaxFiles` | `2` | Files up to which a change is rated low. |
 | `verify.timeoutMs` | `120000` | Per-command timeout for `task_verify`. |
 | `close.wikiLine` | `true` | Fold Done when and a short outcome into `closed-tasks.md`. |
 | `close.retro` | `true` | `brief_close` refuses until `brief_retro` writes a `Retro:` line. `none` with a reason is enough. |
@@ -197,8 +190,6 @@ Set a bind to `"none"` or `""` to disable it. Sidebar binds apply only while the
     "package": "/path/to/opencode-chief-of-staff",
     "options": {
       "features": {
-        "sizing": false,
-        "complexity": false,
         "briefs": false,
         "worktrees": false,
         "tasks": false,
@@ -221,7 +212,7 @@ Labels then pick the model and nothing else is checked.
 
 | Flat (legacy) | Grouped |
 | --- | --- |
-| `sizing` / `complexity` / `briefs` / … | `features.<same>` |
+| `briefs` / … | `features.<same>` |
 | `delegate` | `agents.map` |
 | `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
 | `maxStrongPerSession` / `liveCapture` / `strictActual` / `strictTiers` | `models.*` |

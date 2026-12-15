@@ -34,14 +34,12 @@ const profileModels = {
   profiles,
 }
 
-const known = { cause_known: true, design_choice: false }
 
 async function profileHost(options = {}) {
   return host({ tasks: true, chiefSelfImpl: false, models: profileModels, ...options })
 }
 
 async function ready(h, task, paths) {
-  await h.size({ task, paths })
 }
 
 test("default routing is profile and a config with no models block uses the built-in worker", async () => {
@@ -53,7 +51,6 @@ test("default routing is profile and a config with no models block uses the buil
   assert.equal(cfg.profiles.balanced.worker, `${PROVIDER}/tier-mid`)
   assert.equal(cfg.profiles.balanced.chief, `${PROVIDER}/tier-strong`)
   const h = await host({ chiefSelfImpl: false })
-  await h.size({ task: "T-1", paths: h.small })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   assert.match(sent.description, /^\[impl\] T-1/)
@@ -70,8 +67,6 @@ test("a leftover models.routing of tiers warns and still uses the profile worker
   try {
     const h = await host({ chiefSelfImpl: false, models: { routing: "tiers" } })
     assert.match(heard.join("\n"), /models\.routing is leftover and is ignored/)
-    await h.size({ task: "T-1", paths: h.small })
-    await h.rate({ task: "T-1", files: [h.invoice], ...known })
     await h.stakes({ task: "T-1", stakes: "low" })
     const sent = await h.delegate("worker", "[impl/low] T-1 x")
     assert.equal(sent.model, `${PROVIDER}/tier-mid`)
@@ -95,7 +90,6 @@ test("a leftover models.tiers warns and does not choose the model", async () => 
     assert.equal("tiers" in resolved, false)
     const h = await host(leftover)
     assert.match(heard.join("\n"), /models\.tiers is leftover and is ignored/)
-    await h.size({ task: "T-1", paths: h.small })
     const sent = await h.delegate("worker", "[impl] T-1 x")
     assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   } finally {
@@ -123,7 +117,6 @@ test("default profile chief mismatch warns on a read-only lookup and still names
     assert.equal(sent.model, `${PROVIDER}/tier-cheap`)
     assert.match(heard.join("\n"), /Chief model mismatch.*tier-strong.*run \/profile/)
     assert.doesNotMatch(heard.join("\n"), /models\.routing to "tiers"/)
-    await h.size({ task: "T-1", paths: h.small })
     await assert.rejects(
       h.delegate("worker", "[impl] T-1 x"),
       /Chief model mismatch.*tier-strong.*run \/profile/,
@@ -144,24 +137,6 @@ test("profile routing refuses setup when a role model is missing", async () => {
   )
 })
 
-test("scout labels use the profile scout model and size still gates gather", async () => {
-  const h = await profileHost()
-  const lookup = await h.delegate("scout", "[lookup] T-1 find the file")
-  assert.equal(lookup.model, `${PROVIDER}/tier-cheap`)
-  await ready(h, "T-1", h.small)
-  await assert.rejects(h.delegate("scout", "[gather] T-1"), /light/)
-  await ready(h, "T-2", h.large)
-  const gather = await h.delegate("scout", "[gather] T-2")
-  assert.equal(gather.model, `${PROVIDER}/tier-cheap`)
-  assert.match(gather.description, /^\[gather\] T-2/)
-  await ready(h, "T-3", [...h.large, h.third])
-  const deep = await h.delegate("scout", "[gather] T-3")
-  assert.equal(deep.model, `${PROVIDER}/tier-cheap`)
-  assert.match(deep.description, /^\[gather\/deep\] T-3/)
-  const heavy = await h.delegate("worker", "[impl] T-2 x")
-  assert.equal(heavy.model, `${PROVIDER}/tier-mid`)
-})
-
 test("implement labels use the profile worker and rewrite to impl", async () => {
   const h = await profileHost()
   await ready(h, "T-1", h.small)
@@ -169,7 +144,6 @@ test("implement labels use the profile worker and rewrite to impl", async () => 
   assert.equal(low.model, `${PROVIDER}/tier-mid`)
   assert.match(low.description, /^\[impl\] T-1/)
   await ready(h, "T-2", h.small)
-  await h.rate({ task: "T-2", files: [h.invoice], cause_known: false, design_choice: false })
   const high = await h.delegate("worker", "[impl/high] T-2 x")
   assert.equal(high.model, `${PROVIDER}/tier-mid`)
   assert.match(high.description, /^\[impl\] T-2/)
@@ -267,14 +241,11 @@ test("a known chief model mismatch warns on read-only labels and still refuses i
   h.world.sessionModels.chief = { providerID: PROVIDER, id: "tier-cheap" }
   const lookup = await h.delegate("scout", "[lookup] T-1 x")
   assert.equal(lookup.model, `${PROVIDER}/tier-cheap`)
-  const size = await h.delegate("scout", "[size] T-1 what does it need")
-  assert.equal(size.model, `${PROVIDER}/tier-cheap`)
   const mapped = await h.delegate("scout", "[map] app")
   assert.equal(mapped.model, `${PROVIDER}/tier-cheap`)
   const after = { tool: "subagent", id: "c1", status: "completed", result: { content: "ok", metadata: {} } }
   await h.at.hooks["execute.after"](after)
   assert.match(String(after.result.content), /Chief model mismatch/)
-  await h.size({ task: "T-1", paths: h.small })
   await assert.rejects(h.delegate("worker", "[impl] T-1 x"), /Chief model mismatch/)
   const open = await profileHost()
   const sent = await open.delegate("scout", "[lookup] T-1 x")
@@ -350,8 +321,6 @@ test("profile budget refuses implement after the limit", async () => {
 
 test("chief self-impl does not refuse a low rating in profile mode", async () => {
   const h = await profileHost({ chiefSelfImpl: true })
-  await h.size({ task: "T-1", paths: h.small })
-  await h.rate({ task: "T-1", files: [h.invoice], ...known })
   await h.stakes({ task: "T-1", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
@@ -359,10 +328,6 @@ test("chief self-impl does not refuse a low rating in profile mode", async () =>
 
 test("profile routing tells the chief to send [impl] for a low low-stakes task", async () => {
   const h = await fullHost({ chiefSelfImpl: true, discoverAgents: false })
-  await h.size({ task: "T-1", paths: [h.invoice] })
-  const rated = await h.rate({ task: "T-1", files: [h.invoice], ...known })
-  assert.match(rated, /Next: call task_stakes for T-1/)
-  assert.doesNotMatch(rated, /implement yourself/i)
   const stakes = await h.stakes({ task: "T-1", stakes: "low" })
   assert.match(stakes, /worker "\[impl\] T-1"/)
   assert.doesNotMatch(stakes, /implement yourself/i)

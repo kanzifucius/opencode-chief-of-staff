@@ -11,7 +11,7 @@ export type CompletionRuns = Partial<Record<"work" | "research" | "documentation
 function category(label: string, bug: boolean): Category | undefined {
   switch (label.split("/")[0]) {
     case "impl": case "escalate": return bug ? "bug" : "implementation"
-    case "lookup": case "gather": case "research": return "research"
+    case "lookup": case "research": return "research"
     case "docs": case "documentation": return "documentation"
     case "design": return "design"
     case "review": return "review"

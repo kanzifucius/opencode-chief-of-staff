@@ -39,9 +39,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`[escalate]` refused.** Pass the existing `sessionID`. A review cannot reuse a session.
 
-**Light task refuses gather.** Call `task_size` again only if the paths were wrong. A light task does not gather.
-
-**High task waits on seams or a prototype.** Call `task_seams`, or settle the design choice and call `task_prototype`. Those gates are on by default. Set `features.seams` or `features.prototype` to `false` to turn one off.
+**High task waits on seams.** Call `task_seams`. That gate is on by default. Set `features.seams` to `false` to turn it off.
 
 **Bug implement refused.** Call `task_verify`, or run one Done when command and call `task_bug_loop`.
 
@@ -51,7 +49,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **Last profile already failed.** Ask the user before another implement or escalate.
 
-**Chief model mismatch.** `[lookup]`, `[size]`, and `[map]` warn and continue. Other labels refuse. Switch the session model to the profile chief model, or run `/profile` to pick a profile whose chief model matches this session. The plugin does not switch the profile for you. Changing `models.profile` affects sessions that have not run `/profile`.
+**Chief model mismatch.** `[lookup]` and `[map]` warn and continue. Other labels refuse. Switch the session model to the profile chief model, or run `/profile` to pick a profile whose chief model matches this session. The plugin does not switch the profile for you. Changing `models.profile` affects sessions that have not run `/profile`.
 
 **Low task tells the chief to implement itself.** That next step is gone. A low task tells the chief to send `[impl]`. The prompt still favours the worker for implementation, even though the chief has broad home-repo rights.
 
@@ -88,7 +86,7 @@ Repeated idle notifications from the same review axis session preserve your deci
 
 **Can workers push?** Not by default. `git.push` is `"deny"`. `task_pr` uses `pr.push`, default `"ask"`. The push guard matches command text. It is not a security boundary. Use branch protection for that.
 
-**Does the plugin trust the facts it is given?** Yes. A chief that lists the wrong files gets the wrong size. Complexity and stakes are recorded assertions. The router does not re-read the rubric.
+**Does the plugin trust the facts it is given?** Yes. Stakes are a recorded assertion. The router does not re-read the rubric.
 
 **Concurrent task opens.** When several `task_open` calls derive the same ID, each gets a distinct ID (for example, `shared`, `shared-2`). If you supply the same explicit ID twice, only one call succeeds. A failed write before publication leaves the ID available for retry.
 
