@@ -1,6 +1,7 @@
 import type { Config } from "../config/resolve.ts"
 
 // Built-in write tools. Deleted from the model request for review/scout children (belt-and-braces).
+// An axis reviewer keeps `write` so it can save the named report. The other tools stay off.
 export const WRITE_TOOLS = ["write", "edit", "patch", "apply_patch", "multiedit"] as const
 
 // Tool-result line budget scales with the reply cap so gather/read output stays usable.
@@ -88,6 +89,7 @@ export function handoffNote(
 }
 
 // Review and scout (and read-only labels) must not see write tools on the request.
+// `keep` names tools an axis reviewer still needs. Anything else in WRITE_TOOLS is removed.
 export function isReadOnlyLabel(label: string | undefined, agent: string): boolean {
   if (agent === "scout" || agent === "reviewer") return true
   const name = (label ?? "").trim()
@@ -96,9 +98,12 @@ export function isReadOnlyLabel(label: string | undefined, agent: string): boole
   return /^(size|gather|lookup)(\/|$)/.test(name)
 }
 
-export function stripWriteTools(tools: Record<string, unknown> | undefined) {
+export function stripWriteTools(tools: Record<string, unknown> | undefined, keep: readonly string[] = []) {
   if (!tools) return
-  for (const name of WRITE_TOOLS) delete tools[name]
+  const spared = new Set(keep)
+  for (const name of WRITE_TOOLS) {
+    if (!spared.has(name)) delete tools[name]
+  }
 }
 
 export function trimLines(text: string, maxLines: number, reason: string): string {
@@ -178,11 +183,13 @@ export function applyContextHandoff(
     source?: "session" | "legacy"
     ac?: string
     seams?: string
+    // Axis report this reviewer may write. Absent means every write tool is removed.
+    report?: string
   },
 ) {
-  const { cfg, bound, label, briefPath, briefText, taskId, source, ac, seams } = input
+  const { cfg, bound, label, briefPath, briefText, taskId, source, ac, seams, report } = input
   const readOnly = isReadOnlyLabel(label, event.agent)
-  if (readOnly) stripWriteTools(event.tools)
+  if (readOnly) stripWriteTools(event.tools, event.agent === "reviewer" && report ? ["write"] : [])
   // Brief injection and reply/tool trimming are for sessions this plugin bound to a task.
   if (!bound) return
   if (cfg.briefs && briefPath) {

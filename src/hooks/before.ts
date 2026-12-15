@@ -1,5 +1,7 @@
+import { samePath } from "../agents/lockdown.ts"
 import type { Config } from "../config/resolve.ts"
 import { WRITE_TOOLS } from "../policy/context.ts"
+import { reviewAxisOf } from "../policy/review.ts"
 import type { Job } from "../routing/router.ts"
 import type { Store } from "../store/paths.ts"
 import { frontierRefusal, listTasks } from "../store/tasks.ts"
@@ -61,6 +63,19 @@ export async function registerBeforeHook(host: BeforeHost) {
           throw new Error("From the home repo this tool makes a worktree of the home repo itself. For a sub-repo, call task_worktree with the task id and the sub-repo.")
       }
       if (route && event.tool === "subagent") await route(event)
+      // The write tool may save the axis report. Every other writer, and every other path, is refused.
+      if (event.agent === "reviewer" && (WRITE_TOOLS as readonly string[]).includes(event.tool)) {
+        const job = await jobOf(event.sessionID)
+        const report = job && reviewAxisOf(job.label) ? job.report : undefined
+        const target = editTarget(event.input)
+        if (event.tool !== "write" || !report || !samePath(target, report)) {
+          throw new Error(
+            report
+              ? `A reviewer may only use the write tool on its report at ${report}.`
+              : "A reviewer has no report to write.",
+          )
+        }
+      }
       // Self-impl is a chief product edit, not a delegation. Refuse it while that task's blocker is open.
       if (store && cfg.frontier && event.agent === "chief" && (WRITE_TOOLS as readonly string[]).includes(event.tool)) {
         const target = editTarget(event.input)

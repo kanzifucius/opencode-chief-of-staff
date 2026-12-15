@@ -4,7 +4,7 @@ description: "A short introduction to the chief of staff plugin for OpenCode V2.
 keywords: ["opencode", "chief of staff", "plugin", "subagents", "worktrees"]
 ---
 
-The chief of staff pattern puts one coordinating agent in a home repo. That agent sizes, rates, and routes each piece of work. Scouts look things up. Workers implement inside a worktree of a product repo. Reviewers read the change and change nothing.
+The chief of staff pattern puts one coordinating agent in a home repo. That agent sizes, rates, and routes each piece of work. Scouts look things up. Workers implement inside a worktree of a product repo. Reviewers read the change and write only their report.
 
 This package is an [OpenCode](https://opencode.ai) V2 plugin for that pattern. The rules that matter sit in code. A delegation that skips a step is rejected, and the error says what to do next.
 
@@ -27,7 +27,7 @@ Without the plugin, the pattern lives in prompts. Prompts get skipped. With the 
 | `chief` | Triage, delegate, track status, report. Never edits product code. |
 | `scout` | Finds and reads. Replies to the chief. Does not change product code. |
 | `worker` | Implements one task in one worktree. |
-| `reviewer` | Reviews the change against the brief. Read-only. |
+| `reviewer` | Reviews the change against the brief. Writes only its axis report. |
 
 `pr-creator` is registered by default. It writes a pull request body and calls `task_pr` by name. `task_pr` opens the request ready for review unless `pr.draft` is `true`.
 

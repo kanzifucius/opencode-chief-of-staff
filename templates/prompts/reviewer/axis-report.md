@@ -1,1 +1,1 @@
-Write the axis report named in the prompt. If you cannot write it, the plugin saves your reply there.
+Write the axis report named in the prompt with the write tool. Write no other file. If you cannot write it, the plugin saves your reply there.

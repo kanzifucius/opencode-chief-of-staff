@@ -236,7 +236,7 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
     },
     {
       id: "reviewer",
-      description: "Reviews a task's change against its brief. Read-only.",
+      description: "Reviews a task's change against its brief. May write only its report.",
       mode: "subagent",
       permissions: [deny("edit", "*"), ...noPush(cfg)],
       prompt: reviewerPrompt(cfg),

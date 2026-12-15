@@ -42,6 +42,7 @@ export async function registerPromptHook(host: PromptHost) {
             home: store.home,
             worktree: job.worktree,
             clone: record?.clone,
+            report: reviewAxisOf(job.label) ? job.report : undefined,
           })
         }
         if (activity && job.call) {
@@ -54,7 +55,11 @@ export async function registerPromptHook(host: PromptHost) {
                 : `Started ${job.task} (${job.label}) in ${fromHome(store.home, dir)}.`,
           )
           if (locked === "locked" && job.worktree)
-            lines.push(`Locked edits to ${fromHome(store.home, job.worktree)}.`)
+            lines.push(
+              reviewAxisOf(job.label) && job.report
+                ? `Locked ${job.task} so the reviewer may write only its report.`
+                : `Locked edits to ${fromHome(store.home, job.worktree)}.`,
+            )
           activity.set(job.call, lines)
         }
         const axis = reviewAxisOf(job.label)

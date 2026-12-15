@@ -6,18 +6,24 @@ import { sessionModelFrom } from "../config/model-cert.ts"
 import { makeRouter } from "../routing/router.ts"
 import { loadTask } from "../store/tasks.ts"
 import { installHighStakesHook, installQuestionHook } from "../agents/lockdown.ts"
+import { reviewAxisOf } from "../policy/review.ts"
 
 import type { Services } from "./services.ts"
 
 export async function registerGuards({ ctx, cfg, store, jobOf }: Services) {
-  // After a successful move, session.update denies edits outside the worktree. High-stakes
-  // shell/edit is escalated to ask via permission.hook("evaluate"). Both fail soft when missing.
+  // After a successful move, session.update denies edits outside the worktree. An axis
+  // reviewer is denied the worktree too and may edit only its report. High-stakes shell/edit
+  // is escalated to ask via permission.hook("evaluate"), except that report. Both fail soft when missing.
   if (cfg.worktrees && store) {
     await installHighStakesHook(ctx, async (sessionID) => {
       const job = await jobOf(sessionID)
       if (!job) return false
       const task = await loadTask(store, job.task)
       return task?.stakes === "high"
+    }, async (sessionID) => {
+      const job = await jobOf(sessionID)
+      if (!job || !reviewAxisOf(job.label)) return undefined
+      return job.report
     })
     return
   }

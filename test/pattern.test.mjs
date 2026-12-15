@@ -7,6 +7,7 @@ import { test } from "node:test"
 import { taskRows } from "../src/tui/board.ts"
 import {
   allowQuestion,
+  allowReviewerReport,
   applyWorktreeLock,
   escalateHighStakes,
   installHighStakesHook,
@@ -349,6 +350,24 @@ test("worktree lock rules deny the home and clone, then allow the worktree", () 
   ])
 })
 
+test("an axis reviewer lock denies the worktree and allows only the report", () => {
+  const report = "/home/proj/.chief/sessions/s/reports/T-1-standards.md"
+  assert.deepEqual(worktreeLockRules({
+    home: "/home/proj",
+    worktree: "/home/proj/repos/app.wt/T-1",
+    clone: "/home/proj/repos/app",
+    report,
+  }), [
+    { action: "edit", resource: "/home/proj/**", effect: "deny" },
+    { action: "edit", resource: "/home/proj", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app/**", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app.wt/T-1/**", effect: "deny" },
+    { action: "edit", resource: "/home/proj/repos/app.wt/T-1", effect: "deny" },
+    { action: "edit", resource: report, effect: "allow" },
+  ])
+})
+
 test("a successful move locks session permissions to the worktree", async () => {
   const h = await fullHost()
   const worktree = await ready(h)
@@ -359,6 +378,88 @@ test("a successful move locks session permissions to the worktree", async () => 
   assert.ok(update.permissions.some((rule) => rule.resource === `${h.home}/**` && rule.effect === "deny"))
   assert.ok(update.permissions.some((rule) => rule.resource === `${h.app}/**` && rule.effect === "deny"))
   assert.ok(update.permissions.some((rule) => rule.resource === `${worktree}/**` && rule.effect === "allow"))
+})
+
+test("an axis reviewer may write its report and no other file", async () => {
+  const h = await fullHost({ features: { reviewAxes: true } })
+  const worktree = await ready(h)
+  const child = await h.start(await h.delegate("reviewer", "[review/standards] T-1"))
+  const rules = h.world.updates.at(-1).permissions
+  const report = rules.find((rule) => rule.action === "edit" && rule.effect === "allow").resource
+  assert.match(report, /reports\/T-1-standards\.md$/)
+  assert.ok(rules.some((rule) => rule.resource === `${worktree}/**` && rule.effect === "deny"))
+  assert.equal(rules.filter((rule) => rule.effect === "allow").length, 1)
+  const there = await h.boot(worktree)
+  const event = {
+    sessionID: child,
+    agent: "reviewer",
+    system: [],
+    messages: [],
+    tools: { read: {}, write: {}, edit: {}, patch: {}, apply_patch: {}, multiedit: {}, shell: {} },
+    options: {},
+  }
+  await there.hooks.context(event)
+  assert.ok(event.tools.write)
+  assert.equal("edit" in event.tools, false)
+  assert.equal("patch" in event.tools, false)
+  assert.equal("apply_patch" in event.tools, false)
+  assert.equal("multiedit" in event.tools, false)
+  await there.hooks["execute.before"]({
+    tool: "write",
+    agent: "reviewer",
+    sessionID: child,
+    input: { filePath: report },
+    id: "w1",
+    messageID: "m1",
+  })
+  await assert.rejects(
+    there.hooks["execute.before"]({
+      tool: "write",
+      agent: "reviewer",
+      sessionID: child,
+      input: { path: `${worktree}/src/invoice.ts` },
+      id: "w2",
+      messageID: "m1",
+    }),
+    /only use the write tool on its report/,
+  )
+  await assert.rejects(
+    there.hooks["execute.before"]({
+      tool: "edit",
+      agent: "reviewer",
+      sessionID: child,
+      input: { path: report },
+      id: "w3",
+      messageID: "m1",
+    }),
+    /only use the write tool on its report/,
+  )
+  const evaluate = h.at.hooks["permission.evaluate"]
+  const allowed = { sessionID: child, action: "edit", effect: "allow", resources: [report], message: "pending" }
+  await evaluate(allowed)
+  assert.equal(allowed.effect, "allow")
+  assert.equal(allowed.message, undefined)
+  const product = { sessionID: child, action: "edit", effect: "allow", resources: [`${worktree}/src/invoice.ts`] }
+  await evaluate(product)
+  assert.equal(product.effect, "ask")
+})
+
+test("a reviewer with no report still cannot write", async () => {
+  const h = await fullHost()
+  const worktree = await ready(h)
+  const child = await h.start(await h.delegate("reviewer", "[review] T-1"))
+  const there = await h.boot(worktree)
+  await assert.rejects(
+    there.hooks["execute.before"]({
+      tool: "write",
+      agent: "reviewer",
+      sessionID: child,
+      input: { path: `${worktree}/src/a.ts` },
+      id: "w1",
+      messageID: "m1",
+    }),
+    /no report to write/,
+  )
 })
 
 test("a failed move does not lock permissions", async () => {
@@ -427,6 +528,16 @@ test("a question permission ask is allowed, including when worktrees are off", a
   assert.equal(again.effect, "allow")
   allowQuestion(denied)
   assert.equal(denied.effect, "deny")
+  const report = { sessionID: "ses", action: "edit", effect: "ask", resources: ["/tmp/reports/T-1-standards.md"], message: "High-stakes task: approve this edit before it runs." }
+  allowReviewerReport(report, "/tmp/reports/T-1-standards.md")
+  assert.equal(report.effect, "allow")
+  assert.equal(report.message, undefined)
+  const other = { sessionID: "ses", action: "edit", effect: "ask", resources: ["src/a.ts"] }
+  allowReviewerReport(other, "/tmp/reports/T-1-standards.md")
+  assert.equal(other.effect, "ask")
+  const deniedEdit = { sessionID: "ses", action: "edit", effect: "deny", resources: ["/tmp/reports/T-1-standards.md"] }
+  allowReviewerReport(deniedEdit, "/tmp/reports/T-1-standards.md")
+  assert.equal(deniedEdit.effect, "deny")
   assert.equal(await installQuestionHook({}), "missing")
 })
 

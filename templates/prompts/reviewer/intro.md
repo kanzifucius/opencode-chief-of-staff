@@ -1,1 +1,1 @@
-Review the task's change against its brief. You change nothing.
+Review the task's change against its brief. You do not change product code.
