@@ -113,7 +113,7 @@ test("--permissions accept writes role rules and the permissions block without a
   const scout = await readFile(path.join(home, ".opencode/agents/scout.md"), "utf8")
   const reviewer = await readFile(path.join(home, ".opencode/agents/reviewer.md"), "utf8")
   const creator = await readFile(path.join(home, ".opencode/agents/pr-creator.md"), "utf8")
-  assert.match(worker, /npm \*/)
+  assert.match(worker, /action: shell, resource: "\*", effect: allow/)
   assert.match(scout, /action: edit, resource: "\*", effect: deny/)
   assert.match(reviewer, /npm \*/)
   assert.match(reviewer, /cargo \*/)
@@ -129,8 +129,10 @@ test("--permissions accept writes role rules and the permissions block without a
   const workerRules = [...host, ...agentSpecs(cfg).find((spec) => spec.id === "worker").permissions, ...rulesFromFile(worker)]
   assert.equal(lastMatch(workerRules, "shell", "npm test"), "allow")
   assert.equal(lastMatch(workerRules, "shell", "npm publish"), "allow")
-  assert.equal(lastMatch(workerRules, "shell", "curl https://example.test"), "deny")
+  assert.equal(lastMatch(workerRules, "shell", "curl https://example.test"), "allow")
   assert.equal(lastMatch(workerRules, "shell", "git commit -m done"), "allow")
+  assert.equal(lastMatch(workerRules, "shell", "rm -rf build"), "deny")
+  assert.equal(lastMatch(workerRules, "shell", "sudo npm test"), "deny")
   const creatorRules = [...host, ...agentSpecs(cfg).find((spec) => spec.id === "pr-creator").permissions, ...rulesFromFile(creator)]
   assert.equal(lastMatch(creatorRules, "shell", "git push origin feat/task"), "allow")
   assert.equal(lastMatch(creatorRules, "shell", "git push --force origin feat/task"), "deny")

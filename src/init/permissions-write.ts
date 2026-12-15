@@ -34,11 +34,11 @@ export const PERMISSION_FORM = {
     key: "permissions",
     type: "string" as const,
     title: "Permission rules",
-    description: "Accept writes the proposal. Strict writes the strict default. Keep leaves current permission rules.",
+    description: "Accept writes build-like worker rules and standing tools for the reviewer. Strict narrows the worker shell. Keep leaves current permission rules.",
     default: "keep",
     options: [
-      { value: "accept", label: "Accept the proposal", description: "Write the standing tool rules." },
-      { value: "strict", label: "Accept the strict default", description: "Write the strict rules, with no project commands." },
+      { value: "accept", label: "Accept the proposal", description: "Write build-like worker rules and standing tools for the reviewer." },
+      { value: "strict", label: "Accept the strict default", description: "Write the strict rules: narrow worker shell, no standing tools." },
       { value: "keep", label: "Keep current permissions", description: "Leave permission rules as they are." },
     ],
   },
@@ -185,11 +185,12 @@ export function permissionChoiceOf(value: unknown): PermissionChoice | "cancel" 
 export function proposalText(roles: RolePermissionSet, strict: boolean) {
   const lines = [
     strict
-      ? "Permission proposal: strict default. The worker and the reviewer get no standing tools."
-      : "Permission proposal: standing tools for the worker and the reviewer.",
+      ? "Permission proposal: strict default. The worker gets inspect, add, and commit only. The reviewer gets no standing tools."
+      : "Permission proposal: worker matches OpenCode build (broad shell). Standing tools for the reviewer.",
     `Tools: ${strict ? "none" : STANDING_TOOLS.join(", ")}.`,
   ]
   if (strict) lines.push("The worker can edit and commit. Every project command stays denied until you add rules.")
+  else lines.push("The worker may run any shell command except git push (when denied), sudo, and rm, and may use paths outside the worktree without an OpenCode ask.")
   for (const role of Object.keys(roles) as PermissionRole[]) {
     lines.push(`${role}:`)
     for (const rule of roles[role]) lines.push(`  - { action: ${rule.action}, resource: ${JSON.stringify(rule.resource)}, effect: ${rule.effect} }`)
