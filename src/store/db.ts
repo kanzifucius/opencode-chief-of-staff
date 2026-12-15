@@ -1,13 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { readdir, readFile, rm, stat } from "node:fs/promises";
-import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-
-const exists = (p: string) =>
-  stat(p).then(
-    () => true,
-    () => false,
-  );
 
 /** Machine JSON kinds that live in chief.sqlite. Markdown briefs, tasks, and reports stay on disk. */
 export const SQLITE_KINDS = [
@@ -201,45 +193,5 @@ export async function withDbLock<T>(
     return await write();
   } finally {
     db.prepare("DELETE FROM locks WHERE name = ?").run(name);
-  }
-}
-
-/**
- * Import loose JSON files for machine kinds into the database.
- * Unreadable files are left in place for reconcile. Successfully imported files are removed.
- */
-export async function migrateJsonKinds(
-  db: ChiefDb,
-  file: (...parts: string[]) => string,
-) {
-  for (const kind of SQLITE_KINDS) {
-    const folder = file(kind);
-    if (!(await exists(folder))) continue;
-    const names = await readdir(folder).catch(() => [] as string[]);
-    for (const name of names) {
-      if (!name.endsWith(".json") || name.startsWith(".")) continue;
-      const id = name.slice(0, -5);
-      const target = path.join(folder, name);
-      let text: string;
-      try {
-        text = await readFile(target, "utf8");
-      } catch {
-        continue;
-      }
-      try {
-        JSON.parse(text);
-      } catch {
-        continue;
-      }
-      const existing = db
-        .prepare("SELECT 1 AS ok FROM records WHERE kind = ? AND id = ?")
-        .get(kind, id);
-      if (!existing) {
-        db.prepare(
-          "INSERT OR IGNORE INTO records (kind, id, payload) VALUES (?, ?, ?)",
-        ).run(kind, id, text);
-      }
-      await rm(target, { force: true });
-    }
   }
 }

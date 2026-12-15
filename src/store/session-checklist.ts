@@ -10,7 +10,6 @@ import {
   saveSessionBrief,
   taskBoundToBrief,
   tasksOf,
-  type SaveBriefOptions,
   type SessionBrief,
   type SessionTaskEntry,
 } from "./session-codec.ts"
@@ -23,7 +22,7 @@ import {
 export async function syncSessionChecklist(
   store: Store,
   sessionRef: string,
-  options: SaveBriefOptions & { closing?: SessionTaskEntry } = {},
+  options: { closing?: SessionTaskEntry } = {},
 ): Promise<SessionBrief | undefined> {
   const brief = await findSessionBrief(store, sessionRef)
   if (!brief) return undefined
@@ -62,7 +61,7 @@ export async function syncSessionChecklist(
 async function regenerate(
   store: Store,
   brief: SessionBrief,
-  options: SaveBriefOptions & { closing?: SessionTaskEntry },
+  options: { closing?: SessionTaskEntry },
 ) {
   const closing = options.closing
   const closingId = closing?.id
@@ -105,7 +104,7 @@ async function regenerate(
   })
 
   if (applyTasksBlock(brief.body, tasks).body === brief.body) return brief
-  return saveSessionBrief(store, { ...brief, tasks }, { checklistOnly: true, backupIfMigrating: options.backupIfMigrating !== false })
+  return saveSessionBrief(store, { ...brief, tasks }, { checklistOnly: true })
 }
 
 // Append is now a sync from task records. Prefer task_open (writes the task, then syncs).

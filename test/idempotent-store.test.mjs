@@ -5,7 +5,6 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import { independentStores } from "./harness.mjs"
-import { openChiefDb, migrateJsonKinds, dbLoad } from "../src/store/db.ts"
 import { recoverProject } from "../src/store/recover.ts"
 import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
 import { plantTaskFile, worktreePath } from "./folder-fixture.mjs"
@@ -29,17 +28,4 @@ test("adopting a git worktree records the main checkout as the clone", async () 
   const saved = JSON.parse(await readFile(await worktreePath(store, "adopt-me"), "utf8"))
   assert.equal(saved.clone, clone)
   assert.equal(saved.repo, "demo")
-})
-
-test("migrating loose JSON twice, or over an existing row, does not throw", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "migrate-"))
-  const db = openChiefDb(path.join(dir, "chief.sqlite"))
-  const file = (...parts) => path.join(dir, ...parts)
-  await mkdir(file("closures"), { recursive: true })
-  await writeFile(file("closures", "a.json"), JSON.stringify({ n: 1 }))
-  await Promise.all([migrateJsonKinds(db, file), migrateJsonKinds(db, file)])
-  assert.deepEqual(dbLoad(db, "closures", "a"), { n: 1 })
-  await writeFile(file("closures", "a.json"), JSON.stringify({ n: 2 }))
-  await migrateJsonKinds(db, file)
-  assert.deepEqual(dbLoad(db, "closures", "a"), { n: 1 })
 })

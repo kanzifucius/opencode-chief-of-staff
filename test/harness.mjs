@@ -363,9 +363,9 @@ async function host(fx, options, models) {
   // the helper finds the folder from the index, or from sessions/ and archive/ for a brief.
   const located = async (...parts) => {
     const rel = parts.join("/").replace(/\\/g, "/")
-    const brief = /^sessions\/([^/]+)\.md(\.bak)?$/.exec(rel)
+    const brief = /^sessions\/([^/]+)\.md$/.exec(rel)
     if (brief && !brief[1].startsWith("_") && !brief[1].endsWith(".spec")) {
-      const name = brief[2] ? "brief.md.bak" : "brief.md"
+      const name = "brief.md"
       const open = state("sessions", brief[1], name)
       const closed = state("archive", brief[1], name)
       if (await there(closed) && !(await there(open))) return closed

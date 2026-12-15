@@ -1,10 +1,9 @@
 import { parseTaskId, type TaskId } from "./identifiers.ts"
 import { listOptional, readOptional } from "./optional.ts"
-import { existsSync, mkdirSync, readdirSync } from "node:fs"
+import { existsSync, mkdirSync } from "node:fs"
 import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises"
 import { writeAtomic } from "./atomic.ts"
 import {
-  SQLITE_KINDS,
   dbAll,
   dbEntries,
   dbInsertIgnore,
@@ -13,7 +12,6 @@ import {
   dbRemove,
   dbSave,
   isSqliteKind,
-  migrateJsonKinds,
   openChiefDb,
   withDbLock,
   type ChiefDb,
@@ -124,39 +122,14 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
   const root = stateDir.trim().replace(/\\/g, "/").replace(/\/$/, "") || ".chief"
   const file = (...parts: string[]) => path.join(home, root, ...parts)
   let db: ChiefDb | undefined
-  let migrated: Promise<void> | undefined
   const dbPath = () => file("chief.sqlite")
-  const legacyJsonPending = () =>
-    SQLITE_KINDS.some((kind) => {
-      try {
-        return readdirSync(file(kind)).some((name) => name.endsWith(".json") && !name.startsWith("."))
-      } catch {
-        return false
-      }
-    })
   /** Open the database. Reads skip creation when nothing exists yet so plan/doctor stay write-free. */
   const ensureDb = (create: boolean) => {
-    if (db) return { db, ready: migrated! }
-    if (!create && !existsSync(dbPath()) && !legacyJsonPending()) return undefined
+    if (db) return db
+    if (!create && !existsSync(dbPath())) return undefined
     mkdirSync(file(), { recursive: true })
     db = openChiefDb(dbPath())
-    const attempt = migrateJsonKinds(db, file)
-    migrated = attempt
-    // A failed import must not stay cached: the next call retries (the insert is idempotent).
-    attempt.catch(() => {
-      if (migrated === attempt) migrated = undefined
-      if (db) {
-        try { db.close() } catch {}
-        db = undefined
-      }
-    })
-    return { db, ready: attempt }
-  }
-  const awaitDb = async (create: boolean) => {
-    const opened = ensureDb(create)
-    if (!opened) return undefined
-    await opened.ready
-    return opened.db
+    return db
   }
   return {
     home,
@@ -164,15 +137,11 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
     historyDays,
     file,
     get db() {
-      return ensureDb(true)!.db
-    },
-    /** Resolves when any one-time JSON → SQLite import has finished. Idle until the first write or an existing DB. */
-    get ready() {
-      return ensureDb(true)!.ready
+      return ensureDb(true)!
     },
     async load<T>(kind: string, task: string) {
       if (isSqliteKind(kind)) {
-        const opened = await awaitDb(false)
+        const opened = ensureDb(false)
         return opened ? dbLoad<T>(opened, kind, task) : undefined
       }
       return readOptional(file(kind, `${task}.json`)).then((text) =>
@@ -180,7 +149,7 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
     },
     async all<T>(kind: string) {
       if (isSqliteKind(kind)) {
-        const opened = await awaitDb(false)
+        const opened = ensureDb(false)
         return opened ? dbAll<T>(opened, kind) : []
       }
       const names = await listOptional(file(kind))
@@ -190,7 +159,7 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
     },
     async entries<T>(kind: string) {
       if (isSqliteKind(kind)) {
-        const opened = await awaitDb(false)
+        const opened = ensureDb(false)
         return opened ? dbEntries<T>(opened, kind) : []
       }
       const names = await listOptional(file(kind))
@@ -203,7 +172,7 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
     },
     async remove(kind: string, task: string) {
       if (isSqliteKind(kind)) {
-        const opened = await awaitDb(false)
+        const opened = ensureDb(false)
         if (opened) dbRemove(opened, kind, task)
         return
       }
@@ -211,7 +180,7 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
     },
     async save(kind: string, task: string, value: unknown) {
       if (isSqliteKind(kind)) {
-        dbSave((await awaitDb(true))!, kind, task, value)
+        dbSave(ensureDb(true)!, kind, task, value)
         return
       }
       await mkdir(file(kind), { recursive: true })
@@ -221,13 +190,13 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
       if (!isSqliteKind(kind)) {
         throw new Error(`saveUnlessExists is only for SQLite kinds, not ${kind}`)
       }
-      return dbInsertIgnore((await awaitDb(true))!, kind, task, value)
+      return dbInsertIgnore(ensureDb(true)!, kind, task, value)
     },
     async withLock<T>(name: string, kind: string, write: () => Promise<T>) {
-      return withDbLock((await awaitDb(true))!, name, kind, write)
+      return withDbLock(ensureDb(true)!, name, kind, write)
     },
     async listLocks() {
-      const opened = await awaitDb(false)
+      const opened = ensureDb(false)
       return opened ? dbListLocks(opened) : []
     },
   }

@@ -37,7 +37,6 @@ export {
   type BriefDecision,
   type GrillMark,
   type ResolvedBrief,
-  type SaveBriefOptions,
   type SessionBrief,
   type SessionBriefStatus,
   type SessionTaskEntry,

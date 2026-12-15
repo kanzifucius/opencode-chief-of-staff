@@ -1,6 +1,6 @@
 import { parseBriefId, parseSessionId, type BriefId, type SessionId } from "./identifiers.ts"
 import { readOptional } from "./optional.ts"
-import { copyFile, mkdir } from "node:fs/promises"
+import { mkdir } from "node:fs/promises"
 import { writeAtomic } from "./atomic.ts"
 import { exists, type Store } from "./paths.ts"
 import { isSafeBriefRef } from "./layout.ts"
@@ -252,18 +252,17 @@ export function renderTasksBlock(entries: SessionTaskEntry[]) {
 
 /**
  * Replace or insert the generated ## Tasks block. Preserves hand-written content outside it.
- * Returns migrated=true when a legacy unmarked ## Tasks section (or missing section) was rewritten.
  */
 export function applyTasksBlock(
   body: string,
   entries: SessionTaskEntry[],
-): { body: string; migrated: boolean } {
+): { body: string } {
   const block = renderTasksBlock(entries).trimEnd() + "\n"
   const begin = body.indexOf(TASKS_BEGIN)
   const end = body.indexOf(TASKS_END)
   if (begin >= 0 && end > begin) {
     const generated = block.slice(block.indexOf(TASKS_BEGIN), block.indexOf(TASKS_END))
-    return { body: body.slice(0, begin) + generated + body.slice(end), migrated: false }
+    return { body: body.slice(0, begin) + generated + body.slice(end) }
   }
 
   const start = /^##\s+Tasks\s*$/im.exec(body)
@@ -273,14 +272,11 @@ export function applyTasksBlock(
     const before = body.slice(0, start.index)
     const rest = next ? after.slice(next.index) : ""
     const joined = `${before.trimEnd()}\n\n${block}${rest ? `\n${rest.trimStart()}` : ""}`
-    return { body: joined.replace(/\n{3,}/g, "\n\n"), migrated: true }
+    return { body: joined.replace(/\n{3,}/g, "\n\n") }
   }
 
   const trimmed = body.trimEnd()
-  return {
-    body: `${trimmed}${trimmed ? "\n\n" : ""}${block}`,
-    migrated: true,
-  }
+  return { body: `${trimmed}${trimmed ? "\n\n" : ""}${block}` }
 }
 
 export function entryFromTask(task: TaskFile, open = true): SessionTaskEntry {
@@ -449,11 +445,6 @@ export async function briefKeysForSession(store: Store, sessionID: string) {
   return keys
 }
 
-export type SaveBriefOptions = {
-  /** When true, write `<file>.bak` before rewriting a legacy unmarked checklist (idempotent sync skips when already marked). */
-  backupIfMigrating?: boolean
-}
-
 export function headingLine(name: string, value: string) {
   return value ? `${name}: ${value}` : `${name}:`
 }
@@ -494,7 +485,7 @@ function applyBriefHeadings(body: string, brief: SessionBrief) {
 export async function saveSessionBrief(
   store: Store,
   brief: SessionBrief,
-  options: SaveBriefOptions & { checklistOnly?: boolean } = {},
+  options: { checklistOnly?: boolean } = {},
 ) {
   await mkdir(store.file("sessions"), { recursive: true })
   const sessions =
@@ -514,14 +505,6 @@ export async function saveSessionBrief(
     bodySource = applyBriefHeadings(bodySource, next)
   }
   const applied = applyTasksBlock(bodySource, next.tasks)
-  if (
-    options.backupIfMigrating &&
-    applied.migrated &&
-    existing &&
-    !existing.includes(TASKS_BEGIN)
-  ) {
-    await copyFile(path, `${path}.bak`)
-  }
   const toWrite = {
     ...next,
     body: applied.body,

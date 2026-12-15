@@ -61,13 +61,6 @@ function applyRetroLine(body: string, line: string) {
   return `${nextBefore}${block}${nextAfter.startsWith("\n") ? nextAfter : `\n${nextAfter}`}`
 }
 
-// Checklist sync copies `<key>.md` to `<key>.md.bak` before it rewrites a legacy unmarked
-// `## Tasks` section. The bak stays while the brief is open so that unmarked text can be
-// restored. Once the brief is archived, that recovery copy is no longer needed.
-async function removeChecklistBackup(briefPath: string) {
-  await rm(`${briefPath}.bak`, { force: true })
-}
-
 // Move a closed brief's whole folder to archive/<key>/ and point the index entries of any task still
 // in it (a force close leaves open tasks) at the new folder. Returns the brief path after the move.
 async function archiveBriefFolder(store: Store, key: string) {
@@ -75,7 +68,7 @@ async function archiveBriefFolder(store: Store, key: string) {
   const to = store.file("archive", key)
   if (!(await exists(from))) return briefFile(store, `archive/${key}`)
   await mkdir(store.file("archive"), { recursive: true })
-  // A second close can recreate sessions/<key>/ for a leftover bak. The archived brief stays the copy that is kept.
+  // A second close can recreate sessions/<key>/ for a leftover file. The archived brief stays the copy that is kept.
   if (await exists(to) && (await exists(briefFile(store, `archive/${key}`))) && !(await exists(briefFile(store, `sessions/${key}`)))) {
     await rm(from, { recursive: true, force: true })
     return briefFile(store, `archive/${key}`)
@@ -89,7 +82,7 @@ async function archiveBriefFolder(store: Store, key: string) {
 }
 
 // Explicit session close only — never auto-fold when the last task closes.
-// Marks status closed, keeps the brief, removes the checklist migration bak, and moves the folder to archive/<key>/.
+// Marks status closed, keeps the brief and moves the folder to archive/<key>/.
 // `sessionID` may be a file key, slug, or attached OpenCode session id.
 export function closeSessionBrief(store: Store, sessionID: string, ...rest: BriefRest<typeof closeSessionBriefLocked>) {
   return withBriefLock(store, sessionID, () => closeSessionBriefLocked(store, sessionID, ...rest))
@@ -106,7 +99,6 @@ async function closeSessionBriefLocked(
   const path = await sessionBriefFile(store, brief.session)
   if (brief.status === "closed") {
     const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
-    await removeChecklistBackup(path)
     // A brief closed by an older run may still sit in sessions/; finish the move.
     const moved = await archiveBriefFolder(store, brief.session)
     return {
@@ -132,7 +124,6 @@ async function closeSessionBriefLocked(
   }
   const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
   const closed = await saveSessionBrief(store, { ...brief, status: "closed" })
-  await removeChecklistBackup(path)
   const moved = await archiveBriefFolder(store, brief.session)
   return {
     session: closed.session,
@@ -424,7 +415,7 @@ export function closeBriefCommand(
   return {
     name: "chief-close-brief",
     description:
-      "Archive a session brief: mark status closed and keep the file on disk (never delete). Removes the checklist migration .bak if one exists. "
+      "Archive a session brief: mark status closed and keep the file on disk (never delete). "
       + "Pass the slug or session key (`/chief-close-brief <slug>`, also `/chief close-brief <slug>`); without an argument a pick list of open briefs asks. "
       + "Refuses while checklist tasks are still open unless force. "
       + (retro ? "When close.retro is on, also refuses until brief_retro has written a Retro: line. force archives and reports that the retro was skipped. " : "")
