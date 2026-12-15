@@ -9,7 +9,7 @@ import { reviewComplete } from "../policy/review.ts"
 import { findSessionBrief, resolveTaskBrief } from "../store/sessions.ts"
 import { exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
 import { legacyBriefPath, reportPath } from "../store/layout.ts"
-import { factsFor, isPrLabel, loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
+import { factsFor, isPrLabel, loadTask, upsertTask, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
 import { loadWorktree, type Worktree } from "../store/worktrees.ts"
 
@@ -617,7 +617,8 @@ export async function runTaskPr(
       `Worktree is on ${branch}, but the task recorded ${tree.branch}. Check out the task branch, or pass force.`,
     )
   }
-  refuseDefaultBranch(branch)
+  const base = (cfg.statusBase ?? "main").trim()
+  refuseDefaultBranch(branch, base ? [base, base.replace(/^origin\//, "")] : [])
   const dirty = await git(tree.path, "status", "--porcelain").catch(() => "x")
   if (dirty) {
     throw new Error(
@@ -717,7 +718,8 @@ export async function runTaskPr(
 
   const pushArgs = ["push", "-u", "origin", "HEAD"]
   assertSafePushArgs(pushArgs)
-  const pushed = await run("git", ["-C", tree.path, ...pushArgs], tree.path)
+  // Lock only the push: upsertTask below takes the same task lock and it is not reentrant.
+  const pushed = await withTaskLock(store, input.task, () => run("git", ["-C", tree.path, ...pushArgs], tree.path))
   if (pushed.code !== 0) {
     throw new Error(`git push failed: ${pushed.stderr || pushed.stdout || `exit ${pushed.code}`}`)
   }

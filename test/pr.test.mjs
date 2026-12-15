@@ -700,3 +700,28 @@ test("a blocked pr-creator report leaves a finished task done and task_pr procee
   const out = await h.tools.task_pr.execute({ task: "T-6", dryRun: true })
   assert.match(out.content, /PR \(dry-run\): T-6/)
 })
+
+test("refuseDefaultBranch honours a configured base branch", () => {
+  assert.throws(() => refuseDefaultBranch("develop", ["develop"]), /default branch "develop"/)
+  assert.throws(() => refuseDefaultBranch("refs/heads/develop", ["origin/develop", "develop"]), /develop/)
+  assert.doesNotThrow(() => refuseDefaultBranch("develop"))
+})
+
+test("task_pr refuses to push a branch named after a custom statusBase", async () => {
+  const h = await fullHost({ prPush: "allow" })
+  await h.brief("T-3")
+  await h.worktree({ task: "T-3", repo: "app", branch: "develop" })
+  const store = openStore(h.home, h.stateDir)
+  await upsertTask(store, "T-3", { status: "done", stakes: "low", review: "finished", findings: "none", verify: "pass" })
+  const ran = []
+  await assert.rejects(
+    runTaskPr(
+      { prPush: "allow", prDraft: true, prCloses: false, statusBase: "origin/develop" },
+      store,
+      { task: "T-3" },
+      { which: async () => undefined, run: async (c, a) => (ran.push([c, a]), { code: 0, stdout: "", stderr: "" }) },
+    ),
+    /default branch "develop"/,
+  )
+  assert.equal(ran.length, 0)
+})
