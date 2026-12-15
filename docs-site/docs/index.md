@@ -24,7 +24,7 @@ Without the plugin, the pattern lives in prompts. Prompts get skipped. With the 
 
 | Agent | Job |
 | --- | --- |
-| `chief` | Triage, delegate, track status, report. Never edits product code. |
+| `chief` | Triage, delegate, track status, report. Has broad rights on the home repo; favours sub-agents for implementation. |
 | `scout` | Finds and reads. Replies to the chief. Does not change product code. |
 | `worker` | Implements one task in one worktree. |
 | `reviewer` | Reviews the change against the brief. Writes only its axis report. |

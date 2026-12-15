@@ -200,17 +200,13 @@ function scoutPrompt(cfg: Config) {
 export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, areaIssues: AreaIssue[] = []): AgentSpec[] {
   const subagents = allowedSubagents(cfg, custom)
   const state = stateDirOf(cfg)
-  const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
   const specs: AgentSpec[] = [
     {
       id: "chief",
-      description: "Chief of staff. Triages, delegates, tracks status, reports. Never edits product code.",
+      description: "Chief of staff. Triages, delegates, tracks status, reports. May edit the home repo; favours sub-agents for implementation.",
       mode: "primary",
       permissions: [
-        deny("edit", "*"),
-        allow("edit", `${state}/**`),
-        allow("edit", `${cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")}/**`),
-        ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),
+        allow("edit", "*"),
         deny("subagent", "*"),
         ...subagents.map((id) => allow("subagent", id)),
         // OpenCode's question tool asks for this before it shows a form. Unmatched actions

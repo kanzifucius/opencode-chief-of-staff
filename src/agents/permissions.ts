@@ -74,15 +74,10 @@ function chiefTail(cfg: Pick<Config, "push">) {
 }
 
 function chiefRules(cfg: Config, custom: CustomAgents): Rule[] {
-  const state = stateDirOf(cfg)
-  const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
-  const wiki = cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")
-  // Broad shell and external paths so the chief can act without OpenCode asks; prompts still favour sub-agents.
+  // Full edit on the home repo (no product-edit deny). Broad shell and external paths.
+  // Prompts still favour sub-agents for lookup, implementation and review.
   return [
-    deny("edit", "*"),
-    allow("edit", `${state}/**`),
-    allow("edit", `${wiki}/**`),
-    ...(cfg.areas ? [allow("edit", `${areaRoot}/**`)] : []),
+    allow("edit", "*"),
     deny("subagent", "*"),
     ...allowedSubagents(cfg, custom).map((id) => allow("subagent", id)),
     allow("question", "*"),

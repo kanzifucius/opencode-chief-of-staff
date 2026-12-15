@@ -63,23 +63,24 @@ test("chief allows the question action so the questions tool is not asked for pe
   assert.equal(lastMatch(today, "question", "*"), "allow")
 })
 
-test("chief has broad shell and external_directory; product edit stays denied", () => {
+test("chief has full home-repo edit, broad shell and external_directory", () => {
   const roles = rolePermissions(cfg)
   const host = [{ action: "*", resource: "*", effect: "allow" }]
+  assert.equal(has(roles.chief, "edit", "*", "allow"), true)
+  assert.equal(has(roles.chief, "edit", "*", "deny"), false)
   assert.equal(has(roles.chief, "shell", "*", "allow"), true)
   assert.equal(has(roles.chief, "external_directory", "*", "allow"), true)
   assert.equal(has(roles.chief, "external_directory", "*", "deny"), false)
-  assert.equal(has(roles.chief, "edit", "*", "deny"), true)
+  assert.equal(lastMatch([...host, ...roles.chief], "edit", "src/index.ts"), "allow")
   assert.equal(lastMatch([...host, ...roles.chief], "shell", "npm test"), "allow")
   assert.equal(lastMatch([...host, ...roles.chief], "shell", "curl https://example.test"), "allow")
   assert.equal(lastMatch([...host, ...roles.chief], "external_directory", "/tmp/other"), "allow")
   assert.equal(lastMatch([...host, ...roles.chief], "shell", "rm -rf build"), "deny")
   assert.equal(lastMatch([...host, ...roles.chief], "shell", "sudo npm test"), "deny")
   assert.equal(lastMatch([...host, ...roles.chief], "shell", "git push origin feat/x"), "deny")
-  assert.equal(lastMatch([...host, ...roles.chief], "edit", "src/index.ts"), "deny")
 })
 
-test("chief keeps the state, wiki and subagent rules from today's agent list", () => {
+test("chief proposal keeps the subagent and broad-edit rules from today's agent list", () => {
   const roles = rolePermissions(cfg)
   const today = agentSpecs(cfg).find((spec) => spec.id === "chief").permissions
   for (const rule of today) {
