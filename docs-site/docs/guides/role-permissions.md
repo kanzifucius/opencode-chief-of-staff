@@ -15,7 +15,7 @@ The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/per
 | `chief` | Denies product edits. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Allows the `question` action, so the questions tool can show a form without a permission prompt. Asks for shell, then allows the inspect commands. |
 | `scout` | Denies edit and shell, then allows inspect commands and reads. Reading `*.env` and `*.env.*` asks. `*.env.example` is allowed. |
 | `worker` | Denies shell, then allows inspect, `git add`, `git commit`, and the standing tools. Reads follow the same env rules as the scout. |
-| `reviewer` | Denies edit and shell. Allows inspect and the same standing tools. Same reads as the scout. |
+| `reviewer` | Denies edit and shell. Allows inspect and the same standing tools. Same reads as the scout. The proposal does not grant product edits. |
 | `pr-creator` | Denies edit, then allows edits under the state folder. Denies shell, then allows inspect and `git push *`. It does not allow a host CLI. Force-push forms are denied. Pushes to `git.statusBase`, `main`, and `master` are denied. Same reads as the scout. `task_pr` is what pushes and opens the pull request with the tool that can see the remote. |
 
 Every role except `pr-creator` also denies `sudo *`, `rm *`, and `external_directory *`. When `git.push` is `deny`, those roles also deny `git push *`. `pr-creator` denies `sudo`, `rm`, and `external_directory`, and it does not use that shared push tail. Its push limits are the force-push and base-branch denies above.
@@ -60,6 +60,8 @@ The registered agents follow the config block, not a later edit of those files, 
 ## Runtime
 
 A missing `permissions` block, or a `source` other than `detected`, `strict`, or `kept`, keeps the rules the plugin registered before this feature. Init writes `detected` or `strict`. `kept` is accepted if it is already in the config.
+
+An axis reviewer is the exception. The context hook leaves the `write` tool on that request and still removes `edit`, `patch`, `apply_patch`, and `multiedit`. After the session moves into the worktree, the session rules deny that worktree and allow only the axis report path. The tool hook refuses any other write. A reviewer with no report, including a single `[review]` when axes are off, still has every write tool removed. If the report is not written, idle still saves the reply into that file. A high-stakes task still asks before other edits. The report write stays allowed.
 
 When a role list is present, that list replaces the built-in rules for the role. If `git.push` is `deny` and the list does not already deny `git push *`, the plugin appends that deny. The accepted `pr-creator` list allows `git push *` and does not include that deny, so the appended deny is last and wins while `git.push` stays `deny`. `task_pr` still uses `pr.push`, which is separate from the agent shell.
 

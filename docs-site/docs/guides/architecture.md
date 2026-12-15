@@ -188,6 +188,6 @@ stateDiagram-v2
 
 ## The session move
 
-When a task has a worktree, each new implement and review child is moved into it before the first model request. After a successful move, session permission rules deny edits under the home checkout and allow the worktree, when the host exposes `session.update`. A child bound to a worktree that is still elsewhere can call only `opencode_session_move`. In the home repo, `opencode_worktree_create` is refused: from there it would make a worktree of the home repo.
+When a task has a worktree, each new implement and review child is moved into it before the first model request. After a successful move, session permission rules deny edits under the home checkout and allow the worktree, when the host exposes `session.update`. An axis reviewer is different: those rules deny the worktree as well and allow only its report file. The context hook leaves `write` on that request and still removes `edit`, `patch`, `apply_patch`, and `multiedit`. The tool hook refuses a reviewer write that is not `write` aimed at that report. A reviewer with no report file still loses every write tool. A child bound to a worktree that is still elsewhere can call only `opencode_session_move`. In the home repo, `opencode_worktree_create` is refused: from there it would make a worktree of the home repo.
 
-When stakes are high, shell and edit escalate from allow to ask, if the host exposes `permission.hook("evaluate")`. Missing hooks fail soft.
+When stakes are high, shell and edit escalate from allow to ask, if the host exposes `permission.hook("evaluate")`. The axis report stays allowed. Missing hooks fail soft.

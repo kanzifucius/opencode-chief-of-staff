@@ -1,5 +1,6 @@
 import type { Config } from "../config/resolve.ts"
 import { applyContextHandoff } from "../policy/context.ts"
+import { reviewAxisOf } from "../policy/review.ts"
 import { formatModelRef } from "../config/model-cert.ts"
 import type { Job } from "../routing/router.ts"
 import { resolveTaskBrief } from "../store/sessions.ts"
@@ -15,7 +16,7 @@ export type ContextHost = {
 }
 
 // Outgoing model requests for bound children: inject the brief excerpt, strip write tools,
-// and trim oversized assistant text and tool results.
+// leave `write` for an axis reviewer, and trim oversized assistant text and tool results.
 export async function registerContextHook(host: ContextHost) {
   const { ctx, cfg, store, jobOf } = host
       await ctx.session.hook("context", async (event: any) => {
@@ -46,6 +47,7 @@ export async function registerContextHook(host: ContextHost) {
           source,
           ac,
           seams,
+          report: event.agent === "reviewer" && reviewAxisOf(job?.label) ? job?.report : undefined,
         })
       })
 }

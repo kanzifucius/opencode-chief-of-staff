@@ -26,10 +26,12 @@ const norm = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "")
 // Session rules after a successful worktree move. Last match wins: deny the home checkout
 // (and the sub-repo clone when it is distinct), then allow the worktree so absolute paths
 // under both still edit inside the bound tree.
+// An axis reviewer passes `report`. The worktree stays denied, and only that file is allowed.
 export function worktreeLockRules(input: {
   home: string
   worktree: string
   clone?: string
+  report?: string
 }): PermissionRule[] {
   const home = norm(input.home)
   const worktree = norm(input.worktree)
@@ -43,16 +45,30 @@ export function worktreeLockRules(input: {
     rules.push({ action: "edit", resource: `${clone}/**`, effect: "deny" })
     rules.push({ action: "edit", resource: clone, effect: "deny" })
   }
+  const report = input.report ? norm(input.report) : ""
+  if (report) {
+    rules.push({ action: "edit", resource: `${worktree}/**`, effect: "deny" })
+    rules.push({ action: "edit", resource: worktree, effect: "deny" })
+    rules.push({ action: "edit", resource: report, effect: "allow" })
+    return rules
+  }
   rules.push({ action: "edit", resource: `${worktree}/**`, effect: "allow" })
   rules.push({ action: "edit", resource: worktree, effect: "allow" })
   return rules
 }
 
+export function samePath(left: string, right: string) {
+  const a = norm(left)
+  const b = norm(right)
+  return a.length > 0 && a === b
+}
+
 // Replace the session's permission rules so edits outside the worktree are denied.
+// An axis reviewer passes `report`, so the replacement allows that file and denies the worktree.
 // Fails soft when session.update is missing or rejects.
 export async function applyWorktreeLock(
   host: LockHost,
-  input: { sessionID: string; home: string; worktree: string; clone?: string },
+  input: { sessionID: string; home: string; worktree: string; clone?: string; report?: string },
 ): Promise<"locked" | "missing" | "skipped"> {
   const update = host.session?.update
   if (typeof update !== "function") return "missing"
@@ -79,6 +95,16 @@ export function allowQuestion(event: PermissionEvaluation) {
   event.effect = "allow"
 }
 
+// The axis report is the one edit a reviewer is supposed to make. A high-stakes ask would
+// stop that write. Configured deny stays final (hook not invoked).
+export function allowReviewerReport(event: PermissionEvaluation, report: string | undefined) {
+  if (!report || event.action !== "edit" || event.effect === "deny") return
+  const resources = event.resources ?? []
+  if (!resources.length || !resources.every((resource) => samePath(resource, report))) return
+  event.effect = "allow"
+  event.message = undefined
+}
+
 // Escalate high-stakes shell and edit from allow to ask. Configured deny stays final (hook not invoked).
 export function escalateHighStakes(event: PermissionEvaluation, high: boolean) {
   if (!high) return
@@ -95,6 +121,7 @@ export function escalateHighStakes(event: PermissionEvaluation, high: boolean) {
 export async function installHighStakesHook(
   host: LockHost,
   isHigh: (sessionID: string) => boolean | Promise<boolean>,
+  reportOf?: (sessionID: string) => string | undefined | Promise<string | undefined>,
 ): Promise<"installed" | "missing" | "skipped"> {
   const hook = host.permission?.hook
   if (typeof hook !== "function") return "missing"
@@ -103,6 +130,7 @@ export async function installHighStakesHook(
       allowQuestion(event)
       try {
         escalateHighStakes(event, await isHigh(event.sessionID))
+        if (reportOf) allowReviewerReport(event, await reportOf(event.sessionID))
       } catch (error) {
         console.warn(
           `opencode-chief-of-staff: high-stakes permission check failed (${error instanceof Error ? error.message : String(error)}).`,

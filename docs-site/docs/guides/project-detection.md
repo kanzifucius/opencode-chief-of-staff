@@ -16,7 +16,7 @@ Accept allows these shell prefixes for the worker and the reviewer:
 
 A rule ending in ` *` also matches the command with no extra arguments. `npm *` matches `npm`, `npm test`, and `npm publish`. `sudo`, `rm`, and paths outside the worktree stay denied, because those denies come after the tool allows.
 
-The worker also keeps edit, `git add`, and `git commit`. The reviewer still cannot edit. The scout and `pr-creator` do not get the standing tools.
+The worker also keeps edit, `git add`, and `git commit`. The proposal still denies edit for the reviewer. At runtime an axis reviewer may write only its report file. The scout and `pr-creator` do not get the standing tools.
 
 Strict writes the same roles with no standing tools. The worker can still edit and commit.
 

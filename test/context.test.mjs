@@ -91,6 +91,17 @@ test("stripWriteTools removes built-in writers when present", () => {
   assert.ok(tools.shell)
 })
 
+test("stripWriteTools can keep the write tool and still remove the other writers", () => {
+  const tools = { read: {}, write: {}, edit: {}, patch: {}, apply_patch: {}, multiedit: {}, shell: {} }
+  stripWriteTools(tools, ["write"])
+  assert.ok(tools.write)
+  assert.ok(tools.read)
+  assert.equal("edit" in tools, false)
+  assert.equal("patch" in tools, false)
+  assert.equal("apply_patch" in tools, false)
+  assert.equal("multiedit" in tools, false)
+})
+
 test("trimLines keeps short text and caps long text", () => {
   assert.equal(trimLines("a\nb", 10, "reply budget"), "a\nb")
   const long = Array.from({ length: 5 }, (_, i) => `line-${i}`).join("\n")
@@ -161,6 +172,34 @@ test("the stub host registers a context hook that injects the brief for a bound 
   assert.match(note, /Goal: fix tax/)
   assert.match(note, /Done when: npm test/)
   assert.ok(event.tools.write)
+})
+
+test("applyContextHandoff keeps write for a reviewer that has a report", () => {
+  const event = contextEvent({ agent: "reviewer" })
+  applyContextHandoff(event, {
+    cfg: { briefs: true, replyLines: 3 },
+    bound: true,
+    label: "review/standards",
+    report: "/tmp/.chief/sessions/s/reports/T-1-standards.md",
+  })
+  assert.ok(event.tools.write)
+  assert.equal("edit" in event.tools, false)
+  assert.equal("patch" in event.tools, false)
+  assert.equal("apply_patch" in event.tools, false)
+  assert.equal("multiedit" in event.tools, false)
+  assert.ok(event.tools.read)
+})
+
+test("a report path does not keep write for a scout", () => {
+  const event = contextEvent({ agent: "scout" })
+  applyContextHandoff(event, {
+    cfg: { briefs: true, replyLines: 3 },
+    bound: true,
+    label: "lookup",
+    report: "/tmp/.chief/sessions/s/reports/T-1-standards.md",
+  })
+  assert.equal("write" in event.tools, false)
+  assert.equal("edit" in event.tools, false)
 })
 
 test("a bound review child loses write tools on the context request", async () => {
