@@ -321,9 +321,8 @@ const plugin: Plugin.Definition = {
         message: taskSliceScreen({
           task,
           text: resolved?.text,
-          source: resolved?.source,
           sessionTitle: sessionBrief?.title ?? snapshot.model.brief?.title,
-          sessionPath: resolved?.source === "session" ? resolved.path : undefined,
+          sessionPath: resolved?.path,
           ac: resolved?.entry?.ac,
         }),
       })

@@ -101,8 +101,6 @@ export type TaskFile = {
   installCommand?: string
   // Truncated install output or failure detail.
   installDetail?: string
-  // Current implement phase from a brief ## Phases list (index and name), when scoped.
-  phase?: string
   // Open pull request recorded by task_pr (metadata only; status stays done when work is finished).
   prUrl?: string
   prNumber?: number

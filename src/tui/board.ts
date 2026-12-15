@@ -11,7 +11,7 @@ import {
 import { fromHome, type Store } from "../store/paths.ts"
 import { FLAT_LAYOUT_MESSAGE, flatLayoutPresent } from "../store/layout.ts"
 import type { TaskSpend } from "../store/cost.ts"
-import { factsFor, listTasks, dependencyIndex, titleFromBrief, type Findings, type TaskStatus } from "../store/tasks.ts"
+import { factsFor, listTasks, dependencyIndex, type Findings, type TaskStatus } from "../store/tasks.ts"
 import { listWorktrees } from "../store/worktrees.ts"
 import { briefGaps } from "../policy/brief.ts"
 
@@ -143,7 +143,7 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       if (facts.exists) ahead = String(facts.ahead)
       if (base === "-") base = facts.base
     }
-    const title = file?.title || (await titleFromBrief(store, task)) || ""
+    const title = file?.title || ""
     rows.push({
       task,
       title,
@@ -368,7 +368,6 @@ export function briefScreen(task: string, text: string | undefined) {
 export function taskSliceScreen(input: {
   task: string
   text: string | undefined
-  source?: "session" | "legacy"
   sessionTitle?: string
   sessionPath?: string
   ac?: string
@@ -378,11 +377,9 @@ export function taskSliceScreen(input: {
     ? missing.map((heading) => `Missing: ${heading}`).join("\n")
     : "Goal, Scope and Done when are present."
   const link =
-    input.source === "session" && input.sessionTitle
+    input.sessionTitle
       ? `Session brief: ${input.sessionTitle}${input.sessionPath ? ` (${input.sessionPath})` : ""}`
-      : input.source === "legacy"
-        ? "Legacy per-task brief (no session binding)."
-        : undefined
+      : undefined
   const body = input.text?.trim() ? input.text.trimEnd() : "(no brief)"
   const ac = input.ac ? `\nAC: ${input.ac}` : ""
   return [head, link, "", body + ac].filter((line) => line !== undefined).join("\n")
@@ -521,9 +518,8 @@ export async function presentBoard(
       message: taskSliceScreen({
         task: picked,
         text: resolved?.text,
-        source: resolved?.source,
         sessionTitle: sessionBrief?.title,
-        sessionPath: resolved?.source === "session" ? resolved.path : undefined,
+        sessionPath: resolved?.path,
         ac: resolved?.entry?.ac,
       }),
     })

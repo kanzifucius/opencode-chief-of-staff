@@ -30,7 +30,7 @@ flowchart TD
 
 5. **Worktree.** `task_worktree` with the task id and the sub-repo. It always fetches `origin` and branches from `origin/<git.statusBase>` (default `origin/main`). An optional `base` may only name that same status branch; any other base is refused. With `git.worktrees` set to `"worktrunk"`, it also ensures each clone has a Worktrunk `copy-ignored` post-start hook and copies gitignored files (such as `.env`) into a newly created worktree. With `features.installDeps` on, it then installs dependencies and records pass or fail.
 
-6. **Brief slice.** Goal and Scope stay on the session brief. Done when and AC live on the task. Do not write new `<stateDir>/briefs/<id>.md` files. Call `brief_migrate` once if open legacy briefs remain.
+6. **Brief slice.** Goal and Scope stay on the session brief. Done when and AC live on the task.
 
 7. **Implement.** Send `[impl] <id>`. The older `[impl/low]`, `[impl/normal]`, and `[impl/high]` labels stay valid and are rewritten to `[impl]`. A `kind: bug` task gets a note in the handoff: run a Done when command and see it fail first. The plugin does not enforce it. By default implement and review also wait until each `blockedBy` task is done or archived as completed. Set `features.frontier` to `false` to send those steps anyway. Implement does not wait for seams. A high-stakes implement gets a test-first note asking for a `Red:` line, which close no longer checks. The worker session is moved into the worktree. The chief favours the worker for product work, even though it has broad rights on the home repo.
 

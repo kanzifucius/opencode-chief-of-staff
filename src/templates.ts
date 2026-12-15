@@ -7,10 +7,8 @@ const cache = new Map<string, string>()
 // Declared placeholders for every file under templates/. The placeholder test compares this list with the files.
 export const TEMPLATE_VARS = {
   "handoff/ac.md": ["ac"],
-  "handoff/brief.md": ["path"],
   "handoff/bug.md": [],
   "handoff/map.md": ["cap", "name", "path", "wiki"],
-  "handoff/phase.md": ["index", "name"],
   "handoff/report.md": ["replyLines", "report"],
   "handoff/review-reply.md": ["replyLines"],
   "handoff/seams.md": ["seams"],
@@ -20,7 +18,6 @@ export const TEMPLATE_VARS = {
   "init/agents-layout.md": ["stateDir", "wikiPath"],
   "init/area.md": [],
   "init/areas-pointers.md": ["areaRoot"],
-  "init/legacy-brief.md": [],
   "init/session-brief.md": [],
   "init/wiki-index.md": [],
   "prompts/review/spec-ac.md": ["ac"],
@@ -49,9 +46,6 @@ export const TEMPLATE_VARS = {
   "tools/brief-grill-reason.md": [],
   "tools/brief-grill-status.md": [],
   "tools/brief-grill.md": [],
-  "tools/brief-migrate-cleanup.md": [],
-  "tools/brief-migrate-title.md": [],
-  "tools/brief-migrate.md": ["stateDir"],
   "tools/brief-resume-slug.md": [],
   "tools/brief-resume.md": [],
   "tools/brief-retro-none.md": [],

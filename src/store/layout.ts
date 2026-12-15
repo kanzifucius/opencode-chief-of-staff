@@ -4,7 +4,7 @@ import { exists, isTaskId, type Store } from "./paths.ts"
 import { listOptional } from "./optional.ts"
 
 // Folder layout for the state directory. Each session brief owns one folder:
-//   sessions/<key>/brief.md, spec.md, tasks/<id>.md, reports/<id>*.md, worktrees/<id>.json, briefs/<id>.md
+//   sessions/<key>/brief.md, spec.md, tasks/<id>.md, reports/<id>*.md, worktrees/<id>.json
 // A closed brief's folder moves whole to archive/<key>/. Tasks with no brief live in sessions/_unbound/.
 // index/<id> holds the folder of that task, so one task is found by id with one index read and no scan.
 
@@ -17,7 +17,7 @@ export function isSafeBriefRef(ref: string) {
   return ref.length > 0 && !ref.startsWith(".") && !/[/\\\0]/.test(ref) && !ref.includes("..")
 }
 
-const SESSION_FOLDERS = ["tasks", "reports", "worktrees", "briefs"] as const
+const SESSION_FOLDERS = ["tasks", "reports", "worktrees"] as const
 export type TaskFileKind = (typeof SESSION_FOLDERS)[number]
 
 export const FLAT_LAYOUT_MESSAGE =
@@ -125,7 +125,6 @@ export const taskPath = (store: Store, task: string) => taskFilePath(store, task
 export const reportPath = (store: Store, task: string, suffix = "") =>
   taskFilePath(store, task, "reports", `${task}${suffix}.md`)
 export const worktreePath = (store: Store, task: string) => taskFilePath(store, task, "worktrees", `${task}.json`)
-export const legacyBriefPath = (store: Store, task: string) => taskFilePath(store, task, "briefs", `${task}.md`)
 
 // A brief ref is a folder key, a slug, or an attached OpenCode chat id, as taskBoundToBrief accepts.
 async function briefMatches(store: Store, folder: string, ref: string) {

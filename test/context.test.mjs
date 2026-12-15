@@ -165,7 +165,7 @@ test("the stub host registers a context hook that injects the brief for a bound 
   const event = contextEvent({ sessionID: child, agent: "worker" })
   await h.at.hooks.context(event)
   const note = event.system.at(-1)?.text ?? ""
-  assert.match(note, new RegExp(`Brief: .*briefs/T-1\\.md`))
+  assert.match(note, /Session brief: .*brief\.md; Task: `T-1`/)
   assert.match(note, /Goal: fix tax/)
   assert.match(note, /Done when: npm test/)
   assert.ok(event.tools.write)

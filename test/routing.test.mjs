@@ -174,7 +174,7 @@ test("delegate work true attaches the brief and worktree notes like implement", 
   assert.equal(sent.agent, "pr")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   assert.equal(sent.description, `[pr] T-1 ship it · pr (mapped) · ${PROVIDER}/tier-mid`)
-  assert.match(sent.prompt, /Brief:/)
+  assert.match(sent.prompt, /Session brief:/)
   assert.match(sent.prompt, /Worktree:/)
   assert.match(sent.prompt, /Report:/)
   assert.match(sent.prompt, /Ref: cos-/)

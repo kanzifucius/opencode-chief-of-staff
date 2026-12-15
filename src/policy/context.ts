@@ -53,7 +53,6 @@ export type HandoffNoteInput = {
   replyLines: number
   // When set, the path is a session brief and the child only sees this task's slice.
   taskId?: string
-  source?: "session" | "legacy"
   ac?: string
   seams?: string
 }
@@ -69,7 +68,7 @@ export function handoffNote(
       ? { briefPath: briefPathOrInput, text, replyLines: replyLines ?? 10 }
       : briefPathOrInput
   const lines =
-    input.source === "session" && input.taskId
+    input.taskId
       ? [
           `Chief of staff hand-off. Session brief: ${input.briefPath}; Task: \`${input.taskId}\`. Read the session Goal/Scope and this task's acceptance criteria; do not assume sibling tasks.`,
         ]
@@ -180,14 +179,13 @@ export function applyContextHandoff(
     briefPath?: string
     briefText?: string
     taskId?: string
-    source?: "session" | "legacy"
-    ac?: string
+      ac?: string
     seams?: string
     // Axis report this reviewer may write. Absent means every write tool is removed.
     report?: string
   },
 ) {
-  const { cfg, bound, label, briefPath, briefText, taskId, source, ac, seams, report } = input
+  const { cfg, bound, label, briefPath, briefText, taskId, ac, seams, report } = input
   const readOnly = isReadOnlyLabel(label, event.agent)
   if (readOnly) stripWriteTools(event.tools, event.agent === "reviewer" && report ? ["write"] : [])
   // Brief injection and reply/tool trimming are for sessions this plugin bound to a task.
@@ -198,7 +196,6 @@ export function applyContextHandoff(
       text: briefText,
       replyLines: cfg.replyLines,
       taskId,
-      source,
       ac,
       seams,
     })

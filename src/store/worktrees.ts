@@ -8,7 +8,7 @@ import { renderTemplate } from "../templates.ts"
 import { installInWorktree, installLine, type InstallResult } from "./install.ts"
 import { covers, exists, git, inside, real, type Store } from "./paths.ts"
 import { parseWorktreeId } from "./identifiers.ts"
-import { loadTask, titleFromBrief, upsertTask } from "./tasks.ts"
+import { loadTask, upsertTask } from "./tasks.ts"
 import { folderPath, listTaskFolders, readIndex, worktreePath, UNBOUND_FOLDER } from "./layout.ts"
 import {
   branchNoteFromWt,
@@ -460,7 +460,6 @@ export function worktreeTool(cfg: Config, store: Store) {
           branch: worktree.branch,
           base: worktree.base,
           baseCommit: worktree.baseCommit,
-          title: await titleFromBrief(store, worktree.task),
           ...(install
             ? {
                 install: install.status,

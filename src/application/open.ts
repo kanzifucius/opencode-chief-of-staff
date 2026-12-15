@@ -65,7 +65,7 @@ export type OpenResult = {
 
 // Opens a task with a stable readable id. When a chief session id is known, require an open
 // session brief, record brief_session + Done when / AC on the task file, and regenerate the checklist.
-// Without a session id, keep the legacy path (task file only; per-task briefs still work).
+// Without a session id, only the task file is written.
 export async function openTask(
   store: Store,
   input: OpenInput,

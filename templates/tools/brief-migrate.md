@@ -1,1 +1,0 @@
-One-shot migrate: create or load the session brief for this chief session, link open tasks that still use a legacy brief file under {{stateDir}}/, copy Goal/Scope onto the session brief and Done when onto the task record, then regenerate the checklist. Does not delete legacy files unless cleanup is true. Closed tasks left alone.

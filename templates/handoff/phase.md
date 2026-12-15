@@ -1,1 +1,0 @@
-Phase: {{index}}. {{name}}. Do only this phase in this session; leave the other phases for later sessions.

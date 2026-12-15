@@ -1,1 +1,0 @@
-Title when creating the session brief.

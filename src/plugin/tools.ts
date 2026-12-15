@@ -6,7 +6,7 @@ import { mapTool } from "../tools/maps.ts"
 import { openTool } from "../tools/open.ts"
 import { specWriteTool } from "../tools/spec.ts"
 import { ticketApproveTool, ticketDraftTool } from "../tools/tickets.ts"
-import { briefCloseTool, briefRetroTool, briefDecideTool, briefEnsureTool, briefGrillTool, briefMigrateTool, briefResumeTool } from "../store/sessions.ts"
+import { briefCloseTool, briefRetroTool, briefDecideTool, briefEnsureTool, briefGrillTool, briefResumeTool } from "../store/sessions.ts"
 import { findingsTool } from "../tools/findings.ts"
 import { briefWikiOf } from "../store/session-wiki.ts"
 import { statusTool } from "../tools/status.ts"
@@ -26,7 +26,6 @@ export function registeredToolNames(cfg: Config): string[] {
       "brief_resume",
       "brief_close",
       "brief_retro",
-      "brief_migrate",
       "brief_decide",
       "brief_grill",
     )
@@ -144,7 +143,6 @@ export async function registerTools({ ctx, cfg, store }: Services) {
         add(briefResumeTool(store))
         add(briefCloseTool(store, cfg.closeRetro, briefWikiOf(cfg)))
         add(briefRetroTool(store))
-        add(briefMigrateTool(store))
         add(briefDecideTool(store))
         add(briefGrillTool(store))
         if (cfg.spec) {

@@ -47,7 +47,6 @@ test("ensureHome creates .chief and adds it to .gitignore without duplicating li
   const store = openStore(home, await resolveStateDir(home, resolveConfig(undefined)))
   const first = await ensureHome(home, store, resolveConfig({ stateDir: store.stateDir }))
   assert.equal(store.stateDir, ".chief")
-  assert.equal(await exists(path.join(home, ".chief/sessions/_legacy-brief.md")), true)
   assert.equal(await exists(path.join(home, ".chief/sessions/_template.md")), true)
   assert.equal(await exists(path.join(home, "state")), false)
   const ignore = await readFile(path.join(home, ".gitignore"), "utf8")

@@ -8,7 +8,6 @@ import {
   FLAT_LAYOUT_MESSAGE,
   briefFile,
   flatLayoutPresent,
-  legacyBriefPath as legacyBriefFile,
   listBriefFolders,
 } from "./layout.ts"
 import { formatSeams, loadTask, type Seams, type TaskFile } from "./tasks.ts"
@@ -548,12 +547,11 @@ export function taskBoundToBrief(task: TaskFile, brief: SessionBrief) {
 }
 
 export type ResolvedBrief = {
-  source: "session" | "legacy"
   path: string
-  // Text shaped like a legacy brief for gates / verify / hand-off (Goal/Scope/Done when).
+  // Goal/Scope/Done when text for gates, verify and hand-off.
   text: string
-  entry?: SessionTaskEntry
-  sessionBrief?: SessionBrief
+  entry: SessionTaskEntry
+  sessionBrief: SessionBrief
 }
 
 // Build a child-facing slice: session Goal/Scope plus this task's Done when and AC (not sibling tasks).
@@ -572,7 +570,7 @@ export function taskSliceText(brief: SessionBrief, entry: SessionTaskEntry) {
   return lines.join("\n")
 }
 
-// Dual-read: prefer the session brief + task record when brief_session is set; else legacy briefs/<id>.md.
+// Reads the session brief + task record bound by brief_session.
 // Task Done when / AC win over a stale checklist line (tasks are authoritative).
 export async function resolveTaskBrief(
   store: Store,
@@ -598,7 +596,6 @@ export async function resolveTaskBrief(
       }
       if (entry) {
         return {
-          source: "session",
           path: await sessionBriefFile(store, sessionBrief.session),
           text: taskSliceText(sessionBrief, entry),
           entry,
@@ -607,8 +604,5 @@ export async function resolveTaskBrief(
       }
     }
   }
-  const legacyPath = await legacyBriefFile(store, taskId)
-  const text = await readOptional(legacyPath)
-  if (text === undefined) return undefined
-  return { source: "legacy", path: legacyPath, text }
+  return undefined
 }

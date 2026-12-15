@@ -25,7 +25,6 @@ test("session-bound task gates and prompts from the checklist slice", async () =
   const sent = await h.delegate("worker", "[impl/low] fix-tax x")
   assert.match(sent.prompt, /Session brief: .*sessions\/ses_route\/brief\.md; Task: `fix-tax`/)
   assert.match(sent.prompt, /AC: WHEN tax is computed/)
-  assert.doesNotMatch(sent.prompt, /Brief: .*briefs\/fix-tax/)
 
   const child = await h.start(sent)
   const event = {
@@ -42,15 +41,6 @@ test("session-bound task gates and prompts from the checklist slice", async () =
   assert.match(note, /Goal: correct tax rounding/)
   assert.match(note, /Done when: `npm test`/)
   assert.match(note, /AC: WHEN tax is computed/)
-})
-
-test("legacy brief path still gates when brief_session is absent", async () => {
-  const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
-  await h.open({ title: "Legacy route", task: "legacy-route", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
-  await assert.rejects(h.delegate("worker", "[impl/low] legacy-route x"), /No brief for legacy-route/)
-  await h.brief("legacy-route", "# legacy-route\nGoal: x\nScope: x\nDone when: `npm test`\n")
-  const sent = await h.delegate("worker", "[impl/low] legacy-route x")
-  assert.match(sent.prompt, /Brief: .*briefs\/legacy-route\.md/)
 })
 
 test("incomplete session entry is refused with a clear gap message", async () => {

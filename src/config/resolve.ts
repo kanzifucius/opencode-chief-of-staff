@@ -21,7 +21,7 @@ export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number]
 // Defaults. Override any of them with plugin options in opencode.jsonc.
 export const DEFAULTS = {
   // Parts. Routing by label is always on; switch the others off to use less.
-  // An [impl/*] or [review] needs Goal/Scope/Done when from the session brief task entry (or a legacy briefs/<id>.md until migrated).
+  // An [impl/*] or [review] needs Goal/Scope/Done when from the session brief task entry.
   briefs: true,
   // When true, task_open from a chief session refuses until the session brief grill is confirmed or skipped.
   // On by default. Needs features.briefs. An explicit false still wins.

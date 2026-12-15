@@ -1,1 +1,0 @@
-When true, delete each legacy brief file after linking it.

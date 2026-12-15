@@ -145,7 +145,6 @@ export async function ensureHome(here: string, store: Store | undefined, cfg?: I
       notes.push(`Moved ${migration.moved.length} file(s) in ${stateDir}/ into one folder per session brief.`)
       notes.push(...migration.notes)
     }
-    await ensureFile(base, `${stateDir}/sessions/_legacy-brief.md`, renderTemplate("init/legacy-brief.md"), steps, true)
     await ensureFile(base, `${stateDir}/sessions/_template.md`, SESSION_BRIEF_TEMPLATE, steps, true)
     await ensureFile(base, `${wikiPath}/index.md`, renderTemplate("init/wiki-index.md"), steps)
   } else notes.push("No home repo was found, so only this directory was set up.")

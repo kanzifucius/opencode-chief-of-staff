@@ -81,7 +81,6 @@ export function makeDelegateTask(
           ...(choice.pickedModel ? { model: choice.pickedModel } : {}),
           agent: input.agent,
           corrected: routeNote || undefined,
-          ...(handoff.phaseRecord ? { phase: handoff.phaseRecord } : {}),
         })
       }
       return { input, route, choice, tracking, notes: handoff.notes }

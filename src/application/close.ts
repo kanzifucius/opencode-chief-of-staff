@@ -16,7 +16,7 @@ import {
 import { escapeRegExp, exists, git, isTaskId, type Store } from "../store/paths.ts"
 import { listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
-import { legacyBriefPath, readIndex, removeIndex, reportPath, taskPath, worktreePath } from "../store/layout.ts"
+import { readIndex, removeIndex, reportPath, taskPath, worktreePath } from "../store/layout.ts"
 import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "../tools/pr-state.ts"
 
 export type CloseInput = {
@@ -184,7 +184,6 @@ async function deleteArtefacts(store: Store, task: string) {
   const deleted: string[] = []
   const folder = await readIndex(store, task)
   const files = [
-    await legacyBriefPath(store, task),
     await reportPath(store, task),
     await reportPath(store, task, "-standards"),
     await reportPath(store, task, "-spec"),
@@ -357,7 +356,7 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
         state.commit = commit
         if (cfg.closeWikiLine !== false) {
           const resolved = await resolveTaskBrief(store, id, task?.briefSession)
-          const brief = resolved?.text ?? (await readOptional(await legacyBriefPath(store, id)) ?? "")
+          const brief = resolved?.text ?? ""
           const report = await readOptional(await reportPath(store, id)) ?? ""
           const doneWhen = doneWhenOf(brief)
           const outcome = outcomeOf(report, input.outcome)

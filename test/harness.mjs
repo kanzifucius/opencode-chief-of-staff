@@ -18,6 +18,8 @@ const { default: plugin, ensureHome, formatInit, registeredToolNames } = await i
 const { resolveConfig } = await import("../src/config/resolve.ts")
 const { openStore, resolveStateDir } = await import("../src/store/paths.ts")
 const { upsertTask } = await import("../src/store/tasks.ts")
+const { ensureSessionBrief } = await import("../src/store/session-tools.ts")
+const { findSessionBrief, saveSessionBrief } = await import("../src/store/session-codec.ts")
 
 export async function independentStores() {
   const { home } = await emptyHome()
@@ -415,7 +417,6 @@ async function host(fx, options, models) {
     briefResume: call("brief_resume"),
     briefClose: call("brief_close"),
     briefRetro: call("brief_retro"),
-    briefMigrate: call("brief_migrate"),
     briefDecide: call("brief_decide"),
     briefGrill: call("brief_grill"),
     specWrite: call("spec_write"),
@@ -447,10 +448,21 @@ async function host(fx, options, models) {
       return sessionID
     },
     idle: (instance, sessionID) => instance.hooks["experimental.idle"]({ sessionID, background: [] }),
+    // Binds a task to a session brief carrying Goal, Scope, Done when and optional AC from the text.
     brief: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => {
-      let folder = "sessions/_unbound"
-      try { folder = (await readFile(state("index", task), "utf8")).trim() || folder } catch {}
-      await putState(`${folder}/briefs/${task}.md`, text)
+      const store = openStore(fx.home, stateDir)
+      const key = "h-brief"
+      const ensured = await ensureSessionBrief(store, "ses_hbrief", { slug: key })
+      const line = (name) => new RegExp(`^${name}:\\s*(.*)$`, "im").exec(text)?.[1]?.trim()
+      const current = await findSessionBrief(store, key)
+      await saveSessionBrief(store, { ...current, goal: line("Goal") ?? current.goal, scope: line("Scope") ?? current.scope })
+      const title = /^#\s+(.+)$/m.exec(text)?.[1]?.trim()
+      await upsertTask(store, task, {
+        briefSession: ensured.session,
+        ...(title ? { title } : {}),
+        ...(line("Done when") ? { doneWhen: line("Done when") } : {}),
+        ...(line("AC") ? { ac: line("AC") } : {}),
+      })
     },
     taskFile: async (task) => {
       let folder = "sessions/_unbound"

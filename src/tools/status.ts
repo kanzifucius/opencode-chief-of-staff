@@ -4,7 +4,7 @@ import { areaForRepo, formatAreaIssues, loadAreas } from "./areas.ts"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import type { Store } from "../store/paths.ts"
-import { displayModel, factsFor, listTasks, loadTask, dependencyIndex, missingAdvice, statusFrom, statusLine, titleFromBrief, upsertTask } from "../store/tasks.ts"
+import { displayModel, factsFor, listTasks, loadTask, dependencyIndex, missingAdvice, statusFrom, statusLine, upsertTask } from "../store/tasks.ts"
 import { listWorktrees, type Worktree } from "../store/worktrees.ts"
 import { folderForBrief } from "../store/layout.ts"
 
@@ -70,7 +70,7 @@ export function statusTool(cfg: Config, store: Store) {
         const before = await loadTask(store, task)
         const repo = record?.repo ?? before?.repo
         const area = cfg.areas && repo ? (await areaForRepo(cfg, store.home, repo))?.name ?? "-" : "-"
-        const title = before?.title || (await titleFromBrief(store, task)) || ""
+        const title = before?.title || ""
         if (!record) {
           const { status } = await upsertTask(store, task, (latest) =>
             !latest?.title && title ? { title } : {},

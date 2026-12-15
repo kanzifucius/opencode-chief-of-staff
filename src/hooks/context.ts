@@ -23,7 +23,6 @@ export async function registerContextHook(host: ContextHost) {
         const job = await jobOf(event.sessionID)
         let briefPath: string | undefined
         let briefText: string | undefined
-        let source: "session" | "legacy" | undefined
         let ac: string | undefined
         let seams: string | undefined
         if (cfg.briefs && job?.task) {
@@ -32,7 +31,6 @@ export async function registerContextHook(host: ContextHost) {
           if (resolved) {
             briefPath = resolved.path
             briefText = resolved.text
-            source = resolved.source
             ac = resolved.entry?.ac
             seams = formatSeams(taskFile?.seams ?? resolved.entry?.seams)
           }
@@ -44,7 +42,6 @@ export async function registerContextHook(host: ContextHost) {
           briefPath,
           briefText,
           taskId: job?.task,
-          source,
           ac,
           seams,
           report: event.agent === "reviewer" && reviewAxisOf(job?.label) ? job?.report : undefined,

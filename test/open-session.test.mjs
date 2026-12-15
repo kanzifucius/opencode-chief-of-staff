@@ -8,7 +8,7 @@ import { renderTaskEntry, taskSliceText } from "../src/store/session-codec.ts"
 import { loadTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
-test("task_open without a session keeps the legacy path", async () => {
+test("task_open without a session writes only the task file", async () => {
   const h = await fullHost()
   const out = await h.open({
     title: "Legacy open",
@@ -16,7 +16,6 @@ test("task_open without a session keeps the legacy path", async () => {
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   assert.match(out, /Opened legacy-open/)
-  assert.match(out, /do not write a legacy brief file/)
   const task = await h.taskFile("legacy-open")
   assert.doesNotMatch(task, /brief_session:/)
 })
@@ -124,7 +123,7 @@ test("task_open with a session requires brief_ensure then appends the checklist"
   )
 })
 
-test("resolveTaskBrief dual-reads session slice then legacy file", async () => {
+test("resolveTaskBrief reads the session slice", async () => {
   const h = await fullHost()
   await h.briefEnsure({ title: "Dual", session: "ses_dual" })
   await h.open({
@@ -145,14 +144,10 @@ test("resolveTaskBrief dual-reads session slice then legacy file", async () => {
   )
   const task = await loadTask(store, "slice-task")
   const resolved = await resolveTaskBrief(store, "slice-task", task?.briefSession)
-  assert.equal(resolved?.source, "session")
   assert.match(resolved?.text ?? "", /Goal: shared outcome/)
   assert.match(resolved?.text ?? "", /Scope: one package/)
   assert.match(resolved?.text ?? "", /Done when: `npm test`/)
   assert.doesNotMatch(resolved?.text ?? "", /## Tasks/)
 
-  await h.brief("legacy-only", "# legacy-only\nGoal: old\nScope: old\nDone when: `true`\n")
-  const legacy = await resolveTaskBrief(store, "legacy-only", undefined)
-  assert.equal(legacy?.source, "legacy")
-  assert.match(legacy?.text ?? "", /Goal: old/)
+  assert.equal(await resolveTaskBrief(store, "legacy-only", undefined), undefined)
 })

@@ -3,7 +3,6 @@ import { briefGaps, DONE_WHEN_ACCEPTED_FORMAT } from "../policy/brief.ts"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { briefHeadings } from "../policy/context.ts"
-import { openPhases, phasePromptNote, phaseRefIn, phasesOf, resolvePhase } from "../policy/phases.ts"
 import {
   assertFixedPoint,
   axisReportName,
@@ -23,7 +22,6 @@ import type { Job } from "./router.ts"
 export type Handoff = {
   notes: string[]
   track?: { ref: string; job: Job }
-  phaseRecord?: string
 }
 
 // Brief, worktree, report, and review-axis notes appended to the child prompt.
@@ -39,7 +37,6 @@ export async function handoffNotes(
 ): Promise<Handoff> {
   const notes = [...gate.notes]
   let track: { ref: string; job: Job } | undefined
-  let phaseRecord: string | undefined
   const kind = route.kind
   const work = route.work
   const task = route.task
@@ -58,61 +55,25 @@ export async function handoffNotes(
     const job: Job = { parent, task, label: label!, call }
     const mine: string[] = []
     if (cfg.briefs) {
-      const legacyTemplate = store.file("sessions", "_legacy-brief.md")
       const sessionTemplate = store.file("sessions", "_template.md")
       const resolved = await resolveTaskBrief(store, task, recorded?.briefSession)
       if (!resolved) {
         const hint = recorded?.briefSession
           ? `Bind ${task} with task_open from that chief session (doneWhen / ac on the task; the ## Tasks checklist is generated), and ensure Goal:, Scope:, and a per-task Done when: are filled. See ${sessionTemplate}.`
-          : `Call brief_ensure + task_open (or brief_migrate for open legacy briefs). Do not write new legacy brief files. The task needs Goal:, Scope:, and a Done when: line that names the commands that must pass (see ${sessionTemplate}; legacy pattern ${legacyTemplate}).`
+          : `Call brief_ensure + task_open. The task needs Goal:, Scope:, and a Done when: line that names the commands that must pass (see ${sessionTemplate}).`
         throw reject(`No brief for ${task}. ${hint}`)
       }
       const gaps = briefGaps(resolved.text)
       if (gaps.length) {
-        const where =
-          resolved.source === "session"
-            ? `session brief ${resolved.path} (task \`${task}\` entry)`
-            : `brief ${resolved.path}`
+        const where = `session brief ${resolved.path} (task \`${task}\` entry)`
         throw reject(
-          `The ${where} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line in the accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}. See ${resolved.source === "session" ? sessionTemplate : legacyTemplate}.`,
+          `The ${where} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line in the accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}. See ${sessionTemplate}.`,
         )
       }
-      if (resolved.source === "session") {
-        mine.push(renderTemplate("handoff/session.md", { path: resolved.path, task }))
-        if (resolved.entry?.ac) mine.push(renderTemplate("handoff/ac.md", { ac: resolved.entry.ac }))
-        const seams = formatSeams(resolved.entry?.seams ?? recorded?.seams)
-        if (seams) mine.push(renderTemplate("handoff/seams.md", { seams }))
-      } else {
-        mine.push(renderTemplate("handoff/brief.md", { path: resolved.path }))
-        const seams = formatSeams(recorded?.seams)
-        if (seams) mine.push(renderTemplate("handoff/seams.md", { seams }))
-      }
-      if (kind === "impl" && resolved.source === "legacy") {
-        const phases = phasesOf(resolved.text)
-        if (phases && openPhases(phases).length > 1) {
-          const open = openPhases(phases)
-          const listed = open.map((phase) => `${phase.index}. ${phase.name}`).join("; ")
-          const ref = phaseRefIn(input.description ?? "", phases)
-          if (!ref) {
-            throw reject(
-              `The brief for ${task} has ${open.length} open phases. Name one in the description, for example "[${label}] ${task} phase ${open[0].index}" or "[${label}] ${task} phase ${open[0].name}". Open: ${listed}. Prefer checklist tasks on the session brief for new work.`,
-            )
-          }
-          const picked = resolvePhase(phases, ref)
-          if (!picked) {
-            throw reject(
-              `No phase matching "${ref}" in the brief for ${task}. Use a list index or an open phase name. Open: ${listed}.`,
-            )
-          }
-          if (!picked.open) {
-            throw reject(
-              `Phase ${picked.index} (${picked.name}) is already done in the brief for ${task}. Pick an open phase. Open: ${listed}.`,
-            )
-          }
-          mine.push(phasePromptNote(picked))
-          phaseRecord = `${picked.index}. ${picked.name}`
-        }
-      }
+      mine.push(renderTemplate("handoff/session.md", { path: resolved.path, task }))
+      if (resolved.entry.ac) mine.push(renderTemplate("handoff/ac.md", { ac: resolved.entry.ac }))
+      const seams = formatSeams(resolved.entry.seams ?? recorded?.seams)
+      if (seams) mine.push(renderTemplate("handoff/seams.md", { seams }))
     }
     if (cfg.worktrees) {
       const worktree = await worktreeFor(cfg, store, task).catch(async (error: Error) => {
@@ -167,5 +128,5 @@ export async function handoffNotes(
       notes.push(...mine, `Ref: ${track.ref}`)
     }
   }
-  return { notes, track, phaseRecord }
+  return { notes, track }
 }

@@ -30,15 +30,13 @@ import plugin, { TASK_PANEL_KEY } from "../src/tui.ts"
 
 const exists = (p) => readFile(p).then(() => true, () => false)
 
-async function homeWith(task, brief) {
+async function homeWith(task) {
   const home = await mkdtemp(path.join(tmpdir(), "chief-board-"))
   const store = openStore(home)
   await mkdir(store.file("sessions", "_unbound", "tasks"), { recursive: true })
-  await mkdir(store.file("sessions", "_unbound", "briefs"), { recursive: true })
   await mkdir(store.file("index"), { recursive: true })
   await writeFile(store.file("index", "T-1"), "sessions/_unbound\n")
   await writeFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), task)
-  if (brief !== undefined) await writeFile(store.file("sessions", "_unbound", "briefs", "T-1.md"), brief)
   return { home, store }
 }
 
@@ -146,7 +144,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
     "# Fix rounding",
     "",
   ].join("\n")
-  const { store } = await homeWith(task, "# T-1 Fix rounding\nScope: billing\n")
+  const { store } = await homeWith(task)
   const before = await readFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), "utf8")
   const rows = await taskRows(store)
   assert.equal(rows[0].status, "running")
@@ -282,7 +280,7 @@ test("presentBoard uses dialog.show when a board render is supplied", async () =
     "---",
     "",
   ].join("\n")
-  const { store } = await homeWith(task, "Goal: a\nScope: b\nDone when: npm test\n")
+  const { store } = await homeWith(task)
   const sizes = []
   const alerts = []
   let picks = 0
@@ -322,5 +320,5 @@ test("presentBoard uses dialog.show when a board render is supplied", async () =
   )
   assert.deepEqual(sizes[0], { size: "xlarge", centered: true })
   assert.equal(alerts[0].title, "T-1 — Ship board")
-  assert.match(alerts[0].message, /are present/)
+  assert.match(alerts[0].message, /\(no brief\)/)
 })

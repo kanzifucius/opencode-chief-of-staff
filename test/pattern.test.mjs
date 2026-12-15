@@ -185,7 +185,7 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
   const worktree = path.join(h.home, "repos/app.wt/T-1")
   const lines = sent.prompt.split("\n\n")
   assert.equal(lines[0], "P")
-  assert.equal(lines[1], `Brief: ${await h.located("briefs/T-1.md")}. Read it first; it is the whole task.`)
+  assert.match(lines[1], /^Session brief: .*\.chief\/sessions\/h-brief\/brief\.md; Task: `T-1`/)
   assert.equal(lines[2], `Worktree: ${worktree} on branch task/T-1. Your session has been moved there, so its AGENTS.md and skills are loaded. Work only inside it.`)
   assert.match(lines[3], new RegExp(`^Report: write ${await h.located("reports/T-1.md")}, then reply in at most 10 lines: status`))
   assert.match(lines[4], /^Ref: cos-[0-9a-f]{8}$/)
@@ -532,7 +532,7 @@ test("a review is a fresh session in the same worktree, with no report file", as
   await assert.rejects(h.delegate("reviewer", "[review]"), /Put the task id straight after the label/)
   const sent = await h.delegate("reviewer", "[review] T-1")
   assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)
-  assert.match(sent.prompt, /Brief: .*\.chief\/sessions\/.*\/briefs\/T-1\.md/)
+  assert.match(sent.prompt, /Session brief: .*\.chief\/sessions\/.*\/brief\.md/)
   assert.match(sent.prompt, new RegExp(`Worktree: ${worktree} on branch task/T-1`))
   assert.match(sent.prompt, /Reply in at most 10 lines: verdict \(approve or changes-needed\)/)
   assert.doesNotMatch(sent.prompt, /Report:/)
@@ -912,12 +912,11 @@ test("task_close folds into the wiki, deletes artefacts, and drops the task from
   assert.equal(await exists(worktree), false)
   assert.match(
     await h.close({ task: "T-1", outcome: "Shipped the rounding fix" }),
-    /Closed T-1[\s\S]*Wiki: - T-1 — Shipped the rounding fix\. Done when: npm test[\s\S]*Deleted:.*briefs\/T-1\.md/,
+    /Closed T-1[\s\S]*Wiki: - T-1 — Shipped the rounding fix\. Done when: npm test[\s\S]*Deleted:.*reports\/T-1\.md/,
   )
   const wiki = await readFile(path.join(h.home, "wiki/closed-tasks.md"), "utf8")
   assert.match(wiki, /^# Closed tasks/m)
   assert.match(wiki, /- T-1 — Shipped the rounding fix\. Done when: npm test/)
-  assert.equal(await exists(await h.located("briefs/T-1.md")), false)
   assert.equal(await exists(await h.located("reports/T-1.md")), false)
   assert.equal(await exists(await h.located("tasks/T-1.md")), false)
   assert.equal(await exists(await h.located("worktrees/T-1.json")), false)
@@ -940,7 +939,6 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   git(path.join(h.home, "repos/app.wt/T-1"), "commit", "-q", "-m", "work")
   await assert.rejects(h.close({ task: "T-1" }), /is not merged[\s\S]*stays open until the branch is merged[\s\S]*does not remove an unmerged worktree/)
   assert.equal(await exists(await h.located("tasks/T-1.md")), true)
-  assert.equal(await exists(await h.located("briefs/T-1.md")), true)
 
   const high = await fullHost()
   await high.stakes({ task: "T-2", stakes: "high" })
@@ -1045,7 +1043,6 @@ test("task_close force-abandons a non-done task and respects wikiPath for custom
   )
   assert.equal(await exists(path.join(h.home, "wiki/closed-tasks.md")), false)
   assert.equal(await exists(await h.located("tasks/T-1.md")), false)
-  assert.equal(await exists(await h.located("briefs/T-1.md")), false)
   assert.equal(await exists(await h.located("reports/T-1.md")), false)
 })
 
@@ -1095,7 +1092,6 @@ test("task_close with closeWikiLine false skips the wiki and still deletes artef
   assert.match(out, /closeWikiLine is off; skipped the wiki line/)
   assert.doesNotMatch(out, /Wiki:/)
   assert.equal(await exists(path.join(h.home, "wiki/closed-tasks.md")), false)
-  assert.equal(await exists(await h.located("briefs/T-1.md")), false)
   assert.equal(await exists(await h.located("reports/T-1.md")), false)
   assert.equal(await exists(await h.located("tasks/T-1.md")), false)
   assert.equal(await exists(await h.located("worktrees/T-1.json")), false)

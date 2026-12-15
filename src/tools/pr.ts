@@ -8,7 +8,7 @@ import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
 import { findSessionBrief, resolveTaskBrief } from "../store/sessions.ts"
 import { escapeRegExp, exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
-import { legacyBriefPath, reportPath } from "../store/layout.ts"
+import { reportPath } from "../store/layout.ts"
 import { factsFor, isPrLabel, loadTask, upsertTask, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
 import { loadWorktree, type Worktree } from "../store/worktrees.ts"
@@ -624,7 +624,7 @@ export async function runTaskPr(
   }
 
   const resolved = await resolveTaskBrief(store, input.task, task.briefSession)
-  const briefText = resolved?.text ?? (await readOptional(await legacyBriefPath(store, input.task)) ?? "")
+  const briefText = resolved?.text ?? ""
   const report = await readOptional(await reportPath(store, input.task)) ?? ""
   const title = titleOf(task, briefText, input.title)
   const body =

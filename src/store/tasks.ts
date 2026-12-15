@@ -10,7 +10,6 @@ import {
   assertFolderLayout,
   folderForBrief,
   folderPath,
-  legacyBriefPath,
   listTaskFolders,
   moveTaskFiles,
   readIndex,
@@ -131,11 +130,6 @@ export async function upsertTask(
     for (const hook of writeHooks) await hook(store, next, existing, options)
   }
   return next
-}
-
-export async function titleFromBrief(store: Store, task: string) {
-  const brief = await readOptional(await legacyBriefPath(store, task)) ?? ""
-  return /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
 }
 
 // Reads git facts for one recorded worktree. Used by task_status and by the task-file writer.

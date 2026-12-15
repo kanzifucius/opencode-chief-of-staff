@@ -5,7 +5,7 @@ import { isReviewLabel, reviewAxisOf } from "../policy/review.ts"
 import { delegationPatch } from "../policy/task-lifecycle.ts"
 import type { Store } from "../store/paths.ts"
 import { fromHome, real } from "../store/paths.ts"
-import { isPrLabel, titleFromBrief, upsertTask } from "../store/tasks.ts"
+import { isPrLabel, upsertTask } from "../store/tasks.ts"
 import { loadWorktree, type Worktree } from "../store/worktrees.ts"
 
 export type PromptHost = {
@@ -64,7 +64,6 @@ export async function registerPromptHook(host: PromptHost) {
           activity.set(job.call, lines)
         }
         const axis = reviewAxisOf(job.label)
-        const title = await titleFromBrief(store, job.task)
         await upsertTask(store, job.task, task => ({
           ...(axis ? {
             review: undefined,
@@ -76,7 +75,6 @@ export async function registerPromptHook(host: PromptHost) {
           label: job.label,
           worktree: job.worktree,
           session: event.sessionID,
-          title,
         }), { event: { actor: event.sessionID, runId: ref, reasons: [`Started ${job.label}`] } })
       })
 }

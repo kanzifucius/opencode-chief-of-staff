@@ -4,7 +4,6 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { resolveTaskBrief } from "../store/sessions.ts"
 import { exists, isTaskId, type Store } from "../store/paths.ts"
-import { legacyBriefPath } from "../store/layout.ts"
 import { loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
 
 const run = promisify(execFile)
@@ -75,15 +74,12 @@ export async function runVerify(
   const record = await loadTask(store, task)
   const resolved = await resolveTaskBrief(store, task, record?.briefSession)
   if (!resolved) {
-    const briefPath = await legacyBriefPath(store, task)
-    throw new Error(
-      `No brief for ${task}. Set doneWhen on the task (task_open / task record) or write ${briefPath}.`,
-    )
+    throw new Error(`No brief for ${task}. Set doneWhen on the task (task_open / task record).`)
   }
   const commands = commandsFromDoneWhen(resolved.text)
   if (commands.length === 0)
     throw new Error(
-      `The ${resolved.source === "session" ? "task record / session checklist" : "brief"} for ${task} has no runnable Done when: checks. Add backtick commands or a command line (for example \`npm test\`).`,
+      `The task record / session checklist for ${task} has no runnable Done when: checks. Add backtick commands or a command line (for example \`npm test\`).`,
     )
   const cwd = record?.worktree
   if (!cwd || !(await exists(cwd)))
