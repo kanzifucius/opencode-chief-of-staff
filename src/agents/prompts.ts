@@ -216,6 +216,8 @@ export function agentSpecs(cfg: Config, custom: CustomAgents = { allow: [] }, ar
         // OpenCode's question tool asks for this before it shows a form. Unmatched actions
         // otherwise stay on ask, so a chief session stops on the permission prompt.
         allow("question", "*"),
+        allow("shell", "*"),
+        allow("external_directory", "*"),
         ...noPush(cfg),
       ],
       prompt: chiefPrompt(cfg, custom, areaIssues),

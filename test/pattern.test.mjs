@@ -59,9 +59,12 @@ test("registers the built-in agents with their permission rules", async () => {
     "edit * deny", "edit .chief/** allow", "edit wiki/** allow", "edit areas/** allow",
     "subagent * deny", "subagent scout allow", "subagent worker allow", "subagent reviewer allow", "subagent pr-creator allow",
     "question * allow",
+    "shell * allow",
+    "external_directory * allow",
     "shell git push * deny",
   ])
   assert.match(h.agents.chief.system, /never edit product code/i)
+  assert.match(h.agents.chief.system, /Favour sub-agents/i)
   assert.doesNotMatch(h.agents.chief.system, /skip the worker and implement/)
   assert.deepEqual(
     (await fullHost({ chiefSelfImpl: false, discoverAgents: false })).agents.chief.permissions

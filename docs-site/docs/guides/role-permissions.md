@@ -12,13 +12,13 @@ The proposal is built in `src/agents/permissions.ts`. Init asks in `src/init/per
 
 | Role | What the proposal does |
 | --- | --- |
-| `chief` | Denies product edits. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Allows the `question` action, so the questions tool can show a form without a permission prompt. Asks for shell, then allows the inspect commands. |
+| `chief` | Denies product edits. Allows edits under the state folder, the wiki path, and `paths.areas` when areas are on. Denies other subagents, then allows the built-in and allowlisted ones. Allows the `question` action, broad shell, and `external_directory *` so OpenCode does not ask when the chief needs to act. Still denies `git push *` (when `git.push` is deny), `sudo *`, and `rm *`. The prompt still favours sub-agents. |
 | `scout` | Denies edit and shell, then allows inspect commands and reads. Reading `*.env` and `*.env.*` asks. `*.env.example` is allowed. |
 | `worker` | Denies shell, then allows inspect, `git add`, `git commit`, and the standing tools. Reads follow the same env rules as the scout. |
 | `reviewer` | Denies edit and shell. Allows inspect and the same standing tools. Same reads as the scout. The proposal does not grant product edits. |
 | `pr-creator` | Denies edit, then allows edits under the state folder. Denies shell, then allows inspect and `git push *`. It does not allow a host CLI. Force-push forms are denied. Pushes to `git.statusBase`, `main`, and `master` are denied. Same reads as the scout. `task_pr` is what pushes and opens the pull request with the tool that can see the remote. |
 
-Every role except `pr-creator` also denies `sudo *`, `rm *`, and `external_directory *`. When `git.push` is `deny`, those roles also deny `git push *`. `pr-creator` denies `sudo`, `rm`, and `external_directory`, and it does not use that shared push tail. Its push limits are the force-push and base-branch denies above.
+Every role except `pr-creator` and the accepted chief also denies `external_directory *`. The accepted chief allows it. Chief, scout, worker, and reviewer deny `sudo *` and `rm *`. When `git.push` is `deny`, those roles also deny `git push *`. `pr-creator` denies `sudo`, `rm`, and `external_directory`, and it does not use that shared push tail. Its push limits are the force-push and base-branch denies above.
 
 Inspect commands are `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `ls`, and `pwd`. A shell rule ending in ` *` also matches the command with no extra arguments. Later rules win.
 

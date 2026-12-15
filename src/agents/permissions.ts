@@ -68,10 +68,16 @@ function tail(cfg: Pick<Config, "push">) {
   return [...pushDeny(cfg), deny("shell", "sudo *"), deny("shell", "rm *"), deny("external_directory", "*")]
 }
 
+/** Safety denials for the chief when shell is otherwise broad (no external_directory deny). */
+function chiefTail(cfg: Pick<Config, "push">) {
+  return [...pushDeny(cfg), deny("shell", "sudo *"), deny("shell", "rm *")]
+}
+
 function chiefRules(cfg: Config, custom: CustomAgents): Rule[] {
   const state = stateDirOf(cfg)
   const areaRoot = cfg.areaRoot.replace(/\\/g, "/").replace(/\/$/, "") || "areas"
   const wiki = cfg.wikiPath.replace(/\\/g, "/").replace(/\/$/, "")
+  // Broad shell and external paths so the chief can act without OpenCode asks; prompts still favour sub-agents.
   return [
     deny("edit", "*"),
     allow("edit", `${state}/**`),
@@ -80,9 +86,10 @@ function chiefRules(cfg: Config, custom: CustomAgents): Rule[] {
     deny("subagent", "*"),
     ...allowedSubagents(cfg, custom).map((id) => allow("subagent", id)),
     allow("question", "*"),
-    ask("shell", "*"),
-    ...inspectAllows(),
-    ...tail(cfg),
+    allow("shell", "*"),
+    allow("external_directory", "*"),
+    ...readAllows(),
+    ...chiefTail(cfg),
   ]
 }
 
