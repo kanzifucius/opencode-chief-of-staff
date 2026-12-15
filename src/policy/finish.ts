@@ -1,15 +1,5 @@
 import type { TaskFile } from "../store/task-types.ts"
 
-// Review is required on every task before close or task_pr.
-export function reviewRequired(_task?: TaskFile) {
-  return true
-}
-
-// A passing verify is required on every task before close or task_pr.
-export function finishVerifyRequired(_task?: TaskFile) {
-  return true
-}
-
 export const REVIEW_AXES = ["standards", "spec"] as const
 export type ReviewAxis = (typeof REVIEW_AXES)[number]
 type Review = Pick<TaskFile, "review" | "reviewStandards" | "reviewSpec">

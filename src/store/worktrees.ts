@@ -443,7 +443,7 @@ export function worktreeTool(cfg: Config, store: Store) {
       const { worktree, same, cloned, pointer, copyIgnored } = await bind(cfg, store, raw as Request)
       let install: InstallResult | undefined
       if (cfg.installDeps) {
-        const before = cfg.tasks ? await loadTask(store, worktree.task) : undefined
+        const before = await loadTask(store, worktree.task)
         // Retry when previous install failed or was never recorded; skip a prior pass.
         if (before?.install !== "pass") {
           install = await installInWorktree({
@@ -452,23 +452,21 @@ export function worktreeTool(cfg: Config, store: Store) {
           })
         }
       }
-      if (cfg.tasks) {
-        await upsertTask(store, worktree.task, {
-          status: "queued",
-          repo: worktree.repo,
-          worktree: worktree.path,
-          branch: worktree.branch,
-          base: worktree.base,
-          baseCommit: worktree.baseCommit,
-          ...(install
-            ? {
-                install: install.status,
-                installCommand: install.command,
-                installDetail: install.detail,
-              }
-            : {}),
-        })
-      }
+      await upsertTask(store, worktree.task, {
+        status: "queued",
+        repo: worktree.repo,
+        worktree: worktree.path,
+        branch: worktree.branch,
+        base: worktree.base,
+        baseCommit: worktree.baseCommit,
+        ...(install
+          ? {
+              install: install.status,
+              installCommand: install.command,
+              installDetail: install.detail,
+            }
+          : {}),
+      })
       const outside = inside(store.home, worktree.path)
         ? ""
         : "\nThis worktree is outside the home repo: agents and skills defined only in the home repo are not found from there."
@@ -499,18 +497,16 @@ export function worktreeRemoveTool(cfg: Config, store: Store) {
       const input = raw as { task: string }
       const notes: string[] = []
       const remove = async () => notes.push(...await unbind(cfg, store, input.task))
-      if (cfg.tasks) {
-        // Validate the reviewed revision under the task lock before removing its checkout.
-        await upsertTask(store, input.task, async task => {
-          await remove()
-          const open = task?.reviewStale || (task?.stakes === "high" && task.review !== "finished")
-          return {
-            status: open ? (task?.status ?? "in-review") : "done",
-            worktree: undefined,
-            branch: undefined,
-          }
-        })
-      } else await remove()
+      // Validate the reviewed revision under the task lock before removing its checkout.
+      await upsertTask(store, input.task, async task => {
+        await remove()
+        const open = task?.reviewStale || (task?.stakes === "high" && task.review !== "finished")
+        return {
+          status: open ? (task?.status ?? "in-review") : "done",
+          worktree: undefined,
+          branch: undefined,
+        }
+      })
       return { content: `${input.task}: ${notes.join("; ")}.` }
     },
   }

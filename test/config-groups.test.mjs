@@ -110,14 +110,11 @@ test("a top-level name that is also a group: objects are groups, other values ar
   assert.equal(cfg.discoverAgents, true)
 })
 
-test("profile settings stay grouped only and leftover routing is absent", () => {
+test("profile settings are read from the models group", () => {
   resetConfigDeprecationWarnings()
   const warnings = []
   const warn = (message) => warnings.push(message)
   const defaults = resolveConfig({}, { warn })
-  assert.equal("routing" in defaults, false)
-  assert.equal("tiers" in defaults, false)
-  assert.equal("chiefSelfImpl" in defaults, false)
   assert.equal(defaults.profiles.balanced.chief, "github-copilot/tier-strong")
   const profiles = {
     economy: {
@@ -140,53 +137,12 @@ test("profile settings stay grouped only and leftover routing is absent", () => 
     },
   }
   const cfg = resolveConfig(
-    { models: { routing: "profile", profile: "economy", profileOrder: ["economy", "balanced", "careful"], profiles } },
+    { models: { profile: "economy", profileOrder: ["economy", "balanced", "careful"], profiles } },
     { warn },
   )
-  assert.equal("routing" in cfg, false)
   assert.equal(cfg.profile, "economy")
   assert.deepEqual(cfg.profileOrder, ["economy", "balanced", "careful"])
   assert.equal(cfg.profiles.economy.worker, "github-copilot/tier-mid")
-  assert.match(warnings.join("\n"), /models\.routing is leftover/)
-  const flat = resolveConfig({ routing: "tiers" }, { warn })
-  assert.equal("routing" in flat, false)
-  const before = warnings.length
-  const tiers = resolveConfig({ models: { routing: "tiers" } }, { warn })
-  assert.equal("routing" in tiers, false)
-  assert.equal(warnings.length, before)
-})
-
-test("leftover routing, tiers, chiefSelfImpl and map tier warn once and stay ignored", () => {
-  resetConfigDeprecationWarnings()
-  const warnings = []
-  const warn = (message) => warnings.push(message)
-  const cfg = resolveConfig(
-    {
-      models: { routing: "tiers", tiers: { cheap: ["github-copilot/tier-strong"] } },
-      features: { chiefSelfImpl: true },
-      agents: { map: { docs: { agent: "docs", work: false, tier: "cheap" } } },
-    },
-    { warn },
-  )
-  assert.equal("routing" in cfg, false)
-  assert.equal("tiers" in cfg, false)
-  assert.equal("chiefSelfImpl" in cfg, false)
-  assert.deepEqual(parseDelegate(cfg.delegate).get("docs"), { agent: "docs", work: false })
-  const leftover = warnings.filter((line) => /leftover/.test(line))
-  assert.equal(leftover.length, 4)
-  assert.match(leftover.join("\n"), /models\.routing is leftover/)
-  assert.match(leftover.join("\n"), /models\.tiers is leftover/)
-  assert.match(leftover.join("\n"), /features\.chiefSelfImpl is leftover/)
-  assert.match(leftover.join("\n"), /agents\.map tier is leftover/)
-  resolveConfig(
-    {
-      models: { routing: "profile", tiers: { mid: ["github-copilot/tier-cheap"] } },
-      chiefSelfImpl: false,
-      delegate: { docs: { agent: "docs", tier: "mid" } },
-    },
-    { warn },
-  )
-  assert.equal(warnings.filter((line) => /leftover/.test(line)).length, 4)
 })
 
 test("agents.prCreator seeds the default [pr] map unless map.pr is set", () => {
@@ -199,7 +155,7 @@ test("agents.prCreator seeds the default [pr] map unless map.pr is set", () => {
   const off = resolveConfig({
     agents: {
       prCreator: true,
-      map: { pr: { agent: "my-pr", work: true, tier: "strong" } },
+      map: { pr: { agent: "my-pr", work: true } },
     },
   })
   assert.deepEqual(parseDelegate(off.delegate).get("pr"), {

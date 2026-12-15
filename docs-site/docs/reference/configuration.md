@@ -12,15 +12,13 @@ Set `features.historyDays` to a positive whole number to remove workflow events 
 
 Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or session), task, run ID when applicable, action and reasons. Events cover lifecycle changes, routing choices and review outcomes. Concurrent writers insert by event id and ignore duplicates. State and event writes are separate, so an interruption between them can leave a gap. A later retry of the same route, start, or submit republishes a missing event without adding a second one. Task field changes are not backfilled once the task file already matches. Task and run records remain authoritative. `/chief-history <task-id>` reads the events and terminal archives for one active or archived task. `/chief-explain <task-id>` reads the task record, the review rules, and the profile routing facts, including the latest routing event when one exists. `/chief-resume` reads the events, the terminal archives, and the session briefs, then recommends continuation. It calls `reconcileProject` and does not write state. `/chief-recover` applies the `reconcileProject` remedies and summarises each write or each record it left in place. See [Commands](commands.md).
 
-A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
-
 `sidebar` is both a group and a former flat flag. Only the object form is read.
 
 ## Features
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `features.briefs`, `features.worktrees`, `features.tasks`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
+| `features.briefs`, `features.worktrees`, `features.status`, `features.init`, `features.areas`, `features.cloneMissing`, `features.narrate`, `features.continuation` | `true` | Switch a part off with `false`. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
 | `features.historyDays` | `0` | Days to keep workflow events. `0` keeps them. A positive whole number removes older events on the next append. Run records and terminal archives stay. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
@@ -202,7 +200,7 @@ These flat keys are no longer read. Move each to its grouped path.
 
 | Flat key | Grouped |
 | --- | --- |
-| `briefs` / `worktrees` / `tasks` / `status` / `init` / `areas` / `cloneMissing` / `narrate` / `continuation` / `continuationRetries` / `installDeps` | `features.<same>` |
+| `briefs` / `worktrees` / `status` / `init` / `areas` / `cloneMissing` / `narrate` / `continuation` / `continuationRetries` / `installDeps` | `features.<same>` |
 | `delegate` | `agents.map` |
 | `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
 | `maxStrongPerSession` / `liveCapture` / `strictActual` / `strictTiers` | `models.*` |

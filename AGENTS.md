@@ -27,7 +27,7 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 | `docs-site/` | MkDocs Material site. Pages are under `docs-site/docs`. |
 | `examples/` | A sample `opencode.jsonc`. |
 
-Profile routing is the only router. A saved `models.routing`, `models.tiers`, `features.chiefSelfImpl`, or `agents.map` `tier` warns once and is ignored.
+Profile routing is the only router. The old tier, `models.routing`, `models.tiers`, `features.chiefSelfImpl`, `features.tasks`, and `agents.map` `tier` options are not read and do not warn.
 
 Working state defaults to `.chief/` (set `paths.stateDir` to change it). The old flat layout and the `state/` folder fallback are not supported. Each session brief lives in `sessions/<key>/` with `brief.md`, `spec.md`, and that brief's `tasks/`, `reports/`, `worktrees/`. Tasks with no brief sit in `sessions/_unbound/`. `brief_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. Machine records (profiles, events, runs, run-sessions, closures, history, and locks) live in `chief.sqlite`. Loose JSON under those folder names is not imported.
 
@@ -82,7 +82,6 @@ The session checklist between `<!-- chief:tasks:begin -->` and `<!-- chief:tasks
 - `test/harness.mjs` replaces `@opencode/plugin` with `test/stub-sdk.mjs`. Tests do not start OpenCode or a model.
 - A caller-supplied `model` on a delegation is dropped. Routing picks the model from the active profile.
 - `task_pr` is registered on the worktree instance so a child in that worktree can open a pull request. Routing stays on the home instance.
-- Leftover tier keys still exist in internal resolve code for ignore-and-warn. Do not restore them as a public router.
 - `scripts/render.mjs` does not write `docs-site/docs/index.md`. Check that page's version line yourself. The README version comes from `package.json`.
 - Do not commit `node_modules` or `docs-site/site`.
 - Flat top-level keys such as `grill`, `push`, or `wikiPath` are ignored. Put them under their group (`features`, `git`, `paths`). Tests may spell flat names through `grouped()` in `test/harness.mjs`.

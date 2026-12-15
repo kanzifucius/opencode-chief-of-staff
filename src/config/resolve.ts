@@ -48,8 +48,6 @@ export const DEFAULTS = {
   // When true, register the built-in pr-creator agent and default `[pr]` → pr-creator (mid, worktree).
   // User `delegate.pr` entries still win when set.
   prCreator: true,
-  // Writes <stateDir>/tasks/<id>.md whenever a task's worktree, session or status changes.
-  tasks: true,
   // task_status: refresh each task's status from git (and from its report).
   status: true,
   // /chief-init: create the state folder, wiki/ and repos/ gitignore entries, then ask whether default_agent, AGENTS.md and the agent files are local or global.
@@ -142,7 +140,7 @@ export const DEFAULTS = {
 
   // Stable bindings from a class label to a user agent id. Keys may include brackets (`[pr]` or `pr`).
   // A string value is the agent id. An object may set `work` (move into the task worktree like impl/review)
-  // and an optional pinned `model`. A leftover `tier` warns once and is ignored.
+  // and an optional pinned `model`.
   delegate: {} as Record<string, string | DelegateOption>,
   // Explicit allowlist for the `[agent/<name>]` pass-through label. Empty means none unless discovery fills it.
   allowAgents: [] as string[],
@@ -165,9 +163,9 @@ export const DEFAULTS = {
 }
 
 // A map entry: agent id, optional worktree move, optional pinned model.
-// A leftover `tier` warns once and is ignored. A pin still wins. With no pin, a label
+// A pin wins. With no pin, a label
 // that has a profile role uses that role model; a custom label keeps the agent model.
-export type DelegateOption = { agent: string; work?: boolean; tier?: string; model?: string }
+export type DelegateOption = { agent: string; work?: boolean; model?: string }
 export type DelegateEntry = { agent: string; work: boolean; model?: string }
 // Key defaults are literals in DEFAULTS. Resolved binds are any configured string.
 type ConfigKeys = { [K in keyof typeof KEY_FLAT_DEFAULTS]: string }
@@ -255,62 +253,12 @@ function subRepoRootOf(value: unknown): Config["subRepoRoot"] {
   return DEFAULTS.subRepoRoot
 }
 
-function mapHasTier(delegate: unknown) {
-  if (!delegate || typeof delegate !== "object" || Array.isArray(delegate)) return false
-  return Object.values(delegate as Record<string, unknown>).some(
-    (entry) => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry) && "tier" in (entry as object),
-  )
-}
-
-function leftoverValue(raw: Record<string, unknown>, group: string, nested: string) {
-  const block = raw[group]
-  return isPlainObject(block) && nested in block ? block[nested] : undefined
-}
-
-function warnLeftoverKeys(raw: Record<string, unknown> | undefined, warn: (message: string) => void) {
-  const options = raw ?? {}
-  const routing = leftoverValue(options, "models", "routing")
-  if (routing !== undefined && routing !== null && routing !== "") {
-    emitDeprecation(
-      "leftover:models.routing",
-      "models.routing is leftover and is ignored. Profile routing is the only router.",
-      warn,
-    )
-  }
-  const tiers = leftoverValue(options, "models", "tiers")
-  if (tiers !== undefined && tiers !== null) {
-    emitDeprecation(
-      "leftover:models.tiers",
-      "models.tiers is leftover and is ignored. Profile routing is the only router.",
-      warn,
-    )
-  }
-  const chiefSelfImpl = leftoverValue(options, "features", "chiefSelfImpl")
-  if (chiefSelfImpl !== undefined && chiefSelfImpl !== null) {
-    emitDeprecation(
-      "leftover:features.chiefSelfImpl",
-      "features.chiefSelfImpl is leftover and is ignored. The chief favours sub-agents for implementation.",
-      warn,
-    )
-  }
-  const agents = options.agents
-  const map = isPlainObject(agents) ? agents.map : undefined
-  if (mapHasTier(map)) {
-    emitDeprecation(
-      "leftover:agents.map.tier",
-      "agents.map tier is leftover and is ignored. A pin still wins. A map with no pin uses the profile role model for that label, or the agent model for a custom label.",
-      warn,
-    )
-  }
-}
-
 export function resolveConfig(
   options: Record<string, unknown> | undefined,
   resolveOptions: ResolveConfigOptions = {},
 ): Config {
   const warn = resolveOptions.warn ?? console.warn
   const given = flattenOptions(options, warn) as Partial<Config>
-  warnLeftoverKeys(options, warn)
   const allowAgents = Array.isArray(given.allowAgents)
     ? [...new Set(given.allowAgents.map((id) => String(id).trim()).filter(Boolean))]
     : DEFAULTS.allowAgents
@@ -380,7 +328,7 @@ function parseSidebarSections(raw: unknown): SidebarSection[] {
   return [...new Set(raw.map((item) => String(item).trim()).filter((item): item is SidebarSection => allowed.has(item)))]
 }
 
-// Normalise plugin options into label -> entry. A leftover map `tier` is ignored.
+// Normalise plugin options into label -> entry.
 // A non-empty `model` is kept as a pin; the router validates it against the live list (fail-closed).
 export function parseDelegate(delegate: Config["delegate"]): Map<string, DelegateEntry> {
   const out = new Map<string, DelegateEntry>()

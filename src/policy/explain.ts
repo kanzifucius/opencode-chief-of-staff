@@ -1,12 +1,10 @@
 import type { Findings, ReviewFinding, ReviewVerdict, TaskStatus } from "../store/task-types.ts"
 import {
   approved,
-  finishVerifyRequired,
   mandatoryBlock,
   pendingAxes,
   REVIEW_AXES,
   reviewComplete,
-  reviewRequired,
   reviewSettled,
   type ReviewAxis,
 } from "./finish.ts"
@@ -36,7 +34,6 @@ export type BlockerInput = {
   modelRefusal?: string
   budget?: string
   completion?: string
-  verifyRequired?: boolean
   verify?: "pass" | "fail"
 }
 
@@ -58,7 +55,6 @@ export type NextInput = {
   profileRefusal?: string
   budget?: string
   verify?: "pass" | "fail"
-  verifyRequired?: boolean
   completion?: string
   implement: string
 }
@@ -66,12 +62,8 @@ export type NextInput = {
 // Standing review and verify rules, plus the verdicts already stored on the task.
 export function reviewRuleLines(task: ExplainReview, reviewAxes: boolean) {
   const lines = [
-    reviewRequired()
-      ? "Review is required before close or task_pr."
-      : "Review is not required before close or task_pr.",
-    finishVerifyRequired()
-      ? "A passing task_verify is required before close or task_pr."
-      : "A passing task_verify is not required before close or task_pr.",
+    "Review is required before close or task_pr.",
+    "A passing task_verify is required before close or task_pr.",
   ]
   if (reviewAxes) {
     lines.push("features.reviewAxes is on. Send [review/standards] and [review/spec]. [review] is refused.")
@@ -121,7 +113,7 @@ export function blockerLines(input: BlockerInput) {
   if (input.modelRefusal) lines.push(input.modelRefusal)
   if (input.budget) lines.push(input.budget)
   if (input.completion) lines.push(input.completion)
-  if (input.verifyRequired && input.status === "done" && input.verify !== "pass")
+  if (input.status === "done" && input.verify !== "pass")
     lines.push("task_verify has not passed.")
   return lines
 }
@@ -147,7 +139,7 @@ export function recommendNext(input: NextInput) {
   if (input.mandatory) return input.mandatory
   if (input.profileRefusal && input.status !== "done") return input.profileRefusal
   if (input.budget && input.status !== "done" && input.status !== "in-review") return input.budget
-  if (input.status === "done" && input.verifyRequired && input.verify !== "pass")
+  if (input.status === "done" && input.verify !== "pass")
     return `Call task_verify ${input.id}. It must pass before close.`
   if (input.status === "done" && input.completion) return input.completion
   if (input.status === "done") return `Run /chief-check ${input.id} before /chief-close ${input.id}.`

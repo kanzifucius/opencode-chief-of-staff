@@ -45,8 +45,6 @@ export function commandsFromDoneWhen(brief: string): string[] {
   return parts.length ? [...new Set(parts)] : [line]
 }
 
-export { finishVerifyRequired as verifyRequired } from "../policy/finish.ts"
-
 async function shell(command: string, cwd: string, timeoutMs: number) {
   try {
     const result = await run(command, {

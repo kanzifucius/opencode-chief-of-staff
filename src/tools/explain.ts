@@ -1,7 +1,7 @@
 import type { Config } from "../config/resolve.ts"
 import { completionBlock } from "../policy/completion.ts"
 import { axesToSend, blockerLines, recommendNext, reviewRuleLines, type ExplainReview } from "../policy/explain.ts"
-import { finishVerifyRequired, mandatoryBlock, reviewComplete, reviewRequired, reviewSettled } from "../policy/finish.ts"
+import { mandatoryBlock, reviewComplete, reviewSettled } from "../policy/finish.ts"
 import { modelMismatchFact, routingLines } from "../routing/explain.ts"
 import { activeProfileName } from "../routing/profile-command.ts"
 import { budgetBlocks } from "../store/cost.ts"
@@ -35,8 +35,7 @@ async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionPr
   const deps = await dependencyIndex(store, files)
   const waiting = cfg.frontier ? await frontierRefusal(store, task.task) : undefined
   const review = reviewView(task)
-  const open = Boolean(reviewRequired() && !reviewComplete(task))
-  const verifyRequired = finishVerifyRequired(task)
+  const open = !reviewComplete(task)
   const mandatory = mandatoryBlock(task)
   const completion = completionBlock(task, cfg.completionRequirements)
   const mismatch = modelMismatchFact(task, cfg.strictActual)
@@ -61,7 +60,6 @@ async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionPr
     profileRefusal: routing.refusal,
     budget,
     verify: task.verify,
-    verifyRequired,
     completion,
     implement,
   })
@@ -80,8 +78,7 @@ async function renderActive(cfg: Config, store: Store, task: TaskFile, sessionPr
       modelRefusal: mismatch.blocks ? mismatch.line : undefined,
       budget,
       completion,
-      verifyRequired,
-      verify: task.verify,
+        verify: task.verify,
     }),
     rules: reviewRuleLines(review, cfg.reviewAxes),
     routing: routing.lines,
@@ -97,8 +94,7 @@ async function renderArchived(
   sessionProfile: string,
 ) {
   const review = reviewView(task)
-  const open = Boolean(reviewRequired() && !reviewComplete(review))
-  const verifyRequired = finishVerifyRequired()
+  const open = !reviewComplete(review)
   const mandatory = mandatoryBlock(review)
   const completion = completionBlock({ ...review, task: id, ac: task.ac }, cfg.completionRequirements)
   const routing = routingLines(cfg, sessionProfile, undefined, await latestRouting(store, id))
@@ -112,8 +108,7 @@ async function renderArchived(
       findings: task.findings,
       mandatory,
       completion,
-      verifyRequired,
-      verify: task.verify,
+        verify: task.verify,
     }),
     rules: reviewRuleLines(review, cfg.reviewAxes),
     routing: routing.lines,

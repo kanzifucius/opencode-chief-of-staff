@@ -49,7 +49,6 @@ export type ModelChoice = {
   pickedModel?: string
   profileUsed: string
   independence: string
-  raised: string
   tier: string | undefined
   routeKind: "mapped" | "pass-through" | undefined
   chiefUnread: boolean
@@ -71,8 +70,7 @@ export async function selectRouteModel(
   chiefUnread: boolean,
   reject: (message: string) => Error,
 ): Promise<ModelChoice> {
-  let tier = route.tier
-  const raised = ""
+  let tier: string | undefined
   const kind = route.kind
   const label = route.label
   const task = route.task
@@ -170,5 +168,5 @@ export async function selectRouteModel(
         })
     }
   }
-  return { pickedModel, profileUsed, independence, raised, tier, routeKind, chiefUnread, chiefMismatch }
+  return { pickedModel, profileUsed, independence, tier, routeKind, chiefUnread, chiefMismatch }
 }

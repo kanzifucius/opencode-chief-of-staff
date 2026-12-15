@@ -62,7 +62,6 @@ test("review rules name the standing gates and the open axis", () => {
     findings: "pending",
     reviewSettled: true,
     mandatory: "Resolve mandatory findings standards:1 with task_findings.",
-    verifyRequired: true,
     verify: "fail",
     implement: "Send worker \"[impl] billing-fix\".",
   }), "Repeat the stale review for billing-fix before repair or close.")

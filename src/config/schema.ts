@@ -13,7 +13,6 @@ const FEATURE_FIELDS: ConfigField[] = [
   { group: "features", nested: "briefs", flat: "briefs", coerce: "bool" },
   { group: "features", nested: "grill", flat: "grill", coerce: "bool" },
   { group: "features", nested: "worktrees", flat: "worktrees", coerce: "bool" },
-  { group: "features", nested: "tasks", flat: "tasks", coerce: "bool" },
   { group: "features", nested: "status", flat: "status", coerce: "bool" },
   { group: "features", nested: "init", flat: "init", coerce: "bool" },
   { group: "features", nested: "areas", flat: "areas", coerce: "bool" },

@@ -1,6 +1,6 @@
 import { mandatoryBlock } from "../policy/finish.ts"
 import { transition } from "../policy/workflow.ts"
-import { reviewComplete, reviewRequired } from "../policy/finish.ts"
+import { reviewComplete } from "../policy/finish.ts"
 import { completionStatus, interruption, openingStatus } from "../policy/task-lifecycle.ts"
 import type { ModelMatch } from "../config/model-cert.ts"
 import type { Findings, NamedSeam, PrStatus, Seams, Stakes, TaskFile, TaskStatus, TerminalState } from "./task-types.ts"
@@ -215,7 +215,7 @@ export function statusFromReport(facts: GitFacts, report: string, current?: Task
   const paused = interruption(claimed, reviewed)
   if (paused) return paused
   // A task is not done until its review has finished. That fact is on the task, not in a log.
-  if (claimed === "done" && !facts.dirty) return completionStatus(reviewRequired(current) && !reviewed)
+  if (claimed === "done" && !facts.dirty) return completionStatus(!reviewed)
   if (current?.status === "in-review") return "in-review"
   if (facts.dirty || facts.ahead > 0 || current?.status === "running") return "running"
   return current?.status === "done" ? "done" : "queued"

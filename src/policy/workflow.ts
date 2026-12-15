@@ -1,7 +1,7 @@
 import { mandatoryBlock } from "../policy/finish.ts"
 import type { TaskFile, TerminalState } from "../store/task-types.ts"
 import type { TaskPatch } from "../store/task-domain.ts"
-import { finishVerifyRequired, pendingAxes, reviewComplete, reviewRequired } from "./finish.ts"
+import { pendingAxes, reviewComplete } from "./finish.ts"
 import { canLeaveActiveTasks, closureOutcome, completionStatus, dimensions, displayStatus, interruption } from "./task-lifecycle.ts"
 
 function project(before: TaskFile, patch: TaskPatch): TaskFile {
@@ -37,7 +37,7 @@ function runStatus(current: TaskFile, { label, claimed, reviewNow }: Run): TaskF
   const reviewed = (reviewNow || reviewComplete(current)) && !mandatoryBlock(current)
   const paused = interruption(claimed, reviewed)
   if (paused) return paused
-  if (claimed === "done") return completionStatus(reviewRequired(current) && !reviewed)
+  if (claimed === "done") return completionStatus(!reviewed)
   if (label === "review" || label.startsWith("review/") || current?.status === "in-review") return "in-review"
   return "running"
 }
@@ -89,7 +89,7 @@ export function transition(task: TaskFile, event: Patch | Run | Close, policy: P
     return refuse(
       `${id} is ${task.status}, not done. Finish the work (or pass force to abandon), then call task_close. Close does not delete before the task is done.`,
     )
-  if (finishing && reviewRequired(task) && !reviewComplete(task)) {
+  if (finishing && !reviewComplete(task)) {
     const axes = reviewAxes ? pendingAxes(task) : []
     const send = reviewAxes
       ? axes.map((axis) => `[review/${axis}] ${id}`).join(" and ")
@@ -103,7 +103,7 @@ export function transition(task: TaskFile, event: Patch | Run | Close, policy: P
     return refuse(
       `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
     )
-  if (finishing && !force && finishVerifyRequired(task) && task.verify !== "pass")
+  if (finishing && !force && task.verify !== "pass")
     return refuse(
       `${id} needs a passing task_verify before close. Call task_verify ${id} (it must pass), then call task_close. Close does not delete on an unverified Done when.`,
     )

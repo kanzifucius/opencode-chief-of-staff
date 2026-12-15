@@ -56,47 +56,6 @@ test("default routing is profile and a config with no models block uses the buil
   assert.match(sent.description, /^\[impl\] T-1/)
 })
 
-test("a leftover models.routing of tiers warns and still uses the profile worker", async () => {
-  const { resetConfigDeprecationWarnings } = await import("../src/config/resolve.ts")
-  resetConfigDeprecationWarnings()
-  const heard = []
-  const original = console.warn
-  console.warn = (...args) => {
-    heard.push(args.map(String).join(" "))
-  }
-  try {
-    const h = await host({ chiefSelfImpl: false, models: { routing: "tiers" } })
-    assert.match(heard.join("\n"), /models\.routing is leftover and is ignored/)
-    await h.stakes({ task: "T-1", stakes: "low" })
-    const sent = await h.delegate("worker", "[impl/low] T-1 x")
-    assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-    assert.match(sent.description, /^\[impl\] T-1/)
-  } finally {
-    console.warn = original
-  }
-})
-
-test("a leftover models.tiers warns and does not choose the model", async () => {
-  const { resetConfigDeprecationWarnings } = await import("../src/config/resolve.ts")
-  resetConfigDeprecationWarnings()
-  const heard = []
-  const original = console.warn
-  console.warn = (...args) => {
-    heard.push(args.map(String).join(" "))
-  }
-  try {
-    const leftover = { models: { tiers: { cheap: [`${PROVIDER}/tier-strong`] } } }
-    const resolved = resolveConfig(leftover)
-    assert.equal("tiers" in resolved, false)
-    const h = await host(leftover)
-    assert.match(heard.join("\n"), /models\.tiers is leftover and is ignored/)
-    const sent = await h.delegate("worker", "[impl] T-1 x")
-    assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-  } finally {
-    console.warn = original
-  }
-})
-
 test("default profile routing refuses setup when a tier alias is missing", async () => {
   await assert.rejects(
     host({}, ["tier-cheap", "tier-mid"]),

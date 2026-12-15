@@ -6,7 +6,6 @@ import { availableSample, type Listed } from "./model.ts"
 import { makeDelegateTask, type Job, type RouterCustoms } from "../application/delegate.ts"
 export type { Job, RouterCustoms } from "../application/delegate.ts"
 
-export { ROUTES } from "./labels.ts"
 export { availableSample, findListedModel, pickerRef, titleWithAgent, titleWithModel } from "./model.ts"
 
 type Input = RouteInput
@@ -70,7 +69,6 @@ export function makeRouter(
       input.prompt = (input.prompt ?? "") + notes.map((note) => `\n\n${note}`).join("")
       const noteParts = [
         route.corrected && `Corrected ${route.corrected}.`,
-        choice.raised && `Raised ${choice.raised}.`,
         choice.independence && `${choice.independence}.`,
         choice.chiefMismatch,
       ].filter(Boolean)

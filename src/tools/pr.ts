@@ -10,7 +10,6 @@ import { findSessionBrief, resolveTaskBrief } from "../store/sessions.ts"
 import { escapeRegExp, exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
 import { reportPath } from "../store/layout.ts"
 import { factsFor, isPrLabel, loadTask, upsertTask, withTaskLock, type TaskFile } from "../store/tasks.ts"
-import { finishVerifyRequired, reviewRequired } from "../policy/finish.ts"
 import { loadWorktree, type Worktree } from "../store/worktrees.ts"
 
 import { runFile as runFile } from "../store/exec.ts"
@@ -554,11 +553,11 @@ async function gatePr(task: TaskFile, force: boolean, reviewAxes: boolean) {
       `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a pull request anyway.`,
     )
   }
-  if (reviewRequired(task) && !reviewComplete(task) && !force) {
+  if (!reviewComplete(task) && !force) {
     const send = reviewAxes ? `[review/standards] ${task.task} and [review/spec] ${task.task}` : `[review] ${task.task}`
     throw new Error(`${task.task} needs a finished review before task_pr. Send ${send}, then call task_pr.`)
   }
-  if (!force && finishVerifyRequired(task) && task.verify !== "pass") {
+  if (!force && task.verify !== "pass") {
     throw new Error(
       `${task.task} needs a passing task_verify before task_pr. Call task_verify ${task.task} first, or pass force.`,
     )
