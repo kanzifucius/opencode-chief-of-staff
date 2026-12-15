@@ -5,7 +5,7 @@ import { createHash } from "node:crypto"
 import { mkdir, stat } from "node:fs/promises"
 import path from "node:path"
 import type { Job } from "../routing/router.ts"
-import { withFileLock, writeAtomic } from "./atomic.ts"
+import { writeAtomic } from "./atomic.ts"
 import { sessionSpendFrom, type SessionSpend } from "./cost.ts"
 import { parseRunId, type RunId } from "./identifiers.ts"
 import type { Store } from "./paths.ts"
@@ -43,8 +43,7 @@ const now = () => new Date().toISOString()
 
 async function locked<T>(store: Store, ref: string, change: (run?: Run) => Promise<T>) {
   if (!/^cos-[a-f0-9]{8}$/.test(ref)) throw new Error("Invalid run reference")
-  await mkdir(store.file("runs"), { recursive: true })
-  return withFileLock(store.file("runs", `${ref}.lock`), "run", async () =>
+  return store.withLock(`run:${ref}`, "run", async () =>
     change(await store.load<Run>("runs", ref)))
 }
 

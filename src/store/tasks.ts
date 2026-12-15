@@ -3,7 +3,7 @@ import { checkReviews } from "./revision.ts"
 import { listTaskHistory } from "./history.ts"
 import { listOptional, readOptional } from "./optional.ts"
 import { mkdir } from "node:fs/promises"
-import { withFileLock, writeAtomic } from "./atomic.ts"
+import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { exists, git, type Store } from "./paths.ts"
 import {
@@ -92,8 +92,7 @@ export function onTaskWrite(hook: TaskWriteHook) {
 
 // One lock per task id, independent of which session folder holds the file, so a rebind cannot split the lock.
 export async function withTaskLock<T>(store: Store, task: string, write: () => Promise<T>) {
-  await mkdir(store.file("locks"), { recursive: true })
-  return withFileLock(store.file("locks", task), "task", write)
+  return store.withLock(`task:${task}`, "task", write)
 }
 
 export async function saveTask(store: Store, file: TaskFile) {

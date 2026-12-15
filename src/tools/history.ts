@@ -1,6 +1,5 @@
 import { workflowEvents, type WorkflowEvent } from "../store/events.ts"
 import { taskGeneration, terminalStates, type TerminalState, type TerminalTask } from "../store/history.ts"
-import { listOptional } from "../store/optional.ts"
 import { isTaskId, type Store } from "../store/paths.ts"
 import type { Run } from "../store/runs.ts"
 import { loadTask } from "../store/tasks.ts"
@@ -130,13 +129,18 @@ function applySince(query: HistoryQuery, value: string) {
 }
 
 async function archivesFor(store: Store, task: string) {
-  const names = await listOptional(store.file("history"))
   const archives: Archive[] = []
-  for (const name of names) {
-    if (!name.endsWith(".json")) continue
-    const record = await store.load<TerminalTask>("history", name.slice(0, -5))
-    if (!record || record.task !== task || !isTerminal(record.terminal) || typeof record.closedAt !== "string" || typeof record.revision !== "string") continue
-    archives.push({ key: name.slice(0, -5), record })
+  for (const { id, value: record } of await store.entries<TerminalTask>("history")) {
+    if (
+      !record ||
+      record.task !== task ||
+      !isTerminal(record.terminal) ||
+      typeof record.closedAt !== "string" ||
+      typeof record.revision !== "string"
+    ) {
+      continue
+    }
+    archives.push({ key: id, record })
   }
   return archives.sort((a, b) => a.record.closedAt.localeCompare(b.record.closedAt) || a.key.localeCompare(b.key))
 }

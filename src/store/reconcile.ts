@@ -210,8 +210,13 @@ function stateRel(store: Store, file: string) {
 
 async function lockedTasks(store: Store) {
   const locked = new Set<string>()
+  // Legacy directory locks from builds before chief.sqlite.
   for (const name of await listOptional(store.file("locks"))) {
     if (!name.startsWith(".")) locked.add(name)
+  }
+  for (const name of await store.listLocks()) {
+    if (name.startsWith("task:")) locked.add(name.slice("task:".length))
+    else if (!name.includes(":")) locked.add(name)
   }
   return locked
 }
@@ -281,10 +286,7 @@ async function readWorktrees(store: Store): Promise<WorktreeScan> {
 
 async function readArchives(store: Store, push: (finding: ReconciliationFinding) => void) {
   const archives: Archive[] = []
-  for (const name of await listOptional(store.file("history"))) {
-    if (!name.endsWith(".json") || name.startsWith(".")) continue
-    const value = await readJson(store, "history", name, "task", push)
-    if (!value) continue
+  for (const { id, value } of await store.entries<Json>("history")) {
     const task = text(value.task)
     const terminal = text(value.terminal)
     if (!task || !terminal || !(terminalStates as readonly string[]).includes(terminal)) {
@@ -292,7 +294,7 @@ async function readArchives(store: Store, push: (finding: ReconciliationFinding)
         category: "task",
         remedy: "resolve-orphan",
         ...(task ? { task } : {}),
-        summary: `History file ${store.stateDir}/history/${name} has no usable task id or terminal state. Restore the archive or remove it.`,
+        summary: `History record ${id} has no usable task id or terminal state. Restore the archive or remove it.`,
       })
       continue
     }
@@ -304,28 +306,40 @@ async function readArchives(store: Store, push: (finding: ReconciliationFinding)
       closedAt: text(value.closedAt),
     })
   }
+  // Leftover unreadable JSON files from before the SQLite migrate.
+  for (const name of await listOptional(store.file("history"))) {
+    if (!name.endsWith(".json") || name.startsWith(".")) continue
+    await readJson(store, "history", name, "task", push)
+  }
   archives.sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? ""))
   return archives
 }
 
 async function readJsonMap(store: Store, kind: string) {
   const found = new Map<string, Json>()
-  for (const name of await listOptional(store.file(kind))) {
-    if (!name.endsWith(".json") || name.startsWith(".")) continue
-    const value = await parseJsonFile(store, kind, name)
-    if (value && typeof value === "object" && !Array.isArray(value)) found.set(name.slice(0, -5), value as Json)
+  for (const { id, value } of await store.entries<Json>(kind)) {
+    if (value && typeof value === "object" && !Array.isArray(value)) found.set(id, value)
   }
   return found
 }
 
 async function readClosures(store: Store, push: (finding: ReconciliationFinding) => void) {
   const found = new Map<string, ClosureJournal>()
+  for (const { id, value: raw } of await store.entries<Json>("closures")) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      push({
+        category: "closure",
+        remedy: "resolve-orphan",
+        task: id,
+        summary: `Closure ${id} is not a record. Restore it or remove it.`,
+      })
+      continue
+    }
+    found.set(id, { key: text(raw.key), stage: text(raw.stage), binding: raw.binding, raw })
+  }
   for (const name of await listOptional(store.file("closures"))) {
     if (!name.endsWith(".json") || name.startsWith(".")) continue
-    const id = name.slice(0, -5)
-    const raw = await readJson(store, "closures", name, "closure", push)
-    if (!raw) continue
-    found.set(id, { key: text(raw.key), stage: text(raw.stage), binding: raw.binding, raw })
+    await readJson(store, "closures", name, "closure", push)
   }
   return found
 }

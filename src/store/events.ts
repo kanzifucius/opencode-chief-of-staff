@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from "node:crypto"
-import { link, mkdir, rm, writeFile } from "node:fs/promises"
-import { listOptional } from "./optional.ts"
 import type { Store } from "./paths.ts"
 import type { TaskFile } from "./task-types.ts"
 
@@ -15,12 +13,9 @@ type Entry = {
 export type WorkflowEvent = Entry & { eventId: string; timestamp: string }
 
 export async function workflowEvents(store: Store, task?: string) {
-  const events: WorkflowEvent[] = []
-  for (const name of await listOptional(store.file("events"))) {
-    if (!/^[a-f0-9]{64}\.json$/.test(name)) continue
-    const event = await store.load<WorkflowEvent>("events", name.slice(0, -5))
-    if (event && (!task || task === event.task)) events.push(event)
-  }
+  const events = (await store.all<WorkflowEvent>("events")).filter(
+    (event) => /^[a-f0-9]{64}$/.test(event.eventId) && (!task || task === event.task),
+  )
   return events.sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.eventId.localeCompare(b.eventId))
 }
 
@@ -36,23 +31,8 @@ async function expireEvents(store: Store) {
 export async function appendEvent(store: Store, entry: Entry, identity: string = randomUUID()) {
   const eventId = createHash("sha256").update(identity).digest("hex")
   const event: WorkflowEvent = { ...entry, eventId, timestamp: new Date().toISOString() }
-  await mkdir(store.file("events"), { recursive: true })
-  // Publish only complete records. link is exclusive even across plugin instances;
-  // a crash can leave an invisible staging file but never a stale writer lock.
-  const stage = store.file("events", `.${randomUUID()}.tmp`)
-  let duplicate = false
-  try {
-    await writeFile(stage, JSON.stringify(event) + "\n", { flag: "wx" })
-    try {
-      await link(stage, store.file("events", `${eventId}.json`))
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-      duplicate = true
-    }
-  } finally {
-    await rm(stage, { force: true })
-  }
-  // Retention runs after a published or duplicate append. A failed stage write throws first.
+  // Immutable: a second writer with the same identity is a duplicate, not an overwrite.
+  const duplicate = await store.saveUnlessExists("events", eventId, event)
   await expireEvents(store)
   return { eventId, duplicate }
 }

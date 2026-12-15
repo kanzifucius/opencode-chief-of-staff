@@ -1,7 +1,6 @@
 import { appendEvent } from "./events.ts"
 import { createHash } from "node:crypto"
-import { mkdir, open } from "node:fs/promises"
-import { withFileLock } from "./atomic.ts"
+import { open } from "node:fs/promises"
 import type { Store } from "./paths.ts"
 import { taskPath } from "./layout.ts"
 import { terminalStates, type TerminalState, type TaskFile } from "./task-domain.ts"
@@ -51,8 +50,7 @@ export function terminalRecord(file: TaskFile, revision: string, terminal: Termi
 export async function archiveTask(store: Store, file: TaskFile, terminal: TerminalState, outcome?: string, commit?: string) {
   const { task } = file
   const { key, revision } = await taskGeneration(store, task)
-  await mkdir(store.file("history"), { recursive: true })
-  return withFileLock(store.file("history", `${key}.lock`), "history", async () => {
+  return store.withLock(`history:${key}`, "history", async () => {
     const previous = await store.load<TerminalTask>("history", key)
     if (previous) {
       if (previous.terminal !== terminal) throw new Error(`${task} already archived as ${previous.terminal}.`)

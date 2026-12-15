@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { independentStores } from './harness.mjs'
 import { appendEvent, workflowEvents } from '../src/store/events.ts'
 import { resolveConfig } from '../src/config/resolve.ts'
@@ -16,6 +16,8 @@ test('independent writers publish once per identity and ignore interrupted stagi
   const writes = await Promise.all(Array.from({ length: 30 }, (_, i) =>
     appendEvent(i % 2 ? left : right, entry, String(i % 15))))
   assert.equal(writes.filter(write => write.duplicate).length, 15)
+  // Leftover interrupted staging beside SQLite must not break event listing.
+  await mkdir(left.file('events'), { recursive: true })
   await writeFile(left.file('events', '.interrupted.tmp'), '{')
   await appendEvent(right, entry)
   const events = await workflowEvents(reopen())

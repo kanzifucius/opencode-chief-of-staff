@@ -24,6 +24,25 @@ export async function independentStores() {
   return { left: reopen(), right: reopen(), reopen }
 }
 
+/** Machine state lives in chief.sqlite; ignore it (and WAL sidecars) in filesystem snapshots. */
+export function isSqliteStoreFile(name) {
+  return name === "chief.sqlite" || name.startsWith("chief.sqlite-")
+}
+
+export async function dirSnapshot(dir) {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+  const rows = await Promise.all(
+    entries
+      .filter((entry) => !isSqliteStoreFile(entry.name))
+      .map(async (entry) => {
+        const file = path.join(entry.parentPath, entry.name)
+        return [file, entry.isFile() && (await readFile(file))]
+      }),
+  )
+  rows.sort((a, b) => a[0].localeCompare(b[0]))
+  return rows
+}
+
 // One-shot rendezvous: all participants must arrive before any can proceed.
 export function barrier(count = 2) {
   const { promise, resolve } = Promise.withResolvers()

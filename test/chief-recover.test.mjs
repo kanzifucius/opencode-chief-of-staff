@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import { closeTask } from "../src/application/close.ts"
-import { independentStores } from "./harness.mjs"
+import { dirSnapshot, independentStores } from "./harness.mjs"
 import plugin from "../src/index.ts"
 import { exists, openStore } from "../src/store/paths.ts"
 import { recoverProject } from "../src/store/recover.ts"
@@ -94,7 +94,7 @@ test("closure resume finishes the journal, keeps a refusal, and keeps other file
   await mkdir(path.dirname(unboundReport(store, "stray.md")), { recursive: true })
   await writeFile(unboundReport(store, "stray.md"), "keep this report\n")
   const stuckBefore = await readFile(await taskPath(store, "stuck"))
-  const journalBefore = await readFile(store.file("closures", "stuck.json"))
+  const journalBefore = await store.load("closures", "stuck")
   const reportBefore = await readFile(unboundReport(store, "stray.md"))
   const notesBefore = await readFile(store.file("sessions", session, "brief.md"), "utf8")
   assert.match(notesBefore, /Goal: Finish the close\./)
@@ -111,7 +111,7 @@ test("closure resume finishes the journal, keeps a refusal, and keeps other file
   assert.match(brief, /- \[ \] `stuck`/)
   await assert.rejects(readFile(await taskPath(store, "halted")), { code: "ENOENT" })
   assert.deepEqual(await readFile(await taskPath(store, "stuck")), stuckBefore)
-  assert.deepEqual(await readFile(store.file("closures", "stuck.json")), journalBefore)
+  assert.deepEqual(await store.load("closures", "stuck"), journalBefore)
   assert.deepEqual(await readFile(unboundReport(store, "stray.md")), reportBefore)
   assert.deepEqual((await listTaskHistory(store, "halted")).map((record) => [record.terminal, record.outcome]), [["cancelled", "Stopped"]])
   const cleanup = await store.load("closures", "cleanup-me")
@@ -259,7 +259,7 @@ test("dependency reconciliation drops a completed cross-brief edge and keeps the
   const holdsBefore = await readFile(await taskPath(store, "holds"))
   const legacyBefore = await readFile(await taskPath(store, "legacy"))
   const stuckBefore = await readFile(await taskPath(store, "stuck-edge"))
-  const archiveBefore = await readFile(store.file("history", "hist-abandoned.json"))
+  const archiveBefore = await store.load("history", "hist-abandoned")
   const text = await chiefRecover(cfg, store, "dependency")
   assert.match(text, /Left the blockedBy cycle on left/)
   assert.match(text, /Left the blockedBy cycle on right/)
@@ -282,7 +282,7 @@ test("dependency reconciliation drops a completed cross-brief edge and keeps the
   assert.deepEqual(await readFile(await taskPath(store, "holds")), holdsBefore)
   assert.deepEqual(await readFile(await taskPath(store, "legacy")), legacyBefore)
   assert.deepEqual(await readFile(await taskPath(store, "stuck-edge")), stuckBefore)
-  assert.deepEqual(await readFile(store.file("history", "hist-abandoned.json")), archiveBefore)
+  assert.deepEqual(await store.load("history", "hist-abandoned"), archiveBefore)
   const settled = await snapshot(store.home)
   await assertIdempotent(store, { action: "dependency" })
   assert.deepEqual(await snapshot(store.home), settled)
@@ -319,10 +319,10 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   const reportBefore = await readFile(unboundReport(store, "stray.md"))
   const historyBefore = await readFile(store.file("history", "broken.json"))
   const brokenRun = await readFile(store.file("runs", "cos-broken.json"))
-  const linked = await readFile(store.file("runs", "cos-linked.json"))
-  const claimed = await readFile(store.file("runs", "cos-report.json"))
+  const linked = await store.load("runs", "cos-linked")
+  const claimed = await store.load("runs", "cos-report")
   const keptRecord = await readFile(await worktreePath(store, "kept-tree"))
-  const odd = await readFile(store.file("closures", "odd-close.json"))
+  const odd = await store.load("closures", "odd-close")
   const unbound = await readFile(await taskPath(store, "unbound"))
   const text = await chiefRecover(cfg, store, "orphan")
   assert.match(text, /Removed orphaned run cos-orphan/)
@@ -336,9 +336,9 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   assert.match(text, /Removed the closure journal for old-close at validated/)
   assert.match(text, /stage was not recognised/)
   assert.match(text, /Left brief_session on unbound/)
-  assert.equal(await exists(store.file("runs", "cos-orphan.json")), false)
+  assert.equal(await store.load("runs", "cos-orphan"), undefined)
   assert.equal(await exists(await worktreePath(store, "ghost-tree")), false)
-  assert.equal(await exists(store.file("closures", "old-close.json")), false)
+  assert.equal(await store.load("closures", "old-close"), undefined)
   assert.equal(await exists(missingTree), false)
   assert.equal(await exists(await reportPath(store, "reported")), false)
   const index = await store.load("run-sessions", runSessionKey("child-1"))
@@ -346,11 +346,11 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   assert.deepEqual(await readFile(unboundReport(store, "stray.md")), reportBefore)
   assert.deepEqual(await readFile(store.file("history", "broken.json")), historyBefore)
   assert.deepEqual(await readFile(store.file("runs", "cos-broken.json")), brokenRun)
-  assert.deepEqual(await readFile(store.file("runs", "cos-linked.json")), linked)
-  assert.deepEqual(await readFile(store.file("runs", "cos-report.json")), claimed)
+  assert.deepEqual(await store.load("runs", "cos-linked"), linked)
+  assert.deepEqual(await store.load("runs", "cos-report"), claimed)
   assert.deepEqual(await readFile(await worktreePath(store, "kept-tree")), keptRecord)
   assert.equal(await readFile(path.join(kept, "KEEP.txt"), "utf8"), "keep\n")
-  assert.deepEqual(await readFile(store.file("closures", "odd-close.json")), odd)
+  assert.deepEqual(await store.load("closures", "odd-close"), odd)
   assert.deepEqual(await readFile(await taskPath(store, "unbound")), unbound)
   const settled = await snapshot(store.home)
   await assertIdempotent(store, { action: "orphan" })
@@ -369,13 +369,13 @@ test("a targeted checklist rebuild does not resume a close", async () => {
   await writeBrief(store, session, [drifted, halted])
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "wiki", terminal: "cancelled", force: true })
-  const journal = await readFile(store.file("closures", "halted.json"))
+  const journal = await store.load("closures", "halted")
   const report = await recoverProject(store, { action: "checklist" }, () => {
     throw new Error("close called")
   })
   assert.equal(report.changes.every((item) => item.action === "rebuild-checklist"), true)
   assert.match(report.changes.map((item) => item.summary).join("\n"), /Rebuilt the checklist/)
-  assert.deepEqual(await readFile(store.file("closures", "halted.json")), journal)
+  assert.deepEqual(await store.load("closures", "halted"), journal)
   assert.equal(await exists(await taskPath(store, "halted")), true)
 })
 
@@ -465,13 +465,7 @@ function escapeReg(value) {
 }
 
 async function snapshot(dir) {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
-  const rows = await Promise.all(entries.map(async (entry) => {
-    const file = path.join(entry.parentPath, entry.name)
-    return [file, entry.isFile() && await readFile(file)]
-  }))
-  rows.sort((a, b) => a[0].localeCompare(b[0]))
-  return rows
+  return dirSnapshot(dir)
 }
 
 async function boot() {

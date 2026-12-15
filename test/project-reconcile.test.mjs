@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import test from "node:test"
-import { independentStores } from "./harness.mjs"
+import { independentStores, isSqliteStoreFile } from "./harness.mjs"
 import { taskGeneration } from "../src/store/history.ts"
 import { reconcileProject } from "../src/store/reconcile.ts"
 import { runSessionKey } from "../src/store/runs.ts"
@@ -62,6 +62,7 @@ async function snapshot(dir) {
   async function walk(current) {
     const entries = await readdir(current, { withFileTypes: true })
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (isSqliteStoreFile(entry.name)) continue
       const full = path.join(current, entry.name)
       if (entry.isDirectory()) await walk(full)
       else files.push(`${path.relative(dir, full)}\0${await readFile(full, "utf8")}`)
@@ -288,6 +289,8 @@ test("runs and reports: unfinished work is kept, claimed and orphaned files are 
   await store.save("run-sessions", "abcd", { ref: "cos-99999999" })
   await mkdir(path.dirname(unboundReport(store, "ghost.md")), { recursive: true })
   await writeFile(unboundReport(store, "ghost.md"), "orphan\n")
+  // Leftover unreadable JSON beside the SQLite store still surfaces as a reconcile finding.
+  await mkdir(store.file("runs"), { recursive: true })
   await writeFile(store.file("runs", "cos-55555555.json"), "{")
   await store.save("history", "kept", {
     task: "kept", title: "Kept", terminal: "completed", closedAt: "2026-01-03T00:00:00.000Z", revision: "abc",
