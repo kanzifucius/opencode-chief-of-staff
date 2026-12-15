@@ -6,7 +6,7 @@ The pattern usually lives in prompts, and prompts get skipped. This plugin moves
 
 **Docs:** [kanzifucius.github.io/opencode-chief-of-staff](https://kanzifucius.github.io/opencode-chief-of-staff/). Preview locally with `cd docs-site && python3 -m pip install -r requirements.txt && python3 -m mkdocs serve`.
 
-Status: version 0.5.4. Read the docs before relying on it. It has not been run on GitHub Copilot models.
+Status: version 0.5.5. Read the docs before relying on it. It has not been run on GitHub Copilot models.
 
 ## Requirements
 
