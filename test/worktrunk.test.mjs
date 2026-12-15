@@ -1,15 +1,18 @@
 // Worktrunk backend for task_worktree / remove / close: stubbed wt, missing CLI, record backend.
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
 import { test } from "node:test"
 import { resolveConfig } from "../src/config/resolve.ts"
 import {
   assertWorktrunk,
+  ensureWorktrunkCopyIgnoredHook,
   missingWorktrunkMessage,
   setWorktrunkRunner,
+  WORKTRUNK_PROJECT_CONFIG,
   worktrunkCommandOf,
 } from "../src/store/worktrunk.ts"
 import { openStore } from "../src/store/paths.ts"
@@ -59,6 +62,9 @@ function installGitBackedWtStub(calls) {
         stderr: "",
       }
     }
+    if (args.includes("step") && args.includes("copy-ignored")) {
+      return { stdout: JSON.stringify({ ok: true, copied: 0 }), stderr: "" }
+    }
     throw new Error(`unexpected wt args: ${args.join(" ")}`)
   })
 }
@@ -92,6 +98,38 @@ test("assertWorktrunk refuses clearly when the CLI is missing (no silent git fal
   }
 })
 
+test("ensureWorktrunkCopyIgnoredHook writes and merges .config/wt.toml", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "chief-wt-hook-"))
+  try {
+    assert.equal(await ensureWorktrunkCopyIgnoredHook(root), "created")
+    const file = path.join(root, WORKTRUNK_PROJECT_CONFIG)
+    const first = await readFile(file, "utf8")
+    assert.match(first, /\[post-start\]/)
+    assert.match(first, /copy = "wt step copy-ignored"/)
+    assert.equal(await ensureWorktrunkCopyIgnoredHook(root), "unchanged")
+
+    await writeFile(file, '[post-start]\nserver = "npm run dev"\n')
+    assert.equal(await ensureWorktrunkCopyIgnoredHook(root), "updated")
+    const merged = await readFile(file, "utf8")
+    assert.match(merged, /server = "npm run dev"/)
+    assert.match(merged, /copy = "wt step copy-ignored"/)
+
+    await writeFile(file, '[[post-start]]\ninstall = "npm ci"\n')
+    assert.equal(await ensureWorktrunkCopyIgnoredHook(root), "updated")
+    const pipeline = await readFile(file, "utf8")
+    assert.match(pipeline, /\[\[post-start\]\]/)
+    assert.match(pipeline, /wt step copy-ignored/)
+
+    await writeFile(file, '[post-start]\ncopy = "echo other"\n')
+    assert.equal(await ensureWorktrunkCopyIgnoredHook(root), "updated")
+    const alt = await readFile(file, "utf8")
+    assert.match(alt, /copy = "echo other"/)
+    assert.match(alt, /chief-copy = "wt step copy-ignored"/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test("task_worktree with git.worktrees worktrunk uses wt switch and records backend", async () => {
   const calls = []
   installGitBackedWtStub(calls)
@@ -101,6 +139,7 @@ test("task_worktree with git.worktrees worktrunk uses wt switch and records back
     const msg = await h.worktree({ task: "T-wt", repo: "app" })
     assert.match(msg, /Worktree:/)
     assert.match(msg, /created/)
+    assert.match(msg, /Copied gitignored files/)
     const record = JSON.parse(await readFile(await h.located("worktrees", "T-wt.json"), "utf8"))
     assert.equal(record.backend, "worktrunk")
     const switchCall = calls.find((call) => call.args.includes("switch"))
@@ -112,6 +151,12 @@ test("task_worktree with git.worktrees worktrunk uses wt switch and records back
     assert.ok(switchCall.args.includes("--format=json"))
     assert.ok(switchCall.args.includes("--path"))
     assert.ok(switchCall.args.includes("--create"))
+    const copyCall = calls.find((call) => call.args.includes("copy-ignored"))
+    assert.ok(copyCall)
+    assert.ok(copyCall.args.includes("step"))
+    const hook = await readFile(path.join(record.clone, WORKTRUNK_PROJECT_CONFIG), "utf8")
+    assert.match(hook, /wt step copy-ignored/)
+    assert.match(hook, /\[post-start\]/)
 
     const removed = await h.removeWorktree({ task: "T-wt" })
     assert.match(removed, /via Worktrunk/)
