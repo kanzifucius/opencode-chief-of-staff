@@ -319,6 +319,28 @@ test("sidebar filters slug-keyed briefs with briefKeysForSession", async () => {
   assert.deepEqual(model.tasks.map((task) => task.id), ["slug-task"])
 })
 
+test("a closed brief is marked closed and the strip says so", () => {
+  const model = buildSidebarModel({
+    sessionID: "ses_chief",
+    brief: {
+      session: "ses_chief",
+      title: "Invoice rounding sprint",
+      status: "closed",
+      updated: "2026-01-01T00:00:00.000Z",
+      goal: "fix half-up cents",
+      tasks: [{ id: "billing-fix", title: "Fix rounding", open: false, status: "done" }],
+      body: "",
+    },
+    rows: [],
+  })
+  assert.equal(model.kind, "chief")
+  assert.equal(model.brief?.closed, true)
+  assert.equal(model.brief?.title, "Invoice rounding sprint")
+  assert.equal(model.strip, "Chief: brief closed")
+  assert.equal(model.footer, "Chief: brief closed")
+  assert.equal(model.tasks[0]?.status, "done")
+})
+
 test("sidebar session view hides tasks bound to other briefs", () => {
   const mine = {
     task: "mine",
