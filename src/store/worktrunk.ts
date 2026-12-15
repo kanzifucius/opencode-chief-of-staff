@@ -213,16 +213,7 @@ export async function wtSwitch(input: {
     if (input.base) args.push("--base", input.base)
   }
   args.push(input.branch)
-  let stdout = ""
-  try {
-    const result = await runner(input.command, args)
-    stdout = result.stdout
-  } catch (error) {
-    const err = error as Error & { stdout?: string }
-    // Docs: read stdout even when exit status is nonzero — a worktree may already exist.
-    stdout = err.stdout ?? ""
-    if (!stdout) throw error
-  }
+  const { stdout } = await runner(input.command, args)
   const raw = parseJsonObject(stdout)
   if (!raw) throw new Error(`Worktrunk switch returned no JSON result. stdout was: ${stdout || "(empty)"}`)
   const pathValue = typeof raw.path === "string" ? raw.path : input.path
@@ -263,15 +254,7 @@ export async function wtRemove(input: {
     "--format=json",
     input.target,
   ]
-  let stdout = ""
-  try {
-    const result = await runner(input.command, args)
-    stdout = result.stdout
-  } catch (error) {
-    const err = error as Error & { stdout?: string }
-    stdout = err.stdout ?? ""
-    if (!stdout) throw error
-  }
+  const { stdout } = await runner(input.command, args)
   const raw = parseJsonObject(stdout)
   return {
     branchOutcome: typeof raw?.branch_outcome === "string" ? raw.branch_outcome : undefined,

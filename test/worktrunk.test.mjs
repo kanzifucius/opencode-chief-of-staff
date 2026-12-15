@@ -237,3 +237,23 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
     setWorktrunkRunner(undefined)
   }
 })
+
+test("wtSwitch and wtRemove throw when wt exits nonzero, even with stdout", async () => {
+  const failing = async (_command, args) => {
+    if (args[0] === "--version") return { stdout: "wt stub", stderr: "" }
+    const error = new Error("wt failed: boom")
+    error.stdout = JSON.stringify({ action: "created", path: "/x", branch: "b" })
+    throw error
+  }
+  setWorktrunkRunner(failing)
+  try {
+    const { wtSwitch, wtRemove } = await import("../src/store/worktrunk.ts")
+    await assert.rejects(
+      wtSwitch({ command: "wt", clone: "/c", branch: "b", path: "/x", create: true }),
+      /boom/,
+    )
+    await assert.rejects(wtRemove({ command: "wt", clone: "/c", target: "/x" }), /boom/)
+  } finally {
+    setWorktrunkRunner(undefined)
+  }
+})
