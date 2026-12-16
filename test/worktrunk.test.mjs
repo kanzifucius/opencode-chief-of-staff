@@ -22,11 +22,14 @@ import { fullHost, git } from "./harness.mjs"
 
 const run = promisify(execFile)
 
+const HELP_WITH_PATH = "Options:\n      --path <PATH>\n      --config-set <toml>\n"
+
 /** Stub wt that delegates create/remove to real git worktree so bind's post-checks pass. */
 function installGitBackedWtStub(calls) {
   setWorktrunkRunner(async (command, args) => {
     calls.push({ command, args: [...args] })
     if (args[0] === "--version") return { stdout: "wt 0.0-stub", stderr: "" }
+    if (args[0] === "switch" && args[1] === "--help") return { stdout: HELP_WITH_PATH, stderr: "" }
     if (args.includes("switch")) {
       const clone = args[args.indexOf("-C") + 1]
       const target = args[args.indexOf("--path") + 1]
@@ -143,7 +146,7 @@ test("task_worktree with git.worktrees worktrunk uses wt switch and records back
     assert.match(msg, /Copied gitignored files/)
     const record = await h.getWorktree("T-wt")
     assert.equal(record.backend, "worktrunk")
-    const switchCall = calls.find((call) => call.args.includes("switch"))
+    const switchCall = calls.find((call) => call.args.includes("--no-cd"))
     assert.ok(switchCall)
     assert.equal(switchCall.command, "wt-stub")
     assert.ok(switchCall.args.includes("--no-cd"))
@@ -247,6 +250,72 @@ test("wtSwitch and wtRemove throw when wt exits nonzero, even with stdout", asyn
       /boom/,
     )
     await assert.rejects(wtRemove({ command: "wt", clone: "/c", target: "/x" }), /boom/)
+  } finally {
+    setWorktrunkRunner(undefined)
+  }
+})
+
+test("wtSwitch falls back to --config-set when wt lacks --path, and refuses with neither", async () => {
+  const calls = []
+  const stub = (help) => setWorktrunkRunner(async (command, args) => {
+    calls.push([...args])
+    if (args[0] === "switch") return { stdout: help, stderr: "" }
+    return { stdout: JSON.stringify({ action: "created", branch: "b", path: "/t/x" }), stderr: "" }
+  })
+  const input = { command: "wt", clone: "/c", branch: "b", path: "/t/x", create: true }
+  try {
+    stub("Options:\n      --config-set <toml>\n")
+    const { wtSwitch } = await import("../src/store/worktrunk.ts")
+    await wtSwitch(input)
+    await wtSwitch(input)
+    const switches = calls.filter((a) => a.includes("--no-cd"))
+    assert.equal(switches.length, 2)
+    assert.ok(!switches[0].includes("--path"))
+    assert.equal(switches[0][switches[0].indexOf("--config-set") + 1], 'worktree-path = "/t/x"')
+    assert.equal(calls.filter((a) => a[0] === "switch").length, 1, "help is read once")
+
+    stub("Options:\n      --no-cd\n")
+    await assert.rejects(() => wtSwitch(input), /supports neither/)
+  } finally {
+    setWorktrunkRunner(undefined)
+  }
+})
+
+test("worktree layout drift: names the expected path, the fix and the user-config snippet", async () => {
+  const calls = []
+  installGitBackedWtStub(calls)
+  try {
+    const h = await fullHost({ git: { worktrees: "worktrunk", worktrunk: "wt-stub" }, paths: { branch: "{task}" } })
+    await h.open({ title: "On layout", task: "T-lay", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks." })
+    await h.worktree({ task: "T-lay", repo: "app" })
+    const record = await h.getWorktree("T-lay")
+    const stray = path.join(h.home, "repos", "app.stray")
+    git(record.clone, "worktree", "add", "-q", "-b", "stray-branch", stray)
+
+    const cfg = resolveConfig({ git: { worktrees: "worktrunk" }, paths: { branch: "{task}" } })
+    const { worktreeLayoutDrift, renderLayoutDrift, worktrunkPathTemplate } = await import("../src/store/worktrunk-layout.ts")
+    const drift = await worktreeLayoutDrift(cfg, h.home)
+    assert.equal(drift.length, 1, JSON.stringify(drift.map((d) => d.path)))
+    assert.match(drift[0].path, /app\.stray$/)
+    assert.match(drift[0].expected, /repos\/app\.wt\/<task>$/)
+    assert.match(drift[0].fix, /step relocate/)
+    assert.equal(
+      worktrunkPathTemplate(cfg, record.clone, path.join(h.home, "repos")),
+      "{{ repo_path }}/../{{ repo }}.wt/{{ branch | sanitize }}",
+    )
+    assert.match(renderLayoutDrift(drift[0]), /worktree-path = /)
+
+    const { projectDoctor } = await import("../src/tools/doctor.ts")
+    const report = await projectDoctor(openStore(h.home, h.stateDir), "", cfg)
+    assert.match(report, /Worktree layout/)
+    assert.match(report, /app\.stray/)
+    const gitCfg = resolveConfig({})
+    assert.deepEqual(await worktreeLayoutDrift(gitCfg, h.home), [])
+
+    // A branch template other than {task} cannot be written as a Worktrunk template.
+    const other = resolveConfig({ git: { worktrees: "worktrunk" } })
+    assert.equal(worktrunkPathTemplate(other, record.clone, path.join(h.home, "repos")), undefined)
+    assert.match(renderLayoutDrift((await worktreeLayoutDrift(other, h.home))[0]), /cannot be written/)
   } finally {
     setWorktrunkRunner(undefined)
   }

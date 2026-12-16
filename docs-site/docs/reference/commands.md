@@ -22,9 +22,9 @@ Each subcommand is declared once, with its arguments, and the dispatcher, the un
 | `/chief init` | Same as `/chief-init`. Takes no arguments. |
 | `/chief close <task-id> [outcome…] [force]` | Same as `/chief-close`. Quote a multi-word outcome: `/chief close billing-fix "Merged the PR"`. Without a task id the open-task form asks. |
 | `/chief close-session <session> [force]` | Archives a session, like `session_close`. Takes a slug or session key. Without one a pick list of open sessions asks. Add `force` to archive with open checklist tasks. |
-| `/chief check <task-id>` | Close readiness: criteria, reported checks, review verdicts, findings and the next action. Applies the same completion and worktree checks as close without changing files. |
+| `/chief check <task-id>` | Close readiness: criteria, reported checks, review verdicts, findings and the next action. Applies the same completion and worktree checks as close without changing files. Adds a `Layout:` line when a Worktrunk worktree is off the `paths.worktree` layout. |
 | `/chief explain <task-id>` | Blockers, the review and verify rules, and the routing profile facts for one active or archived task, then one next action. Does not write state. |
-| `/chief doctor` | Read-only recovery report grouped by urgency. Takes no arguments. |
+| `/chief doctor` | Read-only recovery report grouped by urgency. Takes no arguments. With `git.worktrees` set to `"worktrunk"` it also lists worktrees that sit off the `paths.worktree` layout, with the fix. |
 | `/chief recover [checklist\|closure\|worktree\|orphan\|dependency] [task-id]` | Applies the recovery actions the doctor names, limited to one action or task when given. The long names `rebuild-checklist`, `resume-closure`, `reassociate-worktree`, `resolve-orphan` and `reconcile-dependency` also work. |
 
 ### How arguments are handled

@@ -22,6 +22,7 @@ Not released until the integration branch lands.
 
 ### Changed
 
+- Worktrunk worktrees stay on the `paths.worktree` layout. `wt switch --path` is detected once per command; a `wt` without it (v0.80.0) gets `--config-set 'worktree-path = "<path>"'`, and one with neither is refused with the next action. `/chief doctor` and `/chief check` warn about worktrees of managed clones that sit off the layout, naming the expected path, `wt step relocate`, and a user-config `[projects."<id>"] worktree-path` snippet when the layout can be expressed. Read-only: the plugin never edits your Worktrunk config.
 - `/chief` subcommand arguments are validated before anything runs. Each subcommand is declared once (usage, summary, arguments), and the dispatcher, the unknown-subcommand reply and the `/chief` description are generated from it. A bad argument gets the usage line, the valid choices and a note that nothing ran. A missing task id offers a pick list, and falls back to the usage line when no form can be shown. Arguments are tokenised once with quotes honoured, so `/chief close billing-fix "Merged the PR"` keeps the outcome whole.
 - Task and session arguments match exactly, then by unique prefix. An unknown id suggests the closest ones, and an ambiguous prefix lists the candidates. `/chief close T-x` for an id that is not a live task is now refused with that reply instead of trying the close.
 - `/chief doctor --fix` and `/chief recover --fix` report the generic unknown-option reply. `/chief init` with an extra argument is refused.

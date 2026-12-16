@@ -67,3 +67,14 @@ When the work is done and the gates are clear, call `task_pr` or send `[pr] <id>
 The first word after the label is the task id, except `[map]`, where it is the repo name.
 
 `[lookup]` is allowed on a task that is still waiting on a blocker. Closing a blocker does not start the next task.
+
+## Worktrunk layout
+
+With `git.worktrees` set to `"worktrunk"`, `task_worktree` passes the target path (`paths.worktree`, default `{repo}.wt/{task}`) to `wt switch --path`. If your `wt` has no `--path` (the flag is experimental; v0.80.0 lacks it), the plugin passes `--config-set 'worktree-path = "<absolute path>"'` instead. If it has neither, `task_worktree` stops and tells you to upgrade Worktrunk or use `git.worktrees = "git"`. The support check runs once per command.
+
+A manual `wt switch` uses Worktrunk's own `worktree-path` (default `{{ repo_path }}/../{{ repo }}.{{ branch | sanitize }}`), so it can land somewhere else. `/chief doctor` lists such worktrees of managed clones under "Worktree layout", and `/chief check <task>` adds a `Layout:` line when the task's own worktree is off the layout. Each warning names the expected path and the fix:
+
+- `wt -C <clone> step relocate` moves the worktrees to the expected paths.
+- When the layout can be written as a template, a `[projects."<host/owner/repo>"]` block with `worktree-path` to paste into your Worktrunk user config (`~/.config/worktrunk/config.toml`), so later manual switches land on the layout. `worktree-path` is read only from user config, never from a project's `.config/wt.toml`, so the plugin does not write it. It does not edit your config.
+
+Worktrunk only knows the branch, so `{task}` can be written as `{{ branch | sanitize }}` only when the branch name is the task id (`paths.branch` set to `{task}`). With another branch template there is no snippet, and only the plugin places worktrees correctly.

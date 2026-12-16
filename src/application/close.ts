@@ -1,3 +1,4 @@
+import { renderLayoutDrift, worktreeLayoutDrift } from "../store/worktrunk-layout.ts"
 import { completionBlock } from "../policy/completion.ts"
 import { withFileLock, writeAtomic } from "../store/atomic.ts"
 import { readOptional } from "../store/optional.ts"
@@ -277,6 +278,11 @@ export async function checkTask(cfg: Config, store: Store, id: string) {
     `Findings: ${task.findings ?? "not recorded"}`, ...(task.reviewFindings ?? []).map(item => JSON.stringify(item)),
   ]
   if (!active) return [...lines, "Next: already archived; no close needed."].join("\n")
+  const tree = await loadWorktree(store, id)
+  if (tree) {
+    const off = (await worktreeLayoutDrift(cfg, store.home)).find((item) => item.path === tree.path)
+    if (off) lines.push(`Layout: ${renderLayoutDrift(off)}`)
+  }
   try {
     const saved = await store.load<Closure>("closures", id)
     const journal = saved?.key === (await taskGeneration(store, id)).key ? saved : undefined

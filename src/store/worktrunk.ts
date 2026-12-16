@@ -47,6 +47,33 @@ let runner: WtRunner = defaultRunner
 /** Test hook: replace the process runner used for Worktrunk CLI calls. */
 export function setWorktrunkRunner(next: WtRunner | undefined) {
   runner = next ?? defaultRunner
+  switchFlags.clear()
+}
+
+// `wt switch --help` is read once per command. `--path` is experimental and missing from older builds.
+const switchFlags = new Map<string, Promise<{ path: boolean; configSet: boolean }>>()
+
+function switchFlagsOf(command: string) {
+  let known = switchFlags.get(command)
+  if (!known) {
+    known = runner(command, ["switch", "--help"]).then(
+      ({ stdout, stderr }) => {
+        const help = `${stdout}\n${stderr}`
+        return { path: /^\s+--path\b/m.test(help), configSet: /^\s+--config-set\b/m.test(help) }
+      },
+      () => ({ path: true, configSet: false }),
+    )
+    switchFlags.set(command, known)
+  }
+  return known
+}
+
+export function unsupportedWorktreePlacementMessage(command: string) {
+  return (
+    `The Worktrunk CLI (${JSON.stringify(command)}) supports neither \`wt switch --path\` nor \`--config-set\`, `
+    + "so the plugin cannot place worktrees on the paths.worktree layout. "
+    + "Upgrade Worktrunk (for example `brew upgrade worktrunk`) or set git.worktrees to \"git\"."
+  )
 }
 
 export function worktrunkCommandOf(cfg: { worktrunkCommand?: string }) {
@@ -184,7 +211,9 @@ export async function wtCopyIgnored(input: {
 
 /**
  * Create or adopt a worktree via Worktrunk.
- * Uses documented automation flags: -C, --no-cd, --no-hooks, --yes, --format=json, optional --path/--create/--base.
+ * Uses documented automation flags: -C, --no-cd, --no-hooks, --yes, --format=json, optional --create/--base.
+ * The target path goes through `--path`. Builds without it get the same literal path through
+ * `--config-set 'worktree-path = "<path>"'`; builds with neither are refused.
  * Hooks are skipped so agent automation does not hang on project-hook approvals; chief installDeps remains the install path.
  * After a create, callers should run {@link wtCopyIgnored} (and keep `.config/wt.toml` via {@link ensureWorktrunkCopyIgnoredHook}).
  */
@@ -205,9 +234,11 @@ export async function wtSwitch(input: {
     "--no-hooks",
     "--yes",
     "--format=json",
-    "--path",
-    input.path,
   ]
+  const flags = await switchFlagsOf(input.command)
+  if (flags.path) args.push("--path", input.path)
+  else if (flags.configSet) args.push("--config-set", `worktree-path = ${JSON.stringify(input.path)}`)
+  else throw new Error(unsupportedWorktreePlacementMessage(input.command))
   if (input.create) {
     args.push("--create")
     if (input.base) args.push("--base", input.base)

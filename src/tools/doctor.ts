@@ -4,6 +4,8 @@ import {
   type ReconciliationRemedy,
 } from "../store/reconcile.ts"
 import type { Store } from "../store/paths.ts"
+import type { Config } from "../config/resolve.ts"
+import { renderLayoutDrift, worktreeLayoutDrift } from "../store/worktrunk-layout.ts"
 
 export const DOCTOR_USAGE = "Usage: /chief doctor"
 
@@ -16,13 +18,16 @@ const HEALTHY = "Project is consistent. No recovery actions."
  * Read-only project check. Groups reconcileProject findings by urgency and does not repair them.
  * Extra arguments are refused before the comparison, so a repair-shaped flag changes nothing.
  */
-export async function projectDoctor(store: Store, text = "") {
+export async function projectDoctor(store: Store, text = "", cfg?: Config) {
   if (text.trim()) return `${DOCTOR_USAGE}\nThe command takes no arguments and does not change files.`
-  return renderDoctor(await reconcileProject(store))
+  const drift = cfg ? (await worktreeLayoutDrift(cfg, store.home)).map(renderLayoutDrift) : []
+  return renderDoctor(await reconcileProject(store), drift)
 }
 
-export function renderDoctor(reconciliation: Reconciliation) {
-  if (reconciliation.findings.length === 0) return HEALTHY
+export function renderDoctor(reconciliation: Reconciliation, warnings: string[] = []) {
+  if (reconciliation.findings.length === 0) {
+    return warnings.length ? [HEALTHY, "", "Worktree layout", ...warnings.map((item) => `- ${item}`)].join("\n") : HEALTHY
+  }
   const ordered = reconciliation.findings
     .map((finding, index) => ({ finding, index, ...place(finding.remedy) }))
     .sort((a, b) => {
@@ -38,6 +43,7 @@ export function renderDoctor(reconciliation: Reconciliation) {
     if (!group.length) continue
     lines.push("", heading(urgency), ...group.map((item) => `- ${item.finding.summary}`))
   }
+  if (warnings.length) lines.push("", "Worktree layout", ...warnings.map((item) => `- ${item}`))
   return lines.join("\n")
 }
 

@@ -130,7 +130,7 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         doctor: {
           summary: "Read-only recovery report grouped by urgency.",
           args: [],
-          run: needsHome(async () => projectDoctor(store!), "Doctor"),
+          run: needsHome(async () => projectDoctor(store!, "", cfg), "Doctor"),
         },
         recover: {
           summary: "Apply the recovery actions the doctor names, limited to one action or task when given.",

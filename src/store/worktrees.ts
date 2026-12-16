@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { readOptional } from "./optional.ts"
 import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
@@ -143,7 +143,7 @@ async function startPoint(clone: string, statusBase: string, explicit?: string) 
 // Prefer the root that already holds the clone. An outside clone (an area path, or another root)
 // gets its worktree beside it when that folder is a configured root, and under the home repo's
 // first root otherwise, so the session can still find the home repo.
-function placeFor(home: string, containers: string[], clone: string) {
+export function placeFor(home: string, containers: string[], clone: string) {
   const holding = containers.find((root) => covers(root, clone) && root !== clone)
   if (holding) return holding
   const inHome = containers.find((root) => covers(home, root))
@@ -263,15 +263,15 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   return { worktree, same, cloned, pointer, copyIgnored }
 }
 
-/** Write the Worktrunk copy-ignored post-start hook into every clone under the configured repo roots (and area pointers). */
-export async function ensureWorktrunkCopyIgnoredAcrossRepos(cfg: Config, home: string) {
+/** Every clone under the configured repo roots (and area pointers), as real paths. */
+export async function managedClones(cfg: Config, home: string) {
   const clones = new Set<string>()
   for (const root of await containerRoots(cfg, home).catch(() => [] as string[])) {
     if (!(await exists(root))) continue
     for (const name of await readdir(root).catch(() => [] as string[])) {
       if (name.endsWith(".wt")) continue
       const candidate = path.join(root, name)
-      if (!(await exists(path.join(candidate, ".git")))) continue
+      if (!(await stat(path.join(candidate, ".git")).then((info) => info.isDirectory(), () => false))) continue
       clones.add(await real(candidate))
     }
   }
@@ -283,7 +283,12 @@ export async function ensureWorktrunkCopyIgnoredAcrossRepos(cfg: Config, home: s
       clones.add(await real(dir))
     }
   }
-  for (const clone of clones) await ensureWorktrunkCopyIgnoredHook(clone)
+  return [...clones]
+}
+
+/** Write the Worktrunk copy-ignored post-start hook into every clone under the configured repo roots (and area pointers). */
+export async function ensureWorktrunkCopyIgnoredAcrossRepos(cfg: Config, home: string) {
+  for (const clone of await managedClones(cfg, home)) await ensureWorktrunkCopyIgnoredHook(clone)
 }
 
 function backendOf(record: Worktree, _cfg?: Pick<Config, "worktreeBackend">): WorktreeBackend {
