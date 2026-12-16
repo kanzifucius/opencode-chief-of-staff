@@ -14,12 +14,12 @@ for (const adapter of [markdownTasks, memoryTasks]) {
     const race = await Promise.allSettled([repo.create("b", {}), repo.create("b", {})])
     assert.equal(race.filter(result => result.status === "fulfilled").length, 1)
     assert.match(race.find(result => result.status === "rejected").reason.message, /already exists/)
-    await repo.create("a", { title: "First", briefSession: "brief", blockedBy: ["b"] })
+    await repo.create("a", { title: "First", sessionKey: "doc", blockedBy: ["b"] })
     const files = await repo.list()
     assert.deepEqual(files.map(file => file.task), ["a", "b"])
     files[0].blockedBy.push("other")
     assert.deepEqual((await repo.get("a")).blockedBy, ["b"])
-    assert.match(await specGateRefusal(left, { session: "brief", sessions: [] }, repo), /Missing spec/)
+    assert.match(await specGateRefusal(left, { session: "doc", sessions: [] }, repo), /Missing spec/)
     await Promise.all(["x", "y"].map(id => repo.update("a", async current => {
       await new Promise(resolve => setImmediate(resolve))
       return { blockedBy: [...current.blockedBy, id] }

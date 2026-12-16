@@ -1,0 +1,1 @@
+Optional durable session id (lowercase letters, digits, hyphens). When set on create, the folder is sessions/<slug>/. Pass the same slug from a new chief chat to attach instead of starting a fresh doc.

@@ -1,4 +1,4 @@
-// Router + context hand-off from a session brief task slice, with legacy fallback.
+// Router + context hand-off from a session task slice, with legacy fallback.
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
@@ -6,7 +6,7 @@ import { fullHost } from "./harness.mjs"
 
 test("session-bound task gates and prompts from the checklist slice", async () => {
   const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
-  await h.briefEnsure({ title: "Route sprint", session: "ses_route" })
+  await h.sessionStart({ title: "Route sprint", session: "ses_route" })
   await h.open({
     title: "Fix tax",
     task: "fix-tax",
@@ -23,7 +23,7 @@ test("session-bound task gates and prompts from the checklist slice", async () =
   )
 
   const sent = await h.delegate("worker", "[impl/low] fix-tax x")
-  assert.match(sent.prompt, /Session brief: .*sessions\/ses_route\/brief\.md; Task: `fix-tax`/)
+  assert.match(sent.prompt, /Session: .*sessions\/ses_route\/doc\.md; Task: `fix-tax`/)
   assert.match(sent.prompt, /AC: WHEN tax is computed/)
 
   const child = await h.start(sent)
@@ -37,7 +37,7 @@ test("session-bound task gates and prompts from the checklist slice", async () =
   }
   await h.at.hooks.context(event)
   const note = event.system.at(-1)?.text ?? ""
-  assert.match(note, /Session brief: .*sessions\/ses_route\/brief\.md; Task: `fix-tax`/)
+  assert.match(note, /Session: .*sessions\/ses_route\/doc\.md; Task: `fix-tax`/)
   assert.match(note, /Goal: correct tax rounding/)
   assert.match(note, /Done when: `npm test`/)
   assert.match(note, /AC: WHEN tax is computed/)
@@ -45,7 +45,7 @@ test("session-bound task gates and prompts from the checklist slice", async () =
 
 test("incomplete session entry is refused with a clear gap message", async () => {
   const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
-  await h.briefEnsure({ title: "Thin", session: "ses_thin" })
+  await h.sessionStart({ title: "Thin", session: "ses_thin" })
   await h.open({
     title: "Thin task",
     task: "thin-task",
@@ -62,7 +62,7 @@ test("incomplete session entry is refused with a clear gap message", async () =>
 
 test("non-runnable Done when names the accepted form", async () => {
   const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
-  await h.briefEnsure({ title: "Format", session: "ses_fmt" })
+  await h.sessionStart({ title: "Format", session: "ses_fmt" })
   await h.open({
     title: "Format task",
     task: "format-task",

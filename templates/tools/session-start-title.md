@@ -1,0 +1,1 @@
+Short session outcome title used when creating the doc. Ignored when the session already exists.

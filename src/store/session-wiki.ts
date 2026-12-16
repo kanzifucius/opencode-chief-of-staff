@@ -2,9 +2,9 @@ import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { repoRoots, type Config } from "../config/resolve.ts"
 import { exists, git, type Store } from "./paths.ts"
-import { decisionsOf, type SessionBrief } from "./session-codec.ts"
+import { decisionsOf, type SessionDoc } from "./session-codec.ts"
 
-export type BriefWiki = {
+export type DocWiki = {
   wikiPath: string
   branch: string
   branchTemplate: string
@@ -22,7 +22,7 @@ const PATH_CLAIM = /(?:^|[\s`(])(?:[\w.-]+\/)+[\w.-]+\.[A-Za-z0-9]+/
 const TERM_LINE = /^(?:[-*+]\s+)?([^:—]+?)\s*(?::|—)\s*(.+?)\s*$/
 const TERM_DATE = /^(.*?)(?:\.\s*)?(\d{4}-\d{2}-\d{2})\.?$/
 
-export function briefWikiOf(cfg: Config): BriefWiki {
+export function docWikiOf(cfg: Config): DocWiki {
   return {
     wikiPath: cfg.wikiPath,
     branch: cfg.branch,
@@ -40,7 +40,7 @@ function aboutCode(text: string) {
   return PATH_CLAIM.test(text)
 }
 
-function taskBranch(wiki: BriefWiki, task: string, repo: string) {
+function taskBranch(wiki: DocWiki, task: string, repo: string) {
   const template = wiki.branchTemplate.trim() || wiki.branch
   const wi = /(?:^|[^0-9])(\d+)$/.exec(task)?.[1] ?? task
   return template.replaceAll("{task}", task).replaceAll("{wi}", wi).replaceAll("{repo}", repo)
@@ -81,7 +81,7 @@ async function mergedCommit(clone: string, branch: string, task: string) {
   return grepped || undefined
 }
 
-async function codeCitations(store: Store, wiki: BriefWiki, tasks: string[]) {
+async function codeCitations(store: Store, wiki: DocWiki, tasks: string[]) {
   const hits: string[] = []
   for (const clone of await gitClones(store.home, wiki.repos)) {
     for (const task of tasks) {
@@ -137,12 +137,12 @@ async function appendMissing(file: string, heading: string, items: WikiItem[]) {
 }
 
 /** Copy settled decisions and ## Terms into the wiki. A second call writes nothing already present. */
-export async function carryBriefIntoWiki(store: Store, wiki: BriefWiki, brief: SessionBrief): Promise<WikiCarry> {
-  const decisions = decisionsOf(brief.body)
-  const terms = termsOf(brief.body)
+export async function carryDocIntoWiki(store: Store, wiki: DocWiki, doc: SessionDoc): Promise<WikiCarry> {
+  const decisions = decisionsOf(doc.body)
+  const terms = termsOf(doc.body)
   if (!decisions.length && !terms.length) return { files: [], lines: [] }
 
-  const tasks = brief.tasks.map((task) => task.id)
+  const tasks = doc.tasks.map((task) => task.id)
   const citations = await codeCitations(store, wiki, tasks)
   const dir = wikiDir(wiki.wikiPath, store.home)
   const files: string[] = []
@@ -153,7 +153,7 @@ export async function carryBriefIntoWiki(store: Store, wiki: BriefWiki, brief: S
     const items = decisions.map((decision) => {
       const claim = `${decision.question}. ${decision.answer}`
       const cite = aboutCode(claim) ? citeBit(citations) : ""
-      const key = `${brief.session} D${decision.n}:`
+      const key = `${doc.session} D${decision.n}:`
       return {
         key,
         line: `- ${decision.date} — ${key} ${decision.question}. ${decision.answer}.${cite}`,
@@ -172,7 +172,7 @@ export async function carryBriefIntoWiki(store: Store, wiki: BriefWiki, brief: S
     const items = terms.map((term) => {
       const claim = `${term.name}: ${term.definition}`
       const cite = aboutCode(claim) ? citeBit(citations) : ""
-      const key = `${brief.session} ${term.name}:`
+      const key = `${doc.session} ${term.name}:`
       const date = term.date ?? today
       return {
         key,

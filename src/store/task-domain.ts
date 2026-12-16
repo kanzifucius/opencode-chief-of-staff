@@ -68,29 +68,29 @@ export function parseSeamsInput(raw: unknown): Seams | undefined {
   return seams.length ? seams : undefined
 }
 
-type Dependency = Pick<TaskFile, "task" | "briefSession" | "title"> & {
+type Dependency = Pick<TaskFile, "task" | "sessionKey" | "title"> & {
   state: TerminalState | "pending"
 }
 
 export const missingAdvice = "A legacy close may have no history. Verify the outcome before correcting the edge or restoring the record."
 
-// Edges belong to a brief. Active IDs shadow earlier generations on that brief;
+// Edges belong to a doc. Active IDs shadow earlier generations on that doc;
 // history is newest first. Never infer completion from absence.
-export function resolveDependencies(files: readonly TaskFile[], history: readonly (Pick<TaskFile, "task" | "briefSession" | "title"> & { terminal: TerminalState })[]) {
+export function resolveDependencies(files: readonly TaskFile[], history: readonly (Pick<TaskFile, "task" | "sessionKey" | "title"> & { terminal: TerminalState })[]) {
   const entries = new Map<string, Dependency>()
-  const key = (id: string, brief = "") => `${brief}\0${id}`
+  const key = (id: string, doc = "") => `${doc}\0${id}`
   for (const file of files) {
-    entries.set(key(file.task, file.briefSession), { ...file, state: file.status === "done" ? "completed" : "pending" })
+    entries.set(key(file.task, file.sessionKey), { ...file, state: file.status === "done" ? "completed" : "pending" })
   }
   for (const record of history) {
-    const k = key(record.task, record.briefSession)
+    const k = key(record.task, record.sessionKey)
     if (!entries.has(k)) entries.set(k, { ...record, state: record.terminal })
   }
-  function get(id: string, brief?: string) {
-    return entries.get(key(id, brief))
+  function get(id: string, doc?: string) {
+    return entries.get(key(id, doc))
   }
   function describe(file?: TaskFile) {
-    return (file?.blockedBy ?? []).map(id => ({ id, state: get(id, file?.briefSession)?.state ?? "missing" }))
+    return (file?.blockedBy ?? []).map(id => ({ id, state: get(id, file?.sessionKey)?.state ?? "missing" }))
   }
   function ready(file?: TaskFile) {
     return describe(file).every(edge => edge.state === "completed")
@@ -127,8 +127,8 @@ export function refusalFor(files: readonly TaskFile[], file: TaskFile, deps: Ret
   if (!open.length) return undefined
   const ready = deps.readyIds().filter((id) => {
     const other = byId.get(id)
-    if (!file.briefSession) return !other?.briefSession
-    return other?.briefSession === file.briefSession
+    if (!file.sessionKey) return !other?.sessionKey
+    return other?.sessionKey === file.sessionKey
   })
   const readyText = ready.length ? ready.join(", ") : "none"
   const reasons = open.map(({ id, state }) => state === "pending" ? id : `${id} (${state})`)
@@ -137,7 +137,7 @@ export function refusalFor(files: readonly TaskFile[], file: TaskFile, deps: Ret
 }
 
 export function checklistFieldsChanged(before: TaskFile | undefined, next: TaskFile) {
-  if (!next.briefSession) return false
+  if (!next.sessionKey) return false
   if (!before) return true
   return (
     before.title !== next.title ||
@@ -146,7 +146,7 @@ export function checklistFieldsChanged(before: TaskFile | undefined, next: TaskF
     before.ac !== next.ac ||
     (before.blockedBy ?? []).join("\0") !== (next.blockedBy ?? []).join("\0") ||
     formatSeams(before.seams) !== formatSeams(next.seams) ||
-    before.briefSession !== next.briefSession
+    before.sessionKey !== next.sessionKey
   )
 }
 

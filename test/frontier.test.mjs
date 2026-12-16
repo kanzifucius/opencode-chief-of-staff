@@ -8,8 +8,8 @@ const SESSION = "chief-frontier"
 const doneWhen = "`npm test`"
 const ac = "WHEN the task is done, the system SHALL pass its checks."
 
-async function readyBrief(h, title) {
-  await h.briefEnsure({ title, session: SESSION })
+async function readyDoc(h, title) {
+  await h.sessionStart({ title, session: SESSION })
   const raw = await readFile(await h.located(`sessions/${SESSION}.md`), "utf8")
   await h.putState(
     `sessions/${SESSION}.md`,
@@ -24,7 +24,7 @@ async function prepared(h, task) {
 
 test("flag on refuses implement until the blocker is done", async () => {
   const h = await fullHost({ session: SESSION, features: { frontier: true } })
-  await readyBrief(h, "Frontier on")
+  await readyDoc(h, "Frontier on")
   await h.open({ session: SESSION, task: "front-base", title: "Base", doneWhen, ac })
   await h.open({ session: SESSION, task: "front-wait", title: "Wait", doneWhen, ac, blockedBy: ["front-base"] })
   await h.open({ session: SESSION, task: "front-ready", title: "Ready", doneWhen, ac })
@@ -46,7 +46,7 @@ test("flag on refuses implement until the blocker is done", async () => {
 
 test("flag on refuses a missing blocker and allows lookup while waiting", async () => {
   const h = await fullHost({ session: SESSION, features: { frontier: true } })
-  await readyBrief(h, "Frontier closed")
+  await readyDoc(h, "Frontier closed")
   await h.open({ session: SESSION, task: "front-base", title: "Base", doneWhen, ac })
   await h.open({ session: SESSION, task: "front-wait", title: "Wait", doneWhen, ac, blockedBy: ["front-base"] })
   await prepared(h, "front-wait")
@@ -61,7 +61,7 @@ test("flag on refuses a missing blocker and allows lookup while waiting", async 
 
 test("flag on refuses a chief product edit for the only waiting task", async () => {
   const h = await fullHost({ session: SESSION, features: { frontier: true } })
-  await readyBrief(h, "Self impl")
+  await readyDoc(h, "Self impl")
   await h.open({ session: SESSION, task: "front-base", title: "Base", doneWhen, ac })
   await h.open({ session: SESSION, task: "front-self", title: "Self", doneWhen, ac, blockedBy: ["front-base"] })
   await h.stakes({ task: "front-self", stakes: "low" })

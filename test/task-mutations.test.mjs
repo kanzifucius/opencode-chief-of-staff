@@ -43,6 +43,6 @@ test("failed mutations release ownership and hooks can update the same task", as
   onTaskWrite(async store => {
     if (store === right) await upsertTask(left, "a", { ac: "Nested" }, { skipChecklistSync: true })
   })
-  await upsertTask(right, "a", { briefSession: "ses_nested" })
+  await upsertTask(right, "a", { sessionKey: "ses_nested" })
   assert.equal((await loadTask(left, "a")).ac, "Nested")
 })

@@ -11,7 +11,7 @@ export type ConfigField = {
 
 const FEATURE_FIELDS: ConfigField[] = [
   { group: "features", nested: "workflow", flat: "workflow" },
-  { group: "features", nested: "briefs", flat: "briefs", coerce: "bool" },
+  { group: "features", nested: "sessions", flat: "sessions", coerce: "bool" },
   { group: "features", nested: "worktrees", flat: "worktrees", coerce: "bool" },
   { group: "features", nested: "areas", flat: "areas", coerce: "bool" },
   { group: "features", nested: "continuation", flat: "continuation", coerce: "bool" },

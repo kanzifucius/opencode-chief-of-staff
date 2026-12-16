@@ -19,7 +19,7 @@ Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `features.workflow` | `"full"` | `"full"` turns on the grill gate (chief-session `task_open` refuses until the grill is confirmed or skipped) and the spec and ticket gates (`spec_write`, `ticket_draft`, `ticket_approve`; a second `task_open` needs a spec seam and an approved ticket draft). `"light"` turns all three off. A one-line skip is enough for a single known fix. |
-| `features.briefs`, `features.worktrees`, `features.areas`, `features.continuation` | `true` | Switch a part off with `false`. `features.areas` also lets `task_worktree` clone a missing repo from its recorded area pointer. |
+| `features.sessions`, `features.worktrees`, `features.areas`, `features.continuation` | `true` | Switch a part off with `false`. `features.areas` also lets `task_worktree` clone a missing repo from its recorded area pointer. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
 | `features.historyDays` | `0` | Days to keep workflow events. `0` keeps them. A positive whole number removes older events on the next append. Run records and terminal archives stay. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |
@@ -35,7 +35,7 @@ Parts are on when the key is omitted. An explicit `false` (or `"light"` for the 
 
 The default session uses this path. `/chief-init` does not write these flags. Omitting them leaves them on.
 
-1. `brief_ensure`, then grill. Confirm with `brief_decide` and `grill: confirmed`, or skip with a one-line reason for a single known fix.
+1. `session_start`, then grill. Confirm with `session_decide` and `grill: confirmed`, or skip with a one-line reason for a single known fix.
 2. First `task_open`. A second task needs `spec_write` with a Testing decisions seam, then `ticket_draft` and `ticket_approve`.
 3. Optional map.
 4. Worktree. A `kind: bug` task must fail Done when once before implement.
@@ -43,7 +43,7 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 6. `[review/standards]` and `[review/spec]`, then `task_findings`.
 7. `task_verify`, then `task_pr`.
 8. `task_close`.
-10. `brief_close` with `retro` (one proposal) or `retroNone` (a reason). Close copies settled decisions and `## Terms` into the wiki.
+10. `session_close` with `retro` (one proposal) or `retroNone` (a reason). Close copies settled decisions and `## Terms` into the wiki.
 
 Set `features.workflow` to `"light"` to drop the grill, spec and ticket gates, or `close.retro` to `false` to drop the retro. Dependency waiting (`blockedBy`) is always on.
 
@@ -134,7 +134,7 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | `paths.branchTemplate` | `""` | For example `"feat/{wi}-{task}"`. |
 | `verify.timeoutMs` | `120000` | Per-command timeout for `task_verify`. |
 | `close.wikiLine` | `true` | Fold Done when and a short outcome into `closed-tasks.md`. |
-| `close.retro` | `true` | `brief_close` refuses until a `Retro:` line is recorded, by `retro` or `retroNone` on the call. |
+| `close.retro` | `true` | `session_close` refuses until a `Retro:` line is recorded, by `retro` or `retroNone` on the call. |
 | `context.replyLines` | `10` | Reply cap in child prompts and context trimming. |
 | `context.mapMaxLines` | `300` | Line budget for `repo_map`. |
 
@@ -144,8 +144,8 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | --- | --- | --- |
 | `sidebar.enabled` | `true` | Session sidebar on `sidebar.content`. |
 | `sidebar.footerStatus` | `true` | Append the chief status strip to `home.footer.status`. |
-| `sidebar.sessionOnly` | `true` | Sidebar lists only tasks bound to the active chief session brief. Other sessions stay on the board. |
-| `sidebar.sections` | `[]` | Optional allowlist: `brief`, `tasks`, `agents`, `trees`, `spend`, `attention`. Empty means all. |
+| `sidebar.sessionOnly` | `true` | Sidebar lists only tasks bound to the active chief session. Other sessions stay on the board. |
+| `sidebar.sections` | `[]` | Optional allowlist: `session`, `tasks`, `agents`, `trees`, `spend`, `attention`. Empty means all. |
 | `keys.board` | `"ctrl+shift+b"` | Open the kanban board. |
 | `keys.sidebarUp` / `keys.sidebarDown` | `"up,k"` / `"down,j"` | Sidebar cursor. |
 | `keys.sidebarOpen` | `"enter,return"` | Open the task slice. |
@@ -168,7 +168,7 @@ Set a bind to `"none"` or `""` to disable it. Sidebar binds apply only while the
     "package": "/path/to/opencode-chief-of-staff",
     "options": {
       "features": {
-        "briefs": false,
+        "sessions": false,
         "worktrees": false,
         "areas": false,
         "continuation": false
@@ -187,7 +187,7 @@ These flat keys are no longer read. Move each to its grouped path.
 
 | Flat key | Grouped |
 | --- | --- |
-| `briefs` / `worktrees` / `status` / `init` / `areas` / `cloneMissing` / `narrate` / `continuation` / `continuationRetries` / `installDeps` | `features.<same>` |
+| `docs` / `worktrees` / `status` / `init` / `areas` / `cloneMissing` / `narrate` / `continuation` / `continuationRetries` / `installDeps` | `features.<same>` |
 | `delegate` | `agents.map` |
 | `allowAgents` / `discoverAgents` / `prCreator` | `agents.allow` / `agents.discover` / `agents.prCreator` |
 | `maxStrongPerSession` / `liveCapture` / `strictActual` / `strictTiers` | `models.*` |

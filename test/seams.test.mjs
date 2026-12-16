@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
-import { loadSessionBrief } from "../src/store/sessions.ts"
+import { loadSessionDoc } from "../src/store/sessions.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
 import { fullHost, PROVIDER, routingHost } from "./harness.mjs"
 
@@ -32,8 +32,8 @@ test("high implement without seams is accepted under profile routing", async () 
 })
 
 test("task_open seams reach the next high implement and no sibling task leaks", async () => {
-  const h = await routingHost({ briefs: true })
-  await h.briefEnsure({ title: "Seam sprint", session: "ses_seam" })
+  const h = await routingHost({ sessions: true })
+  await h.sessionStart({ title: "Seam sprint", session: "ses_seam" })
   const raw = await readFile(await h.located("sessions/ses_seam.md"), "utf8")
   await h.putState(
     "sessions/ses_seam.md",
@@ -73,8 +73,8 @@ test("task_open seams reach the next high implement and no sibling task leaks", 
   const note = event.system.at(-1)?.text ?? ""
   assert.match(note, /Seams: invoice rounding/)
   assert.doesNotMatch(note, /sibling secret seam/)
-  const brief = await loadSessionBrief(openStore(h.home, h.stateDir), "ses_seam")
-  assert.match(String(brief?.tasks[0].seams ?? ""), /invoice rounding/)
+  const doc = await loadSessionDoc(openStore(h.home, h.stateDir), "ses_seam")
+  assert.match(String(doc?.tasks[0].seams ?? ""), /invoice rounding/)
   const checklist = await readFile(await h.located("sessions/ses_seam.md"), "utf8")
   assert.match(checklist, /Seams: invoice rounding/)
 })
@@ -88,7 +88,7 @@ test("task_open stores a short seams string and the handoff names it", async () 
     ac: "WHEN the task is done, the system SHALL pass its checks.",
     seams: "invoice public API",
   })
-  await h.brief("string-seam", "# string-seam\nGoal: seam\nScope: billing\nDone when: `npm test`\n")
+  await h.doc("string-seam", "# string-seam\nGoal: seam\nScope: billing\nDone when: `npm test`\n")
   const sent = await h.delegate("worker", "[impl/low] string-seam x")
   assert.match(sent.prompt, /Seams: invoice public API/)
   const child = await h.start(sent)
@@ -142,7 +142,7 @@ test("a bug implement carries a reproduce-first note and is not gated on a faili
     doneWhen: "`npm test`",
     ac: "WHEN the bug is fixed, the system SHALL pass its checks.",
   })
-  await h.brief("bug-note", "# bug-note\nGoal: fix\nScope: billing\nDone when: `npm test`\n")
+  await h.doc("bug-note", "# bug-note\nGoal: fix\nScope: billing\nDone when: `npm test`\n")
   const sent = await h.delegate("worker", "[impl] bug-note x")
   assert.match(sent.prompt, /Bug: before changing product code, run a Done when command and see it fail/)
 })

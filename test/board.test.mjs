@@ -1,11 +1,11 @@
-// The TUI task panel reads state and draws it. It does not route or write briefs.
+// The TUI task panel reads state and draws it. It does not route or write docs.
 import assert from "node:assert/strict"
 import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import {
-  briefScreen,
+  docScreen,
   cardFlags,
   cardLines,
   columnHeading,
@@ -61,17 +61,17 @@ test("statusStrip summarises open tasks and decisions", () => {
   assert.equal(needsDecision([{ status: "needs-decision" }]), true)
 })
 
-test("a missing Goal, Scope or Done when line is named on the brief screen", () => {
-  const text = briefScreen("T-1", "# T-1\nScope: billing\n")
+test("a missing Goal, Scope or Done when line is named on the doc screen", () => {
+  const text = docScreen("T-1", "# T-1\nScope: billing\n")
   assert.match(text, /Missing: Goal/)
   assert.match(text, /Missing: Done when/)
   assert.doesNotMatch(text, /Missing: Scope/)
-  assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: npm test\n"), /are present/)
-  assert.match(briefScreen("T-1", "Goal: a\nScope: b\nDone when: true\n"), /accepted form: Done when: `npm test`/)
-  assert.match(briefScreen("T-1", undefined), /Missing: Goal[\s\S]*\(no brief\)/)
+  assert.match(docScreen("T-1", "Goal: a\nScope: b\nDone when: npm test\n"), /are present/)
+  assert.match(docScreen("T-1", "Goal: a\nScope: b\nDone when: true\n"), /accepted form: Done when: `npm test`/)
+  assert.match(docScreen("T-1", undefined), /Missing: Goal[\s\S]*\(no doc\)/)
 })
 
-test("taskSliceScreen links the session brief title and filterRowsBySession filters", () => {
+test("taskSliceScreen links the session title and filterRowsBySession filters", () => {
   const slice = taskSliceScreen({
     task: "t-1",
     text: "Goal: g\nScope: s\nDone when: `npm test`\n",
@@ -80,12 +80,12 @@ test("taskSliceScreen links the session brief title and filterRowsBySession filt
     sessionPath: ".chief/sessions/ses_1.md",
     ac: "WHEN x, SHALL y.",
   })
-  assert.match(slice, /Session brief: Invoice sprint/)
+  assert.match(slice, /Session: Invoice sprint/)
   assert.match(slice, /AC: WHEN x, SHALL y\./)
   assert.match(slice, /are present/)
   const rows = [
-    { task: "a", title: "A", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main", briefSession: "ses_1" },
-    { task: "b", title: "B", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main", briefSession: "ses_2" },
+    { task: "a", title: "A", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main", sessionKey: "ses_1" },
+    { task: "b", title: "B", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main", sessionKey: "ses_2" },
     { task: "c", title: "C", status: "queued", worktree: "-", branch: "-", ahead: "0", base: "main" },
   ]
   assert.deepEqual(filterRowsBySession(rows, "ses_1").map((row) => row.task), ["a"])
@@ -99,7 +99,7 @@ test("taskSliceScreen links the session brief title and filterRowsBySession filt
       branch: "-",
       ahead: "0",
       base: "main",
-      briefSession: "ope-sprint-14",
+      sessionKey: "ope-sprint-14",
     },
   ]
   assert.deepEqual(
@@ -320,5 +320,5 @@ test("presentBoard uses dialog.show when a board render is supplied", async () =
   )
   assert.deepEqual(sizes[0], { size: "xlarge", centered: true })
   assert.equal(alerts[0].title, "T-1 — Ship board")
-  assert.match(alerts[0].message, /\(no brief\)/)
+  assert.match(alerts[0].message, /\(no doc\)/)
 })

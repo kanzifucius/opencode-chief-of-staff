@@ -132,21 +132,21 @@ function SidebarBody(props: SidebarViewProps) {
           <Show when={model().child?.model}>
             <text fg={ctx.theme.text.muted}>{model().child?.model}</text>
           </Show>
-          <Show when={model().child?.briefTitle}>
-            <text fg={ctx.theme.text.muted}>of {model().child?.briefTitle}</text>
+          <Show when={model().child?.docTitle}>
+            <text fg={ctx.theme.text.muted}>of {model().child?.docTitle}</text>
           </Show>
         </box>
       </Show>
 
       <Show when={model().kind === "chief"}>
-        <Show when={model().brief}>
+        <Show when={model().doc}>
           <Section title="Session">
-            <text fg={ctx.theme.text.base}>{model().brief?.title}</text>
-            <Show when={model().brief?.closed}>
+            <text fg={ctx.theme.text.base}>{model().doc?.title}</text>
+            <Show when={model().doc?.closed}>
               <text fg={ctx.theme.text.muted}>closed</text>
             </Show>
-            <Show when={model().brief?.goal}>
-              <text fg={ctx.theme.text.muted}>Goal: {model().brief?.goal}</text>
+            <Show when={model().doc?.goal}>
+              <text fg={ctx.theme.text.muted}>Goal: {model().doc?.goal}</text>
             </Show>
           </Section>
         </Show>

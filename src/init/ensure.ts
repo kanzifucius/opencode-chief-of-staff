@@ -3,7 +3,7 @@ import path from "node:path"
 import { AGENT_IDS, packagedAgentText } from "../agents/prompts.ts"
 import { stateDirOf, type Config } from "../config/resolve.ts"
 import { exists, type Store } from "../store/paths.ts"
-import { SESSION_BRIEF_TEMPLATE } from "../store/sessions.ts"
+import { SESSION_DOC_TEMPLATE } from "../store/sessions.ts"
 import { renderTemplate } from "../templates.ts"
 
 export type InitAction = "created" | "updated" | "unchanged"
@@ -139,7 +139,7 @@ export async function ensureHome(here: string, store: Store | undefined, cfg?: I
   if (store) {
     for (const dir of [stateDir, `${stateDir}/sessions`, `${stateDir}/sessions/_unbound`, `${stateDir}/archive`, `${stateDir}/index`, "repos", wikiPath])
       await ensureDir(base, dir, steps)
-    await ensureFile(base, `${stateDir}/sessions/_template.md`, SESSION_BRIEF_TEMPLATE, steps, true)
+    await ensureFile(base, `${stateDir}/sessions/_template.md`, SESSION_DOC_TEMPLATE, steps, true)
     await ensureFile(base, `${wikiPath}/index.md`, renderTemplate("init/wiki-index.md"), steps)
   } else notes.push("No home repo was found, so only this directory was set up.")
 
@@ -174,6 +174,6 @@ export function formatInit(result: InitResult) {
     updated.length ? `Updated: ${updated.join(", ")}` : undefined,
     unchanged.length ? `Unchanged: ${unchanged.join(", ")}` : undefined,
     ...result.notes,
-    `Next: call brief_ensure (pattern in ${result.stateDir}/sessions/_template.md), then task_open. Fill in each area file's repos: front matter. Start the chief session on a strong tier model.`,
+    `Next: call session_start (pattern in ${result.stateDir}/sessions/_template.md), then task_open. Fill in each area file's repos: front matter. Start the chief session on a strong tier model.`,
   ].filter(Boolean).join("\n")
 }

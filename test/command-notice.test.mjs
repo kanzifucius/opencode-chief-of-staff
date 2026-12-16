@@ -11,7 +11,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { promisify } from "node:util"
-import { CLOSE_BRIEF_NO_OPEN_MESSAGE } from "../src/store/sessions.ts"
+import { CLOSE_SESSION_NO_OPEN_MESSAGE } from "../src/store/sessions.ts"
 import { CLOSE_NO_OPEN_TASKS_MESSAGE } from "../src/tools/close.ts"
 
 const exec = promisify(execFile)
@@ -88,7 +88,7 @@ function notice(reply) {
 test("packed /chief-init writes the home and posts a TUI-visible report", async () => {
   const packed = await packedRoot()
   await access(path.join(packed, "templates", "init", "wiki-index.md"))
-  await access(path.join(packed, "templates", "init", "session-brief.md"))
+  await access(path.join(packed, "templates", "init", "session-doc.md"))
   await access(path.join(packed, "agents", "chief.md"))
   const { home, commands, synthetics } = await boot(path.join(packed, "src", "index.ts"))
   assert.equal(typeof commands["chief-init"]?.execute, "function")
@@ -104,9 +104,9 @@ test("packed /chief-init writes the home and posts a TUI-visible report", async 
   const wiki = await readFile(path.join(home, "wiki", "index.md"), "utf8")
   const wikiTemplate = await readFile(path.join(packed, "templates", "init", "wiki-index.md"), "utf8")
   assert.equal(wiki.trim(), wikiTemplate.trim())
-  const brief = await readFile(path.join(home, ".chief", "sessions", "_template.md"), "utf8")
-  const briefTemplate = await readFile(path.join(packed, "templates", "init", "session-brief.md"), "utf8")
-  assert.equal(brief.trim(), briefTemplate.trim())
+  const doc = await readFile(path.join(home, ".chief", "sessions", "_template.md"), "utf8")
+  const docTemplate = await readFile(path.join(packed, "templates", "init", "session-doc.md"), "utf8")
+  assert.equal(doc.trim(), docTemplate.trim())
   await access(path.join(home, ".opencode", "agents", "chief.md"))
   await access(path.join(home, "AGENTS.md"))
 
@@ -134,9 +134,9 @@ test("packed slash commands post a TUI-visible notice", async () => {
   assert.equal(notice(synthetics.at(-1)), CLOSE_NO_OPEN_TASKS_MESSAGE)
 
   synthetics.length = 0
-  await commands.chief.execute({ sessionID: "ses_brief", prompt: { text: "close-brief" }, delivery: "queue" })
+  await commands.chief.execute({ sessionID: "ses_doc", prompt: { text: "close-session" }, delivery: "queue" })
   assert.equal(synthetics.at(-1).delivery, "queue")
-  assert.equal(notice(synthetics.at(-1)), CLOSE_BRIEF_NO_OPEN_MESSAGE)
+  assert.equal(notice(synthetics.at(-1)), CLOSE_SESSION_NO_OPEN_MESSAGE)
 
   synthetics.length = 0
   await commands.chief.execute({ sessionID: "ses_chief", prompt: { text: "nope" }, delivery: "steer" })

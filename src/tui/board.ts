@@ -2,20 +2,20 @@ import { readOptional } from "../store/optional.ts"
 import path from "node:path"
 import { KEY_FLAT_DEFAULTS, bindOf } from "../config/keys.ts"
 import {
-  briefKeysForSession,
-  findSessionBrief,
-  loadSessionBrief,
-  resolveTaskBrief,
-  sessionBriefFile,
+  docKeysForSession,
+  findSessionDoc,
+  loadSessionDoc,
+  resolveTaskDoc,
+  sessionDocFile,
 } from "../store/sessions.ts"
 import { fromHome, type Store } from "../store/paths.ts"
 import type { TaskSpend } from "../store/cost.ts"
 import { factsFor, listTasks, dependencyIndex, type Findings, type TaskStatus } from "../store/tasks.ts"
 import { listWorktrees } from "../store/worktrees.ts"
-import { briefGaps } from "../policy/brief.ts"
+import { docGaps } from "../policy/doc.ts"
 
-// Re-export so existing imports of the brief rules from the board keep working.
-export { BRIEF_HEADINGS, DONE_WHEN_ACCEPTED_FORMAT, briefGaps, doneWhenRunnable } from "../policy/brief.ts"
+// Re-export so existing imports of the doc rules from the board keep working.
+export { DOC_HEADINGS, DONE_WHEN_ACCEPTED_FORMAT, docGaps, doneWhenRunnable } from "../policy/doc.ts"
 
 export type TaskRow = {
   task: string
@@ -27,8 +27,8 @@ export type TaskRow = {
   base: string
   // Last routed agent id from the task record (built-in or user-defined).
   agent?: string
-  // Session brief file key when the task is bound via brief_session (slug or first OpenCode id).
-  briefSession?: string
+  // Session file key when the task is bound via session_key (slug or first OpenCode id).
+  sessionKey?: string
   // Bound child OpenCode session id, when recorded.
   session?: string
   // Last routed label (impl/low, agent/pr, custom map key, …).
@@ -123,7 +123,7 @@ function place(home: string, value: string | undefined) {
 }
 
 // Reads the task record and, when a worktree is recorded, how far HEAD is ahead of the stored base.
-// Does not write the task, the brief, or a log. Closed tasks are absent: task_close deletes their files.
+// Does not write the task, the doc, or a log. Closed tasks are absent: task_close deletes their files.
 export async function taskRows(store: Store): Promise<TaskRow[]> {
   const files = await listTasks(store)
   const deps = await dependencyIndex(store, files)
@@ -152,7 +152,7 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       ahead,
       base,
       agent: file?.agent,
-      briefSession: file?.briefSession,
+      sessionKey: file?.sessionKey,
       session: file?.session,
       label: file?.label,
       tier: file?.tier,
@@ -178,22 +178,22 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
   return rows
 }
 
-// Optional board filter: tasks bound to briefs visible to this OpenCode chief session.
-// `briefKeys` should include the file key / slug for every brief that lists sessionID in sessions:.
+// Optional board filter: tasks bound to docs visible to this OpenCode chief session.
+// `docKeys` should include the file key / slug for every doc that lists sessionID in sessions:.
 export function filterRowsBySession(
   rows: readonly TaskRow[],
   sessionID: string | undefined,
-  briefKeys?: ReadonlySet<string>,
+  docKeys?: ReadonlySet<string>,
 ) {
   if (!sessionID) return [...rows]
-  const keys = briefKeys ?? new Set([sessionID])
+  const keys = docKeys ?? new Set([sessionID])
   return rows.filter((row) => {
-    const session = row.briefSession
+    const session = row.sessionKey
     return Boolean(session) && keys.has(session ?? "")
   })
 }
 
-export { briefKeysForSession }
+export { docKeysForSession }
 
 export function boardLabel(row: Pick<TaskRow, "task" | "title" | "status">) {
   const name = row.title && row.title !== row.task ? `${row.task} — ${row.title}` : row.task
@@ -354,16 +354,16 @@ export function needsDecision(rows: readonly Pick<TaskRow, "status">[]) {
   return rows.some((row) => row.status === "needs-decision")
 }
 
-export function briefScreen(task: string, text: string | undefined) {
-  const missing = briefGaps(text)
+export function docScreen(task: string, text: string | undefined) {
+  const missing = docGaps(text)
   const head = missing.length
     ? missing.map((heading) => `Missing: ${heading}`).join("\n")
     : "Goal, Scope and Done when are present."
-  const body = text?.trim() ? text.trimEnd() : "(no brief)"
+  const body = text?.trim() ? text.trimEnd() : "(no doc)"
   return `${head}\n\n${body}`
 }
 
-// Enter on a card: task slice (AC + Done when) plus a one-line link to the session brief title.
+// Enter on a card: task slice (AC + Done when) plus a one-line link to the session title.
 export function taskSliceScreen(input: {
   task: string
   text: string | undefined
@@ -371,22 +371,22 @@ export function taskSliceScreen(input: {
   sessionPath?: string
   ac?: string
 }) {
-  const missing = briefGaps(input.text)
+  const missing = docGaps(input.text)
   const head = missing.length
     ? missing.map((heading) => `Missing: ${heading}`).join("\n")
     : "Goal, Scope and Done when are present."
   const link =
     input.sessionTitle
-      ? `Session brief: ${input.sessionTitle}${input.sessionPath ? ` (${input.sessionPath})` : ""}`
+      ? `Session: ${input.sessionTitle}${input.sessionPath ? ` (${input.sessionPath})` : ""}`
       : undefined
-  const body = input.text?.trim() ? input.text.trimEnd() : "(no brief)"
+  const body = input.text?.trim() ? input.text.trimEnd() : "(no doc)"
   const ac = input.ac ? `\nAC: ${input.ac}` : ""
   return [head, link, "", body + ac].filter((line) => line !== undefined).join("\n")
 }
 
-export function sessionBriefScreen(title: string, text: string | undefined) {
-  const body = text?.trim() ? text.trimEnd() : "(no session brief)"
-  return `Session brief: ${title}\n\n${body}`
+export function sessionDocScreen(title: string, text: string | undefined) {
+  const body = text?.trim() ? text.trimEnd() : "(no session)"
+  return `Session: ${title}\n\n${body}`
 }
 
 async function pickWithSelect(
@@ -461,19 +461,19 @@ async function pickWithKanban(
 export type PresentBoardOptions = {
   width?: number
   renderBoard?: BoardRenderFactory
-  // When set, only show tasks bound to briefs for this OpenCode chief session.
+  // When set, only show tasks bound to docs for this OpenCode chief session.
   sessionFilter?: string
-  // File keys / slugs for briefs attached to sessionFilter (from briefKeysForSession).
-  sessionBriefKeys?: ReadonlySet<string>
+  // File keys / slugs for docs attached to sessionFilter (from docKeysForSession).
+  sessionDocKeys?: ReadonlySet<string>
   // Stub-host tests inject a pick without hosting OpenTUI/Solid.
   pick?: (rows: TaskRow[]) => Promise<string | undefined>
-  // After the task slice, optionally show the full session brief checklist (read-only).
-  showSessionBrief?: boolean
+  // After the task slice, optionally show the full session checklist (read-only).
+  showSessionDoc?: boolean
   // Optional board keybinds from plugin options (keys.*).
   keys?: BoardRenderProps["keys"] & { keyBoardInstall?: string }
 }
 
-// First screen: the kanban board (or a select fallback). Second: the task slice (and optional session brief).
+// First screen: the kanban board (or a select fallback). Second: the task slice (and optional session).
 export async function presentBoard(
   dialog: BoardDialog,
   store: Store,
@@ -483,10 +483,10 @@ export async function presentBoard(
   const width = options.width ?? 116
   for (;;) {
     const all = await taskRows(store)
-    const briefKeys =
-      options.sessionBriefKeys ??
-      (options.sessionFilter ? await briefKeysForSession(store, options.sessionFilter) : undefined)
-    const rows = filterRowsBySession(all, options.sessionFilter, briefKeys)
+    const docKeys =
+      options.sessionDocKeys ??
+      (options.sessionFilter ? await docKeysForSession(store, options.sessionFilter) : undefined)
+    const rows = filterRowsBySession(all, options.sessionFilter, docKeys)
     if (rows.length === 0) {
       const hint = options.sessionFilter
         ? `No tasks for session ${options.sessionFilter} in ${store.stateDir}/sessions.`
@@ -502,10 +502,10 @@ export async function presentBoard(
         : await pickWithSelect(dialog, rows, install, installBind)
     if (!picked) return
     const row = rows.find((item) => item.task === picked)
-    const resolved = await resolveTaskBrief(store, picked, row?.briefSession)
-    const sessionBrief = row?.briefSession
-      ? (await findSessionBrief(store, row.briefSession)) ??
-        (await loadSessionBrief(store, row.briefSession))
+    const resolved = await resolveTaskDoc(store, picked, row?.sessionKey)
+    const sessionDoc = row?.sessionKey
+      ? (await findSessionDoc(store, row.sessionKey)) ??
+        (await loadSessionDoc(store, row.sessionKey))
       : undefined
     const heading = row?.title && row.title !== picked ? `${picked} — ${row.title}` : picked
     await dialog.alert({
@@ -513,16 +513,16 @@ export async function presentBoard(
       message: taskSliceScreen({
         task: picked,
         text: resolved?.text,
-        sessionTitle: sessionBrief?.title,
+        sessionTitle: sessionDoc?.title,
         sessionPath: resolved?.path,
         ac: resolved?.entry?.ac,
       }),
     })
-    if (options.showSessionBrief !== false && sessionBrief) {
-      const raw = await readOptional(await sessionBriefFile(store, sessionBrief.session))
+    if (options.showSessionDoc !== false && sessionDoc) {
+      const raw = await readOptional(await sessionDocFile(store, sessionDoc.session))
       await dialog.alert({
-        title: sessionBrief.title,
-        message: sessionBriefScreen(sessionBrief.title, raw),
+        title: sessionDoc.title,
+        message: sessionDocScreen(sessionDoc.title, raw),
       })
     }
   }

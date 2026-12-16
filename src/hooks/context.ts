@@ -3,7 +3,7 @@ import { applyContextHandoff } from "../policy/context.ts"
 import { reviewAxisOf } from "../policy/review.ts"
 import { formatModelRef } from "../config/model-cert.ts"
 import type { Job } from "../routing/router.ts"
-import { resolveTaskBrief } from "../store/sessions.ts"
+import { resolveTaskDoc } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
 import { formatSeams, loadTask } from "../store/tasks.ts"
 
@@ -15,22 +15,22 @@ export type ContextHost = {
   jobOf: (sessionID: string) => Promise<Job | undefined>
 }
 
-// Outgoing model requests for bound children: inject the brief excerpt, strip write tools,
+// Outgoing model requests for bound children: inject the doc excerpt, strip write tools,
 // leave `write` for an axis reviewer, and trim oversized assistant text and tool results.
 export async function registerContextHook(host: ContextHost) {
   const { ctx, cfg, store, jobOf } = host
       await ctx.session.hook("context", async (event: any) => {
         const job = await jobOf(event.sessionID)
-        let briefPath: string | undefined
-        let briefText: string | undefined
+        let docPath: string | undefined
+        let docText: string | undefined
         let ac: string | undefined
         let seams: string | undefined
-        if (cfg.briefs && job?.task) {
+        if (cfg.sessions && job?.task) {
           const taskFile = await loadTask(store, job.task)
-          const resolved = await resolveTaskBrief(store, job.task, taskFile?.briefSession)
+          const resolved = await resolveTaskDoc(store, job.task, taskFile?.sessionKey)
           if (resolved) {
-            briefPath = resolved.path
-            briefText = resolved.text
+            docPath = resolved.path
+            docText = resolved.text
             ac = resolved.entry?.ac
             seams = formatSeams(taskFile?.seams ?? resolved.entry?.seams)
           }
@@ -39,8 +39,8 @@ export async function registerContextHook(host: ContextHost) {
           cfg,
           bound: Boolean(job),
           label: job?.label,
-          briefPath,
-          briefText,
+          docPath,
+          docText,
           taskId: job?.task,
           ac,
           seams,

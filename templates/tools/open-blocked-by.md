@@ -1,1 +1,1 @@
-Optional task ids that must be done before this task is ready. Stored as blocked_by. Unknown ids, another session brief, and cycles are refused. Does not change status.
+Optional task ids that must be done before this task is ready. Stored as blocked_by. Unknown ids, another session, and cycles are refused. Does not change status.

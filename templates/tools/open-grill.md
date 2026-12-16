@@ -1,1 +1,1 @@
- With features.workflow full, refuses until that brief is confirmed or skipped with brief_decide (grill).
+ With features.workflow full, refuses until that session is confirmed or skipped with session_decide (grill).

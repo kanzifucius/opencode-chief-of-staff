@@ -1,6 +1,6 @@
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
-import { DONE_WHEN_ACCEPTED_FORMAT } from "../policy/brief.ts"
+import { DONE_WHEN_ACCEPTED_FORMAT } from "../policy/doc.ts"
 import type { Store } from "../store/paths.ts"
 import { parseSeamsInput } from "../store/tasks.ts"
 import { openTask, type OpenInput, type OpenResult } from "../application/open.ts"
@@ -26,15 +26,15 @@ export type OpenContext = {
 }
 
 export function formatOpen(result: OpenResult, stateDir = ".chief") {
-  if (result.briefSession) {
-    return `Opened ${result.task} on session brief ${result.briefSession}. Title: ${result.title}. Checklist regenerated in ${stateDir}/sessions/${result.briefSession}/brief.md from task records. Use this id for the worktree and every later tool. Do not rename it.`
+  if (result.sessionKey) {
+    return `Opened ${result.task} on session ${result.sessionKey}. Title: ${result.title}. Checklist regenerated in ${stateDir}/sessions/${result.sessionKey}/doc.md from task records. Use this id for the worktree and every later tool. Do not rename it.`
   }
-  return `Opened ${result.task}. Title: ${result.title}. Call brief_ensure for this chief session, then task_open again with the session so the checklist is regenerated. Use this id for the worktree and every later tool. Do not rename it.`
+  return `Opened ${result.task}. Title: ${result.title}. Call session_start for this chief session, then task_open again with the session so the checklist is regenerated. Use this id for the worktree and every later tool. Do not rename it.`
 }
 
-export function openTool(store: Store, cfg?: Pick<Config, "grill" | "briefs" | "spec">) {
-  const grillGate = Boolean(cfg?.grill && cfg.briefs)
-  const specGate = Boolean(cfg?.spec && cfg.briefs)
+export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" | "spec">) {
+  const grillGate = Boolean(cfg?.grill && cfg.sessions)
+  const specGate = Boolean(cfg?.spec && cfg.sessions)
   return {
     name: "task_open",
     description:

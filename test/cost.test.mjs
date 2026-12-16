@@ -62,7 +62,7 @@ test("budgetBlocks profile implement labels and [escalate], and honour budget-ok
 
 test("idle upserts cumulative cost and tokens onto the task file", async () => {
   const h = await fullHost({ sizing: false, complexity: false })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   const child = await h.start(sent)
@@ -85,7 +85,7 @@ test("idle upserts cumulative cost and tokens onto the task file", async () => {
 
 test("a second child session adds to the cumulative spend", async () => {
   const h = await fullHost({ sizing: false, complexity: false })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const first = await h.start(await h.delegate("worker", "[impl/low] T-1 one"))
   h.world.sessionCosts[first] = { cost: 0.01, tokens: tokens(100, 20) }
@@ -133,7 +133,7 @@ test("soft budget blocks implement and [escalate] unless budget-ok", async () =>
 
 test("missing host cost leaves the task without spend fields", async () => {
   const h = await fullHost({ sizing: false, complexity: false })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
   const there = await h.boot(path.join(h.home, "repos/app.wt/T-1"))

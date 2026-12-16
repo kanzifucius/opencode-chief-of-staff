@@ -7,7 +7,7 @@ export const WRITE_TOOLS = ["write", "edit", "patch", "apply_patch", "multiedit"
 // Tool-result line budget scales with the reply cap so gather/read output stays usable.
 export const TOOL_RESULT_LINE_FACTOR = 40
 
-export type BriefHeadings = {
+export type DocHeadings = {
   goal?: string
   scope?: string
   doneWhen?: string
@@ -27,9 +27,9 @@ export type ContextEvent = {
   options: Record<string, unknown>
 }
 
-// Pull Goal / Scope / Done when from a brief. Each value is the rest of that line (trimmed).
-export function briefHeadings(text: string): BriefHeadings {
-  const out: BriefHeadings = {}
+// Pull Goal / Scope / Done when from a doc. Each value is the rest of that line (trimmed).
+export function docHeadings(text: string): DocHeadings {
+  const out: DocHeadings = {}
   for (const line of text.split(/\r?\n/)) {
     const goal = /^Goal:\s*(.*)$/i.exec(line)
     if (goal && out.goal === undefined) {
@@ -48,33 +48,33 @@ export function briefHeadings(text: string): BriefHeadings {
 }
 
 export type HandoffNoteInput = {
-  briefPath: string
+  docPath: string
   text?: string
   replyLines: number
-  // When set, the path is a session brief and the child only sees this task's slice.
+  // When set, the path is a session and the child only sees this task's slice.
   taskId?: string
   ac?: string
   seams?: string
 }
 
-// A short system note for a bound child: brief path plus heading excerpts when present.
+// A short system note for a bound child: doc path plus heading excerpts when present.
 export function handoffNote(
-  briefPathOrInput: string | HandoffNoteInput,
+  docPathOrInput: string | HandoffNoteInput,
   text?: string,
   replyLines?: number,
 ): string {
   const input: HandoffNoteInput =
-    typeof briefPathOrInput === "string"
-      ? { briefPath: briefPathOrInput, text, replyLines: replyLines ?? 10 }
-      : briefPathOrInput
+    typeof docPathOrInput === "string"
+      ? { docPath: docPathOrInput, text, replyLines: replyLines ?? 10 }
+      : docPathOrInput
   const lines =
     input.taskId
       ? [
-          `Chief of staff hand-off. Session brief: ${input.briefPath}; Task: \`${input.taskId}\`. Read the session Goal/Scope and this task's acceptance criteria; do not assume sibling tasks.`,
+          `Chief of staff hand-off. Session: ${input.docPath}; Task: \`${input.taskId}\`. Read the session Goal/Scope and this task's acceptance criteria; do not assume sibling tasks.`,
         ]
-      : [`Chief of staff hand-off. Brief: ${input.briefPath}. Read it first; it is the whole task.`]
+      : [`Chief of staff hand-off. Doc: ${input.docPath}. Read it first; it is the whole task.`]
   if (input.text) {
-    const headings = briefHeadings(input.text)
+    const headings = docHeadings(input.text)
     if (headings.goal) lines.push(`Goal: ${headings.goal}`)
     if (headings.scope) lines.push(`Scope: ${headings.scope}`)
     if (headings.doneWhen) lines.push(`Done when: ${headings.doneWhen}`)
@@ -172,12 +172,12 @@ export function trimMessages(messages: ContextMessage[] | undefined, replyLines:
 export function applyContextHandoff(
   event: ContextEvent,
   input: {
-    cfg: Pick<Config, "briefs" | "replyLines">
+    cfg: Pick<Config, "sessions" | "replyLines">
     // Bound job for this session. Absent means only scout/reviewer write-tool stripping runs.
     bound?: boolean
     label?: string
-    briefPath?: string
-    briefText?: string
+    docPath?: string
+    docText?: string
     taskId?: string
       ac?: string
     seams?: string
@@ -185,15 +185,15 @@ export function applyContextHandoff(
     report?: string
   },
 ) {
-  const { cfg, bound, label, briefPath, briefText, taskId, ac, seams, report } = input
+  const { cfg, bound, label, docPath, docText, taskId, ac, seams, report } = input
   const readOnly = isReadOnlyLabel(label, event.agent)
   if (readOnly) stripWriteTools(event.tools, event.agent === "reviewer" && report ? ["write"] : [])
-  // Brief injection and reply/tool trimming are for sessions this plugin bound to a task.
+  // Doc injection and reply/tool trimming are for sessions this plugin bound to a task.
   if (!bound) return
-  if (cfg.briefs && briefPath) {
+  if (cfg.sessions && docPath) {
     const note = handoffNote({
-      briefPath,
-      text: briefText,
+      docPath,
+      text: docText,
       replyLines: cfg.replyLines,
       taskId,
       ac,

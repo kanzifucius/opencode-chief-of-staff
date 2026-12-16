@@ -1,4 +1,4 @@
-// Session brief store and brief_ensure: one brief per chief OpenCode session.
+// Session store and session_start: one doc per chief OpenCode session.
 import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -7,11 +7,11 @@ import { test } from "node:test"
 import { resolveConfig, stateDirOf } from "../src/config/resolve.ts"
 import { ensureHome } from "../src/init/command.ts"
 import {
-  ensureSessionBrief,
-  isBriefSlug,
+  ensureSessionDoc,
+  isDocSlug,
   isSessionId,
-  loadSessionBrief,
-  parseSessionBrief,
+  loadSessionDoc,
+  parseSessionDoc,
   tasksOf,
   decisionsOf,
 } from "../src/store/sessions.ts"
@@ -27,13 +27,13 @@ test("isSessionId rejects empty and path-unsafe ids", () => {
   assert.equal(isSessionId("_template"), false)
 })
 
-test("isBriefSlug accepts durable human ids", () => {
-  assert.equal(isBriefSlug("ope-sprint-14"), true)
-  assert.equal(isBriefSlug("Sprint"), false)
-  assert.equal(isBriefSlug("ses_abc"), false)
+test("isDocSlug accepts durable human ids", () => {
+  assert.equal(isDocSlug("ope-sprint-14"), true)
+  assert.equal(isDocSlug("Sprint"), false)
+  assert.equal(isDocSlug("ses_abc"), false)
 })
 
-test("parseSessionBrief reads front matter, headings and ## Tasks checklist", () => {
+test("parseSessionDoc reads front matter, headings and ## Tasks checklist", () => {
   const text = `---
 session: ses_1
 title: Invoice sprint
@@ -56,29 +56,29 @@ Done when: all checklist tasks closed
   status: done
 `
 
-  const brief = parseSessionBrief("ses_1", text)
-  assert.equal(brief.session, "ses_1")
-  assert.deepEqual(brief.sessions, ["ses_1"])
-  assert.equal(brief.slug, undefined)
-  assert.equal(brief.title, "Invoice sprint")
-  assert.equal(brief.status, "open")
-  assert.equal(brief.goal, "fix rounding.")
-  assert.equal(brief.scope, "tax helpers only")
-  assert.equal(brief.doneWhen, "all checklist tasks closed")
-  assert.equal(brief.tasks.length, 2)
-  assert.equal(brief.tasks[0].id, "billing-fix-invoice")
-  assert.equal(brief.tasks[0].open, true)
-  assert.equal(brief.tasks[0].doneWhen, "`npm test -- invoice`")
-  assert.match(brief.tasks[0].ac ?? "", /round half-up/)
-  assert.equal(brief.tasks[1].open, false)
-  assert.equal(brief.tasks[1].status, "done")
+  const doc = parseSessionDoc("ses_1", text)
+  assert.equal(doc.session, "ses_1")
+  assert.deepEqual(doc.sessions, ["ses_1"])
+  assert.equal(doc.slug, undefined)
+  assert.equal(doc.title, "Invoice sprint")
+  assert.equal(doc.status, "open")
+  assert.equal(doc.goal, "fix rounding.")
+  assert.equal(doc.scope, "tax helpers only")
+  assert.equal(doc.doneWhen, "all checklist tasks closed")
+  assert.equal(doc.tasks.length, 2)
+  assert.equal(doc.tasks[0].id, "billing-fix-invoice")
+  assert.equal(doc.tasks[0].open, true)
+  assert.equal(doc.tasks[0].doneWhen, "`npm test -- invoice`")
+  assert.match(doc.tasks[0].ac ?? "", /round half-up/)
+  assert.equal(doc.tasks[1].open, false)
+  assert.equal(doc.tasks[1].status, "done")
 })
 
 test("tasksOf returns [] when ## Tasks is absent", () => {
   assert.deepEqual(tasksOf("# Only\nGoal: x\n"), [])
 })
 
-test("parseSessionBrief reads ## Decisions and an optional grill mark", () => {
+test("parseSessionDoc reads ## Decisions and an optional grill mark", () => {
   const text = `---
 session: ses_dec
 title: Grill sprint
@@ -100,45 +100,45 @@ D2: Who owns retries. The worker. 2026-12-12.
 - [ ] \`billing-fix-invoice\` — Fix invoice rounding
 `
 
-  const brief = parseSessionBrief("ses_dec", text)
-  assert.equal(brief.grill, "confirmed")
-  assert.equal(brief.grillReason, "user confirmed the shared understanding")
-  assert.equal(brief.decisions.length, 2)
-  assert.equal(brief.decisions[0].n, 1)
-  assert.equal(brief.decisions[0].question, "Which store holds invoices")
-  assert.equal(brief.decisions[0].answer, "SQLite")
-  assert.equal(brief.decisions[0].date, "2026-12-12")
-  assert.equal(brief.tasks[0].id, "billing-fix-invoice")
+  const doc = parseSessionDoc("ses_dec", text)
+  assert.equal(doc.grill, "confirmed")
+  assert.equal(doc.grillReason, "user confirmed the shared understanding")
+  assert.equal(doc.decisions.length, 2)
+  assert.equal(doc.decisions[0].n, 1)
+  assert.equal(doc.decisions[0].question, "Which store holds invoices")
+  assert.equal(doc.decisions[0].answer, "SQLite")
+  assert.equal(doc.decisions[0].date, "2026-12-12")
+  assert.equal(doc.tasks[0].id, "billing-fix-invoice")
   assert.deepEqual(decisionsOf("# Only\nGoal: x\n"), [])
 })
 
-test("brief_decide appends a decision and brief_decide grill writes the mark", async () => {
+test("session_decide appends a decision and session_decide grill writes the mark", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Decide sprint", session: "ses_decide" })
+  await h.sessionStart({ title: "Decide sprint", session: "ses_decide" })
   await assert.rejects(
-    () => h.briefGrill({ session: "ses_decide", status: "confirmed" }),
+    () => h.docGrill({ session: "ses_decide", status: "confirmed" }),
     /nothing to decide/,
   )
-  const decided = await h.briefDecide({
+  const decided = await h.sessionDecide({
     session: "ses_decide",
     question: "Which store holds invoices",
     answer: "SQLite",
     date: "2026-12-12",
   })
   assert.match(decided, /D1: Which store holds invoices\. SQLite\. 2026-12-12\./)
-  const confirmed = await h.briefGrill({ session: "ses_decide", status: "confirmed" })
+  const confirmed = await h.docGrill({ session: "ses_decide", status: "confirmed" })
   assert.match(confirmed, /grill is confirmed/)
   const text = await readFile(await h.located("sessions/ses_decide.md"), "utf8")
   assert.match(text, /^grill: confirmed$/m)
   assert.match(text, /^## Decisions$/m)
   assert.match(text, /^D1: Which store holds invoices\. SQLite\. 2026-12-12\.$/m)
 
-  await h.briefEnsure({ title: "Skip sprint", session: "ses_skip" })
+  await h.sessionStart({ title: "Skip sprint", session: "ses_skip" })
   await assert.rejects(
-    () => h.briefGrill({ session: "ses_skip", status: "skipped" }),
+    () => h.docGrill({ session: "ses_skip", status: "skipped" }),
     /requires a one-line reason/,
   )
-  const skipped = await h.briefGrill({
+  const skipped = await h.docGrill({
     session: "ses_skip",
     status: "skipped",
     reason: "single known fix",
@@ -146,8 +146,8 @@ test("brief_decide appends a decision and brief_decide grill writes the mark", a
   assert.match(skipped, /grill is skipped/)
   assert.match(await readFile(await h.located("sessions/ses_skip.md"), "utf8"), /^grill: skipped$/m)
 
-  await h.briefEnsure({ title: "Empty confirm", session: "ses_empty" })
-  const empty = await h.briefGrill({
+  await h.sessionStart({ title: "Empty confirm", session: "ses_empty" })
+  const empty = await h.docGrill({
     session: "ses_empty",
     status: "confirmed",
     reason: "the user confirmed there was nothing to decide",
@@ -157,7 +157,7 @@ test("brief_decide appends a decision and brief_decide grill writes the mark", a
 
 test("task_open still succeeds before a grill mark", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "No gate", session: "ses_nogate" })
+  await h.sessionStart({ title: "No gate", session: "ses_nogate" })
   const out = await h.open({
     title: "Still open",
     task: "still-open",
@@ -168,11 +168,11 @@ test("task_open still succeeds before a grill mark", async () => {
   assert.match(out, /Opened still-open/)
 })
 
-test("ensureSessionBrief creates once and reloads the same file", async () => {
-  const home = await mkdtemp(path.join(tmpdir(), "chief-session-brief-"))
+test("ensureSessionDoc creates once and reloads the same file", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "chief-session-doc-"))
   await mkdir(path.join(home, ".chief"), { recursive: true })
   const store = openStore(home, ".chief")
-  const first = await ensureSessionBrief(store, "ses_test1", { title: "Sprint A" })
+  const first = await ensureSessionDoc(store, "ses_test1", { title: "Sprint A" })
   assert.equal(first.created, true)
   assert.equal(first.title, "Sprint A")
   const text = await readFile(first.path, "utf8")
@@ -183,14 +183,14 @@ test("ensureSessionBrief creates once and reloads the same file", async () => {
   assert.match(text, /^Scope:$/m)
   assert.match(text, /<!-- chief:tasks:begin -->/)
   assert.match(text, /<!-- chief:tasks:end -->/)
-  // Empty headings must not capture the next line (mangled briefs).
+  // Empty headings must not capture the next line (mangled docs).
   assert.doesNotMatch(text, /^Goal: Pointers:/m)
   assert.doesNotMatch(text, /^Scope: ## Tasks/m)
 
-  const second = await ensureSessionBrief(store, "ses_test1", { title: "Other" })
+  const second = await ensureSessionDoc(store, "ses_test1", { title: "Other" })
   assert.equal(second.created, false)
   assert.equal(second.title, "Sprint A")
-  const loaded = await loadSessionBrief(store, "ses_test1")
+  const loaded = await loadSessionDoc(store, "ses_test1")
   assert.equal(loaded?.title, "Sprint A")
   assert.equal(loaded?.status, "open")
   assert.equal(loaded?.goal, undefined)
@@ -201,10 +201,10 @@ test("ensureSessionBrief creates once and reloads the same file", async () => {
   assert.doesNotMatch(again, /^Goal: Pointers:/m)
 })
 
-test("brief_ensure tool writes a valid brief that survives reload", async () => {
+test("session_start tool writes a valid doc that survives reload", async () => {
   const h = await fullHost()
-  const created = await h.briefEnsure({ title: "Fresh setup", session: "ses_fresh" })
-  assert.match(created, /Created session brief ses_fresh/)
+  const created = await h.sessionStart({ title: "Fresh setup", session: "ses_fresh" })
+  assert.match(created, /Created session ses_fresh/)
   const text = await readFile(await h.located("sessions/ses_fresh.md"), "utf8")
   assert.match(text, /^# Fresh setup$/m)
   assert.match(text, /^Goal:$/m)
@@ -213,67 +213,67 @@ test("brief_ensure tool writes a valid brief that survives reload", async () => 
   assert.match(text, /^Scope:$/m)
   assert.match(text, /<!-- chief:tasks:begin -->[\s\S]*<!-- chief:tasks:end -->/)
   assert.doesNotMatch(text, /^Goal: Pointers:/m)
-  await h.briefEnsure({ session: "ses_fresh" })
+  await h.sessionStart({ session: "ses_fresh" })
   const reloaded = await readFile(await h.located("sessions/ses_fresh.md"), "utf8")
   assert.match(reloaded, /^Goal:$/m)
   assert.doesNotMatch(reloaded, /^Scope: ## Tasks/m)
 })
 
-test("brief_ensure tool is idempotent and uses session from input or context", async () => {
+test("session_start tool is idempotent and uses session from input or context", async () => {
   const h = await fullHost()
-  assert.ok(h.tools.brief_ensure)
-  const created = await h.briefEnsure({ title: "Board work", session: "ses_chief" })
-  assert.match(created, /Created session brief ses_chief/)
-  const again = await h.briefEnsure({ title: "Ignored", session: "ses_chief" })
-  assert.match(again, /Session brief ses_chief already available/)
-  const viaContext = await h.tools.brief_ensure.execute({ title: "From context" }, { sessionID: "ses_ctx" })
-  assert.match(viaContext.content, /Created session brief ses_ctx/)
+  assert.ok(h.tools.session_start)
+  const created = await h.sessionStart({ title: "Board work", session: "ses_chief" })
+  assert.match(created, /Created session ses_chief/)
+  const again = await h.sessionStart({ title: "Ignored", session: "ses_chief" })
+  assert.match(again, /Session ses_chief already available/)
+  const viaContext = await h.tools.session_start.execute({ title: "From context" }, { sessionID: "ses_ctx" })
+  assert.match(viaContext.content, /Created session ses_ctx/)
   await assert.rejects(
-    () => h.tools.brief_ensure.execute({}),
+    () => h.tools.session_start.execute({}),
     /No OpenCode session id/,
   )
 })
 
-test("brief_ensure with slug creates a durable brief; a second OpenCode session attaches", async () => {
+test("session_start with slug creates a durable doc; a second OpenCode session attaches", async () => {
   const h = await fullHost()
-  const created = await h.briefEnsure({
+  const created = await h.sessionStart({
     title: "Invoice sprint",
     slug: "ope-sprint-14",
     session: "ses_a",
   })
-  assert.match(created, /Created session brief ope-sprint-14/)
+  assert.match(created, /Created session ope-sprint-14/)
   assert.match(created, /Slug: ope-sprint-14/)
 
   const store = openStore(h.home, h.stateDir)
-  const text = await readFile(store.file("sessions", "ope-sprint-14", "brief.md"), "utf8")
+  const text = await readFile(store.file("sessions", "ope-sprint-14", "doc.md"), "utf8")
   assert.match(text, /^session: ope-sprint-14$/m)
   assert.match(text, /^slug: ope-sprint-14$/m)
   assert.match(text, /^sessions: ses_a$/m)
 
-  const attached = await h.briefEnsure({ slug: "ope-sprint-14", session: "ses_b" })
-  assert.match(attached, /Attached this chief session to brief ope-sprint-14/)
+  const attached = await h.sessionStart({ slug: "ope-sprint-14", session: "ses_b" })
+  assert.match(attached, /Attached this chief session to doc ope-sprint-14/)
   assert.match(attached, /ses_a, ses_b/)
-  const again = await readFile(store.file("sessions", "ope-sprint-14", "brief.md"), "utf8")
+  const again = await readFile(store.file("sessions", "ope-sprint-14", "doc.md"), "utf8")
   assert.match(again, /^sessions: ses_a, ses_b$/m)
 })
 
-test("brief_ensure resume attaches to the latest open brief or a named slug", async () => {
+test("session_start resume attaches to the latest open doc or a named slug", async () => {
   const h = await fullHost()
-  assert.ok(!h.tools.brief_resume)
+  assert.ok(!h.tools.doc_resume)
   await assert.rejects(
-    () => h.briefResume({ session: "ses_lonely" }),
-    /No open session brief to resume/,
+    () => h.docResume({ session: "ses_lonely" }),
+    /No open session to resume/,
   )
-  await h.briefEnsure({ title: "First", slug: "sprint-a", session: "ses_old" })
+  await h.sessionStart({ title: "First", slug: "sprint-a", session: "ses_old" })
   // Ensure a later `updated` stamp than sprint-a (same-ms creates are host-dependent).
   await new Promise((resolve) => setTimeout(resolve, 5))
-  await h.briefEnsure({ title: "Second", slug: "sprint-b", session: "ses_mid" })
-  const latest = await h.briefResume({ session: "ses_new" })
-  assert.match(latest, /Resumed session brief sprint-b/)
-  const bySlug = await h.briefResume({ slug: "sprint-a", session: "ses_other" })
-  assert.match(bySlug, /Resumed session brief sprint-a/)
+  await h.sessionStart({ title: "Second", slug: "sprint-b", session: "ses_mid" })
+  const latest = await h.docResume({ session: "ses_new" })
+  assert.match(latest, /Resumed session sprint-b/)
+  const bySlug = await h.docResume({ slug: "sprint-a", session: "ses_other" })
+  assert.match(bySlug, /Resumed session sprint-a/)
   await h.open({ title: "Across chats", task: "across-chats", session: "ses_other", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
-  assert.match(await h.taskFile("across-chats"), /^brief_session: sprint-a$/m)
+  assert.match(await h.taskFile("across-chats"), /^session_key: sprint-a$/m)
 })
 
 test("ensureHome writes sessions/_template.md", async () => {
@@ -284,8 +284,8 @@ test("ensureHome writes sessions/_template.md", async () => {
   const store = openStore(home, stateDirOf(resolveConfig(undefined)))
   await ensureHome(home, store, resolveConfig({ paths: { stateDir: store.stateDir } }))
   const template = await readFile(path.join(home, store.stateDir, "sessions", "_template.md"), "utf8")
-  assert.match(template, /brief_ensure/)
+  assert.match(template, /session_start/)
   assert.match(template, /## Tasks/)
   assert.match(template, /## Decisions/)
-  assert.match(template, /brief_decide/)
+  assert.match(template, /session_decide/)
 })

@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import {
-  briefKeysForSession,
+  docKeysForSession,
   filterRowsBySession,
   needsDecision,
   presentBoard,
@@ -11,7 +11,7 @@ import {
 } from "./tui/board.ts"
 import { PACKAGE, resolveConfig, stateDirOf, type Config, type SidebarSection } from "./config/resolve.ts"
 import { KEY_COMMANDS, KEY_DEFAULTS, bindOf } from "./config/keys.ts"
-import { findSessionBrief, resolveTaskBrief } from "./store/sessions.ts"
+import { findSessionDoc, resolveTaskDoc } from "./store/sessions.ts"
 import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./tui/sidebar.ts"
 import { findHome, openStore, type Store } from "./store/paths.ts"
 
@@ -98,7 +98,7 @@ function emptyLive(sessionID = "", cfg?: Config): LiveState {
 }
 
 // OpenCode loads this file from the package export "./tui". It reads the resolved state folder and draws it.
-// It does not route delegations or write briefs. /chief-init stays the server command in src/index.ts.
+// It does not route delegations or write docs. /chief-init stays the server command in src/index.ts.
 const plugin: Plugin.Definition = {
   id: PACKAGE.name,
   setup(ctx) {
@@ -145,17 +145,17 @@ const plugin: Plugin.Definition = {
       storeCache = loaded.store
       cfgCache = loaded.cfg
       const rows = await taskRows(loaded.store)
-      const briefKeys = viewed ? await briefKeysForSession(loaded.store, viewed) : undefined
-      let brief = viewed ? await findSessionBrief(loaded.store, viewed) : undefined
-      if (!brief && viewed) {
+      const docKeys = viewed ? await docKeysForSession(loaded.store, viewed) : undefined
+      let doc = viewed ? await findSessionDoc(loaded.store, viewed) : undefined
+      if (!doc && viewed) {
         const child = rows.find((row) => row.session === viewed)
-        if (child?.briefSession) brief = await findSessionBrief(loaded.store, child.briefSession)
+        if (child?.sessionKey) doc = await findSessionDoc(loaded.store, child.sessionKey)
       }
       const model = buildSidebarModel({
         rows,
         sessionID: viewed,
-        brief,
-        briefKeys,
+        doc,
+        docKeys,
         sessionOnly: cfgCache.sidebarSessionOnly,
         sections: cfgCache.sidebarSections,
         keys: {
@@ -166,14 +166,14 @@ const plugin: Plugin.Definition = {
       })
       const scoped =
         cfgCache.sidebarSessionOnly && viewed
-          ? filterRowsBySession(rows, viewed, briefKeys)
+          ? filterRowsBySession(rows, viewed, docKeys)
           : rows
       writeLive({
         rows,
         model,
         missingHome: false,
         sessionID: viewed ?? "",
-        taskTotal: brief?.tasks.length || scoped.filter((row) => row.status !== "done").length,
+        taskTotal: doc?.tasks.length || scoped.filter((row) => row.status !== "done").length,
         sections: cfgCache.sidebarSections,
         sessionOnly: cfgCache.sidebarSessionOnly,
       })
@@ -260,13 +260,13 @@ const plugin: Plugin.Definition = {
         storeCache = store
         const activeSession = activeSessionId(ctx)
         const allRows = await taskRows(store)
-        const briefKeys = activeSession
-          ? await briefKeysForSession(store, activeSession)
+        const docKeys = activeSession
+          ? await docKeysForSession(store, activeSession)
           : undefined
-        const rows = filterRowsBySession(allRows, activeSession, briefKeys)
+        const rows = filterRowsBySession(allRows, activeSession, docKeys)
         // Prefer filtering to this chief session when the TUI knows it and any bound tasks exist.
         const sessionFilter =
-          activeSession && rows.some((row) => row.briefSession && briefKeys?.has(row.briefSession))
+          activeSession && rows.some((row) => row.sessionKey && docKeys?.has(row.sessionKey))
             ? activeSession
             : undefined
         const strip = await remindIfNeeded(ctx, sessionFilter ? rows : allRows, seenDecisions)
@@ -284,8 +284,8 @@ const plugin: Plugin.Definition = {
         }, {
           renderBoard,
           sessionFilter,
-          sessionBriefKeys: briefKeys,
-          showSessionBrief: true,
+          sessionDocKeys: docKeys,
+          showSessionDoc: true,
           keys: {
             keyBoardLeft: boardCfg.keyBoardLeft,
             keyBoardRight: boardCfg.keyBoardRight,
@@ -311,9 +311,9 @@ const plugin: Plugin.Definition = {
         return
       }
       const row = snapshot.rows.find((item) => item.task === task)
-      const resolved = await resolveTaskBrief(storeCache, task, row?.briefSession)
-      const sessionBrief = row?.briefSession
-        ? await findSessionBrief(storeCache, row.briefSession)
+      const resolved = await resolveTaskDoc(storeCache, task, row?.sessionKey)
+      const sessionDoc = row?.sessionKey
+        ? await findSessionDoc(storeCache, row.sessionKey)
         : undefined
       const heading = row?.title && row.title !== task ? `${task} — ${row.title}` : task
       await ctx.ui.dialog.alert({
@@ -321,7 +321,7 @@ const plugin: Plugin.Definition = {
         message: taskSliceScreen({
           task,
           text: resolved?.text,
-          sessionTitle: sessionBrief?.title ?? snapshot.model.brief?.title,
+          sessionTitle: sessionDoc?.title ?? snapshot.model.doc?.title,
           sessionPath: resolved?.path,
           ac: resolved?.entry?.ac,
         }),

@@ -11,13 +11,13 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 | `src/index.ts` | Server plugin. Registers agents, tools, slash commands, and hooks. |
 | `src/tui.ts` | TUI plugin. Board, sidebar, footer strip, and keybinds. It reads the store. It does not route. |
 | `src/routing/` | Profile routing. `router.ts` is the home-repo router. Labels, gates, models, and `/profile` live beside it. |
-| `src/tools/` | Plugin tools. Brief and session tools also live in `src/store/`. |
+| `src/tools/` | Plugin tools. Session and session tools also live in `src/store/`. |
 | `src/hooks/` | `before.ts`, `prompt.ts`, `idle.ts`, and `context.ts`. |
 | `src/store/` | Task, session, worktree, and path helpers. Working files sit under `<home>/<stateDir>`. |
 | `src/config/` | Grouped option schema and `resolveConfig`. Defaults live in `resolve.ts`. |
 | `src/agents/` | Agent ids, the packaged-file reader, and worktree lockdown. |
 | `agents/` | The five agent files as plain markdown. `/chief-init` copies them to `.opencode/agents/`. The plugin does not register agents at runtime. |
-| `src/policy/` | Finish, review, continuation, brief, and context policy. |
+| `src/policy/` | Finish, review, continuation, session, and context policy. |
 | `src/init/` | `/chief-init`: `command.ts` (no arguments) and `ensure.ts` (create, update, or leave each file). |
 | `src/templates.ts` | Fills files under `templates/` with `renderTemplate`. |
 | `templates/` | Prompt, tool, hand-off, and init markdown. |
@@ -29,7 +29,7 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 
 Profile routing is the only router. The old tier, `models.routing`, `models.tiers`, `features.chiefSelfImpl`, `features.tasks`, and `agents.map` `tier` options are not read and do not warn.
 
-Working state defaults to `.chief/` (set `paths.stateDir` to change it). The old flat layout and the `state/` folder fallback are not supported. Each session brief lives in `sessions/<key>/` with `brief.md`, `spec.md`, and that brief's `tasks/`, `reports/`, `worktrees/`. Tasks with no brief sit in `sessions/_unbound/`. `brief_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. Machine records (profiles, events, runs, run-sessions, closures, history, and locks) live in `chief.sqlite`. Loose JSON under those folder names is not imported.
+Working state defaults to `.chief/` (set `paths.stateDir` to change it). The old flat layout and the `state/` folder fallback are not supported. Each session lives in `sessions/<key>/` with `doc.md`, `spec.md`, and that session's `tasks/`, `reports/`, `worktrees/`. Tasks with no session sit in `sessions/_unbound/`. `session_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. Machine records (profiles, events, runs, run-sessions, closures, history, and locks) live in `chief.sqlite`. Loose JSON under those folder names is not imported.
 
 A session moved into a sub-repo worktree gets a second plugin instance. Both instances register guards and tools. The instance whose directory is the home repo routes `subagent` calls and runs the chief write gate.
 

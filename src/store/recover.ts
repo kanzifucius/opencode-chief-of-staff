@@ -8,7 +8,7 @@ import { listOptional, readOptional } from "./optional.ts"
 import { exists, isTaskId, type Store } from "./paths.ts"
 import { reconcileProject, type ReconciliationFinding, type ReconciliationRemedy } from "./reconcile.ts"
 import { runSessionKey } from "./runs.ts"
-import { loadSessionBrief } from "./session-codec.ts"
+import { loadSessionDoc } from "./session-codec.ts"
 import { syncSessionChecklist } from "./session-checklist.ts"
 import { blockedByCycle, resolveDependencies, type TaskFile } from "./task-domain.ts"
 import { listTasks, loadTask, upsertTask, type TaskPatch } from "./tasks.ts"
@@ -271,12 +271,12 @@ async function reconcileEdges(store: Store, findings: ReconciliationFinding[]) {
       const where = completedElsewhere(task, edge.id, files, history)
       if (where) {
         drop.add(edge.id)
-        notes.push(change("dependency", "applied", `Dropped blockedBy ${edge.id} on ${task.task}. ${edge.id} is already completed on session brief ${where}. Both task records were kept.`, { task: task.task }))
+        notes.push(change("dependency", "applied", `Dropped blockedBy ${edge.id} on ${task.task}. ${edge.id} is already completed on session ${where}. Both task records were kept.`, { task: task.task }))
         continue
       }
-      const elsewhere = files.find((item) => item.task === edge.id && (item.briefSession ?? "") !== (task.briefSession ?? ""))
+      const elsewhere = files.find((item) => item.task === edge.id && (item.sessionKey ?? "") !== (task.sessionKey ?? ""))
       if (elsewhere && elsewhere.status !== "done") {
-        notes.push(change("dependency", "skipped", `Left ${task.task} blocked by ${edge.id}. ${edge.id} is still ${elsewhere.status} on session brief ${elsewhere.briefSession ?? "another brief"}.`, { task: task.task }))
+        notes.push(change("dependency", "skipped", `Left ${task.task} blocked by ${edge.id}. ${edge.id} is still ${elsewhere.status} on session ${elsewhere.sessionKey ?? "another doc"}.`, { task: task.task }))
         continue
       }
       if (edge.state === "missing") {
@@ -306,21 +306,21 @@ async function rebuildChecklists(store: Store, findings: ReconciliationFinding[]
   const changes: RecoveryChange[] = []
   for (const finding of findings) {
     if (!finding.session) {
-      changes.push(change("checklist", "skipped", "Left a checklist finding with no session brief.", finding))
+      changes.push(change("checklist", "skipped", "Left a checklist finding with no session.", finding))
       continue
     }
     if (!sessions.includes(finding.session)) sessions.push(finding.session)
   }
   for (const session of sessions) {
     try {
-      const before = await loadSessionBrief(store, session)
+      const before = await loadSessionDoc(store, session)
       if (!before) {
-        changes.push(change("checklist", "skipped", `No session brief for ${session}. The checklist was not rebuilt.`, { session }))
+        changes.push(change("checklist", "skipped", `No session for ${session}. The checklist was not rebuilt.`, { session }))
         continue
       }
       const after = await syncSessionChecklist(store, session)
       if (!after) {
-        changes.push(change("checklist", "skipped", `No session brief for ${session}. The checklist was not rebuilt.`, { session }))
+        changes.push(change("checklist", "skipped", `No session for ${session}. The checklist was not rebuilt.`, { session }))
         continue
       }
       if (after.body === before.body) {
@@ -421,7 +421,7 @@ async function resolveOther(store: Store, finding: ReconciliationFinding) {
     case "task":
       return change("orphan", "skipped", `Left the task or history record${finding.task ? ` for ${finding.task}` : ""}. A file that could not be read was kept.`, finding)
     case "checklist":
-      return change("orphan", "skipped", `Left brief_session on ${finding.task ?? "the task"}. No session brief was created or cleared.`, finding)
+      return change("orphan", "skipped", `Left session_key on ${finding.task ?? "the task"}. No session was created or cleared.`, finding)
     case "worktree":
       return resolveWorktreeOrphan(store, finding)
     case "closure":
@@ -472,12 +472,12 @@ async function resolveClosureOrphan(store: Store, finding: ReconciliationFinding
 }
 
 function completedElsewhere(task: TaskFile, edgeId: string, files: readonly TaskFile[], history: readonly TerminalTask[]) {
-  const same = (brief?: string) => (brief ?? "") === (task.briefSession ?? "")
-  if (files.some((item) => item.task === edgeId && same(item.briefSession))) return undefined
-  const live = files.find((item) => item.task === edgeId && !same(item.briefSession))
-  if (live) return live.status === "done" ? (live.briefSession ?? "another brief") : undefined
-  const archived = history.find((item) => item.task === edgeId && !same(item.briefSession))
-  if (archived?.terminal === "completed") return archived.briefSession ?? "another brief"
+  const same = (doc?: string) => (doc ?? "") === (task.sessionKey ?? "")
+  if (files.some((item) => item.task === edgeId && same(item.sessionKey))) return undefined
+  const live = files.find((item) => item.task === edgeId && !same(item.sessionKey))
+  if (live) return live.status === "done" ? (live.sessionKey ?? "another doc") : undefined
+  const archived = history.find((item) => item.task === edgeId && !same(item.sessionKey))
+  if (archived?.terminal === "completed") return archived.sessionKey ?? "another doc"
   return undefined
 }
 

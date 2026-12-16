@@ -20,8 +20,8 @@ const { FLAT_TO_GROUPED } = await import("../src/config/schema.ts")
 const { openStore } = await import("../src/store/paths.ts")
 const { stateDirOf } = await import("../src/config/resolve.ts")
 const { upsertTask } = await import("../src/store/tasks.ts")
-const { ensureSessionBrief } = await import("../src/store/session-tools.ts")
-const { findSessionBrief, saveSessionBrief } = await import("../src/store/session-codec.ts")
+const { ensureSessionDoc } = await import("../src/store/session-tools.ts")
+const { findSessionDoc, saveSessionDoc } = await import("../src/store/session-codec.ts")
 
 export async function independentStores() {
   const { home } = await emptyHome()
@@ -71,7 +71,7 @@ export function interruptAt(store, ...target) {
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
-const ROUTING_ONLY = { briefs: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false, continuation: false }
+const ROUTING_ONLY = { sessions: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false, continuation: false }
 const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
@@ -375,14 +375,14 @@ async function host(fx, options, models) {
   const state = (...parts) => path.join(fx.home, stateDir, ...parts)
   const there = (file) => access(file).then(() => true, () => false)
   // Map a former flat path onto the session-folder layout. Tests keep the old relative names;
-  // the helper finds the folder from the index, or from sessions/ and archive/ for a brief.
+  // the helper finds the folder from the index, or from sessions/ and archive/ for a doc.
   const located = async (...parts) => {
     const rel = parts.join("/").replace(/\\/g, "/")
-    const brief = /^sessions\/([^/]+)\.md$/.exec(rel)
-    if (brief && !brief[1].startsWith("_") && !brief[1].endsWith(".spec")) {
-      const name = "brief.md"
-      const open = state("sessions", brief[1], name)
-      const closed = state("archive", brief[1], name)
+    const doc = /^sessions\/([^/]+)\.md$/.exec(rel)
+    if (doc && !doc[1].startsWith("_") && !doc[1].endsWith(".spec")) {
+      const name = "doc.md"
+      const open = state("sessions", doc[1], name)
+      const closed = state("archive", doc[1], name)
       if (await there(closed) && !(await there(open))) return closed
       return open
     }
@@ -430,16 +430,16 @@ async function host(fx, options, models) {
     tools: at.tools, toolNames: registeredToolNames(resolveConfig(routed)), agents: at.agents, commands: at.commands, messages: at.messages,
     open: call("task_open"),
     // A test that asks only for features.spec gets the full workflow; skip the grill so it can open tasks.
-    briefEnsure: async (input) => {
-      const text = await call("brief_ensure")(input)
+    sessionStart: async (input) => {
+      const text = await call("session_start")(input)
       const specOnly = options?.useDefaultWorkflow !== true && options?.features?.spec && !options?.features?.grill
-      if (specOnly && /^Created /.test(text)) await call("brief_decide")({ session: input?.session, grill: "skipped", reason: "spec-only test" })
+      if (specOnly && /^Created /.test(text)) await call("session_decide")({ session: input?.session, grill: "skipped", reason: "spec-only test" })
       return text
     },
-    briefResume: (input = {}, ...r) => call("brief_ensure")({ ...input, resume: true }, ...r),
-    briefClose: call("brief_close"),
-    briefDecide: call("brief_decide"),
-    briefGrill: ({ status, ...rest }, ...r) => call("brief_decide")({ ...rest, grill: status }, ...r),
+    docResume: (input = {}, ...r) => call("session_start")({ ...input, resume: true }, ...r),
+    sessionClose: call("session_close"),
+    sessionDecide: call("session_decide"),
+    docGrill: ({ status, ...rest }, ...r) => call("session_decide")({ ...rest, grill: status }, ...r),
     specWrite: call("spec_write"),
     ticketDraft: call("ticket_draft"),
     ticketApprove: call("ticket_approve"),
@@ -477,17 +477,17 @@ async function host(fx, options, models) {
         await self.idle(instance, child)
       }
     },
-    // Binds a task to a session brief carrying Goal, Scope, Done when and optional AC from the text.
-    brief: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => {
+    // Binds a task to a session carrying Goal, Scope, Done when and optional AC from the text.
+    doc: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => {
       const store = openStore(fx.home, stateDir)
-      const key = "h-brief"
-      const ensured = await ensureSessionBrief(store, "ses_hbrief", { slug: key })
+      const key = "h-doc"
+      const ensured = await ensureSessionDoc(store, "ses_hdoc", { slug: key })
       const line = (name) => new RegExp(`^${name}:\\s*(.*)$`, "im").exec(text)?.[1]?.trim()
-      const current = await findSessionBrief(store, key)
-      await saveSessionBrief(store, { ...current, goal: line("Goal") ?? current.goal, scope: line("Scope") ?? current.scope })
+      const current = await findSessionDoc(store, key)
+      await saveSessionDoc(store, { ...current, goal: line("Goal") ?? current.goal, scope: line("Scope") ?? current.scope })
       const title = /^#\s+(.+)$/m.exec(text)?.[1]?.trim()
       await upsertTask(store, task, {
-        briefSession: ensured.session,
+        sessionKey: ensured.session,
         ...(title ? { title } : {}),
         ...(line("Done when") ? { doneWhen: line("Done when") } : {}),
         ...(line("AC") ? { ac: line("AC") } : {}),

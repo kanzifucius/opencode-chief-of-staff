@@ -1,4 +1,4 @@
-// The chief of staff parts: agents, briefs, worktrees, the session move and the guards.
+// The chief of staff parts: agents, docs, worktrees, the session move and the guards.
 // Driven by a stub host on real git repositories: no OpenCode server and no model.
 import assert from "node:assert/strict"
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
@@ -39,10 +39,10 @@ function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n
   return lines.join("\n")
 }
 
-// A task sized, rated, briefed and given a worktree: ready to delegate.
+// A task sized, rated, doced and given a worktree: ready to delegate.
 async function ready(h, task = "T-1") {
   await h.stakes({ task, stakes: "high" })
-  await h.brief(task)
+  await h.doc(task)
   await h.worktree({ task, repo: "app" })
   return path.join(h.home, "repos/app.wt", task)
 }
@@ -64,7 +64,7 @@ test("each part can be switched off", async () => {
   assert.deepEqual(Object.keys(installed.commands).sort(), ["chief", "chief-close", "chief-init", "profile"])
   const narrowed = await fullHost({ areas: false })
   assert.deepEqual(Object.keys(narrowed.tools), narrowed.toolNames)
-  const bare = await fullHost({ briefs: false, areas: false })
+  const bare = await fullHost({ sessions: false, areas: false })
   assert.deepEqual(Object.keys(bare.tools), bare.toolNames)
 })
 
@@ -72,7 +72,7 @@ test("full host default profile routing uses the balanced worker", async () => {
   const h = await fullHost({ chiefSelfImpl: false })
   assert.deepEqual(Object.keys(h.tools), h.toolNames)
   await h.stakes({ task: "T-1", stakes: "high" })
-  await h.brief("T-1")
+  await h.doc("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 tidy the wiki")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   assert.match(sent.description, /^\[impl\] T-1/)
@@ -170,21 +170,21 @@ test("task_close worktreeOnly removes what was created and leaves what was adopt
   assert.match(git(h.app, "worktree", "list"), /app-hotfix/)
 })
 
-test("an implementation needs a brief and, if it touches a sub-repo, a worktree", async () => {
+test("an implementation needs a doc and, if it touches a sub-repo, a worktree", async () => {
   const h = await fullHost()
   await h.stakes({ task: "T-1", stakes: "low" })
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1\./)
-  await h.brief("T-1", "# T-1\nGoal: x\n")
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No doc for T-1\./)
+  await h.doc("T-1", "# T-1\nGoal: x\n")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Scope; Done when\)/)
-  await h.brief("T-1", "# T-1\nGoal: x\nScope: x\nDone when: true\n")
+  await h.doc("T-1", "# T-1\nGoal: x\nScope: x\nDone when: true\n")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /accepted form: Done when: `npm test`/)
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   const worktree = path.join(h.home, "repos/app.wt/T-1")
   const lines = sent.prompt.split("\n\n")
   assert.equal(lines[0], "P")
-  assert.match(lines[1], /^Session brief: .*\.chief\/sessions\/h-brief\/brief\.md; Task: `T-1`/)
+  assert.match(lines[1], /^Session: .*\.chief\/sessions\/h-doc\/doc\.md; Task: `T-1`/)
   assert.equal(lines[2], `Worktree: ${worktree} on branch task/T-1. Your session has been moved there, so its AGENTS.md and skills are loaded. Work only inside it.`)
   assert.match(lines[3], new RegExp(`^Report: write ${await h.located("reports/T-1.md")}, then reply in at most 10 lines: status`))
   assert.match(lines[4], /^Ref: cos-[0-9a-f]{8}$/)
@@ -194,7 +194,7 @@ test("an implementation needs a brief and, if it touches a sub-repo, a worktree"
 test("a task with no worktree record stays in the home repo", async () => {
   const home = await fullHost()
   await home.stakes({ task: "T-2", stakes: "high" })
-  await home.brief("T-2")
+  await home.doc("T-2")
   const sent = await home.delegate("worker", "[impl/low] T-2 tidy the wiki")
   assert.doesNotMatch(sent.prompt, /Worktree:/)
   const child = await home.start(sent)
@@ -208,7 +208,7 @@ test("a task with no worktree record stays in the home repo", async () => {
 test("a recorded worktree must still exist", async () => {
   const h = await fullHost()
   await h.stakes({ task: "T-1", stakes: "high" })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   await h.delegate("worker", "[impl/low] T-1 x")
   await rm(path.join(h.home, "repos/app.wt/T-1"), { recursive: true })
@@ -513,7 +513,7 @@ test("a review is a fresh session in the same worktree", async () => {
   await assert.rejects(h.delegate("reviewer", "[review/spec]"), /Put the task id straight after the label/)
   const sent = await h.delegate("reviewer", "[review/spec] T-1")
   assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)
-  assert.match(sent.prompt, /Session brief: .*\.chief\/sessions\/.*\/brief\.md/)
+  assert.match(sent.prompt, /Session: .*\.chief\/sessions\/.*\/doc\.md/)
   assert.match(sent.prompt, new RegExp(`Worktree: ${worktree} on branch task/T-1`))
   const child = await h.start(sent)
   assert.equal(h.world.sessions[child], worktree)
@@ -524,7 +524,7 @@ test("a review is a fresh session in the same worktree", async () => {
 test("a high task stays open until its review has finished", async () => {
   const h = await fullHost()
   await h.stakes({ task: "T-1", stakes: "high" })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")
   const impl = await h.start(await h.delegate("worker", "[impl/high] T-1 x"))
@@ -613,24 +613,24 @@ test("task_status refreshes from git and orders decisions first", async () => {
   assert.match(await h.status({ task: "T-1" }), /^task\ttitle[\s\S]*\nT-1\t-\tqueued\t-\t-\t-\t/)
 })
 
-test("task_status prints brief_session, brief path and pr_url", async () => {
+test("task_status prints session_key, doc path and pr_url", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Status sprint", slug: "status-sprint", session: "ses_status" })
+  await h.sessionStart({ title: "Status sprint", slug: "status-sprint", session: "ses_status" })
   await h.open({
-    title: "Print brief link",
-    task: "print-brief",
+    title: "Print doc link",
+    task: "print-doc",
     session: "ses_status",
     doneWhen: "`npm test`",
-    ac: "WHEN status is read, the system SHALL name the brief.",
+    ac: "WHEN status is read, the system SHALL name the doc.",
   })
-  const unbound = await h.status({ task: "print-brief" })
-  assert.match(unbound, /\tbrief_session\tbrief_path\tpr_url/)
-  assert.match(unbound, /print-brief\t[\s\S]*\tstatus-sprint\tsessions\/status-sprint\/brief\.md\t-/)
-  await upsertTask(openStore(h.home, h.stateDir), "print-brief", {
+  const unbound = await h.status({ task: "print-doc" })
+  assert.match(unbound, /\tsession_key\tdoc_path\tpr_url/)
+  assert.match(unbound, /print-doc\t[\s\S]*\tstatus-sprint\tsessions\/status-sprint\/doc\.md\t-/)
+  await upsertTask(openStore(h.home, h.stateDir), "print-doc", {
     prUrl: "https://github.com/org/app/pull/7",
   })
-  const withPr = await h.status({ task: "print-brief" })
-  assert.match(withPr, /\tstatus-sprint\tsessions\/status-sprint\/brief\.md\thttps:\/\/github.com\/org\/app\/pull\/7/)
+  const withPr = await h.status({ task: "print-doc" })
+  assert.match(withPr, /\tstatus-sprint\tsessions\/status-sprint\/doc\.md\thttps:\/\/github.com\/org\/app\/pull\/7/)
 })
 
 test("repo_index lists areas, lists an area, and resolves a repo", async () => {
@@ -846,11 +846,11 @@ test("per-repo settings.branchTemplate overrides the plugin option", async () =>
   assert.equal(git(path.join(h.home, "repos/app.wt/T-20"), "rev-parse", "--abbrev-ref", "HEAD"), "topic/T-20")
 })
 
-test("with worktrees off nothing is moved, and briefs still apply", async () => {
+test("with worktrees off nothing is moved, and docs still apply", async () => {
   const h = await fullHost({ worktrees: false })
   await h.stakes({ task: "T-1", stakes: "high" })
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No brief for T-1/)
-  await h.brief("T-1")
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No doc for T-1/)
+  await h.doc("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.doesNotMatch(sent.prompt, /Worktree:/)
   const child = await h.start(sent)
@@ -917,7 +917,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
 
   const high = await fullHost()
   await high.stakes({ task: "T-2", stakes: "high" })
-  await high.brief("T-2")
+  await high.doc("T-2")
   await high.worktree({ task: "T-2", repo: "app" })
   await high.putState("reports/T-2.md", "status: done\n")
   await markDone(high, "T-2")
@@ -931,7 +931,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   await assert.rejects(high.close({ task: "T-2" }), /Findings for T-2 are still pending/)
   await high.findings({ task: "T-2", findings: "none" })
   await assert.rejects(high.close({ task: "T-2" }), /needs a passing task_verify/)
-  await high.brief("T-2", "# T-2\nGoal: x\nScope: x\nDone when: `node -e \"process.exit(0)\"`\n")
+  await high.doc("T-2", "# T-2\nGoal: x\nScope: x\nDone when: `node -e \"process.exit(0)\"`\n")
   assert.match(await high.verify({ task: "T-2" }), /^Verify: pass/)
   await high.removeWorktree({ task: "T-2" })
   assert.match(await high.close({ task: "T-2", outcome: "Approved" }), /Closed T-2/)

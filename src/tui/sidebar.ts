@@ -4,7 +4,7 @@ import type { SidebarSection } from "../config/resolve.ts"
 import { SIDEBAR_SECTIONS } from "../config/resolve.ts"
 import { EMPTY_TOKENS, type TaskSpend } from "../store/cost.ts"
 import { KEY_FLAT_DEFAULTS, sidebarHints } from "../config/keys.ts"
-import type { SessionBrief } from "../store/sessions.ts"
+import type { SessionDoc } from "../store/sessions.ts"
 
 // Built-in route labels from routing.ts (kept local to avoid a cycle through board → sessions).
 const BUILTIN_LABELS = new Set([
@@ -123,21 +123,21 @@ export type SidebarModel = {
   strip: string
   footer: string
   sessionID?: string
-  brief?: { title: string; goal?: string; closed?: boolean }
+  doc?: { title: string; goal?: string; closed?: boolean }
   tasks: SidebarTaskLine[]
   agents: SidebarAgentLine[]
   trees: SidebarTreeLine[]
   spendLine?: string
   attention: { decide: string[]; findings: string[]; verifyFail: string[]; needsPr: string[] }
-  child?: { task: string; status: string; model?: string; briefTitle?: string }
+  child?: { task: string; status: string; model?: string; docTitle?: string }
   hints: string
 }
 
 export type BuildSidebarInput = {
   rows: readonly TaskRow[]
   sessionID?: string
-  brief?: SessionBrief
-  briefKeys?: ReadonlySet<string>
+  doc?: SessionDoc
+  docKeys?: ReadonlySet<string>
   // True when no home / state dir could be resolved.
   missingHome?: boolean
   compact?: boolean
@@ -152,17 +152,17 @@ export type BuildSidebarInput = {
   }
 }
 
-function sessionBriefKeys(
+function sessionDocKeys(
   sessionID: string | undefined,
-  brief: SessionBrief | undefined,
-  briefKeys: ReadonlySet<string> | undefined,
+  doc: SessionDoc | undefined,
+  docKeys: ReadonlySet<string> | undefined,
 ) {
-  if (briefKeys) return briefKeys
+  if (docKeys) return docKeys
   if (!sessionID) return undefined
   const keys = new Set<string>([sessionID])
-  if (brief) {
-    keys.add(brief.session)
-    if (brief.slug) keys.add(brief.slug)
+  if (doc) {
+    keys.add(doc.session)
+    if (doc.slug) keys.add(doc.slug)
   }
   return keys
 }
@@ -212,10 +212,10 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
     }
   }
 
-  // Child session: a task's bound session matches the viewed id, and this id is not a chief brief.
+  // Child session: a task's bound session matches the viewed id, and this id is not a chief doc.
   const childRow = sessionID ? all.find((row) => row.session === sessionID) : undefined
-  const isChiefBrief = Boolean(input.brief && sessionID && input.brief.session === sessionID)
-  if (childRow && !isChiefBrief) {
+  const isChiefDoc = Boolean(input.doc && sessionID && input.doc.session === sessionID)
+  if (childRow && !isChiefDoc) {
     return {
       kind: "child",
       strip: statusStrip([childRow]),
@@ -229,25 +229,25 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
         task: childRow.task,
         status: childRow.status,
         model: sidebarModelOf(childRow),
-        briefTitle: input.brief?.title,
+        docTitle: input.doc?.title,
       },
       hints,
     }
   }
 
-  const keys = sessionBriefKeys(sessionID, input.brief, input.briefKeys)
+  const keys = sessionDocKeys(sessionID, input.doc, input.docKeys)
   // Session view lists only tasks bound to this chief session. An empty binding stays empty.
   const scoped =
     input.sessionOnly !== false && sessionID
       ? filterRowsBySession(all, sessionID, keys)
       : [...all]
 
-  const briefClosed = input.brief?.status === "closed"
+  const sessionClosed = input.doc?.status === "closed"
   const open = scoped.filter((row) => row.status !== "done")
-  const strip = briefClosed && open.length === 0 ? "Chief: brief closed" : statusStrip(scoped)
-  const footer = briefClosed && open.length === 0 ? "Chief: brief closed" : footerStatusLine(scoped)
+  const strip = sessionClosed && open.length === 0 ? "Chief: doc closed" : statusStrip(scoped)
+  const footer = sessionClosed && open.length === 0 ? "Chief: doc closed" : footerStatusLine(scoped)
 
-  if (scoped.length === 0 && !input.brief) {
+  if (scoped.length === 0 && !input.doc) {
     return {
       kind: "empty",
       strip,
@@ -263,9 +263,9 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
 
   const byId = new Map(scoped.map((row) => [row.task, row]))
   const tasks: SidebarTaskLine[] = []
-  if (sectionOn(sections, "tasks") || sectionOn(sections, "brief")) {
-    if (input.brief?.tasks.length) {
-      for (const entry of input.brief.tasks) {
+  if (sectionOn(sections, "tasks") || sectionOn(sections, "doc")) {
+    if (input.doc?.tasks.length) {
+      for (const entry of input.doc.tasks) {
         const row = byId.get(entry.id)
         const status = row?.status ?? entry.status ?? (entry.open ? "queued" : "done")
         tasks.push({
@@ -336,11 +336,11 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
   const verifyFail = scoped.filter((row) => row.verify === "fail").map((row) => row.task)
   const needsPrList = scoped.filter((row) => needsPr(row)).map((row) => row.task)
 
-  const brief =
-    sectionOn(sections, "brief") && input.brief
-      ? { title: input.brief.title, goal: clipGoal(input.brief.goal), closed: input.brief.status === "closed" }
-      : sectionOn(sections, "brief") && !input.brief
-        ? { title: "No session brief" }
+  const doc =
+    sectionOn(sections, "doc") && input.doc
+      ? { title: input.doc.title, goal: clipGoal(input.doc.goal), closed: input.doc.status === "closed" }
+      : sectionOn(sections, "doc") && !input.doc
+        ? { title: "No session" }
         : undefined
 
   return {
@@ -348,7 +348,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
     strip,
     footer,
     sessionID,
-    brief,
+    doc,
     tasks: tasks.slice(0, max),
     agents: agents.slice(0, max),
     trees: trees.slice(0, max),

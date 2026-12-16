@@ -45,9 +45,9 @@ export type TaskFile = {
   baseCommit?: string
   // Bound child OpenCode session id (runtime), when a worker/reviewer is attached.
   session?: string
-  // Session brief file key (slug or first OpenCode id) whose sessions/<key>.md checklist is generated from this task.
-  briefSession?: string
-  // Per-task Done when / AC (authoritative). The session brief checklist renders these; do not edit them only on the brief.
+  // Session file key (slug or first OpenCode id) whose sessions/<key>.md checklist is generated from this task.
+  sessionKey?: string
+  // Per-task Done when / AC (authoritative). The session checklist renders these; do not edit them only on the doc.
   doneWhen?: string
   ac?: string
   // Task ids that must be done before this task is on the ready frontier. Not the worker-reported `blocked` status.

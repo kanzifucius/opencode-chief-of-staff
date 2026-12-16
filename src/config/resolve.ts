@@ -15,14 +15,14 @@ import type { WorktreeBackend } from "../store/worktrunk.ts"
 
 export const PACKAGE = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json"), "utf8")) as { name: string; version: string; repository: { url: string } }
 
-export const SIDEBAR_SECTIONS = ["brief", "tasks", "agents", "trees", "spend", "attention"] as const
+export const SIDEBAR_SECTIONS = ["doc", "tasks", "agents", "trees", "spend", "attention"] as const
 export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number]
 
 // Defaults. Override any of them with plugin options in opencode.jsonc.
 export const DEFAULTS = {
   // Parts. Routing by label is always on; switch the others off to use less.
-  // An [impl/*] or [review] needs Goal/Scope/Done when from the session brief task entry.
-  briefs: true,
+  // An [impl/*] or [review] needs Goal/Scope/Done when from the session task entry.
+  sessions: true,
   // features.workflow: "full" turns on the grill gate and the spec and ticket gates; "light" turns them off.
   // grill and spec are derived from it in resolveConfig.
   workflow: "full" as "light" | "full",
@@ -97,7 +97,7 @@ export const DEFAULTS = {
   branchTemplate: "",
   // The home repo. Leave empty to detect it: the directory above a sub-repo root that holds the OpenCode config.
   home: "",
-  // Working state (tasks, briefs, reports, worktrees), relative to the home repo.
+  // Working state (tasks, docs, reports, worktrees), relative to the home repo.
   // Empty means ".chief".
   // Set explicitly to force a path. /chief-init creates it and adds it to .gitignore.
   stateDir: "",
@@ -106,8 +106,8 @@ export const DEFAULTS = {
   // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
   // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
   closeWikiLine: true,
-  // When true, brief_close refuses until a Retro: line is recorded.
-  // On by default. An explicit false still wins. brief_close retroNone records a reason.
+  // When true, session_close refuses until a Retro: line is recorded.
+  // On by default. An explicit false still wins. session_close retroNone records a reason.
   closeRetro: true,
   // Hard line budget for wiki/maps/<repo>.md written by repo_map after scout "[map] <repo>".
   mapMaxLines: 300,
@@ -136,9 +136,9 @@ export const DEFAULTS = {
   sidebarFooterStatus: true,
   // TUI: register sidebar.content with the session dashboard.
   sidebar: true,
-  // When true, the sidebar lists only tasks bound to the active chief session brief.
+  // When true, the sidebar lists only tasks bound to the active chief session.
   sidebarSessionOnly: true,
-  // Optional allowlist of sidebar blocks. Empty means all: brief, tasks, agents, trees, spend, attention.
+  // Optional allowlist of sidebar blocks. Empty means all: doc, tasks, agents, trees, spend, attention.
   sidebarSections: [] as SidebarSection[],
 
   // TUI keybinds (keys.*). Empty or "none" disables that binding. Sidebar binds only apply while the

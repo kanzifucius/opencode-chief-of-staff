@@ -2,20 +2,20 @@ import { readFile, mkdir, writeFile } from "node:fs/promises"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import {
-  briefFolderOf,
-  findSessionBrief,
+  docFolderOf,
+  findSessionDoc,
   renderDecisionLine,
-  saveSessionBrief,
-  withBriefLock,
-  type BriefRest,
-  type SessionBrief,
+  saveSessionDoc,
+  withDocLock,
+  type DocRest,
+  type SessionDoc,
 } from "../store/sessions.ts"
 import { specFile } from "../store/layout.ts"
 import type { Store } from "../store/paths.ts"
 import { formatSeams, parseSeamsInput, type Seams, type TaskFile } from "../store/tasks.ts"
 import { markdownTasks, type TaskRepository } from "../store/task-repository.ts"
 
-// Session spec at sessions/<key>.spec.md. spec_write synthesises it from the caller and the brief.
+// Session spec at sessions/<key>.spec.md. spec_write synthesises it from the caller and the doc.
 // It does not read the repo and does not run git. The second task_open gate reads this one file.
 
 export type SpecWriteInput = {
@@ -32,13 +32,13 @@ type SpecContext = { sessionID?: string }
 
 const SEAM_LINE = /^\s*(?:Seam|Seams):\s+\S/
 
-// The spec sits in the brief's folder: sessions/<key>/spec.md, or archive/<key>/spec.md once closed.
+// The spec sits in the doc's folder: sessions/<key>/spec.md, or archive/<key>/spec.md once closed.
 export async function sessionSpecPath(store: Store, session: string) {
-  return specFile(store, await briefFolderOf(store, session))
+  return specFile(store, await docFolderOf(store, session))
 }
 
 export async function sessionSpecRef(store: Store, session: string) {
-  return `${store.stateDir}/${await briefFolderOf(store, session)}/spec.md`
+  return `${store.stateDir}/${await docFolderOf(store, session)}/spec.md`
 }
 
 function testingSection(text: string) {
@@ -55,24 +55,24 @@ export function specHasSeam(text: string) {
     .some((line) => SEAM_LINE.test(line))
 }
 
-function boundToBrief(task: TaskFile, brief: SessionBrief) {
-  if (!task.briefSession) return false
+function boundToDoc(task: TaskFile, doc: SessionDoc) {
+  if (!task.sessionKey) return false
   return (
-    task.briefSession === brief.session ||
-    task.briefSession === brief.slug ||
-    brief.sessions.includes(task.briefSession)
+    task.sessionKey === doc.session ||
+    task.sessionKey === doc.slug ||
+    doc.sessions.includes(task.sessionKey)
   )
 }
 
-export async function specGateRefusal(store: Store, brief: SessionBrief, repository: Pick<TaskRepository, "list"> = markdownTasks(store)): Promise<string | undefined> {
+export async function specGateRefusal(store: Store, doc: SessionDoc, repository: Pick<TaskRepository, "list"> = markdownTasks(store)): Promise<string | undefined> {
   const tasks = await repository.list()
-  const bound = tasks.filter((task) => boundToBrief(task, brief))
+  const bound = tasks.filter((task) => boundToDoc(task, doc))
   if (bound.length === 0) return undefined
-  const path = await sessionSpecPath(store, brief.session)
+  const path = await sessionSpecPath(store, doc.session)
   const text = await readFile(path, "utf8").catch(() => undefined)
-  const ref = await sessionSpecRef(store, brief.session)
+  const ref = await sessionSpecRef(store, doc.session)
   if (text === undefined) {
-    return `Session brief ${brief.session} already has a task. Missing spec ${ref}. Call spec_write before opening another task on this brief.`
+    return `Session ${doc.session} already has a task. Missing spec ${ref}. Call spec_write before opening another task on this doc.`
   }
   if (!specHasSeam(text)) {
     return `Spec ${ref} has no seam in Testing decisions. Call spec_write again and list at least one seam.`
@@ -100,12 +100,12 @@ function collectSeams(input: Seams | undefined, tasks: TaskFile[]) {
   return lines
 }
 
-function renderSpec(brief: SessionBrief, input: SpecWriteInput, seamLines: string[]) {
-  const decisions = brief.decisions.length
-    ? brief.decisions.map(renderDecisionLine)
-    : ["No decisions recorded on the brief."]
+function renderSpec(doc: SessionDoc, input: SpecWriteInput, seamLines: string[]) {
+  const decisions = doc.decisions.length
+    ? doc.decisions.map(renderDecisionLine)
+    : ["No decisions recorded on the doc."]
   return [
-    `# Spec for ${brief.title}`,
+    `# Spec for ${doc.title}`,
     "",
     "## Problem",
     input.problem,
@@ -129,22 +129,22 @@ function renderSpec(brief: SessionBrief, input: SpecWriteInput, seamLines: strin
   ].join("\n")
 }
 
-export function writeSessionSpec(store: Store, sessionID: string, ...rest: BriefRest<typeof writeSessionSpecLocked>) {
-  return withBriefLock(store, sessionID, () => writeSessionSpecLocked(store, sessionID, ...rest))
+export function writeSessionSpec(store: Store, sessionID: string, ...rest: DocRest<typeof writeSessionSpecLocked>) {
+  return withDocLock(store, sessionID, () => writeSessionSpecLocked(store, sessionID, ...rest))
 }
 
 async function writeSessionSpecLocked(store: Store, sessionID: string, input: SpecWriteInput, cfg?: Pick<Config, "grill">) {
-  const brief = await findSessionBrief(store, sessionID)
-  if (!brief) {
-    throw new Error(`No session brief for ${sessionID}. Call brief_ensure first, then spec_write.`)
+  const doc = await findSessionDoc(store, sessionID)
+  if (!doc) {
+    throw new Error(`No session for ${sessionID}. Call session_start first, then spec_write.`)
   }
-  if (brief.status === "closed") {
-    throw new Error(`Session brief ${brief.session} is closed. Reopen it before spec_write.`)
+  if (doc.status === "closed") {
+    throw new Error(`Session ${doc.session} is closed. Reopen it before spec_write.`)
   }
   if (cfg?.grill) {
-    if (brief.grill !== "confirmed" && brief.grill !== "skipped") {
+    if (doc.grill !== "confirmed" && doc.grill !== "skipped") {
       throw new Error(
-        `Session brief ${brief.session} is not grilled. Call brief_decide with grill confirmed or skipped before spec_write.`,
+        `Session ${doc.session} is not grilled. Call session_decide with grill confirmed or skipped before spec_write.`,
       )
     }
   }
@@ -153,23 +153,23 @@ async function writeSessionSpecLocked(store: Store, sessionID: string, input: Sp
   const implementation = required("implementation", input.implementation)
   const testing = required("testing", input.testing)
   const outOfScope = required("outOfScope", input.outOfScope)
-  const tasks = (await markdownTasks(store).list()).filter((task) => boundToBrief(task, brief))
+  const tasks = (await markdownTasks(store).list()).filter((task) => boundToDoc(task, doc))
   const seamLines = collectSeams(input.seams, tasks)
   if (seamLines.length === 0) {
     throw new Error(
       "spec_write needs at least one seam. Record seams on a task with task_open, or pass seams.",
     )
   }
-  const text = renderSpec(brief, { ...input, problem, solution, implementation, testing, outOfScope }, seamLines)
-  await mkdir(store.file("sessions", brief.session), { recursive: true })
-  await writeFile(await sessionSpecPath(store, brief.session), text)
-  const spec = await sessionSpecRef(store, brief.session)
-  await saveSessionBrief(store, { ...brief, spec })
-  return { session: brief.session, spec }
+  const text = renderSpec(doc, { ...input, problem, solution, implementation, testing, outOfScope }, seamLines)
+  await mkdir(store.file("sessions", doc.session), { recursive: true })
+  await writeFile(await sessionSpecPath(store, doc.session), text)
+  const spec = await sessionSpecRef(store, doc.session)
+  await saveSessionDoc(store, { ...doc, spec })
+  return { session: doc.session, spec }
 }
 
 export function formatSpecWrite(result: { session: string; spec: string }) {
-  return `Wrote spec ${result.spec} for session brief ${result.session}. Brief now has Spec: ${result.spec}.`
+  return `Wrote spec ${result.spec} for session ${result.session}. Doc now has Spec: ${result.spec}.`
 }
 
 export function specWriteTool(store: Store, cfg?: Pick<Config, "grill">) {

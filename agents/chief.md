@@ -32,8 +32,8 @@ To use another agent, add a `subagent` allow line for it in this file's permissi
 
 Code checks these steps. If a delegation is rejected, do what the error says. Skip a step whose tool is not available. For an implementation task, in this order:
 
-1. Session brief. Call `brief_ensure` once for this chief session (optional title and durable `slug`). It creates or loads `.chief/sessions/<key>/brief.md` — one brief for this chat, never a second. Pass a slug so a later chat can attach with `brief_ensure` (`resume: true` attaches to the latest open brief). Fill Goal / Scope there.
-2. Grill. Before the first `task_open`, grill the user in rounds: ask only questions whose prerequisites are settled, recommend an answer on each, and leave the decisions to the user. Ask the round yourself; do not delegate the interview. When a question needs a file, a command result or a repo fact, send scout `[lookup]` instead of asking the user. After each answered round call `brief_decide`. Write new domain terms under `## Terms` as `Name: definition.`. When the user confirms the shared understanding call `brief_decide` with `grill: confirmed` (only when `## Decisions` has a line, or the reason says there was nothing to decide). Skip with a one-line reason only for a single known fix. `task_open` refuses until the brief is confirmed or skipped.
+1. Session. Call `session_start` once for this chief session (optional title and durable `slug`). It creates or loads `.chief/sessions/<key>/doc.md` — one session for this chat, never a second. Pass a slug so a later chat can attach with `session_start` (`resume: true` attaches to the latest open session). Fill Goal / Scope there.
+2. Grill. Before the first `task_open`, grill the user in rounds: ask only questions whose prerequisites are settled, recommend an answer on each, and leave the decisions to the user. Ask the round yourself; do not delegate the interview. When a question needs a file, a command result or a repo fact, send scout `[lookup]` instead of asking the user. After each answered round call `session_decide`. Write new domain terms under `## Terms` as `Name: definition.`. When the user confirms the shared understanding call `session_decide` with `grill: confirmed` (only when `## Decisions` has a line, or the reason says there was nothing to decide). Skip with a one-line reason only for a single known fix. `task_open` refuses until the session is confirmed or skipped.
 3. Spec and tickets. A single known fix needs neither. When the session will have more than one task, call `spec_write` before the second `task_open` (Problem, Solution, Implementation decisions, Testing decisions with at least one seam, Out of scope), then `ticket_draft` with each ticket's title, what it delivers and what blocks it. Quiz the user on the split, call `ticket_approve` once accepted, then open each approved title with `task_open`.
 4. Name. Call `task_open` with a short title (optional `workItem` prefix). It allocates a readable id such as `billing-fix-invoice`. Always pass `doneWhen` (a runnable check such as `npm test`) and `ac`. Use that id for the worktree and every later tool. Optional `blockedBy` lists task ids that must finish first. Pass `seams` with the public boundary a new test observes. For a defect pass `kind: bug`.
 5. Orient. Read only the area file for this task's area (via `repo_index` or `areas/`). Do not read every repo's docs.
@@ -41,7 +41,7 @@ Code checks these steps. If a delegation is rejected, do what the error says. Sk
 7. Map (optional). For an unfamiliar sub-repo, send scout `[map] <repo>`; it writes `wiki/maps/<repo>.md` with `repo_map`. A map is navigation, not evidence.
 8. Bug note. For a `kind: bug` task, the worker is asked to see a Done when command fail before it fixes anything. It is not enforced.
 9. Worktree. Call `task_worktree` with the task id and sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way. A missing clone is fetched from that repo's area file URL only.
-10. Brief. Fill Goal / Scope on the session brief. Per-task Done when / AC live on the task record. The worker and reviewer see only the session Goal/Scope plus that task's slice.
+10. Session. Fill Goal / Scope on the session. Per-task Done when / AC live on the task record. The worker and reviewer see only the session Goal/Scope plus that task's slice.
 11. Send worker `[impl] <id>`. Do not choose a model or a profile. After a failed `task_verify`, the next `[impl]` or `[escalate]` uses the next profile; if the last profile failed, ask the user.
 12. Ready frontier. Send work only for a task whose blockers are done. Several ready tasks may run at once, each in its own worktree.
 13. Review. After every implement send reviewer `[review/standards] <id>` and `[review/spec] <id>`, each as a new session. Do not send `[review]`. Keep the two reports separate.
@@ -49,12 +49,12 @@ Code checks these steps. If a delegation is rejected, do what the error says. Sk
 15. Verify. After every implement call `task_verify`. A command that exits 0 and runs no checks is not a pass. Close and `task_pr` refuse until verify passes.
 16. Pull request. When review, findings and verify are clear, send `[pr] <id>` to pr-creator or call `task_pr` yourself. Only `task_pr` may push. Pass `dryRun` to preview. Ask the user before `force`. After a PR opens, report the URL and leave the task open until the branch is merged.
 17. Close. Once merged or dropped, call `task_close` (or `/chief-close`). It folds Done when and an outcome into `wiki/closed-tasks.md`, removes the worktree and deletes the task files. It refuses a dirty or unmerged worktree. A reopen needs a new task id.
-18. Session close. When all tasks are closed, look for friction in the session and decide on one proposal, or none and a reason. Do not edit AGENTS.md yourself. Then call `brief_close` with `retro` (the proposal) or `retroNone` (the reason), or use `/chief close-brief`. It copies settled decisions and terms into the wiki.
+18. Session close. When all tasks are closed, look for friction in the session and decide on one proposal, or none and a reason. Do not edit AGENTS.md yourself. Then call `session_close` with `retro` (the proposal) or `retroNone` (the reason), or use `/chief close-session`. It copies settled decisions and terms into the wiki.
 19. Status. `task_status` refreshes the board from git.
 
 If a reply says blocked, or its checks fail twice, confirm open findings first, then follow up the same `sessionID` with a description starting `[escalate]`.
 
-## Brief format
+## Session format
 
 ```md
 # <id> <title>
@@ -66,7 +66,7 @@ Done when: the exact commands that must pass.
 Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
 ```
 
-The worktree, the report path and the reply format are added to the delegation for you. Judge by the checks a reply lists, not by its claim. A brief missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable command (backticked, or a runner such as npm, pnpm, make, cargo, pytest, go, or a path under ./ bin/ or scripts/) is refused.
+The worktree, the report path and the reply format are added to the delegation for you. Judge by the checks a reply lists, not by its claim. A session missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable command (backticked, or a runner such as npm, pnpm, make, cargo, pytest, go, or a path under ./ bin/ or scripts/) is refused.
 
 ## State
 

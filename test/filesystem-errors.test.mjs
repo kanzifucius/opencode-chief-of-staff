@@ -3,17 +3,17 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { test } from "node:test"
 import { independentStores } from "./harness.mjs"
 import { listTasks, loadTask, statusFrom } from "../src/store/tasks.ts"
-import { listSessionBriefs, loadSessionBrief } from "../src/store/session-codec.ts"
+import { listSessionDocs, loadSessionDoc } from "../src/store/session-codec.ts"
 
 const recordPath = {
   tasks: store => store.file("sessions", "_unbound", "tasks", "ses_a.md"),
-  sessions: store => store.file("sessions", "ses_a", "brief.md"),
+  sessions: store => store.file("sessions", "ses_a", "doc.md"),
   reports: store => store.file("sessions", "_unbound", "reports", "ses_a.md"),
 }
 
 for (const [kind, read, absent] of [
   ["tasks", store => loadTask(store, "ses_a"), undefined],
-  ["sessions", store => loadSessionBrief(store, "ses_a"), undefined],
+  ["sessions", store => loadSessionDoc(store, "ses_a"), undefined],
   ["reports", store => statusFrom(store, { task: "ses_a", exists: true }), "queued"],
 ]) {
   test(`${kind}: only a missing record uses the fallback`, async () => {
@@ -36,9 +36,9 @@ test("tasks: a failed listing is not an empty directory", async () => {
 
 test("sessions: a failed listing is not an empty directory", async () => {
   const { left } = await independentStores()
-  assert.deepEqual(await listSessionBriefs(left), [])
+  assert.deepEqual(await listSessionDocs(left), [])
   await mkdir(left.file("."), { recursive: true })
   const path = left.file("sessions")
   await writeFile(path, "not a directory")
-  await assert.rejects(listSessionBriefs(left), { code: "ENOTDIR", path })
+  await assert.rejects(listSessionDocs(left), { code: "ENOTDIR", path })
 })

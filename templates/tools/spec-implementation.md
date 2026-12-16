@@ -1,1 +1,1 @@
-Implementation notes that are not already on the brief as decisions.
+Implementation notes that are not already on the session as decisions.

@@ -6,7 +6,7 @@ import { renderTemplate } from "../templates.ts"
 import type { Store } from "../store/paths.ts"
 import { displayModel, factsFor, listTasks, loadTask, dependencyIndex, missingAdvice, statusFrom, statusLine, upsertTask } from "../store/tasks.ts"
 import { listWorktrees, type Worktree } from "../store/worktrees.ts"
-import { folderForBrief } from "../store/layout.ts"
+import { folderForDoc } from "../store/layout.ts"
 
 const URGENCY: Record<string, number> = {
   "needs-decision": 0,
@@ -18,12 +18,12 @@ const URGENCY: Record<string, number> = {
 }
 
 const STATUS_HEADER =
-  "task\ttitle\tstatus\tagent\tmodel\tmatch\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\tbrief_session\tbrief_path\tpr_url"
+  "task\ttitle\tstatus\tagent\tmodel\tmatch\trepo\tbranch\ttree\tahead\tbehind\tlast\tworktree\tsession_key\tdoc_path\tpr_url"
 
-async function briefAndPr(store: Store, task: { briefSession?: string; prUrl?: string } | undefined) {
-  const key = task?.briefSession?.trim()
-  const folder = key ? await folderForBrief(store, key) : undefined
-  return [key || "-", folder && folder !== "sessions/_unbound" ? `${folder}/brief.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
+async function docAndPr(store: Store, task: { sessionKey?: string; prUrl?: string } | undefined) {
+  const key = task?.sessionKey?.trim()
+  const folder = key ? await folderForDoc(store, key) : undefined
+  return [key || "-", folder && folder !== "sessions/_unbound" ? `${folder}/doc.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
 }
 
 export function statusTool(cfg: Config, store: Store) {
@@ -60,7 +60,7 @@ export function statusTool(cfg: Config, store: Store) {
         ids.clear()
         ids.add(input.task)
       }
-      if (ids.size === 0) return { content: "No tasks recorded. Call task_worktree or write a brief first." }
+      if (ids.size === 0) return { content: "No tasks recorded. Call task_worktree or write a doc first." }
 
       const withBlockers = (line: string, blockedBy: string[] | undefined) =>
         blockedBy?.length ? `${line}\tblocked_by=${blockedBy.join(",")}` : line
@@ -84,7 +84,7 @@ export function statusTool(cfg: Config, store: Store) {
             status,
             area,
             line: withBlockers(
-              `${task}\t${label}\t${status}\t${agent}\t${model}\t${match}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)\t${await briefAndPr(store, before)}`,
+              `${task}\t${label}\t${status}\t${agent}\t${model}\t${match}\t-\t-\t-\tahead=0\tbehind=0\t-\t(no worktree)\t${await docAndPr(store, before)}`,
               before?.blockedBy,
             ),
           })
@@ -106,7 +106,7 @@ export function statusTool(cfg: Config, store: Store) {
             `${statusLine(facts, status, title, before?.agent, {
               display: displayModel(before),
               match: before?.modelMatch,
-            })}\t${await briefAndPr(store, before)}`,
+            })}\t${await docAndPr(store, before)}`,
             before?.blockedBy,
           ),
         })

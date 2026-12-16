@@ -7,7 +7,7 @@ import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { exists, git, type Store } from "./paths.ts"
 import {
-  folderForBrief,
+  folderForDoc,
   folderPath,
   listTaskFolders,
   moveTaskFiles,
@@ -69,7 +69,7 @@ export async function listTasks(store: Store) {
 
 export type TaskWriteOptions = {
   event?: EventContext
-  /** Skip regenerating the bound session brief checklist (used by checklist sync itself). */
+  /** Skip regenerating the bound session checklist (used by checklist sync itself). */
   skipChecklistSync?: boolean
 }
 
@@ -82,7 +82,7 @@ export type TaskWriteHook = (
 
 const writeHooks: TaskWriteHook[] = []
 
-/** Register a post-write hook (e.g. regenerate the session brief checklist). */
+/** Register a post-write hook (e.g. regenerate the session checklist). */
 export function onTaskWrite(hook: TaskWriteHook) {
   writeHooks.push(hook)
 }
@@ -96,11 +96,11 @@ export async function saveTask(store: Store, file: TaskFile) {
   return withTaskLock(store, file.task, async () => persistTask(store, file, await loadTask(store, file.task)))
 }
 
-// Writes the task into its brief's folder (or the unbound folder). A new task gets its index entry
+// Writes the task into its doc's folder (or the unbound folder). A new task gets its index entry
 // first, so a crash between the two leaves an entry that points at nothing, which readers treat as missing.
-// A task whose brief binding moved is moved to the new folder before the write.
+// A task whose doc binding moved is moved to the new folder before the write.
 async function persistTask(store: Store, file: TaskFile, before?: TaskFile, event?: EventContext) {
-  const folder = await folderForBrief(store, file.briefSession)
+  const folder = await folderForDoc(store, file.sessionKey)
   const current = await readIndex(store, file.task)
   if (!current) await writeIndex(store, file.task, folder)
   else if (current !== folder) await moveTaskFiles(store, file.task, folder)

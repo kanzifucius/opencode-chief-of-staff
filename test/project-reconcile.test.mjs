@@ -6,9 +6,9 @@ import { independentStores, isSqliteStoreFile } from "./harness.mjs"
 import { taskGeneration } from "../src/store/history.ts"
 import { reconcileProject } from "../src/store/reconcile.ts"
 import { runSessionKey } from "../src/store/runs.ts"
-import { entryFromTask, renderSessionBrief } from "../src/store/session-codec.ts"
+import { entryFromTask, renderSessionDoc } from "../src/store/session-codec.ts"
 import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
-import { plantBriefFile, plantTaskFile, plantWorktreeFile, reportPath, unboundReport } from "./folder-fixture.mjs"
+import { plantDocFile, plantTaskFile, plantWorktreeFile, reportPath, unboundReport } from "./folder-fixture.mjs"
 
 const when = "`npm test`"
 const ac = "The task ships."
@@ -26,9 +26,9 @@ async function putTask(store, fields) {
   return taskSnapshot(file)
 }
 
-async function putBrief(store, session, tasks, extra = []) {
+async function putDoc(store, session, tasks, extra = []) {
   const entries = [...tasks.map((task) => entryFromTask(task, true)), ...extra]
-  await plantBriefFile(store, session, renderSessionBrief({
+  await plantDocFile(store, session, renderSessionDoc({
     session,
     sessions: [session],
     title: session,
@@ -78,12 +78,12 @@ function of(result, category) {
 
 test("live work, a finished archive, and a matching checklist are consistent and read-only", async () => {
   const { left: store } = await independentStores()
-  const brief = "ses_live"
+  const doc = "ses_live"
   const runTree = path.join(store.home, "trees", "live-run")
   const doneTree = path.join(store.home, "trees", "live-done")
   await mkdir(runTree, { recursive: true })
   await mkdir(doneTree, { recursive: true })
-  const fields = { briefSession: brief, doneWhen: when, ac }
+  const fields = { sessionKey: doc, doneWhen: when, ac }
   const liveWait = await putTask(store, { ...fields, task: "live-wait", title: "Wait", status: "queued" })
   const liveDone = await putTask(store, {
     ...fields, task: "live-done", title: "Done", status: "done", worktree: doneTree, branch: "cos/live-done", repo: "demo",
@@ -100,7 +100,7 @@ test("live work, a finished archive, and a matching checklist are consistent and
     await putTask(store, { ...fields, task: "live-block", title: "Block", status: "blocked" }),
     await putTask(store, { ...fields, task: "live-ask", title: "Ask", status: "needs-decision" }),
   ]
-  await putBrief(store, brief, tasks, [{ id: "archived", title: "Archived", open: false, status: "done" }])
+  await putDoc(store, doc, tasks, [{ id: "archived", title: "Archived", open: false, status: "done" }])
   await treeFor(store, tasks.find((task) => task.task === "live-run"))
   await treeFor(store, liveDone)
   const missingReport = await reportPath(store, "live-run")
@@ -127,7 +127,7 @@ test("live work, a finished archive, and a matching checklist are consistent and
     report: await reportPath(store, "archived"), reportWritten: true,
   })
   await store.save("history", "archive-archived", {
-    task: "archived", title: "Archived", terminal: "completed", briefSession: brief,
+    task: "archived", title: "Archived", terminal: "completed", sessionKey: doc,
     closedAt: "2026-01-02T00:00:00.000Z", revision: "abc",
   })
   await store.save("closures", "archived", { key: "previous", stage: "cleanup", terminal: "completed", force: false })
@@ -141,8 +141,8 @@ test("live work, a finished archive, and a matching checklist are consistent and
 
 test("an interrupted closure is resumable, a held lock and a stale generation are not findings", async () => {
   const { left: store } = await independentStores()
-  const task = await putTask(store, { task: "demo", title: "Demo", status: "running", briefSession: "ses_demo" })
-  await putBrief(store, "ses_demo", [task])
+  const task = await putTask(store, { task: "demo", title: "Demo", status: "running", sessionKey: "ses_demo" })
+  await putDoc(store, "ses_demo", [task])
   const { key } = await taskGeneration(store, "demo")
   await store.save("closures", "demo", { key, stage: "wiki", terminal: "completed", force: false })
   const open = await reconcileProject(store)
@@ -156,8 +156,8 @@ test("an interrupted closure is resumable, a held lock and a stale generation ar
   assert.deepEqual(held.findings, [])
   await store.remove("closures", "demo")
 
-  const fresh = await putTask(store, { task: "fresh", title: "Fresh", status: "queued", briefSession: "ses_fresh" })
-  await putBrief(store, "ses_fresh", [fresh])
+  const fresh = await putTask(store, { task: "fresh", title: "Fresh", status: "queued", sessionKey: "ses_fresh" })
+  await putDoc(store, "ses_fresh", [fresh])
   await store.save("closures", "fresh", { key: "not-this-generation", stage: "wiki", terminal: "completed", force: false })
   assert.deepEqual((await reconcileProject(store)).findings.filter((finding) => finding.task === "fresh"), [])
 })
@@ -167,10 +167,10 @@ test("a changed worktree binding stays on the closure and is not a second worktr
   const tree = path.join(store.home, "trees", "bound")
   await mkdir(tree, { recursive: true })
   const task = await putTask(store, {
-    task: "bound", title: "Bound", status: "done", briefSession: "ses_bound",
+    task: "bound", title: "Bound", status: "done", sessionKey: "ses_bound",
     worktree: tree, branch: "cos/bound", repo: "demo",
   })
-  await putBrief(store, "ses_bound", [task])
+  await putDoc(store, "ses_bound", [task])
   const record = await treeFor(store, task, { path: tree, exists: false })
   const { key } = await taskGeneration(store, "bound")
   await store.save("closures", "bound", {
@@ -198,9 +198,9 @@ test("a closure whose task file is already gone names whether close can resume",
 
 test("a checked-off checklist during cleanup is not drift, and an open one is", async () => {
   const { left: store } = await independentStores()
-  const running = await putTask(store, { task: "running-close", title: "Running", status: "running", briefSession: "ses_close" })
-  const openTask = await putTask(store, { task: "still-open", title: "Open", status: "done", briefSession: "ses_close" })
-  await putBrief(store, "ses_close", [openTask], [{ id: running.task, title: running.title, open: false, status: "done" }])
+  const running = await putTask(store, { task: "running-close", title: "Running", status: "running", sessionKey: "ses_close" })
+  const openTask = await putTask(store, { task: "still-open", title: "Open", status: "done", sessionKey: "ses_close" })
+  await putDoc(store, "ses_close", [openTask], [{ id: running.task, title: running.title, open: false, status: "done" }])
   for (const id of [running.task, openTask.task]) {
     const { key } = await taskGeneration(store, id)
     await store.save("closures", id, { key, stage: "checklist", terminal: "abandoned", force: true })
@@ -317,26 +317,26 @@ test("runs and reports: unfinished work is kept, claimed and orphaned files are 
   assert.equal(result.consistent, false)
 })
 
-test("dependencies distinguish a pending edge from a missing, unsuccessful, cross-brief, or cyclic one", async () => {
+test("dependencies distinguish a pending edge from a missing, unsuccessful, cross-doc, or cyclic one", async () => {
   const { left: store } = await independentStores()
-  const brief = "ses_deps"
-  const waiting = await putTask(store, { task: "waiting", title: "Waiting", briefSession: brief, blockedBy: ["open-dep"] })
-  const openDep = await putTask(store, { task: "open-dep", title: "Open", briefSession: brief, status: "running" })
-  const satisfied = await putTask(store, { task: "satisfied", title: "Satisfied", briefSession: brief, blockedBy: ["done-dep"] })
-  const doneDep = await putTask(store, { task: "done-dep", title: "Done", briefSession: brief, status: "done" })
-  const lost = await putTask(store, { task: "lost", title: "Lost", briefSession: brief, blockedBy: ["no-such"] })
-  const failed = await putTask(store, { task: "failed", title: "Failed", briefSession: brief, blockedBy: ["dropped"] })
-  const other = await putTask(store, { task: "other-brief", title: "Other", briefSession: "ses_other", blockedBy: ["open-dep"] })
-  const cycleA = await putTask(store, { task: "cycle-a", title: "A", briefSession: brief, blockedBy: ["cycle-b"] })
-  const cycleB = await putTask(store, { task: "cycle-b", title: "B", briefSession: brief, blockedBy: ["cycle-a"] })
-  await putBrief(store, brief, [waiting, openDep, satisfied, doneDep, lost, failed, cycleA, cycleB])
-  await putBrief(store, "ses_other", [other])
+  const doc = "ses_deps"
+  const waiting = await putTask(store, { task: "waiting", title: "Waiting", sessionKey: doc, blockedBy: ["open-dep"] })
+  const openDep = await putTask(store, { task: "open-dep", title: "Open", sessionKey: doc, status: "running" })
+  const satisfied = await putTask(store, { task: "satisfied", title: "Satisfied", sessionKey: doc, blockedBy: ["done-dep"] })
+  const doneDep = await putTask(store, { task: "done-dep", title: "Done", sessionKey: doc, status: "done" })
+  const lost = await putTask(store, { task: "lost", title: "Lost", sessionKey: doc, blockedBy: ["no-such"] })
+  const failed = await putTask(store, { task: "failed", title: "Failed", sessionKey: doc, blockedBy: ["dropped"] })
+  const other = await putTask(store, { task: "other-doc", title: "Other", sessionKey: "ses_other", blockedBy: ["open-dep"] })
+  const cycleA = await putTask(store, { task: "cycle-a", title: "A", sessionKey: doc, blockedBy: ["cycle-b"] })
+  const cycleB = await putTask(store, { task: "cycle-b", title: "B", sessionKey: doc, blockedBy: ["cycle-a"] })
+  await putDoc(store, doc, [waiting, openDep, satisfied, doneDep, lost, failed, cycleA, cycleB])
+  await putDoc(store, "ses_other", [other])
   await store.save("history", "dropped", {
-    task: "dropped", title: "Dropped", terminal: "abandoned", briefSession: brief,
+    task: "dropped", title: "Dropped", terminal: "abandoned", sessionKey: doc,
     closedAt: "2026-01-02T00:00:00.000Z", revision: "abc",
   })
   await store.save("history", "completed-old", {
-    task: "done-dep", title: "Old", terminal: "cancelled", briefSession: brief,
+    task: "done-dep", title: "Old", terminal: "cancelled", sessionKey: doc,
     closedAt: "2026-01-01T00:00:00.000Z", revision: "old",
   })
 
@@ -345,24 +345,24 @@ test("dependencies distinguish a pending edge from a missing, unsuccessful, cros
   assert.equal(deps.some((finding) => finding.task === "waiting" || finding.task === "satisfied"), false)
   assert.match(deps.find((finding) => finding.task === "lost").summary, /no task record/)
   assert.match(deps.find((finding) => finding.task === "failed").summary, /was abandoned/)
-  assert.match(deps.find((finding) => finding.task === "other-brief").summary, /session brief ses_deps/)
+  assert.match(deps.find((finding) => finding.task === "other-doc").summary, /session ses_deps/)
   assert.equal(deps.filter((finding) => finding.summary.includes("cycles")).length, 2)
   assert.ok(deps.every((finding) => finding.remedy === "reconcile-dependency"))
   assert.equal(of(result, "checklist").length, 0)
 })
 
-test("checklist drift, a phantom open entry, a missing brief, and a closed ledger", async () => {
+test("checklist drift, a phantom open entry, a missing doc, and a closed ledger", async () => {
   const { left: store } = await independentStores()
-  const bound = await putTask(store, { task: "bound", title: "Bound", status: "running", briefSession: "ses_list" })
-  const absent = await putTask(store, { task: "absent", title: "Absent", status: "queued", briefSession: "ses_list" })
+  const bound = await putTask(store, { task: "bound", title: "Bound", status: "running", sessionKey: "ses_list" })
+  const absent = await putTask(store, { task: "absent", title: "Absent", status: "queued", sessionKey: "ses_list" })
   const drifted = entryFromTask(bound, true)
   drifted.title = "Wrong"
-  await putBrief(store, "ses_list", [], [
+  await putDoc(store, "ses_list", [], [
     drifted,
     { id: "phantom", title: "Phantom", open: true },
     { id: "ledger", title: "Ledger", open: false, status: "done" },
   ])
-  await putTask(store, { task: "unbound", title: "Unbound", briefSession: "ses_missing" })
+  await putTask(store, { task: "unbound", title: "Unbound", sessionKey: "ses_missing" })
   const result = await reconcileProject(store)
   const checks = of(result, "checklist")
   assert.match(checks.find((finding) => finding.task === "bound").summary, /does not match bound/)
@@ -370,7 +370,7 @@ test("checklist drift, a phantom open entry, a missing brief, and a closed ledge
   assert.match(checks.find((finding) => finding.task === "absent").summary, /does not list it/)
   assert.equal(checks.some((finding) => finding.task === "ledger"), false)
   assert.equal(checks.find((finding) => finding.task === "unbound").remedy, "resolve-orphan")
-  assert.match(checks.find((finding) => finding.task === "unbound").summary, /no session brief has that key/)
+  assert.match(checks.find((finding) => finding.task === "unbound").summary, /no session has that key/)
   assert.ok(checks.filter((finding) => finding.task !== "unbound").every((finding) => finding.remedy === "rebuild-checklist"))
   assert.equal(result.findings.some((finding) => finding.task === absent.task && finding.category !== "checklist"), false)
 })

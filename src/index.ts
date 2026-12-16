@@ -19,7 +19,7 @@ export default Plugin.define({
 export { registeredToolNames, requiredToolWarnings } from "./plugin/tools.ts"
 export { ensureHome, formatInit } from "./init/command.ts"
 export {
-  briefHeadings,
+  docHeadings,
   handoffNote,
   isReadOnlyLabel,
   stripWriteTools,

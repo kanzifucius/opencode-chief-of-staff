@@ -41,18 +41,18 @@ for (const first of ["reviewSpec", "reviewStandards"]) {
 test("rebuilding after interrupted checklist sync and replaying completion keeps one checked row", async () => {
   const h = await fullHost()
   const session = "ses_resume"
-  await h.briefEnsure({ title: "Recovery", session })
+  await h.sessionStart({ title: "Recovery", session })
   const store = openStore(h.home, h.stateDir)
   const peer = openStore(h.home, h.stateDir)
-  await upsertTask(store, "change", { title: "Ship", briefSession: session, status: "running" })
-  const brief = () => readFile(store.file("sessions", session, "brief.md"), "utf8")
-  assert.match(await brief(), /- \[ \] `change`/)
-  // Folder lookup touches the brief path before the task write; the checklist sync touches it again.
-  let briefReads = 0
+  await upsertTask(store, "change", { title: "Ship", sessionKey: session, status: "running" })
+  const doc = () => readFile(store.file("sessions", session, "doc.md"), "utf8")
+  assert.match(await doc(), /- \[ \] `change`/)
+  // Folder lookup touches the doc path before the task write; the checklist sync touches it again.
+  let docReads = 0
   const interrupted = {
     ...store,
     file(...parts) {
-      if (parts.join("/") === `sessions/${session}/brief.md` && ++briefReads > 1)
+      if (parts.join("/") === `sessions/${session}/doc.md` && ++docReads > 1)
         throw new Error(`Interrupted at ${parts.join("/")}`)
       return store.file(...parts)
     },
@@ -60,11 +60,11 @@ test("rebuilding after interrupted checklist sync and replaying completion keeps
   await assert.rejects(upsertTask(interrupted, "change", { status: "done" }), /Interrupted at sessions/)
   assert.equal((await loadTask(peer, "change")).status, "done")
   await syncSessionChecklist(peer, session)
-  assert.match(await brief(), /`change` — Ship\n\s+status: done/)
+  assert.match(await doc(), /`change` — Ship\n\s+status: done/)
   // Closure removes the live record before recording the closed ledger entry.
   await rm(await taskPath(peer, "change"))
   for (const writer of [peer, store])
     await updateSessionTask(writer, session, "change", { open: false, status: "done" })
   await syncSessionChecklist(store, session)
-  assert.deepEqual((await brief()).match(/- \[.\] `change`/g), ["- [x] `change`"])
+  assert.deepEqual((await doc()).match(/- \[.\] `change`/g), ["- [x] `change`"])
 })

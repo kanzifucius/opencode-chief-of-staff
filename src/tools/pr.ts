@@ -6,7 +6,7 @@ import path from "node:path"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
-import { findSessionBrief, resolveTaskBrief } from "../store/sessions.ts"
+import { findSessionDoc, resolveTaskDoc } from "../store/sessions.ts"
 import { escapeRegExp, exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
 import { reportPath } from "../store/layout.ts"
 import { factsFor, isPrLabel, loadTask, upsertTask, withTaskLock, type TaskFile } from "../store/tasks.ts"
@@ -92,28 +92,28 @@ async function defaultWhich(command: string) {
   return line || undefined
 }
 
-function titleOf(task: TaskFile, briefText: string, given?: string) {
+function titleOf(task: TaskFile, docText: string, given?: string) {
   const trimmed = given?.trim()
   if (trimmed) return trimmed
   if (task.title) {
     const stripped = task.title.replace(new RegExp(`^${escapeRegExp(task.task)}\\s+`), "").trim()
     if (stripped) return stripped
   }
-  const heading = /^#\s+(.+)$/m.exec(briefText)?.[1]?.trim()
+  const heading = /^#\s+(.+)$/m.exec(docText)?.[1]?.trim()
   if (heading) return heading.replace(new RegExp(`^${escapeRegExp(task.task)}\\s+`), "").trim() || heading
   return task.task
 }
 
-function goalOf(briefText: string) {
-  return /^Goal:[ \t]*(.+)$/im.exec(briefText)?.[1]?.trim()
+function goalOf(docText: string) {
+  return /^Goal:[ \t]*(.+)$/im.exec(docText)?.[1]?.trim()
 }
 
-function scopeOf(briefText: string) {
-  return /^Scope:[ \t]*(.+)$/im.exec(briefText)?.[1]?.trim()
+function scopeOf(docText: string) {
+  return /^Scope:[ \t]*(.+)$/im.exec(docText)?.[1]?.trim()
 }
 
-function acLines(briefText: string) {
-  const ac = /^AC:[ \t]*(.+)$/im.exec(briefText)?.[1]?.trim()
+function acLines(docText: string) {
+  const ac = /^AC:[ \t]*(.+)$/im.exec(docText)?.[1]?.trim()
   if (!ac) return [] as string[]
   return ac.split(/\s*;\s*|\s*\|\s*/).map((part) => part.trim()).filter(Boolean)
 }
@@ -140,14 +140,14 @@ function blastFor(task: TaskFile, scope?: string) {
 
 export function scaffoldPrBody(input: {
   task: TaskFile
-  briefText: string
+  docText: string
   report?: string
   paths?: string[]
   closes?: boolean
 }) {
-  const goal = goalOf(input.briefText)
-  const scope = scopeOf(input.briefText)
-  const ac = acLines(input.briefText)
+  const goal = goalOf(input.docText)
+  const scope = scopeOf(input.docText)
+  const ac = acLines(input.docText)
   const verify = input.task.verify
   const verifyDetail = input.task.verifyDetail
   const reportLine = (input.report ?? "")
@@ -397,10 +397,10 @@ function hostSessionId(value: string | undefined) {
 }
 
 // OpenCode permission prompts need a Session.ID (starts with "ses"). Prefer the caller,
-// then the task's bound child, then a ses-prefixed brief key or the last attached brief session.
+// then the task's bound child, then a ses-prefixed doc key or the last attached doc session.
 export async function resolvePrSession(
   store: Store,
-  task: Pick<TaskFile, "session" | "briefSession">,
+  task: Pick<TaskFile, "session" | "sessionKey">,
   inputSession?: string,
   contextSession?: string,
 ) {
@@ -410,11 +410,11 @@ export async function resolvePrSession(
   if (fromContext) return fromContext
   const fromBound = hostSessionId(task.session)
   if (fromBound) return fromBound
-  const fromBriefKey = hostSessionId(task.briefSession)
-  if (fromBriefKey) return fromBriefKey
-  if (!task.briefSession) return ""
-  const brief = await findSessionBrief(store, task.briefSession)
-  return [...(brief?.sessions ?? [])].reverse().map(hostSessionId).find(Boolean) ?? ""
+  const fromDocKey = hostSessionId(task.sessionKey)
+  if (fromDocKey) return fromDocKey
+  if (!task.sessionKey) return ""
+  const doc = await findSessionDoc(store, task.sessionKey)
+  return [...(doc?.sessions ?? [])].reverse().map(hostSessionId).find(Boolean) ?? ""
 }
 
 export function refuseDefaultBranch(branch: string, extra: readonly string[] = []) {
@@ -622,15 +622,15 @@ export async function runTaskPr(
     )
   }
 
-  const resolved = await resolveTaskBrief(store, input.task, task.briefSession)
-  const briefText = resolved?.text ?? ""
+  const resolved = await resolveTaskDoc(store, input.task, task.sessionKey)
+  const docText = resolved?.text ?? ""
   const report = await readOptional(await reportPath(store, input.task)) ?? ""
-  const title = titleOf(task, briefText, input.title)
+  const title = titleOf(task, docText, input.title)
   const body =
     input.body?.trim() ||
     scaffoldPrBody({
       task: { ...task, branch },
-      briefText,
+      docText,
       report,
       closes: cfg.prCloses === true,
     })

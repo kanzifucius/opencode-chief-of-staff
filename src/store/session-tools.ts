@@ -1,29 +1,29 @@
 import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises"
 import { readOptional } from "./optional.ts"
 import { writeAtomic } from "./atomic.ts"
-import { briefHeadings } from "../policy/context.ts"
+import { docHeadings } from "../policy/context.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
 import { listTasks, upsertTask } from "./tasks.ts"
 import {
   applyDecisionLine,
-  findSessionBrief,
-  isBriefSlug,
+  findSessionDoc,
+  isDocSlug,
   isGrillMark,
   isSessionId,
-  listSessionBriefs,
-  loadSessionBrief,
+  listSessionDocs,
+  loadSessionDoc,
   oneLine,
   parseFrontMatter,
   renderDecisionLine,
-  saveSessionBrief,
-  sessionBriefFile,
-  withBriefLock,
-  type BriefRest,
-  type BriefDecision,
+  saveSessionDoc,
+  sessionDocFile,
+  withDocLock,
+  type DocRest,
+  type DocDecision,
   type GrillMark,
-  type SessionBrief,
-  type SessionBriefStatus,
+  type SessionDoc,
+  type SessionDocStatus,
 } from "./session-codec.ts"
 import { syncSessionChecklist } from "./session-checklist.ts"
 
@@ -34,57 +34,57 @@ export type EnsureResult = {
   path: string
   created: boolean
   attached: boolean
-  status: SessionBriefStatus
+  status: SessionDocStatus
   sessions: string[]
 }
 
 async function attachOpenCodeSession(
   store: Store,
-  brief: SessionBrief,
+  doc: SessionDoc,
   sessionID: string,
-): Promise<{ brief: SessionBrief; attached: boolean }> {
-  if (brief.sessions.includes(sessionID) || brief.session === sessionID) {
-    return { brief, attached: false }
+): Promise<{ doc: SessionDoc; attached: boolean }> {
+  if (doc.sessions.includes(sessionID) || doc.session === sessionID) {
+    return { doc, attached: false }
   }
-  if (brief.status === "closed") {
+  if (doc.status === "closed") {
     throw new Error(
-      `Session brief ${brief.session} is closed. Create a new brief (or reopen) before attaching ${sessionID}.`,
+      `Session ${doc.session} is closed. Create a new doc (or reopen) before attaching ${sessionID}.`,
     )
   }
-  const other = await findSessionBrief(store, sessionID)
-  if (other && other.session !== brief.session) {
+  const other = await findSessionDoc(store, sessionID)
+  if (other && other.session !== doc.session) {
     throw new Error(
-      `OpenCode session ${sessionID} is already attached to session brief ${other.session}. One chief chat maps to one brief.`,
+      `OpenCode session ${sessionID} is already attached to session ${other.session}. One chief chat maps to one doc.`,
     )
   }
-  const next = await saveSessionBrief(store, {
-    ...brief,
-    sessions: [...brief.sessions, sessionID],
+  const next = await saveSessionDoc(store, {
+    ...doc,
+    sessions: [...doc.sessions, sessionID],
   })
-  return { brief: next, attached: true }
+  return { doc: next, attached: true }
 }
 
 function toEnsureResult(
-  brief: SessionBrief,
+  doc: SessionDoc,
   path: string,
   created: boolean,
   attached: boolean,
 ): EnsureResult {
   return {
-    session: brief.session,
-    slug: brief.slug,
-    title: brief.title,
+    session: doc.session,
+    slug: doc.slug,
+    title: doc.title,
     path,
     created,
     attached,
-    status: brief.status,
-    sessions: brief.sessions,
+    status: doc.status,
+    sessions: doc.sessions,
   }
 }
 
-// Create or load a brief for this chief OpenCode session. Optional slug makes the brief durable
-// across chats: a later chief session calls brief_ensure with the same slug to attach.
-export async function ensureSessionBrief(
+// Create or load a doc for this chief OpenCode session. Optional slug makes the doc durable
+// across chats: a later chief session calls session_start with the same slug to attach.
+export async function ensureSessionDoc(
   store: Store,
   sessionID: string,
   input: { title?: string; slug?: string } = {},
@@ -92,46 +92,46 @@ export async function ensureSessionBrief(
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
   const slug = (input.slug ?? "").trim()
   if (slug) {
-    if (!isBriefSlug(slug)) {
+    if (!isDocSlug(slug)) {
       throw new Error(
-        `"${slug}" is not a usable brief slug. Use lowercase letters, digits and hyphens (e.g. ope-sprint-14).`,
+        `"${slug}" is not a usable doc slug. Use lowercase letters, digits and hyphens (e.g. ope-sprint-14).`,
       )
     }
   }
 
-  const mine = await findSessionBrief(store, sessionID)
+  const mine = await findSessionDoc(store, sessionID)
   if (slug) {
-    const bySlug = await findSessionBrief(store, slug)
+    const bySlug = await findSessionDoc(store, slug)
     if (bySlug) {
       if (mine && mine.session !== bySlug.session) {
         throw new Error(
-          `OpenCode session ${sessionID} is already on brief ${mine.session}; cannot also attach slug ${slug} (${bySlug.session}).`,
+          `OpenCode session ${sessionID} is already on doc ${mine.session}; cannot also attach slug ${slug} (${bySlug.session}).`,
         )
       }
-      const { brief, attached } = await attachOpenCodeSession(store, bySlug, sessionID)
-      if (!brief.slug) {
-        const withSlug = await saveSessionBrief(store, { ...brief, slug })
+      const { doc, attached } = await attachOpenCodeSession(store, bySlug, sessionID)
+      if (!doc.slug) {
+        const withSlug = await saveSessionDoc(store, { ...doc, slug })
         await syncSessionChecklist(store, withSlug.session)
-        return toEnsureResult(withSlug, await sessionBriefFile(store, withSlug.session), false, attached)
+        return toEnsureResult(withSlug, await sessionDocFile(store, withSlug.session), false, attached)
       }
-      await syncSessionChecklist(store, brief.session)
-      return toEnsureResult(brief, await sessionBriefFile(store, brief.session), false, attached)
+      await syncSessionChecklist(store, doc.session)
+      return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
     }
     if (mine) {
       if (mine.slug && mine.slug !== slug) {
         throw new Error(
-          `Session brief ${mine.session} already has slug ${mine.slug}; cannot rename to ${slug}.`,
+          `Session ${mine.session} already has slug ${mine.slug}; cannot rename to ${slug}.`,
         )
       }
       const stamped = mine.slug
         ? mine
-        : await saveSessionBrief(store, { ...mine, slug })
-      const { brief, attached } = await attachOpenCodeSession(store, stamped, sessionID)
-      await syncSessionChecklist(store, brief.session)
-      return toEnsureResult(brief, await sessionBriefFile(store, brief.session), false, attached)
+        : await saveSessionDoc(store, { ...mine, slug })
+      const { doc, attached } = await attachOpenCodeSession(store, stamped, sessionID)
+      await syncSessionChecklist(store, doc.session)
+      return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
     }
     const title = (input.title ?? "").trim() || slug
-    const brief: SessionBrief = {
+    const doc: SessionDoc = {
       session: slug,
       slug,
       sessions: [sessionID],
@@ -146,19 +146,19 @@ export async function ensureSessionBrief(
       tasks: [],
       body: "",
     }
-    const saved = await saveSessionBrief(store, brief)
+    const saved = await saveSessionDoc(store, doc)
     await syncSessionChecklist(store, saved.session)
-    return toEnsureResult(saved, await sessionBriefFile(store, saved.session), true, true)
+    return toEnsureResult(saved, await sessionDocFile(store, saved.session), true, true)
   }
 
   if (mine) {
-    const { brief, attached } = await attachOpenCodeSession(store, mine, sessionID)
-    await syncSessionChecklist(store, brief.session)
-    return toEnsureResult(brief, await sessionBriefFile(store, brief.session), false, attached)
+    const { doc, attached } = await attachOpenCodeSession(store, mine, sessionID)
+    await syncSessionChecklist(store, doc.session)
+    return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
   }
 
   const title = (input.title ?? "").trim() || "Session"
-  const brief: SessionBrief = {
+  const doc: SessionDoc = {
     session: sessionID,
     sessions: [sessionID],
     title,
@@ -172,13 +172,13 @@ export async function ensureSessionBrief(
     tasks: [],
     body: "",
   }
-  const saved = await saveSessionBrief(store, brief)
+  const saved = await saveSessionDoc(store, doc)
   await syncSessionChecklist(store, saved.session)
-  return toEnsureResult(saved, await sessionBriefFile(store, saved.session), true, true)
+  return toEnsureResult(saved, await sessionDocFile(store, saved.session), true, true)
 }
 
-// Attach this OpenCode session to an existing open brief (by slug, or the latest open brief).
-export async function resumeSessionBrief(
+// Attach this OpenCode session to an existing open doc (by slug, or the latest open doc).
+export async function resumeSessionDoc(
   store: Store,
   sessionID: string,
   input: { slug?: string } = {},
@@ -186,24 +186,24 @@ export async function resumeSessionBrief(
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
   const slug = (input.slug ?? "").trim()
   if (slug) {
-    const existing = await findSessionBrief(store, slug)
+    const existing = await findSessionDoc(store, slug)
     if (!existing) {
       throw new Error(
-        `No session brief for slug ${slug}. Call brief_ensure with that slug to create one, or omit slug to resume the latest open brief.`,
+        `No session for slug ${slug}. Call session_start with that slug to create one, or omit slug to resume the latest open doc.`,
       )
     }
-    return ensureSessionBrief(store, sessionID, { slug, title: existing.title })
+    return ensureSessionDoc(store, sessionID, { slug, title: existing.title })
   }
 
-  const mine = await findSessionBrief(store, sessionID)
+  const mine = await findSessionDoc(store, sessionID)
   if (mine) {
     await syncSessionChecklist(store, mine.session)
-    return toEnsureResult(mine, await sessionBriefFile(store, mine.session), false, false)
+    return toEnsureResult(mine, await sessionDocFile(store, mine.session), false, false)
   }
 
   // Newest `updated` first. Tie-break on session key so equal timestamps (same ms) stay deterministic across hosts.
-  const open = (await listSessionBriefs(store))
-    .filter((brief) => brief.status === "open")
+  const open = (await listSessionDocs(store))
+    .filter((doc) => doc.status === "open")
     .sort((a, b) => {
       if (a.updated < b.updated) return 1
       if (a.updated > b.updated) return -1
@@ -211,85 +211,85 @@ export async function resumeSessionBrief(
     })
   if (!open.length) {
     throw new Error(
-      "No open session brief to resume. Call brief_ensure (optionally with a slug) to create one.",
+      "No open session to resume. Call session_start (optionally with a slug) to create one.",
     )
   }
-  const { brief, attached } = await attachOpenCodeSession(store, open[0], sessionID)
-  await syncSessionChecklist(store, brief.session)
-  return toEnsureResult(brief, await sessionBriefFile(store, brief.session), false, attached)
+  const { doc, attached } = await attachOpenCodeSession(store, open[0], sessionID)
+  await syncSessionChecklist(store, doc.session)
+  return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
 }
 
 export function formatEnsure(result: EnsureResult, stateDir = ".chief") {
-  const rel = `${stateDir}/sessions/${result.session}/brief.md`
+  const rel = `${stateDir}/sessions/${result.session}/doc.md`
   const slugBit = result.slug ? ` Slug: ${result.slug}.` : ""
   const attachedBit = result.sessions.length
     ? ` Attached OpenCode sessions: ${result.sessions.join(", ")}.`
     : ""
   if (result.created) {
-    return `Created session brief ${result.session} at ${rel}.${slugBit}${attachedBit} Title: ${result.title}. Fill Goal / Scope, then call task_open to append checklist tasks. Pass the same slug to brief_ensure from a later chief chat to keep this checklist.`
+    return `Created session ${result.session} at ${rel}.${slugBit}${attachedBit} Title: ${result.title}. Fill Goal / Scope, then call task_open to append checklist tasks. Pass the same slug to session_start from a later chief chat to keep this checklist.`
   }
   if (result.attached) {
-    return `Attached this chief session to brief ${result.session} at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse the checklist; do not create a second brief.`
+    return `Attached this chief session to doc ${result.session} at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse the checklist; do not create a second doc.`
   }
-  return `Session brief ${result.session} already available at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse it; do not create a second brief for this session.`
+  return `Session ${result.session} already available at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse it; do not create a second doc for this session.`
 }
 
 export function formatResume(result: EnsureResult, stateDir = ".chief") {
   const base = formatEnsure(result, stateDir)
   if (result.created) return base
   return result.attached
-    ? `Resumed session brief ${result.session}. ${base}`
-    : `Already on session brief ${result.session}. ${base}`
+    ? `Resumed session ${result.session}. ${base}`
+    : `Already on session ${result.session}. ${base}`
 }
 
-export type BriefEnsureContext = {
+export type DocEnsureContext = {
   sessionID?: string
 }
 
-export function briefEnsureTool(store: Store) {
+export function sessionStartTool(store: Store) {
   return {
-    name: "brief_ensure",
-    description: renderTemplate("tools/brief-ensure.md", { stateDir: store.stateDir }),
+    name: "session_start",
+    description: renderTemplate("tools/session-start.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
         title: {
           type: "string",
-          description: renderTemplate("tools/brief-ensure-title.md"),
+          description: renderTemplate("tools/session-start-title.md"),
         },
         slug: {
           type: "string",
-          description: renderTemplate("tools/brief-ensure-slug.md"),
+          description: renderTemplate("tools/session-start-slug.md"),
         },
         session: {
           type: "string",
-          description: renderTemplate("tools/brief-ensure-session.md"),
+          description: renderTemplate("tools/session-start-session.md"),
         },
         resume: {
           type: "boolean",
-          description: renderTemplate("tools/brief-ensure-resume.md"),
+          description: renderTemplate("tools/session-start-resume.md"),
         },
       },
       additionalProperties: false,
     },
     options: { codemode: false },
-    execute: async (raw: unknown, context?: BriefEnsureContext) => {
+    execute: async (raw: unknown, context?: DocEnsureContext) => {
       const input = (raw ?? {}) as { title?: unknown; slug?: unknown; session?: unknown; resume?: unknown }
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
       const sessionID = fromInput || fromContext
       if (!sessionID) {
         throw new Error(
-          "No OpenCode session id is available. Call brief_ensure from the chief session, or pass session explicitly.",
+          "No OpenCode session id is available. Call session_start from the chief session, or pass session explicitly.",
         )
       }
       if (input.resume === true) {
-        const resumed = await resumeSessionBrief(store, sessionID, {
+        const resumed = await resumeSessionDoc(store, sessionID, {
           slug: input.slug !== undefined ? String(input.slug) : undefined,
         })
         return { content: formatResume(resumed, store.stateDir) }
       }
-      const result = await ensureSessionBrief(store, sessionID, {
+      const result = await ensureSessionDoc(store, sessionID, {
         title: input.title !== undefined ? String(input.title) : undefined,
         slug: input.slug !== undefined ? String(input.slug) : undefined,
       })
@@ -298,21 +298,21 @@ export function briefEnsureTool(store: Store) {
   }
 }
 
-export async function openBriefForWrite(store: Store, sessionID: string) {
-  const brief = await findSessionBrief(store, sessionID)
-  if (!brief) {
+export async function openDocForWrite(store: Store, sessionID: string) {
+  const doc = await findSessionDoc(store, sessionID)
+  if (!doc) {
     throw new Error(
-      `No session brief for ${sessionID}. Call brief_ensure first, then brief_decide.`,
+      `No session for ${sessionID}. Call session_start first, then session_decide.`,
     )
   }
-  if (brief.status === "closed") {
-    throw new Error(`Session brief ${brief.session} is closed. Decisions stay on the archived brief.`)
+  if (doc.status === "closed") {
+    throw new Error(`Session ${doc.session} is closed. Decisions stay on the archived doc.`)
   }
-  return brief
+  return doc
 }
 
-export async function replaceBriefBody(store: Store, session: string, body: string) {
-  const path = await sessionBriefFile(store, session)
+export async function replaceDocBody(store: Store, session: string, body: string) {
+  const path = await sessionDocFile(store, session)
   const existing = await readFile(path, "utf8")
   const parsed = parseFrontMatter(existing)
   const header = existing.slice(0, existing.length - parsed.body.length)
@@ -321,75 +321,75 @@ export async function replaceBriefBody(store: Store, session: string, body: stri
 
 export type DecideResult = {
   session: string
-  decision: BriefDecision
+  decision: DocDecision
 }
 
-export function decideSessionBrief(store: Store, sessionID: string, ...rest: BriefRest<typeof decideSessionBriefLocked>) {
-  return withBriefLock(store, sessionID, () => decideSessionBriefLocked(store, sessionID, ...rest))
+export function decideSessionDoc(store: Store, sessionID: string, ...rest: DocRest<typeof decideSessionDocLocked>) {
+  return withDocLock(store, sessionID, () => decideSessionDocLocked(store, sessionID, ...rest))
 }
 
-async function decideSessionBriefLocked(
+async function decideSessionDocLocked(
   store: Store,
   sessionID: string,
   input: { question?: string; answer?: string; date?: string },
 ): Promise<DecideResult> {
-  const brief = await openBriefForWrite(store, sessionID)
+  const doc = await openDocForWrite(store, sessionID)
   const question = oneLine(input.question ?? "")
   const answer = oneLine(input.answer ?? "")
-  if (!question) throw new Error("brief_decide needs a question with the answer.")
-  if (!answer) throw new Error("brief_decide needs an answer with the question.")
+  if (!question) throw new Error("session_decide needs a question with the answer.")
+  if (!answer) throw new Error("session_decide needs an answer with the question.")
   const date = (input.date ?? "").trim() || new Date().toISOString().slice(0, 10)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw new Error("brief_decide date must be yyyy-mm-dd.")
+    throw new Error("session_decide date must be yyyy-mm-dd.")
   }
-  const n = brief.decisions.reduce((max, decision) => Math.max(max, decision.n), 0) + 1
+  const n = doc.decisions.reduce((max, decision) => Math.max(max, decision.n), 0) + 1
   const decision = { n, question, answer, date }
-  const body = applyDecisionLine(brief.body, renderDecisionLine(decision))
-  await replaceBriefBody(store, brief.session, body)
-  await saveSessionBrief(store, { ...brief, body, decisions: [...brief.decisions, decision] })
-  return { session: brief.session, decision }
+  const body = applyDecisionLine(doc.body, renderDecisionLine(decision))
+  await replaceDocBody(store, doc.session, body)
+  await saveSessionDoc(store, { ...doc, body, decisions: [...doc.decisions, decision] })
+  return { session: doc.session, decision }
 }
 
 export function formatDecide(result: DecideResult) {
-  return `Recorded ${renderDecisionLine(result.decision)} on session brief ${result.session}.`
+  return `Recorded ${renderDecisionLine(result.decision)} on session ${result.session}.`
 }
 
-export function briefDecideTool(store: Store) {
+export function sessionDecideTool(store: Store) {
   return {
-    name: "brief_decide",
-    description: renderTemplate("tools/brief-decide.md"),
+    name: "session_decide",
+    description: renderTemplate("tools/session-decide.md"),
     input: {
       type: "object",
       properties: {
         question: {
           type: "string",
-          description: renderTemplate("tools/brief-decide-question.md"),
+          description: renderTemplate("tools/session-decide-question.md"),
         },
         answer: {
           type: "string",
-          description: renderTemplate("tools/brief-decide-answer.md"),
+          description: renderTemplate("tools/session-decide-answer.md"),
         },
         date: {
           type: "string",
-          description: renderTemplate("tools/brief-decide-date.md"),
+          description: renderTemplate("tools/session-decide-date.md"),
         },
         grill: {
           type: "string",
-          description: renderTemplate("tools/brief-decide-grill.md"),
+          description: renderTemplate("tools/session-decide-grill.md"),
         },
         reason: {
           type: "string",
-          description: renderTemplate("tools/brief-decide-reason.md"),
+          description: renderTemplate("tools/session-decide-reason.md"),
         },
         session: {
           type: "string",
-          description: renderTemplate("tools/brief-session.md"),
+          description: renderTemplate("tools/session-key.md"),
         },
       },
       additionalProperties: false,
     },
     options: { codemode: false },
-    execute: async (raw: unknown, context?: BriefEnsureContext) => {
+    execute: async (raw: unknown, context?: DocEnsureContext) => {
       const input = (raw ?? {}) as {
         question?: unknown
         answer?: unknown
@@ -403,18 +403,18 @@ export function briefDecideTool(store: Store) {
       const sessionID = fromInput || fromContext
       if (!sessionID) {
         throw new Error(
-          "No OpenCode session id is available. Call brief_decide from the chief session, or pass session explicitly.",
+          "No OpenCode session id is available. Call session_decide from the chief session, or pass session explicitly.",
         )
       }
       const grill = input.grill !== undefined ? String(input.grill).trim() : ""
       const hasDecision = input.question !== undefined || input.answer !== undefined
       if (!hasDecision && !grill) {
-        throw new Error("brief_decide needs a question and an answer, a grill state (confirmed or skipped), or both.")
+        throw new Error("session_decide needs a question and an answer, a grill state (confirmed or skipped), or both.")
       }
-      if (grill && !isGrillMark(grill)) throw new Error('brief_decide grill must be "confirmed" or "skipped".')
+      if (grill && !isGrillMark(grill)) throw new Error('session_decide grill must be "confirmed" or "skipped".')
       const lines: string[] = []
       if (hasDecision) {
-        const result = await decideSessionBrief(store, sessionID, {
+        const result = await decideSessionDoc(store, sessionID, {
           question: input.question !== undefined ? String(input.question) : undefined,
           answer: input.answer !== undefined ? String(input.answer) : undefined,
           date: input.date !== undefined ? String(input.date) : undefined,
@@ -422,7 +422,7 @@ export function briefDecideTool(store: Store) {
         lines.push(formatDecide(result))
       }
       if (grill) {
-        const result = await grillSessionBrief(store, sessionID, {
+        const result = await grillSessionDoc(store, sessionID, {
           status: grill,
           reason: input.reason !== undefined ? String(input.reason) : undefined,
         })
@@ -441,40 +441,40 @@ export type GrillResult = {
 
 const NOTHING_TO_DECIDE = /nothing to decide/i
 
-export function grillSessionBrief(store: Store, sessionID: string, ...rest: BriefRest<typeof grillSessionBriefLocked>) {
-  return withBriefLock(store, sessionID, () => grillSessionBriefLocked(store, sessionID, ...rest))
+export function grillSessionDoc(store: Store, sessionID: string, ...rest: DocRest<typeof grillSessionDocLocked>) {
+  return withDocLock(store, sessionID, () => grillSessionDocLocked(store, sessionID, ...rest))
 }
 
-async function grillSessionBriefLocked(
+async function grillSessionDocLocked(
   store: Store,
   sessionID: string,
   input: { status?: string; reason?: string },
 ): Promise<GrillResult> {
-  const brief = await openBriefForWrite(store, sessionID)
+  const doc = await openDocForWrite(store, sessionID)
   const status = String(input.status ?? "").trim()
   if (!isGrillMark(status)) {
-    throw new Error('brief_decide grill must be "confirmed" or "skipped".')
+    throw new Error('session_decide grill must be "confirmed" or "skipped".')
   }
   const reason = oneLine(input.reason ?? "")
   if (status === "skipped" && !reason) {
-    throw new Error("brief_decide grill skipped requires a one-line reason.")
+    throw new Error("session_decide grill skipped requires a one-line reason.")
   }
-  if (status === "confirmed" && brief.decisions.length === 0) {
+  if (status === "confirmed" && doc.decisions.length === 0) {
     if (!reason || !NOTHING_TO_DECIDE.test(reason)) {
       throw new Error(
-        "brief_decide grill confirmed needs at least one ## Decisions line, unless the reason says the user confirmed there was nothing to decide.",
+        "session_decide grill confirmed needs at least one ## Decisions line, unless the reason says the user confirmed there was nothing to decide.",
       )
     }
   }
-  await saveSessionBrief(store, {
-    ...brief,
+  await saveSessionDoc(store, {
+    ...doc,
     grill: status,
     grillReason: reason || undefined,
   })
-  return { session: brief.session, grill: status, reason: reason || undefined }
+  return { session: doc.session, grill: status, reason: reason || undefined }
 }
 
 export function formatGrill(result: GrillResult) {
   const reason = result.reason ? ` Reason: ${result.reason}.` : ""
-  return `Session brief ${result.session} grill is ${result.grill}.${reason}`
+  return `Session ${result.session} grill is ${result.grill}.${reason}`
 }

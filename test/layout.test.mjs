@@ -1,4 +1,4 @@
-// Session-folder layout: index lookup, unbound tasks, archive on brief_close, and flat-store migration.
+// Session-folder layout: index lookup, unbound tasks, archive on session_close, and flat-store migration.
 import assert from "node:assert/strict"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -8,9 +8,9 @@ import { fullHost } from "./harness.mjs"
 
 const exists = (file) => readFile(file).then(() => true, () => false)
 
-test("a bound task and its files live in the brief folder, and the index names that folder", async () => {
+test("a bound task and its files live in the doc folder, and the index names that folder", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Layout sprint", session: "ses_layout" })
+  await h.sessionStart({ title: "Layout sprint", session: "ses_layout" })
   await h.open({
     title: "Layout task",
     task: "layout-task",
@@ -20,7 +20,7 @@ test("a bound task and its files live in the brief folder, and the index names t
   })
   assert.equal(await readFile(h.state("index", "layout-task"), "utf8"), "sessions/ses_layout\n")
   assert.equal(await exists(h.state("sessions", "ses_layout", "tasks", "layout-task.md")), true)
-  assert.equal(await exists(h.state("sessions", "ses_layout", "brief.md")), true)
+  assert.equal(await exists(h.state("sessions", "ses_layout", "doc.md")), true)
 })
 
 test("task_open without a session writes the unbound folder", async () => {
@@ -29,30 +29,30 @@ test("task_open without a session writes the unbound folder", async () => {
     title: "Unbound task",
     task: "unbound-task",
     doneWhen: "`npm test`",
-    ac: "WHEN no brief is named, the system SHALL keep the task unbound.",
+    ac: "WHEN no doc is named, the system SHALL keep the task unbound.",
   })
   assert.equal(await readFile(h.state("index", "unbound-task"), "utf8"), "sessions/_unbound\n")
   assert.equal(await exists(h.state("sessions", "_unbound", "tasks", "unbound-task.md")), true)
 })
 
-test("brief_close moves the brief folder to archive and keeps the closed brief", async () => {
+test("session_close moves the doc folder to archive and keeps the closed doc", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Close sprint", session: "ses_archive" })
+  await h.sessionStart({ title: "Close sprint", session: "ses_archive" })
   await h.open({
     title: "Archive task",
     task: "archive-task",
     session: "ses_archive",
     doneWhen: "`npm test`",
-    ac: "WHEN the brief closes, the system SHALL archive its folder.",
+    ac: "WHEN the doc closes, the system SHALL archive its folder.",
   })
   const store = openStore(h.home, h.stateDir)
   const { upsertTask } = await import("../src/store/tasks.ts")
   await upsertTask(store, "archive-task", { status: "done", findings: "none", review: "finished", verify: "pass" })
   await h.close({ task: "archive-task", outcome: "Done" })
-  const closed = await h.briefClose({ session: "ses_archive", retroNone: "layout test" })
-  assert.match(closed, /Archived session brief ses_archive/)
-  assert.equal(await exists(h.state("sessions", "ses_archive", "brief.md")), false)
-  assert.match(await readFile(h.state("archive", "ses_archive", "brief.md"), "utf8"), /^status: closed$/m)
+  const closed = await h.sessionClose({ session: "ses_archive", retroNone: "layout test" })
+  assert.match(closed, /Archived session ses_archive/)
+  assert.equal(await exists(h.state("sessions", "ses_archive", "doc.md")), false)
+  assert.match(await readFile(h.state("archive", "ses_archive", "doc.md"), "utf8"), /^status: closed$/m)
 })
 
 test("moving task foo leaves the reports of foo-2 alone", async () => {
@@ -72,11 +72,11 @@ test("moving task foo leaves the reports of foo-2 alone", async () => {
   assert.equal(await there("foo-2-spec.md"), false)
 })
 
-test("folderForBrief refuses unsafe refs", async () => {
-  const { folderForBrief, UNBOUND_FOLDER } = await import("../src/store/layout.ts")
+test("folderForDoc refuses unsafe refs", async () => {
+  const { folderForDoc, UNBOUND_FOLDER } = await import("../src/store/layout.ts")
   const h = await fullHost()
   const store = openStore(h.home, h.stateDir)
   for (const ref of ["../x", "a/b", "a\\b", ".hidden", ".."]) {
-    assert.equal(await folderForBrief(store, ref), UNBOUND_FOLDER)
+    assert.equal(await folderForDoc(store, ref), UNBOUND_FOLDER)
   }
 })

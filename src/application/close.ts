@@ -8,9 +8,9 @@ import path from "node:path"
 import type { Config } from "../config/resolve.ts"
 import {
   entryFromTask,
-  findSessionBrief,
-  listSessionBriefs,
-  resolveTaskBrief,
+  findSessionDoc,
+  listSessionDocs,
+  resolveTaskDoc,
   syncSessionChecklist,
 } from "../store/sessions.ts"
 import { escapeRegExp, exists, git, isTaskId, type Store } from "../store/paths.ts"
@@ -47,14 +47,14 @@ function wikiDir(cfg: Pick<Config, "wikiPath">, home: string) {
   return path.join(home, rel)
 }
 
-function doneWhenOf(brief: string) {
-  const match = /^Done when:[ \t]*(.+)$/im.exec(brief)
+function doneWhenOf(doc: string) {
+  const match = /^Done when:[ \t]*(.+)$/im.exec(doc)
   return match?.[1]?.trim() || undefined
 }
 
-function titleOf(brief: string, task: TaskFile | undefined) {
+function titleOf(doc: string, task: TaskFile | undefined) {
   if (task?.title) return task.title.replace(new RegExp(`^${escapeRegExp(task.task)}\\s+`), "").trim() || task.title
-  const heading = /^#\s+(.+)$/m.exec(brief)?.[1]?.trim()
+  const heading = /^#\s+(.+)$/m.exec(doc)?.[1]?.trim()
   if (!heading) return undefined
   return heading.replace(new RegExp(`^${escapeRegExp(task?.task ?? "")}\\s+`), "").trim() || heading
 }
@@ -205,49 +205,49 @@ async function deleteArtefacts(store: Store, task: string) {
 }
 
 function softCheckOffMiss(message: string) {
-  return /No session brief for /.test(message)
+  return /No session for /.test(message)
 }
 
-// Regenerate checklists with this task closed (ledger entry); leave the session brief until brief_close.
-// Bound brief_session first; then sweep every brief that still lists this task as open.
-// Never delete task artefacts while an open checklist entry remains (brief_close would stick).
+// Regenerate checklists with this task closed (ledger entry); leave the session until session_close.
+// Bound session_key first; then sweep every doc that still lists this task as open.
+// Never delete task artefacts while an open checklist entry remains (session_close would stick).
 async function checkOffOpenChecklistEntries(store: Store, task: TaskFile, id: string, notes: string[]) {
   const closing = { ...entryFromTask(task, false), status: "done" as const }
   const checked = new Set<string>()
-  if (task.briefSession) {
+  if (task.sessionKey) {
     try {
-      const brief = await findSessionBrief(store, task.briefSession)
-      if (!brief) {
+      const doc = await findSessionDoc(store, task.sessionKey)
+      if (!doc) {
         notes.push(
-          `bound session brief ${task.briefSession} was skipped (No session brief for ${task.briefSession}.)`,
+          `bound session ${task.sessionKey} was skipped (No session for ${task.sessionKey}.)`,
         )
       } else {
-        await syncSessionChecklist(store, brief.session, { closing })
-        checked.add(brief.session)
+        await syncSessionChecklist(store, doc.session, { closing })
+        checked.add(doc.session)
         notes.push(
-          `checked off ${id} on session brief ${brief.session} (session brief kept until brief_close)`,
+          `checked off ${id} on session ${doc.session} (session kept until session_close)`,
         )
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       if (!softCheckOffMiss(message)) throw error
-      notes.push(`bound session brief ${task.briefSession} was skipped (${message})`)
+      notes.push(`bound session ${task.sessionKey} was skipped (${message})`)
     }
   }
 
-  for (const brief of await listSessionBriefs(store)) {
-    if (checked.has(brief.session)) continue
-    if (!brief.tasks.some((entry) => entry.id === id && entry.open)) continue
-    await syncSessionChecklist(store, brief.session, { closing })
-    checked.add(brief.session)
-    notes.push(`checked off ${id} on session brief ${brief.session} (session brief kept until brief_close)`)
+  for (const doc of await listSessionDocs(store)) {
+    if (checked.has(doc.session)) continue
+    if (!doc.tasks.some((entry) => entry.id === id && entry.open)) continue
+    await syncSessionChecklist(store, doc.session, { closing })
+    checked.add(doc.session)
+    notes.push(`checked off ${id} on session ${doc.session} (session kept until session_close)`)
   }
 
-  for (const brief of await listSessionBriefs(store)) {
-    const open = brief.tasks.find((entry) => entry.id === id && entry.open)
+  for (const doc of await listSessionDocs(store)) {
+    const open = doc.tasks.find((entry) => entry.id === id && entry.open)
     if (open) {
       throw new Error(
-        `Session brief ${brief.session} still has open checklist task ${id}. Close could not check it off; refusing to delete task state.`,
+        `Session ${doc.session} still has open checklist task ${id}. Close could not check it off; refusing to delete task state.`,
       )
     }
   }
@@ -355,12 +355,12 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
       if (!journal) {
         state.commit = commit
         if (cfg.closeWikiLine !== false) {
-          const resolved = await resolveTaskBrief(store, id, task?.briefSession)
-          const brief = resolved?.text ?? ""
+          const resolved = await resolveTaskDoc(store, id, task?.sessionKey)
+          const doc = resolved?.text ?? ""
           const report = await readOptional(await reportPath(store, id)) ?? ""
-          const doneWhen = doneWhenOf(brief)
+          const doneWhen = doneWhenOf(doc)
           const outcome = outcomeOf(report, input.outcome)
-          const title = titleOf(brief, task)
+          const title = titleOf(doc, task)
           if (doneWhen || outcome || title) result.wikiLine = foldLine(id, { title, outcome, doneWhen })
           else notes.push("nothing useful to fold into the wiki")
         } else notes.push("closeWikiLine is off; skipped the wiki line")
@@ -397,13 +397,13 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
     const remaining = await listTasks(store)
     const deps = await dependencyIndex(store, remaining)
     const ready = remaining
-      .filter((file) => file.status !== "done" && file.briefSession === task?.briefSession &&
+      .filter((file) => file.status !== "done" && file.sessionKey === task?.sessionKey &&
         file.blockedBy?.includes(input.task) && deps.ready(file))
       .map((file) => file.task)
     if (ready.length) notes.push(`Ready now: ${ready.join(", ")}. Do not start them until you send the next step.`)
   }
   notes.push(
-    "Reopen needs a new task id (or a fresh brief and worktree). Closed state is not resurrected.",
+    "Reopen needs a new task id (or a fresh doc and worktree). Closed state is not resurrected.",
   )
   await checkpoint("cleanup")
   return result

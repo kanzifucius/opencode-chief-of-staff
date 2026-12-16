@@ -71,7 +71,7 @@ At startup the plugin checks those names against the live model list. With `mode
 1. **Open the home repo.** Start OpenCode in the home repo. Pick the `chief` agent.
 2. **Initialise.** Run `/chief-init`. It takes no arguments and writes straight away: `.chief/` (or `paths.stateDir`), the wiki at `paths.wiki` (default `wiki/`), `repos/`, gitignore entries, an `AGENTS.md` section, `default_agent` when your config has none, and the agent files in `.opencode/agents/`. Run it again after upgrading the plugin to bring those files up to date. It lists what it created, updated, and left unchanged.
 3. **Fill area files.** Put YAML front matter under `areas/*.md` with `repos:` entries (`name`, `path`, optional `clone`, `branch`, `notes`, `settings`). Clone product repos under `repos/`, or leave `features.areas` on (default) so `task_worktree` clones from the recorded URL only.
-4. **Start a session.** Ask the chief for the work. It calls `brief_ensure`, grills or skips with `brief_decide`, opens tasks with `task_open`, and delegates with labelled `subagent` calls. The default path is in [How a task flows](guides/how-a-task-flows.md).
+4. **Start a session.** Ask the chief for the work. It calls `session_start`, grills or skips with `session_decide`, opens tasks with `task_open`, and delegates with labelled `subagent` calls. The default path is in [How a task flows](guides/how-a-task-flows.md).
 
 ## Preview these docs
 

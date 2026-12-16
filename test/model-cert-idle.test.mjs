@@ -31,7 +31,7 @@ test("idle records actual model, resolved alias and match on the task", async ()
     continuation: false,
     modelMeta: { "tier-mid": { modelID: "claude-sonnet-5.5" } },
   })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 certify"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }
@@ -46,7 +46,7 @@ test("idle records actual model, resolved alias and match on the task", async ()
 
 test("idle prefers assistant message model over session selection", async () => {
   const h = await fullHost({ continuation: false })
-  await h.brief("T-2")
+  await h.doc("T-2")
   await h.worktree({ task: "T-2", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-2 msg"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }
@@ -65,7 +65,7 @@ test("default liveCapture registers model.resolve and certifies from it", async 
     continuation: false,
   })
   assert.equal(resolveConfig({}).liveCapture, true)
-  await h.brief("T-3")
+  await h.doc("T-3")
   await h.worktree({ task: "T-3", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-3 live"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }
@@ -91,7 +91,7 @@ test("liveCapture off skips model.resolve and still certifies from the session m
     continuation: false,
     liveCapture: false,
   })
-  await h.brief("T-3b")
+  await h.doc("T-3b")
   await h.worktree({ task: "T-3b", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-3b off"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }
@@ -108,7 +108,7 @@ test("a missing live capture hook still certifies from the session model", async
     continuation: false,
     liveHookFails: true,
   })
-  await h.brief("T-3c")
+  await h.doc("T-3c")
   await h.worktree({ task: "T-3c", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-3c missing-hook"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }
@@ -125,7 +125,7 @@ test("a live capture hook that never fires falls back without a false refusal", 
   const h = await fullHost({
     continuation: false,
   })
-  await h.brief("T-3d")
+  await h.doc("T-3d")
   await h.worktree({ task: "T-3d", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-3d silent"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }
@@ -143,7 +143,7 @@ test("strictActual flag marks needs-decision on mismatch", async () => {
     continuation: false,
     strictActual: "flag",
   })
-  await h.brief("T-4")
+  await h.doc("T-4")
   await h.worktree({ task: "T-4", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-4 flag"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "claude-sonnet-5.5" }
@@ -161,7 +161,7 @@ test("strictActual refuse blocks the next routed work on a mismatched task", asy
     continuation: false,
     strictActual: "refuse",
   })
-  await h.brief("T-5")
+  await h.doc("T-5")
   await h.worktree({ task: "T-5", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-5 refuse"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "claude-sonnet-5.5" }
@@ -173,7 +173,7 @@ test("strictActual refuse blocks the next routed work on a mismatched task", asy
 test("default strictActual refuse blocks without an explicit option", async () => {
   const h = await fullHost({ continuation: false })
   assert.equal(resolveConfig({}).strictActual, "refuse")
-  await h.brief("T-7")
+  await h.doc("T-7")
   await h.worktree({ task: "T-7", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-7 default-refuse"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "claude-sonnet-5.5" }
@@ -204,7 +204,7 @@ test("board and sidebar surface model mismatch", () => {
 
 test("task_status lists model and match columns", async () => {
   const h = await fullHost({ continuation: false })
-  await h.brief("T-6")
+  await h.doc("T-6")
   await h.worktree({ task: "T-6", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-6 status"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }

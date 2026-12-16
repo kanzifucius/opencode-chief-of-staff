@@ -4,9 +4,9 @@ import { taskExplain } from "../tools/explain.ts"
 import { chiefRecover } from "../tools/recover.ts"
 import { awaitFormAnswer, QUESTION_METADATA, type FormDef } from "../tools/forms.ts"
 import { initCommand } from "../init/command.ts"
-import { closeBriefCommand, closeBriefOf, type CloseBriefChoice } from "../store/sessions.ts"
+import { closeSessionCommand, closeSessionOf, type CloseSessionChoice } from "../store/sessions.ts"
 import { profileCommand } from "../routing/profile-command.ts"
-import { briefWikiOf } from "../store/session-wiki.ts"
+import { docWikiOf } from "../store/session-wiki.ts"
 
 import type { Services } from "./services.ts"
 
@@ -77,11 +77,11 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         if (result.kind === "cancelled") return "cancel"
         return closeOf(result.answer as { task?: unknown; outcome?: unknown; force?: unknown })
       }, note)
-      const closeBrief = closeBriefCommand(store, say, async (sessionID, form): Promise<CloseBriefChoice> => {
+      const closeSession = closeSessionCommand(store, say, async (sessionID, form): Promise<CloseSessionChoice> => {
         const result = await askForm(sessionID, form)
         if (result.kind === "cancelled") return "cancel"
-        return closeBriefOf(result.answer as { brief?: unknown; force?: unknown })
-      }, cfg.closeRetro, note, briefWikiOf(cfg))
+        return closeSessionOf(result.answer as { doc?: unknown; force?: unknown })
+      }, cfg.closeRetro, note, docWikiOf(cfg))
       const read = (run: (text: string, sessionID: string) => Promise<string>, label: string) =>
         async ({ sessionID, prompt, delivery }: { sessionID: string; prompt?: { text?: string }; delivery?: "steer" | "queue" }) => {
           const text = store ? await run(prompt?.text?.trim() ?? "", sessionID).catch(error => `${label} failed: ${error}`) : "No home repo was found."
@@ -90,7 +90,7 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
       // One dispatcher serves the spaced forms: /chief <sub> [args].
       const subcommands: Record<string, (input: { sessionID: string; delivery?: "steer" | "queue"; prompt?: { text?: string } }) => Promise<void> | void> = {
         close: (input) => close.execute(input),
-        "close-brief": (input) => closeBrief.execute(input),
+        "close-session": (input) => closeSession.execute(input),
         init: (input) => init.execute(input),
         check: read((text) => checkTask(cfg, store!, text), "Check"),
         explain: read((text, sessionID) => taskExplain(cfg, store!, text, sessionID), "Explain"),
@@ -102,7 +102,7 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
       editor.add({
         name: "chief",
         description:
-          "Chief of staff shortcuts: `/chief close <task-id>`, `/chief close-brief <slug>`, `/chief init`, `/chief check <task-id>` (close readiness), `/chief explain <task-id>` (blockers and routing), `/chief doctor` (read-only recovery report) and `/chief recover [checklist|closure|worktree|orphan|dependency] [task-id]`. `/chief-init` and `/chief-close` also work on their own.",
+          "Chief of staff shortcuts: `/chief close <task-id>`, `/chief close-session <slug>`, `/chief init`, `/chief check <task-id>` (close readiness), `/chief explain <task-id>` (blockers and routing), `/chief doctor` (read-only recovery report) and `/chief recover [checklist|closure|worktree|orphan|dependency] [task-id]`. `/chief-init` and `/chief-close` also work on their own.",
         execute: async (input) => {
           const tokens = String(input.prompt?.text ?? "").trim().split(/\s+/).filter(Boolean)
           const sub = (tokens[0] ?? "").toLowerCase()

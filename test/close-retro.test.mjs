@@ -4,7 +4,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { resolveConfig } from "../src/config/resolve.ts"
 import { openStore } from "../src/store/paths.ts"
-import { loadSessionBrief } from "../src/store/sessions.ts"
+import { loadSessionDoc } from "../src/store/sessions.ts"
 import { upsertTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
@@ -13,11 +13,11 @@ const done = {
   ac: "WHEN the task is done, the system SHALL pass its checks.",
 }
 
-async function finishedBrief(h, session) {
-  await h.briefEnsure({ title: "Retro", session })
+async function finishedDoc(h, session) {
+  await h.sessionStart({ title: "Retro", session })
   await h.open({ title: "Done item", task: "done-item", session, ...done })
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "done-item", { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: session })
+  await upsertTask(store, "done-item", { status: "done", findings: "none", review: "finished", verify: "pass", sessionKey: session })
   await h.close({ task: "done-item", outcome: "Done" })
   return store
 }
@@ -30,55 +30,55 @@ test("close.retro defaults on, explicit false wins, and a flat closeRetro key is
   assert.equal(resolveConfig({ close: { retro: null } }).closeRetro, true)
 })
 
-test("flag off brief_close archives with no retro line", async () => {
+test("flag off session_close archives with no retro line", async () => {
   const h = await fullHost({ close: { retro: false } })
-  const store = await finishedBrief(h, "ses_retro_off")
-  assert.match(await h.briefClose({ session: "ses_retro_off" }), /Archived session brief ses_retro_off/)
-  assert.equal((await loadSessionBrief(store, "ses_retro_off"))?.status, "closed")
+  const store = await finishedDoc(h, "ses_retro_off")
+  assert.match(await h.sessionClose({ session: "ses_retro_off" }), /Archived session ses_retro_off/)
+  assert.equal((await loadSessionDoc(store, "ses_retro_off"))?.status, "closed")
 })
 
-test("flag on refuses brief_close until a retro is passed, then archives", async () => {
+test("flag on refuses session_close until a retro is passed, then archives", async () => {
   const h = await fullHost({ close: { retro: true } })
-  const store = await finishedBrief(h, "ses_retro_on")
-  await assert.rejects(h.briefClose({ session: "ses_retro_on" }), /no retro/)
-  assert.equal((await loadSessionBrief(store, "ses_retro_on"))?.status, "open")
+  const store = await finishedDoc(h, "ses_retro_on")
+  await assert.rejects(h.sessionClose({ session: "ses_retro_on" }), /no retro/)
+  assert.equal((await loadSessionDoc(store, "ses_retro_on"))?.status, "open")
   assert.match(
-    await h.briefClose({
+    await h.sessionClose({
       session: "ses_retro_on",
       retro: "Add a check that a scout reply names the file it read.",
     }),
-    /Archived session brief ses_retro_on/,
+    /Archived session ses_retro_on/,
   )
-  const text = await readFile(path.join(h.home, h.stateDir, "archive", "ses_retro_on", "brief.md"), "utf8")
+  const text = await readFile(path.join(h.home, h.stateDir, "archive", "ses_retro_on", "doc.md"), "utf8")
   const marker = text.indexOf("<!-- chief:tasks:end -->")
   assert.ok(marker >= 0)
   assert.ok(text.indexOf("Retro: Add a check") > marker)
-  assert.doesNotMatch(await h.briefClose({ session: "ses_retro_on" }), /Retro skipped/)
+  assert.doesNotMatch(await h.sessionClose({ session: "ses_retro_on" }), /Retro skipped/)
 })
 
 test("flag on force archives and reports the skipped retro", async () => {
   const h = await fullHost({ close: { retro: true } })
-  await finishedBrief(h, "ses_retro_force")
+  await finishedDoc(h, "ses_retro_force")
   assert.match(
-    await h.briefClose({ session: "ses_retro_force", force: true }),
-    /Archived session brief ses_retro_force.*Retro skipped/,
+    await h.sessionClose({ session: "ses_retro_force", force: true }),
+    /Archived session ses_retro_force.*Retro skipped/,
   )
 })
 
-test("flag on retroNone needs a reason and brief_close then succeeds", async () => {
+test("flag on retroNone needs a reason and session_close then succeeds", async () => {
   const h = await fullHost({ close: { retro: true } })
-  await finishedBrief(h, "ses_retro_none")
-  await assert.rejects(h.briefClose({ session: "ses_retro_none", retroNone: "" }), /reason/)
-  await assert.rejects(h.briefClose({ session: "ses_retro_none", retro: "x", retroNone: "y" }), /not both/)
+  await finishedDoc(h, "ses_retro_none")
+  await assert.rejects(h.sessionClose({ session: "ses_retro_none", retroNone: "" }), /reason/)
+  await assert.rejects(h.sessionClose({ session: "ses_retro_none", retro: "x", retroNone: "y" }), /not both/)
   assert.match(
-    await h.briefClose({ session: "ses_retro_none", retroNone: "No friction in this session." }),
-    /Archived session brief ses_retro_none/,
+    await h.sessionClose({ session: "ses_retro_none", retroNone: "No friction in this session." }),
+    /Archived session ses_retro_none/,
   )
 })
 
 test("flag on task_close does not require a retro", async () => {
   const h = await fullHost({ close: { retro: true } })
-  await h.briefEnsure({ title: "Task close", session: "ses_task_close" })
+  await h.sessionStart({ title: "Task close", session: "ses_task_close" })
   await h.open({ title: "Closable", task: "closable-retro", session: "ses_task_close", ...done })
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "closable-retro", {
@@ -86,18 +86,18 @@ test("flag on task_close does not require a retro", async () => {
     findings: "none",
     review: "finished",
     verify: "pass",
-    briefSession: "ses_task_close",
+    sessionKey: "ses_task_close",
   })
   const out = await h.close({ task: "closable-retro", outcome: "Shipped" })
   assert.match(out, /Closed closable-retro/)
-  assert.equal((await loadSessionBrief(store, "ses_task_close"))?.status, "open")
+  assert.equal((await loadSessionDoc(store, "ses_task_close"))?.status, "open")
 })
 
-test("chief-close-brief refuses without a retro when close.retro is on", async () => {
+test("chief-close-session refuses without a retro when close.retro is on", async () => {
   const h = await fullHost({ close: { retro: true } })
-  await finishedBrief(h, "ses_retro_cmd")
-  const reply = await h.runCommand("chief", "ses_retro_cmd", "close-brief ses_retro_cmd")
+  await finishedDoc(h, "ses_retro_cmd")
+  const reply = await h.runCommand("chief", "ses_retro_cmd", "close-session ses_retro_cmd")
   assert.match(reply.text, /no retro/)
   const store = openStore(h.home, h.stateDir)
-  assert.equal((await loadSessionBrief(store, "ses_retro_cmd"))?.status, "open")
+  assert.equal((await loadSessionDoc(store, "ses_retro_cmd"))?.status, "open")
 })

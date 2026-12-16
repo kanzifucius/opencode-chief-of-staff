@@ -3,16 +3,16 @@ import path from "node:path"
 import { exists, isTaskId, type Store } from "./paths.ts"
 import { listOptional } from "./optional.ts"
 
-// Folder layout for the state directory. Each session brief owns one folder:
-//   sessions/<key>/brief.md, spec.md, tasks/<id>.md, reports/<id>*.md, worktrees/<id>.json
-// A closed brief's folder moves whole to archive/<key>/. Tasks with no brief live in sessions/_unbound/.
+// Folder layout for the state directory. Each session owns one folder:
+//   sessions/<key>/doc.md, spec.md, tasks/<id>.md, reports/<id>*.md, worktrees/<id>.json
+// A closed doc's folder moves whole to archive/<key>/. Tasks with no doc live in sessions/_unbound/.
 // index/<id> holds the folder of that task, so one task is found by id with one index read and no scan.
 
 export const UNBOUND_FOLDER = "sessions/_unbound"
 
 const REPORT_SUFFIXES = ["", "-standards", "-spec", "-pr"] as const
 
-export function isSafeBriefRef(ref: string) {
+export function isSafeDocRef(ref: string) {
   return ref.length > 0 && !ref.startsWith(".") && !/[/\\\0]/.test(ref) && !ref.includes("..")
 }
 
@@ -28,8 +28,8 @@ export function folderPath(store: Store, folder: string, ...parts: string[]) {
   return store.file(...folder.split("/"), ...parts)
 }
 
-export function briefFile(store: Store, folder: string) {
-  return folderPath(store, folder, "brief.md")
+export function docFile(store: Store, folder: string) {
+  return folderPath(store, folder, "doc.md")
 }
 
 export function specFile(store: Store, folder: string) {
@@ -76,15 +76,15 @@ export async function listIndex(store: Store): Promise<Map<string, string>> {
   return found
 }
 
-// Session brief folders: sessions/<key>/ (key never starts with "_") and archive/<key>/.
-export async function listBriefFolders(store: Store): Promise<string[]> {
+// Session folders: sessions/<key>/ (key never starts with "_") and archive/<key>/.
+export async function listDocFolders(store: Store): Promise<string[]> {
   const folders: string[] = []
   for (const root of ["sessions", "archive"] as const) {
     const names = await listOptional(store.file(root))
     for (const name of names.sort()) {
       if (name.startsWith("_") || name.startsWith(".")) continue
       const folder = `${root}/${name}`
-      if (await exists(briefFile(store, folder))) folders.push(folder)
+      if (await exists(docFile(store, folder))) folders.push(folder)
     }
   }
   return folders
@@ -92,7 +92,7 @@ export async function listBriefFolders(store: Store): Promise<string[]> {
 
 /** Every folder that can hold task files, the unbound folder included. */
 export async function listTaskFolders(store: Store): Promise<string[]> {
-  const folders = await listBriefFolders(store)
+  const folders = await listDocFolders(store)
   if (await exists(folderPath(store, UNBOUND_FOLDER))) folders.push(UNBOUND_FOLDER)
   return folders
 }
@@ -117,11 +117,11 @@ export const reportPath = (store: Store, task: string, suffix = "") =>
   taskFilePath(store, task, "reports", `${task}${suffix}.md`)
 export const worktreePath = (store: Store, task: string) => taskFilePath(store, task, "worktrees", `${task}.json`)
 
-// A brief ref is a folder key, a slug, or an attached OpenCode chat id, as taskBoundToBrief accepts.
-async function briefMatches(store: Store, folder: string, ref: string) {
+// A doc ref is a folder key, a slug, or an attached OpenCode chat id, as taskBoundToDoc accepts.
+async function docMatches(store: Store, folder: string, ref: string) {
   const key = folder.split("/")[1] ?? ""
   if (key === ref) return true
-  const text = await readFile(briefFile(store, folder), "utf8").catch(() => "")
+  const text = await readFile(docFile(store, folder), "utf8").catch(() => "")
   const head = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? ""
   for (const line of head.split("\n")) {
     const slug = /^slug:\s*(.+)$/.exec(line)?.[1]?.trim()
@@ -132,14 +132,14 @@ async function briefMatches(store: Store, folder: string, ref: string) {
   return false
 }
 
-/** Where a new or rebound task belongs: the brief's folder, or the unbound folder. */
-export async function folderForBrief(store: Store, briefRef: string | undefined) {
-  if (!briefRef || !isSafeBriefRef(briefRef)) return UNBOUND_FOLDER
-  for (const folder of [`sessions/${briefRef}`, `archive/${briefRef}`]) {
-    if (await exists(briefFile(store, folder))) return folder
+/** Where a new or rebound task belongs: the doc's folder, or the unbound folder. */
+export async function folderForDoc(store: Store, docRef: string | undefined) {
+  if (!docRef || !isSafeDocRef(docRef)) return UNBOUND_FOLDER
+  for (const folder of [`sessions/${docRef}`, `archive/${docRef}`]) {
+    if (await exists(docFile(store, folder))) return folder
   }
-  for (const folder of await listBriefFolders(store)) {
-    if (await briefMatches(store, folder, briefRef)) return folder
+  for (const folder of await listDocFolders(store)) {
+    if (await docMatches(store, folder, docRef)) return folder
   }
   return UNBOUND_FOLDER
 }

@@ -24,7 +24,7 @@ test("rated implement labels rewrite to impl and keep the profile worker", async
 
 test("labels that are not gated still route", async () => {
   const h = await fullHost()
-  await h.brief("T-7")
+  await h.doc("T-7")
   await h.worktree({ task: "T-7", repo: "app" })
   assert.equal((await h.delegate("scout", "[lookup] where is the retry limit")).model, `${PROVIDER}/tier-cheap`)
   assert.equal((await h.delegate("reviewer", "[review/spec] T-7")).model, `${PROVIDER}/tier-strong#high`)
@@ -70,7 +70,7 @@ test("a new child's description carries the routed model for the session title",
   assert.equal(titleWithModel("[review] T-1", `${PROVIDER}/tier-strong#high`), `[review] T-1 · ${PROVIDER}/tier-strong#high`)
   assert.equal(titleWithModel(`[review] T-1 · ${PROVIDER}/tier-strong#high`, `${PROVIDER}/tier-strong#high`), `[review] T-1 · ${PROVIDER}/tier-strong#high`)
   const h = await fullHost()
-  await h.brief("T-7")
+  await h.doc("T-7")
   await h.worktree({ task: "T-7", repo: "app" })
   const review = await h.delegate("reviewer", "[review/spec] T-7")
   assert.equal(review.description, `[review/spec] T-7 · ${PROVIDER}/tier-strong#high`)
@@ -83,7 +83,7 @@ test("a new child's description carries the routed model for the session title",
 test("review is unlimited and stays on the profile reviewer", async () => {
   const h = await fullHost({ maxStrongPerSession: 1 })
   for (let i = 0; i < 5; i++) {
-    await h.brief(`T-${i}`)
+    await h.doc(`T-${i}`)
     await h.worktree({ task: `T-${i}`, repo: "app" })
     assert.equal((await h.delegate("reviewer", `[review/spec] T-${i}`)).model, `${PROVIDER}/tier-strong#high`)
   }
@@ -164,20 +164,20 @@ test("a delegate map sends a custom label to that agent and keeps its model", as
   assert.match(await readFile(await h.located("tasks", "T-1.md"), "utf8"), /agent: senior-worker/)
 })
 
-test("delegate work true attaches the brief and worktree notes like implement", async () => {
+test("delegate work true attaches the doc and worktree notes like implement", async () => {
   const { fullHost } = await import("./harness.mjs")
   const h = await fullHost({
     delegate: { "[pr]": { agent: "pr", work: true } },
     discoverAgents: false,
     listedAgents: ["pr"],
   })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const sent = await h.delegate("worker", "[pr] T-1 ship it")
   assert.equal(sent.agent, "pr")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
   assert.equal(sent.description, `[pr] T-1 ship it · pr (mapped) · ${PROVIDER}/tier-mid`)
-  assert.match(sent.prompt, /Session brief:/)
+  assert.match(sent.prompt, /Session:/)
   assert.match(sent.prompt, /Worktree:/)
   assert.match(sent.prompt, /Report:/)
   assert.match(sent.prompt, /Ref: cos-/)

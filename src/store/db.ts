@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 
-/** Machine JSON kinds that live in chief.sqlite. Markdown briefs, tasks, and reports stay on disk. */
+/** Machine JSON kinds that live in chief.sqlite. Markdown docs, tasks, and reports stay on disk. */
 export const SQLITE_KINDS = [
   "events",
   "runs",

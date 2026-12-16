@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import {
   applyTasksBlock,
-  loadSessionBrief,
+  loadSessionDoc,
   syncSessionChecklist,
   TASKS_BEGIN,
   TASKS_END,
@@ -16,7 +16,7 @@ import { fullHost } from "./harness.mjs"
 
 test("task_open stores doneWhen on the task and regenerates a marked checklist", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Sync sprint", session: "ses_sync" })
+  await h.sessionStart({ title: "Sync sprint", session: "ses_sync" })
   await h.open({
     title: "Authoritative",
     task: "auth-task",
@@ -28,16 +28,16 @@ test("task_open stores doneWhen on the task and regenerates a marked checklist",
   assert.match(taskText, /^done_when: `npm test -- auth`$/m)
   assert.match(taskText, /^ac: WHEN opened/m)
 
-  const briefText = await readFile(await h.located("sessions/ses_sync.md"), "utf8")
-  assert.match(briefText, new RegExp(TASKS_BEGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-  assert.match(briefText, new RegExp(TASKS_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-  assert.match(briefText, /- \[ \] `auth-task` — Authoritative/)
-  assert.match(briefText, /Done when: `npm test -- auth`/)
+  const docText = await readFile(await h.located("sessions/ses_sync.md"), "utf8")
+  assert.match(docText, new RegExp(TASKS_BEGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  assert.match(docText, new RegExp(TASKS_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  assert.match(docText, /- \[ \] `auth-task` — Authoritative/)
+  assert.match(docText, /Done when: `npm test -- auth`/)
 })
 
 test("hand-edited checklist is overwritten on sync; notes outside the block are kept", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Hand edit", session: "ses_hand" })
+  await h.sessionStart({ title: "Hand edit", session: "ses_hand" })
   await h.open({
     title: "Real task",
     task: "real-task",
@@ -46,7 +46,7 @@ test("hand-edited checklist is overwritten on sync; notes outside the block are 
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
-  const path = store.file("sessions", "ses_hand", "brief.md")
+  const path = store.file("sessions", "ses_hand", "doc.md")
   let raw = await readFile(path, "utf8")
   raw = raw
     .replace(/^Goal:.*$/m, "Goal: keep me")
@@ -65,9 +65,9 @@ test("hand-edited checklist is overwritten on sync; notes outside the block are 
   assert.doesNotMatch(next, /fake-task/)
 })
 
-test("task closed without brief update is repaired by brief_ensure / sync", async () => {
+test("task closed without doc update is repaired by session_start / sync", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Drift close", session: "ses_drift" })
+  await h.sessionStart({ title: "Drift close", session: "ses_drift" })
   await h.open({
     title: "Will close",
     task: "will-close",
@@ -87,31 +87,31 @@ test("task closed without brief update is repaired by brief_ensure / sync", asyn
   const { rm } = await import("node:fs/promises")
   await rm(store.file("sessions", "ses_drift", "tasks", "will-close.md"), { force: true })
 
-  await h.briefEnsure({ session: "ses_drift" })
-  const brief = await loadSessionBrief(store, "ses_drift")
-  assert.ok(brief)
-  assert.equal(brief.tasks.some((entry) => entry.id === "will-close" && entry.open), false)
+  await h.sessionStart({ session: "ses_drift" })
+  const doc = await loadSessionDoc(store, "ses_drift")
+  assert.ok(doc)
+  assert.equal(doc.tasks.some((entry) => entry.id === "will-close" && entry.open), false)
 })
 
 test("missing bound task is added to the checklist on sync", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Missing", session: "ses_miss" })
+  await h.sessionStart({ title: "Missing", session: "ses_miss" })
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "orphan-bound", {
     title: "Orphan bound",
     status: "queued",
-    briefSession: "ses_miss",
+    sessionKey: "ses_miss",
     doneWhen: "`npm test`",
   })
   // upsertTask syncs via hook; assert the checklist gained the task.
-  const brief = await loadSessionBrief(store, "ses_miss")
-  assert.ok(brief?.tasks.some((entry) => entry.id === "orphan-bound" && entry.open))
+  const doc = await loadSessionDoc(store, "ses_miss")
+  assert.ok(doc?.tasks.some((entry) => entry.id === "orphan-bound" && entry.open))
   assert.match(await readFile(await h.located("sessions/ses_miss.md"), "utf8"), /orphan-bound/)
 })
 
 test("an unmarked ## Tasks section is replaced by the generated block and free text is preserved", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Legacy", session: "ses_legacy" })
+  await h.sessionStart({ title: "Legacy", session: "ses_legacy" })
   await h.open({
     title: "Legacy task",
     task: "leg-task",
@@ -120,7 +120,7 @@ test("an unmarked ## Tasks section is replaced by the generated block and free t
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
-  // Strip markers to simulate a pre-SSOT brief, keep a Notes section.
+  // Strip markers to simulate a pre-SSOT doc, keep a Notes section.
   const unmarked = `---
 session: ses_legacy
 sessions: ses_legacy
@@ -162,8 +162,8 @@ Chief scratch that must survive.
 
 test("checklist regeneration leaves ## Decisions in place", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Keep decisions", session: "ses_keep" })
-  await h.briefDecide({
+  await h.sessionStart({ title: "Keep decisions", session: "ses_keep" })
+  await h.sessionDecide({
     session: "ses_keep",
     question: "Which store holds invoices",
     answer: "SQLite",
@@ -186,7 +186,7 @@ test("checklist regeneration leaves ## Decisions in place", async () => {
 
 test("twenty-task checklist sync stays within the current budget", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Budget", session: "ses_budget" })
+  await h.sessionStart({ title: "Budget", session: "ses_budget" })
   for (let i = 1; i <= 20; i++) {
     await h.open({
       title: `Budget ${i}`,

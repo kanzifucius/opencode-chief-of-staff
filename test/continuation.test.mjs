@@ -14,7 +14,7 @@ import { fullHost } from "./harness.mjs"
 
 async function ready(h, task = "T-1") {
   await h.stakes({ task, stakes: "high" })
-  await h.brief(task)
+  await h.doc(task)
   await h.worktree({ task, repo: "app" })
   return path.join(h.home, "repos/app.wt", task)
 }
@@ -155,7 +155,7 @@ test("home watching after a move does not steer; in-review impl does not steer",
   assert.equal(h.messages.length, 0)
 
   await h.stakes({ task: "T-2", stakes: "high" })
-  await h.brief("T-2")
+  await h.doc("T-2")
   await h.worktree({ task: "T-2", repo: "app" })
   const highTree = path.join(h.home, "repos/app.wt/T-2")
   const impl = await h.start(await h.delegate("worker", "[impl/high] T-2 x"))

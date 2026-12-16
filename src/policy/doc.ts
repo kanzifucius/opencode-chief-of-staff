@@ -1,9 +1,9 @@
-// Brief readiness shared by the board, task_open, routing, and the chief prompt.
+// Doc readiness shared by the board, task_open, routing, and the chief prompt.
 // This module imports nothing from the board or from init.
 
-// The lines a brief must show. A missing one is named at the top of the brief screen
+// The lines a doc must show. A missing one is named at the top of the doc screen
 // and refuses [impl/*] / [review] in the router.
-export const BRIEF_HEADINGS = ["Goal", "Scope", "Done when"] as const
+export const DOC_HEADINGS = ["Goal", "Scope", "Done when"] as const
 
 // A Done when: line must name something runnable — not a bare claim like "true" or "done".
 const RUNNABLE =
@@ -23,14 +23,14 @@ export function stripDoneWhenPrefix(value: string) {
 }
 
 // Missing or blank Goal / Scope / Done when, or a Done when that names no runnable check.
-export function briefGaps(text: string | undefined): string[] {
+export function docGaps(text: string | undefined): string[] {
   const gaps: string[] = []
-  for (const heading of BRIEF_HEADINGS) {
+  for (const heading of DOC_HEADINGS) {
     if (!text || !new RegExp(`^${heading}:`, "im").test(text)) {
       gaps.push(heading)
       continue
     }
-    // A bare `Goal:` / `Scope:` line (fresh brief_ensure) is not filled in.
+    // A bare `Goal:` / `Scope:` line (fresh session_start) is not filled in.
     if (heading === "Goal" || heading === "Scope") {
       const body = new RegExp(`^${heading}:[ \\t]*(.*)$`, "im").exec(text)?.[1]?.trim() ?? ""
       if (!body) gaps.push(heading)

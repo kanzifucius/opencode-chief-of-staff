@@ -3,19 +3,19 @@ import type { Store } from "./paths.ts"
 import { listTasks, loadTask, onTaskWrite, upsertTask, type TaskFile } from "./tasks.ts"
 import {
   applyTasksBlock,
-  sessionBriefFile,
+  sessionDocFile,
   entryFromTask,
-  findSessionBrief,
-  loadSessionBrief,
-  saveSessionBrief,
-  taskBoundToBrief,
+  findSessionDoc,
+  loadSessionDoc,
+  saveSessionDoc,
+  taskBoundToDoc,
   tasksOf,
-  type SessionBrief,
+  type SessionDoc,
   type SessionTaskEntry,
 } from "./session-codec.ts"
 
 /**
- * Regenerate the session brief checklist from task records (SSOT).
+ * Regenerate the session checklist from task records (SSOT).
  * Live bound tasks appear open; previously checked-off entries whose task files are gone stay closed.
  * Copies Done when / AC from a legacy checklist entry onto the task file when the task lacks them.
  */
@@ -23,16 +23,16 @@ export async function syncSessionChecklist(
   store: Store,
   sessionRef: string,
   options: { closing?: SessionTaskEntry } = {},
-): Promise<SessionBrief | undefined> {
-  const brief = await findSessionBrief(store, sessionRef)
-  if (!brief) return undefined
+): Promise<SessionDoc | undefined> {
+  const doc = await findSessionDoc(store, sessionRef)
+  if (!doc) return undefined
 
   const allTasks = await listTasks(store)
-  const live = allTasks.filter((task) => taskBoundToBrief(task, brief))
+  const live = allTasks.filter((task) => taskBoundToDoc(task, doc))
 
   // Lift Done when / AC from checklist onto task files when missing (legacy dual-write cleanup).
   for (const task of live) {
-    const prior = brief.tasks.find((entry) => entry.id === task.task)
+    const prior = doc.tasks.find((entry) => entry.id === task.task)
     if (!prior) continue
     const doneWhen = task.doneWhen || prior.doneWhen
     const ac = task.ac || prior.ac
@@ -49,10 +49,10 @@ export async function syncSessionChecklist(
     }
   }
 
-  // Legacy upserts take task locks. Finish them before acquiring the canonical brief lock.
-  const lock = `${await sessionBriefFile(store, brief.session)}.lock`
-  return withFileLock(lock, "brief", async () => {
-    const current = await loadSessionBrief(store, brief.session)
+  // Legacy upserts take task locks. Finish them before acquiring the canonical doc lock.
+  const lock = `${await sessionDocFile(store, doc.session)}.lock`
+  return withFileLock(lock, "doc", async () => {
+    const current = await loadSessionDoc(store, doc.session)
     if (!current) return undefined
     return regenerate(store, current, options)
   })
@@ -60,7 +60,7 @@ export async function syncSessionChecklist(
 
 async function regenerate(
   store: Store,
-  brief: SessionBrief,
+  doc: SessionDoc,
   options: { closing?: SessionTaskEntry },
 ) {
   const closing = options.closing
@@ -68,11 +68,11 @@ async function regenerate(
   const refreshed = await listTasks(store)
   // While closing, the task file may still exist — treat it as closed for this sync.
   const liveNow = refreshed.filter(
-    (task) => taskBoundToBrief(task, brief) && task.task !== closingId,
+    (task) => taskBoundToDoc(task, doc) && task.task !== closingId,
   )
   const liveIdsNow = new Set(liveNow.map((task) => task.task))
 
-  const closedKept = brief.tasks.filter((entry) => !entry.open && !liveIdsNow.has(entry.id))
+  const closedKept = doc.tasks.filter((entry) => !entry.open && !liveIdsNow.has(entry.id))
   const closed = [...closedKept]
   if (closing) {
     const next = { ...closing, open: false as const, status: closing.status ?? "done" }
@@ -81,9 +81,9 @@ async function regenerate(
     else closed.push(next)
   }
 
-  // Stable order: existing brief order for surviving ids, then new live tasks, then closed ledger.
+  // Stable order: existing doc order for surviving ids, then new live tasks, then closed ledger.
   const order: string[] = []
-  for (const entry of brief.tasks) {
+  for (const entry of doc.tasks) {
     if (liveIdsNow.has(entry.id) || closed.some((c) => c.id === entry.id)) {
       if (!order.includes(entry.id)) order.push(entry.id)
     }
@@ -103,36 +103,36 @@ async function regenerate(
     return byClosed.get(id) ?? { id, title: id, open: false, status: "done" }
   })
 
-  if (applyTasksBlock(brief.body, tasks).body === brief.body) return brief
-  return saveSessionBrief(store, { ...brief, tasks }, { checklistOnly: true })
+  if (applyTasksBlock(doc.body, tasks).body === doc.body) return doc
+  return saveSessionDoc(store, { ...doc, tasks }, { checklistOnly: true })
 }
 
 // Append is now a sync from task records. Prefer task_open (writes the task, then syncs).
-// Kept for callers that already wrote the task file. Refuses a closed brief or duplicate id.
+// Kept for callers that already wrote the task file. Refuses a closed doc or duplicate id.
 export async function appendSessionTask(
   store: Store,
   sessionID: string,
   entry: SessionTaskEntry,
-): Promise<SessionBrief> {
-  const brief = await findSessionBrief(store, sessionID)
-  if (!brief) {
+): Promise<SessionDoc> {
+  const doc = await findSessionDoc(store, sessionID)
+  if (!doc) {
     throw new Error(
-      `No session brief for ${sessionID}. Call brief_ensure first, then task_open.`,
+      `No session for ${sessionID}. Call session_start first, then task_open.`,
     )
   }
-  if (brief.status === "closed") {
+  if (doc.status === "closed") {
     throw new Error(
-      `Session brief ${brief.session} is closed. Open a new chief session (or reopen the brief) before adding tasks.`,
+      `Session ${doc.session} is closed. Open a new chief session (or reopen the doc) before adding tasks.`,
     )
   }
-  if (brief.tasks.some((task) => task.id === entry.id)) {
-    throw new Error(`Task ${entry.id} is already on the session brief for ${brief.session}.`)
+  if (doc.tasks.some((task) => task.id === entry.id)) {
+    throw new Error(`Task ${entry.id} is already on the session for ${doc.session}.`)
   }
-  const synced = await syncSessionChecklist(store, brief.session)
-  if (!synced) throw new Error(`No session brief for ${sessionID}.`)
+  const synced = await syncSessionChecklist(store, doc.session)
+  if (!synced) throw new Error(`No session for ${sessionID}.`)
   // If the task file is not bound yet, fall back to writing the entry then syncing again after bind.
   if (!synced.tasks.some((task) => task.id === entry.id)) {
-    return saveSessionBrief(store, {
+    return saveSessionDoc(store, {
       ...synced,
       tasks: [...synced.tasks, { ...entry, open: entry.open !== false }],
     })
@@ -145,13 +145,13 @@ export async function updateSessionTask(
   sessionID: string,
   taskId: string,
   patch: Partial<SessionTaskEntry>,
-): Promise<SessionBrief> {
-  const brief = await findSessionBrief(store, sessionID)
-  if (!brief) throw new Error(`No session brief for ${sessionID}.`)
-  const index = brief.tasks.findIndex((task) => task.id === taskId)
-  if (index < 0) throw new Error(`Task ${taskId} is not on the session brief for ${brief.session}.`)
+): Promise<SessionDoc> {
+  const doc = await findSessionDoc(store, sessionID)
+  if (!doc) throw new Error(`No session for ${sessionID}.`)
+  const index = doc.tasks.findIndex((task) => task.id === taskId)
+  if (index < 0) throw new Error(`Task ${taskId} is not on the session for ${doc.session}.`)
   if (patch.open === false) {
-    const prior = brief.tasks[index]
+    const prior = doc.tasks[index]
     const closing: SessionTaskEntry = {
       ...prior,
       ...patch,
@@ -159,17 +159,17 @@ export async function updateSessionTask(
       open: false,
       status: patch.status ?? prior.status ?? "done",
     }
-    const synced = await syncSessionChecklist(store, brief.session, { closing })
-    if (!synced) throw new Error(`No session brief for ${sessionID}.`)
+    const synced = await syncSessionChecklist(store, doc.session, { closing })
+    if (!synced) throw new Error(`No session for ${sessionID}.`)
     return synced
   }
-  const synced = await syncSessionChecklist(store, brief.session)
-  if (!synced) throw new Error(`No session brief for ${sessionID}.`)
+  const synced = await syncSessionChecklist(store, doc.session)
+  if (!synced) throw new Error(`No session for ${sessionID}.`)
   return synced
 }
 
 // Keep the session checklist aligned whenever checklist-visible task fields change.
 onTaskWrite(async (store, file, _before, options) => {
-  if (options.skipChecklistSync || !file.briefSession) return
-  await syncSessionChecklist(store, file.briefSession)
+  if (options.skipChecklistSync || !file.sessionKey) return
+  await syncSessionChecklist(store, file.sessionKey)
 })

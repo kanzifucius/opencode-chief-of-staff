@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import { cardLines, groupColumns, taskRows } from "../src/tui/board.ts"
 import { buildSidebarModel } from "../src/tui/sidebar.ts"
-import { loadSessionBrief } from "../src/store/sessions.ts"
+import { loadSessionDoc } from "../src/store/sessions.ts"
 import { openStore } from "../src/store/paths.ts"
 import { loadTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
@@ -12,8 +12,8 @@ import { fullHost } from "./harness.mjs"
 const doneWhen = "`npm test`"
 const ac = "WHEN the task is done, the system SHALL pass its checks."
 
-async function readyBrief(h, session) {
-  await h.briefEnsure({ title: "Edges", session })
+async function readyDoc(h, session) {
+  await h.sessionStart({ title: "Edges", session })
   const raw = await readFile(await h.located(`sessions/${session}.md`), "utf8")
   await h.putState(
     `sessions/${session}.md`,
@@ -23,7 +23,7 @@ async function readyBrief(h, session) {
 
 test("task_open stores blockedBy and status, board, sidebar and the checklist show it", async () => {
   const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
-  await readyBrief(h, "ses_edges")
+  await readyDoc(h, "ses_edges")
   await h.open({ title: "First", task: "edge-a", session: "ses_edges", doneWhen, ac })
   const opened = await h.open({
     title: "Second",
@@ -55,14 +55,14 @@ test("task_open stores blockedBy and status, board, sidebar and the checklist sh
   assert.equal(columns.find((column) => column.id === "queued").rows.some((item) => item.task === "edge-b"), true)
   assert.equal(columns.find((column) => column.id === "blocked").rows.length, 0)
 
-  const brief = await loadSessionBrief(openStore(h.home, h.stateDir), "ses_edges")
-  const entry = brief.tasks.find((item) => item.id === "edge-b")
+  const doc = await loadSessionDoc(openStore(h.home, h.stateDir), "ses_edges")
+  const entry = doc.tasks.find((item) => item.id === "edge-b")
   assert.deepEqual(entry.blockedBy, ["edge-a"])
   assert.match(await readFile(await h.located("sessions/ses_edges.md"), "utf8"), /blocked by: edge-a/)
 
   const sidebar = buildSidebarModel({
     sessionID: "ses_edges",
-    brief,
+    doc,
     rows,
     sections: [],
   })
@@ -72,10 +72,10 @@ test("task_open stores blockedBy and status, board, sidebar and the checklist sh
   assert.equal(line.status, "queued")
 })
 
-test("an unknown blocker, another brief, and a cycle are refused; implement still starts", async () => {
+test("an unknown blocker, another doc, and a cycle are refused; implement still starts", async () => {
   const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
-  await readyBrief(h, "ses_one")
-  await readyBrief(h, "ses_two")
+  await readyDoc(h, "ses_one")
+  await readyDoc(h, "ses_two")
   await h.open({ title: "One", task: "one-a", session: "ses_one", doneWhen, ac })
   await h.open({ title: "Two", task: "two-a", session: "ses_two", doneWhen, ac })
 
@@ -85,7 +85,7 @@ test("an unknown blocker, another brief, and a cycle are refused; implement stil
   )
   await assert.rejects(
     () => h.open({ title: "Other", task: "one-c", session: "ses_one", doneWhen, ac, blockedBy: ["two-a"] }),
-    /not on session brief ses_one/,
+    /not on session ses_one/,
   )
   await assert.rejects(
     () => h.open({ title: "Shape", task: "one-d", session: "ses_one", doneWhen, ac, blockedBy: "one-a" }),
@@ -94,11 +94,11 @@ test("an unknown blocker, another brief, and a cycle are refused; implement stil
 
   await h.putState(
     "tasks/cycle-a.md",
-    "---\nstatus: queued\nbrief_session: ses_one\nblocked_by: [\"cycle-b\"]\ntitle: Cycle A\n---\n# Cycle A\n",
+    "---\nstatus: queued\nsession_key: ses_one\nblocked_by: [\"cycle-b\"]\ntitle: Cycle A\n---\n# Cycle A\n",
   )
   await h.putState(
     "tasks/cycle-b.md",
-    "---\nstatus: queued\nbrief_session: ses_one\nblocked_by: [\"cycle-a\"]\ntitle: Cycle B\n---\n# Cycle B\n",
+    "---\nstatus: queued\nsession_key: ses_one\nblocked_by: [\"cycle-a\"]\ntitle: Cycle B\n---\n# Cycle B\n",
   )
   await assert.rejects(
     () => h.open({ title: "Into cycle", task: "cycle-c", session: "ses_one", doneWhen, ac, blockedBy: ["cycle-a"] }),
@@ -118,7 +118,7 @@ test("an unknown blocker, another brief, and a cycle are refused; implement stil
 
 test("a done blocker leaves the dependent ready, and a task with no blockedBy stays ready", async () => {
   const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
-  await readyBrief(h, "ses_done")
+  await readyDoc(h, "ses_done")
   await h.open({ title: "Base", task: "done-a", session: "ses_done", doneWhen, ac })
   await h.open({ title: "Next", task: "done-b", session: "ses_done", doneWhen, ac, blockedBy: ["done-a"] })
   const before = await h.status({})
@@ -141,8 +141,8 @@ test("history, reused IDs and forced close agree across open, status and board",
   const { upsertTask } = await import("../src/store/tasks.ts")
   const { closeTask } = await import("../src/tools/close.ts")
   const session = "ses_history"
-  await readyBrief(h, session)
-  const base = { briefSession: session, verify: "pass", review: "finished", title: "Base" }
+  await readyDoc(h, session)
+  const base = { sessionKey: session, verify: "pass", review: "finished", title: "Base" }
   const cfg = { frontier: true, closeWikiLine: false }
   await upsertTask(store, "base", { ...base, status: "done" })
   await closeTask(cfg, store, { task: "base" })

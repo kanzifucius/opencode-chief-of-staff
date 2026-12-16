@@ -1,1 +1,0 @@
-Optional OpenCode session id, brief key, or slug. Prefer omitting so the calling session is used.

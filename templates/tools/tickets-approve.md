@@ -1,1 +1,1 @@
-Mark the last ticket draft on the session brief approved, after the user accepts the split. Does not open tasks. Call this after the quiz. Registered when features.workflow is full.
+Mark the last ticket draft on the session approved, after the user accepts the split. Does not open tasks. Call this after the quiz. Registered when features.workflow is full.

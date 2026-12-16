@@ -1,10 +1,10 @@
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
-import { findSessionBrief, replaceBriefBody, saveSessionBrief, withBriefLock, type BriefRest, type SessionBrief } from "../store/sessions.ts"
+import { findSessionDoc, replaceDocBody, saveSessionDoc, withDocLock, type DocRest, type SessionDoc } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
 import { dependencyIndex, listTasks, type TaskFile } from "../store/tasks.ts"
 
-// Proposed tickets live on the session brief, outside the generated checklist.
+// Proposed tickets live on the session, outside the generated checklist.
 // ticket_draft writes the list. ticket_approve marks it accepted. Neither tool opens a task.
 
 export type TicketDraft = {
@@ -29,20 +29,20 @@ function oneLine(value: string) {
   return value.replace(/\s+/g, " ").trim()
 }
 
-type Blocker = Pick<TaskFile, "task" | "title" | "briefSession">
+type Blocker = Pick<TaskFile, "task" | "title" | "sessionKey">
 
-async function eligibleBlockers(store: Store, brief: SessionBrief, files: TaskFile[]) {
+async function eligibleBlockers(store: Store, doc: SessionDoc, files: TaskFile[]) {
   const deps = await dependencyIndex(store, files)
-  return [...deps.entries].filter(task => boundToBrief(task, brief) &&
+  return [...deps.entries].filter(task => boundToDoc(task, doc) &&
     (task.state === "pending" || task.state === "completed"))
 }
 
-function boundToBrief(task: Blocker, brief: SessionBrief) {
-  if (!task.briefSession) return false
+function boundToDoc(task: Blocker, doc: SessionDoc) {
+  if (!task.sessionKey) return false
   return (
-    task.briefSession === brief.session ||
-    task.briefSession === brief.slug ||
-    brief.sessions.includes(task.briefSession)
+    task.sessionKey === doc.session ||
+    task.sessionKey === doc.slug ||
+    doc.sessions.includes(task.sessionKey)
   )
 }
 
@@ -167,20 +167,20 @@ function draftCycle(tickets: TicketDraft[]) {
   return tickets.some((ticket) => walk(ticket.title))
 }
 
-async function requireBrief(store: Store, sessionID: string, tool: string, cfg?: Pick<Config, "grill">) {
-  const brief = await findSessionBrief(store, sessionID)
-  if (!brief) {
-    throw new Error(`No session brief for ${sessionID}. Call brief_ensure first, then ${tool}.`)
+async function requireDoc(store: Store, sessionID: string, tool: string, cfg?: Pick<Config, "grill">) {
+  const doc = await findSessionDoc(store, sessionID)
+  if (!doc) {
+    throw new Error(`No session for ${sessionID}. Call session_start first, then ${tool}.`)
   }
-  if (brief.status === "closed") {
-    throw new Error(`Session brief ${brief.session} is closed. Reopen it before ${tool}.`)
+  if (doc.status === "closed") {
+    throw new Error(`Session ${doc.session} is closed. Reopen it before ${tool}.`)
   }
-  if (cfg?.grill && brief.grill !== "confirmed" && brief.grill !== "skipped") {
+  if (cfg?.grill && doc.grill !== "confirmed" && doc.grill !== "skipped") {
     throw new Error(
-      `Session brief ${brief.session} is not grilled. Call brief_decide with grill confirmed or skipped before ${tool}.`,
+      `Session ${doc.session} is not grilled. Call session_decide with grill confirmed or skipped before ${tool}.`,
     )
   }
-  return brief
+  return doc
 }
 
 function sessionOf(input: { session?: unknown }, context?: TicketContext) {
@@ -189,8 +189,8 @@ function sessionOf(input: { session?: unknown }, context?: TicketContext) {
   return fromInput || fromContext
 }
 
-export function writeTicketDraft(store: Store, sessionID: string, ...rest: BriefRest<typeof writeTicketDraftLocked>) {
-  return withBriefLock(store, sessionID, () => writeTicketDraftLocked(store, sessionID, ...rest))
+export function writeTicketDraft(store: Store, sessionID: string, ...rest: DocRest<typeof writeTicketDraftLocked>) {
+  return withDocLock(store, sessionID, () => writeTicketDraftLocked(store, sessionID, ...rest))
 }
 
 async function writeTicketDraftLocked(
@@ -199,10 +199,10 @@ async function writeTicketDraftLocked(
   rawTickets: unknown,
   cfg?: Pick<Config, "grill">,
 ) {
-  const brief = await requireBrief(store, sessionID, "ticket_draft", cfg)
+  const doc = await requireDoc(store, sessionID, "ticket_draft", cfg)
   const tickets = readTickets(rawTickets)
   const titles = new Set(tickets.map((ticket) => ticket.title))
-  const open = await eligibleBlockers(store, brief, await listTasks(store))
+  const open = await eligibleBlockers(store, doc, await listTasks(store))
   const openIds = new Set(open.map((task) => task.task))
   const openTitles = new Set(open.map((task) => task.title))
   for (const ticket of tickets) {
@@ -212,7 +212,7 @@ async function writeTicketDraftLocked(
       }
       if (titles.has(blocker) || openIds.has(blocker) || openTitles.has(blocker)) continue
       throw new Error(
-        `ticket_draft "${ticket.title}" is blocked by "${blocker}", which is not another ticket in this draft and is not an open task on this brief.`,
+        `ticket_draft "${ticket.title}" is blocked by "${blocker}", which is not another ticket in this draft and is not an open task on this doc.`,
       )
     }
   }
@@ -220,27 +220,27 @@ async function writeTicketDraftLocked(
     throw new Error("ticket_draft blockedBy would cycle. Remove the cycle before the quiz.")
   }
   const list = { approved: false, tickets }
-  const body = applyTicketList(brief.body, list)
-  await replaceBriefBody(store, brief.session, body)
-  await saveSessionBrief(store, { ...brief, body })
-  return { session: brief.session, tickets: tickets.length }
+  const body = applyTicketList(doc.body, list)
+  await replaceDocBody(store, doc.session, body)
+  await saveSessionDoc(store, { ...doc, body })
+  return { session: doc.session, tickets: tickets.length }
 }
 
-export function approveTicketDraft(store: Store, sessionID: string, ...rest: BriefRest<typeof approveTicketDraftLocked>) {
-  return withBriefLock(store, sessionID, () => approveTicketDraftLocked(store, sessionID, ...rest))
+export function approveTicketDraft(store: Store, sessionID: string, ...rest: DocRest<typeof approveTicketDraftLocked>) {
+  return withDocLock(store, sessionID, () => approveTicketDraftLocked(store, sessionID, ...rest))
 }
 
 async function approveTicketDraftLocked(store: Store, sessionID: string, cfg?: Pick<Config, "grill">) {
-  const brief = await requireBrief(store, sessionID, "ticket_approve", cfg)
-  const list = parseTicketList(brief.body)
+  const doc = await requireDoc(store, sessionID, "ticket_approve", cfg)
+  const list = parseTicketList(doc.body)
   if (list.tickets.length === 0) {
-    throw new Error(`Session brief ${brief.session} has no ticket draft. Call ticket_draft before ticket_approve.`)
+    throw new Error(`Session ${doc.session} has no ticket draft. Call ticket_draft before ticket_approve.`)
   }
   const approved = { approved: true, tickets: list.tickets }
-  const body = applyTicketList(brief.body, approved)
-  await replaceBriefBody(store, brief.session, body)
-  await saveSessionBrief(store, { ...brief, body })
-  return { session: brief.session, tickets: list.tickets.length }
+  const body = applyTicketList(doc.body, approved)
+  await replaceDocBody(store, doc.session, body)
+  await saveSessionDoc(store, { ...doc, body })
+  return { session: doc.session, tickets: list.tickets.length }
 }
 
 function sameIds(left: string[], right: string[]) {
@@ -255,7 +255,7 @@ function resolveBlocker(blocker: string, tasks: Blocker[]) {
   if (byId) return byId.task
   const matches = tasks.filter((task) => task.title === blocker)
   if (matches.length > 1) {
-    throw new Error(`Approved ticket blocker "${blocker}" matches more than one task on this brief. Name the task id.`)
+    throw new Error(`Approved ticket blocker "${blocker}" matches more than one task on this doc. Name the task id.`)
   }
   return matches[0]?.task
 }
@@ -263,16 +263,16 @@ function resolveBlocker(blocker: string, tasks: Blocker[]) {
 // A multi-task open must match the last approved draft. One-task sessions skip this gate.
 export async function ticketGateRefusal(
   store: Store,
-  brief: SessionBrief,
+  doc: SessionDoc,
   title: string,
   blockedBy: string[] | undefined,
 ): Promise<string | undefined> {
   const files = await listTasks(store)
-  if (!files.some(task => boundToBrief(task, brief))) return undefined
-  const tasks = await eligibleBlockers(store, brief, files)
-  const list = parseTicketList(brief.body)
+  if (!files.some(task => boundToDoc(task, doc))) return undefined
+  const tasks = await eligibleBlockers(store, doc, files)
+  const list = parseTicketList(doc.body)
   if (!list.approved || list.tickets.length === 0) {
-    return `Session brief ${brief.session} has no approved ticket draft. Call ticket_draft, quiz the breakdown, then ticket_approve before opening another task.`
+    return `Session ${doc.session} has no approved ticket draft. Call ticket_draft, quiz the breakdown, then ticket_approve before opening another task.`
   }
   const ticket = list.tickets.find((item) => item.title === title)
   if (!ticket) {
@@ -282,7 +282,7 @@ export async function ticketGateRefusal(
   for (const blocker of ticket.blockedBy) {
     const id = resolveBlocker(blocker, tasks)
     if (!id) {
-      return `Approved ticket "${title}" is blocked by "${blocker}", which is not open on this brief yet. Open that ticket first.`
+      return `Approved ticket "${title}" is blocked by "${blocker}", which is not open on this doc yet. Open that ticket first.`
     }
     if (!expected.includes(id)) expected.push(id)
   }
@@ -299,11 +299,11 @@ export async function ticketGateRefusal(
 }
 
 export function formatTicketDraft(result: { session: string; tickets: number }) {
-  return `Drafted ${result.tickets} ticket${result.tickets === 1 ? "" : "s"} on session brief ${result.session}. No task was opened. Quiz the granularity and the edges, then call ticket_approve after the user accepts the list.`
+  return `Drafted ${result.tickets} ticket${result.tickets === 1 ? "" : "s"} on session ${result.session}. No task was opened. Quiz the granularity and the edges, then call ticket_approve after the user accepts the list.`
 }
 
 export function formatTicketApprove(result: { session: string; tickets: number }) {
-  return `Approved ${result.tickets} ticket${result.tickets === 1 ? "" : "s"} on session brief ${result.session}. Open each approved title with task_open. A blockedBy list must match that draft.`
+  return `Approved ${result.tickets} ticket${result.tickets === 1 ? "" : "s"} on session ${result.session}. Open each approved title with task_open. A blockedBy list must match that draft.`
 }
 
 export function ticketDraftTool(store: Store, cfg?: Pick<Config, "grill">) {

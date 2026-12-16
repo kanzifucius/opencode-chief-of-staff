@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto"
-import { briefGaps, DONE_WHEN_ACCEPTED_FORMAT } from "../policy/brief.ts"
+import { docGaps, DONE_WHEN_ACCEPTED_FORMAT } from "../policy/doc.ts"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
-import { briefHeadings } from "../policy/context.ts"
+import { docHeadings } from "../policy/context.ts"
 import {
   assertFixedPoint,
   axisReportName,
@@ -12,7 +12,7 @@ import {
 } from "../policy/review.ts"
 import type { ResolvedRoute, RouteInput } from "./labels.ts"
 import type { GateResult } from "./gates.ts"
-import { resolveTaskBrief } from "../store/sessions.ts"
+import { resolveTaskDoc } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
 import { reportPath } from "../store/layout.ts"
 import { formatSeams } from "../store/tasks.ts"
@@ -24,7 +24,7 @@ export type Handoff = {
   track?: { ref: string; job: Job }
 }
 
-// Brief, worktree, report, and review-axis notes appended to the child prompt.
+// Doc, worktree, report, and review-axis notes appended to the child prompt.
 export async function handoffNotes(
   cfg: Config,
   store: Store,
@@ -50,18 +50,18 @@ export async function handoffNotes(
       throw reject(`A review starts a fresh session. Send [review/${axis}] without a sessionID.`)
     const job: Job = { parent, task, label: label!, call }
     const mine: string[] = []
-    if (cfg.briefs) {
+    if (cfg.sessions) {
       const sessionTemplate = store.file("sessions", "_template.md")
-      const resolved = await resolveTaskBrief(store, task, recorded?.briefSession)
+      const resolved = await resolveTaskDoc(store, task, recorded?.sessionKey)
       if (!resolved) {
-        const hint = recorded?.briefSession
+        const hint = recorded?.sessionKey
           ? `Bind ${task} with task_open from that chief session (doneWhen / ac on the task; the ## Tasks checklist is generated), and ensure Goal:, Scope:, and a per-task Done when: are filled. See ${sessionTemplate}.`
-          : `Call brief_ensure + task_open. The task needs Goal:, Scope:, and a Done when: line that names the commands that must pass (see ${sessionTemplate}).`
-        throw reject(`No brief for ${task}. ${hint}`)
+          : `Call session_start + task_open. The task needs Goal:, Scope:, and a Done when: line that names the commands that must pass (see ${sessionTemplate}).`
+        throw reject(`No doc for ${task}. ${hint}`)
       }
-      const gaps = briefGaps(resolved.text)
+      const gaps = docGaps(resolved.text)
       if (gaps.length) {
-        const where = `session brief ${resolved.path} (task \`${task}\` entry)`
+        const where = `session ${resolved.path} (task \`${task}\` entry)`
         throw reject(
           `The ${where} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line in the accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}. See ${sessionTemplate}.`,
         )
@@ -85,7 +85,7 @@ export async function handoffNotes(
         throw reject(error.message)
       })
     }
-    if (cfg.briefs && kind !== "review") {
+    if (cfg.sessions && kind !== "review") {
       job.report = await reportPath(store, task)
       mine.push(renderTemplate("handoff/report.md", { report: job.report, replyLines: cfg.replyLines }))
       if (kind === "impl" && recorded?.stakes === "high") {
@@ -102,8 +102,8 @@ export async function handoffNotes(
         const files = await standardsFiles([job.worktree ?? "", store.home])
         mine.push(standardsPrompt({ files, baseCommit: recorded?.baseCommit ?? "", report }))
       } else {
-        const resolved = cfg.briefs ? await resolveTaskBrief(store, task, recorded?.briefSession) : undefined
-        const headings = resolved ? briefHeadings(resolved.text) : {}
+        const resolved = cfg.sessions ? await resolveTaskDoc(store, task, recorded?.sessionKey) : undefined
+        const headings = resolved ? docHeadings(resolved.text) : {}
         mine.push(
           specPrompt({
             goal: headings.goal,
@@ -117,7 +117,7 @@ export async function handoffNotes(
         )
       }
     }
-    if (cfg.briefs && kind === "review")
+    if (cfg.sessions && kind === "review")
       mine.push(renderTemplate("handoff/review-reply.md", { replyLines: cfg.replyLines }))
     if (!followUp && mine.length) {
       track = { ref: `cos-${randomBytes(4).toString("hex")}`, job }

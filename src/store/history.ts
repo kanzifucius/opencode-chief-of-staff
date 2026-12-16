@@ -7,7 +7,7 @@ import { terminalStates, type TerminalState, type TaskFile } from "./task-domain
 
 export { terminalStates, type TerminalState } from "./task-domain.ts"
 
-export type TerminalTask = Pick<TaskFile, "ac" | "completionRuns" | "reviewStale" | "task" | "session" | "briefSession" | "updated" | "review" |
+export type TerminalTask = Pick<TaskFile, "ac" | "completionRuns" | "reviewStale" | "task" | "session" | "sessionKey" | "updated" | "review" |
   "reviewStandards" | "reviewSpec" | "reviewStandardsSession" | "reviewSpecSession" | "findings" | "reviewFindings" | "verify" | "spend"> & {
   title: string
   terminal: TerminalState
@@ -39,9 +39,9 @@ export async function taskGeneration(store: Store, task: string) {
 }
 
 export function terminalRecord(file: TaskFile, revision: string, terminal: TerminalState, outcome?: string, commit?: string): TerminalTask {
-  const { task, title, session, briefSession, updated, review, reviewStandards, reviewSpec,
+  const { task, title, session, sessionKey, updated, review, reviewStandards, reviewSpec,
     reviewStandardsSession, reviewSpecSession, findings, reviewFindings, verify, spend } = file
-  return { task, title: title || task, session, briefSession, updated, review,
+  return { task, title: title || task, session, sessionKey, updated, review,
     ac: file.ac, completionRuns: file.completionRuns, reviewStale: file.reviewStale,
     reviewStandards, reviewSpec, reviewStandardsSession, reviewSpecSession, findings, reviewFindings, verify, spend,
     terminal, outcome, commit, revision, closedAt: new Date().toISOString() }

@@ -1,4 +1,4 @@
-// brief_close carries settled decisions and terms into the wiki.
+// session_close carries settled decisions and terms into the wiki.
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
 import { readFile, writeFile } from "node:fs/promises"
@@ -17,15 +17,15 @@ const done = {
 async function closedTask(h, session, task) {
   await h.open({ title: "Wiki item", task, session, ...done })
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, task, { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: session })
+  await upsertTask(store, task, { status: "done", findings: "none", review: "finished", verify: "pass", sessionKey: session })
   await h.close({ task, outcome: "Shipped" })
   return store
 }
 
-test("brief_close writes dated decisions and skips a second copy", async () => {
+test("session_close writes dated decisions and skips a second copy", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Wiki sprint", session: "ses_wiki" })
-  await h.briefDecide({
+  await h.sessionStart({ title: "Wiki sprint", session: "ses_wiki" })
+  await h.sessionDecide({
     session: "ses_wiki",
     question: "Which store holds invoices",
     answer: "SQLite",
@@ -34,14 +34,14 @@ test("brief_close writes dated decisions and skips a second copy", async () => {
   const store = await closedTask(h, "ses_wiki", "wiki-item")
   const closedTasks = await readFile(path.join(h.home, "wiki/closed-tasks.md"), "utf8")
   assert.match(closedTasks, /- wiki-item/)
-  const out = await h.briefClose({ session: "ses_wiki" })
-  assert.match(out, /Archived session brief ses_wiki/)
+  const out = await h.sessionClose({ session: "ses_wiki" })
+  assert.match(out, /Archived session ses_wiki/)
   assert.match(out, /wiki\/decisions\.md/)
   const decisions = await readFile(path.join(h.home, "wiki/decisions.md"), "utf8")
   assert.match(decisions, /^# Decisions/m)
   assert.match(decisions, /^- 2026-12-12 — ses_wiki D1: Which store holds invoices\. SQLite\.$/m)
   assert.doesNotMatch(decisions, /@/)
-  const again = await h.briefClose({ session: "ses_wiki" })
+  const again = await h.sessionClose({ session: "ses_wiki" })
   assert.match(again, /already closed/)
   const twice = await readFile(path.join(h.home, "wiki/decisions.md"), "utf8")
   assert.equal(twice, decisions)
@@ -50,21 +50,21 @@ test("brief_close writes dated decisions and skips a second copy", async () => {
   assert.equal(store.home, h.home)
 })
 
-test("brief_close skips the wiki when the brief has no decisions or terms", async () => {
+test("session_close skips the wiki when the doc has no decisions or terms", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Empty wiki", session: "ses_empty_wiki" })
+  await h.sessionStart({ title: "Empty wiki", session: "ses_empty_wiki" })
   await closedTask(h, "ses_empty_wiki", "empty-item")
-  const out = await h.briefClose({ session: "ses_empty_wiki" })
-  assert.match(out, /Archived session brief ses_empty_wiki/)
+  const out = await h.sessionClose({ session: "ses_empty_wiki" })
+  assert.match(out, /Archived session ses_empty_wiki/)
   assert.doesNotMatch(out, /Wiki:/)
   assert.equal(existsSync(path.join(h.home, "wiki/decisions.md")), false)
   assert.equal(existsSync(path.join(h.home, "wiki/terms.md")), false)
 })
 
-test("brief_close copies ## Terms and leaves the rest of the brief out of the wiki", async () => {
+test("session_close copies ## Terms and leaves the rest of the doc out of the wiki", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Terms sprint", session: "ses_terms" })
-  await h.briefDecide({
+  await h.sessionStart({ title: "Terms sprint", session: "ses_terms" })
+  await h.sessionDecide({
     session: "ses_terms",
     question: "Which store holds invoices",
     answer: "SQLite",
@@ -79,7 +79,7 @@ test("brief_close copies ## Terms and leaves the rest of the brief out of the wi
     ).replace(/^Goal:.*$/m, "Goal: never copy this transcript sentence into the wiki"),
   )
   await closedTask(h, "ses_terms", "terms-item")
-  await h.briefClose({ session: "ses_terms" })
+  await h.sessionClose({ session: "ses_terms" })
   const terms = await readFile(path.join(h.home, "wiki/terms.md"), "utf8")
   assert.match(terms, /^# Terms/m)
   assert.match(terms, /^- 2026-12-11 — ses_terms Invoice: a bill issued to a customer\.$/m)
@@ -90,8 +90,8 @@ test("brief_close copies ## Terms and leaves the rest of the brief out of the wi
 
 test("a code claim cites the merged task commit", async () => {
   const h = await fullHost()
-  await h.briefEnsure({ title: "Cite sprint", session: "ses_cite" })
-  await h.briefDecide({
+  await h.sessionStart({ title: "Cite sprint", session: "ses_cite" })
+  await h.sessionDecide({
     session: "ses_cite",
     question: "Where does the invoice live",
     answer: "src/invoice.ts",
@@ -106,17 +106,17 @@ test("a code claim cites the merged task commit", async () => {
   const sha = git(worktree, "rev-parse", "HEAD")
   git(h.app, "merge", "-q", "--no-ff", "task/cite-item")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "cite-item", { status: "done", findings: "none", review: "finished", verify: "pass", briefSession: "ses_cite" })
+  await upsertTask(store, "cite-item", { status: "done", findings: "none", review: "finished", verify: "pass", sessionKey: "ses_cite" })
   await h.close({ task: "cite-item", outcome: "Shipped" })
-  await h.briefClose({ session: "ses_cite" })
+  await h.sessionClose({ session: "ses_cite" })
   const decisions = await readFile(path.join(h.home, "wiki/decisions.md"), "utf8")
   assert.match(decisions, new RegExp(`Where does the invoice live\\. src/invoice\\.ts\\. app@${sha}`))
 })
 
-test("brief_close still carries decisions when close.wikiLine is off", async () => {
+test("session_close still carries decisions when close.wikiLine is off", async () => {
   const h = await fullHost({ close: { wikiLine: false } })
-  await h.briefEnsure({ title: "Wiki line off", session: "ses_wiki_off" })
-  await h.briefDecide({
+  await h.sessionStart({ title: "Wiki line off", session: "ses_wiki_off" })
+  await h.sessionDecide({
     session: "ses_wiki_off",
     question: "Which store holds invoices",
     answer: "SQLite",
@@ -124,24 +124,24 @@ test("brief_close still carries decisions when close.wikiLine is off", async () 
   })
   await closedTask(h, "ses_wiki_off", "wiki-off-item")
   assert.equal(existsSync(path.join(h.home, "wiki/closed-tasks.md")), false)
-  await h.briefClose({ session: "ses_wiki_off" })
+  await h.sessionClose({ session: "ses_wiki_off" })
   assert.match(
     await readFile(path.join(h.home, "wiki/decisions.md"), "utf8"),
     /ses_wiki_off D1: Which store holds invoices\. SQLite\./,
   )
 })
 
-test("brief_close writes decisions under a custom wiki path", async () => {
+test("session_close writes decisions under a custom wiki path", async () => {
   const h = await fullHost({ wikiPath: "docs/wiki" })
-  await h.briefEnsure({ title: "Custom wiki", session: "ses_custom_wiki" })
-  await h.briefDecide({
+  await h.sessionStart({ title: "Custom wiki", session: "ses_custom_wiki" })
+  await h.sessionDecide({
     session: "ses_custom_wiki",
     question: "Which store holds invoices",
     answer: "SQLite",
     date: "2026-12-12",
   })
   await closedTask(h, "ses_custom_wiki", "custom-item")
-  const out = await h.briefClose({ session: "ses_custom_wiki" })
+  const out = await h.sessionClose({ session: "ses_custom_wiki" })
   assert.match(out, /docs\/wiki\/decisions\.md/)
   assert.match(
     await readFile(path.join(h.home, "docs/wiki/decisions.md"), "utf8"),

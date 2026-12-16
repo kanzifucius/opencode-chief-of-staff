@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
-import { resolveTaskBrief } from "../store/sessions.ts"
+import { resolveTaskDoc } from "../store/sessions.ts"
 import { exists, isTaskId, type Store } from "../store/paths.ts"
 import { loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
 
@@ -33,8 +33,8 @@ function truncate(text: string) {
 }
 
 // Pull runnable checks from the Done when: line: backtick commands first, else split on ; / && / and.
-export function commandsFromDoneWhen(brief: string): string[] {
-  const line = /^Done when:[ \t]*(.+)$/im.exec(brief)?.[1]?.trim()
+export function commandsFromDoneWhen(doc: string): string[] {
+  const line = /^Done when:[ \t]*(.+)$/im.exec(doc)?.[1]?.trim()
   if (!line) return []
   const ticks = [...line.matchAll(/`([^`]+)`/g)].map((match) => match[1].trim()).filter(Boolean)
   if (ticks.length) return [...new Set(ticks)]
@@ -70,9 +70,9 @@ export async function runVerify(
 ): Promise<VerifyRun> {
   if (!isTaskId(task)) throw new Error(`"${task}" is not a task id.`)
   const record = await loadTask(store, task)
-  const resolved = await resolveTaskBrief(store, task, record?.briefSession)
+  const resolved = await resolveTaskDoc(store, task, record?.sessionKey)
   if (!resolved) {
-    throw new Error(`No brief for ${task}. Set doneWhen on the task (task_open / task record).`)
+    throw new Error(`No doc for ${task}. Set doneWhen on the task (task_open / task record).`)
   }
   const commands = commandsFromDoneWhen(resolved.text)
   if (commands.length === 0)

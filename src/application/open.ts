@@ -1,7 +1,7 @@
 import { parseCriteria } from "../policy/completion.ts"
 import { openingStatus } from "../policy/task-lifecycle.ts"
-import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT, stripDoneWhenPrefix } from "../policy/brief.ts"
-import { findSessionBrief, syncSessionChecklist, type SessionBrief } from "../store/sessions.ts"
+import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT, stripDoneWhenPrefix } from "../policy/doc.ts"
+import { findSessionDoc, syncSessionChecklist, type SessionDoc } from "../store/sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "../store/paths.ts"
 import { specGateRefusal } from "../tools/spec.ts"
 import { blockedByCycle, dependencyIndex, missingAdvice, listTasks, loadTask, seamsEmpty, upsertTask, type Seams } from "../store/tasks.ts"
@@ -11,13 +11,13 @@ const NOTHING_TO_DECIDE = /nothing to decide/i
 
 // When features.workflow is full, a chief-session open waits for a confirmed or skipped grill.
 // Confirmed also needs a decision line, unless the reason says there was nothing to decide.
-function grillRefusal(brief: SessionBrief): string | undefined {
-  if (brief.grill === "skipped") return undefined
-  if (brief.grill !== "confirmed") {
-    return `Session brief ${brief.session} is not grilled. Call brief_decide with grill confirmed or skipped before task_open.`
+function grillRefusal(doc: SessionDoc): string | undefined {
+  if (doc.grill === "skipped") return undefined
+  if (doc.grill !== "confirmed") {
+    return `Session ${doc.session} is not grilled. Call session_decide with grill confirmed or skipped before task_open.`
   }
-  if (brief.decisions.length === 0 && !NOTHING_TO_DECIDE.test(brief.grillReason ?? "")) {
-    return `Session brief ${brief.session} is marked confirmed but ## Decisions is empty. Record a decision with brief_decide, or call brief_decide with grill confirmed again and a reason that the user confirmed there was nothing to decide.`
+  if (doc.decisions.length === 0 && !NOTHING_TO_DECIDE.test(doc.grillReason ?? "")) {
+    return `Session ${doc.session} is marked confirmed but ## Decisions is empty. Record a decision with session_decide, or call session_decide with grill confirmed again and a reason that the user confirmed there was nothing to decide.`
   }
   return undefined
 }
@@ -29,7 +29,7 @@ export type OpenInput = {
   workItem?: string
   // Explicit id when the caller already chose one. Must pass isTaskId and must be free.
   task?: string
-  // Chief OpenCode session id. When set, an open session brief is required and the task is appended.
+  // Chief OpenCode session id. When set, an open session is required and the task is appended.
   session?: string
   // Required Done when / AC stored on the task record (checklist is generated from the task).
   doneWhen: string
@@ -60,11 +60,11 @@ export type OpenResult = {
   task: string
   title: string
   created: boolean
-  briefSession?: string
+  sessionKey?: string
 }
 
 // Opens a task with a stable readable id. When a chief session id is known, require an open
-// session brief, record brief_session + Done when / AC on the task file, and regenerate the checklist.
+// session, record session_key + Done when / AC on the task file, and regenerate the checklist.
 // Without a session id, only the task file is written.
 export async function openTask(
   store: Store,
@@ -74,26 +74,26 @@ export async function openTask(
   const title = input.title.trim()
   if (!title) throw new Error("A title is required to open a task.")
   const sessionID = input.session?.trim() || ""
-  let briefKey = ""
+  let docKey = ""
   if (sessionID) {
-    const brief = await findSessionBrief(store, sessionID)
-    if (!brief) {
+    const doc = await findSessionDoc(store, sessionID)
+    if (!doc) {
       throw new Error(
-        `No session brief for ${sessionID}. Call brief_ensure first, then task_open.`,
+        `No session for ${sessionID}. Call session_start first, then task_open.`,
       )
     }
-    if (brief.status === "closed") {
+    if (doc.status === "closed") {
       throw new Error(
-        `Session brief ${brief.session} is closed. Use a new chief session (or reopen the brief) before opening tasks.`,
+        `Session ${doc.session} is closed. Use a new chief session (or reopen the doc) before opening tasks.`,
       )
     }
-    briefKey = brief.session
+    docKey = doc.session
     if (options.grill) {
-      const refusal = grillRefusal(brief)
+      const refusal = grillRefusal(doc)
       if (refusal) throw new Error(refusal)
     }
     if (options.spec) {
-      const refusal = await specGateRefusal(store, brief)
+      const refusal = await specGateRefusal(store, doc)
       if (refusal) throw new Error(refusal)
     }
   }
@@ -134,31 +134,31 @@ export async function openTask(
     const deps = await dependencyIndex(store, files)
     for (const id of blockedBy) {
       if (!isTaskId(id)) throw new Error(`blockedBy names "${id}", which is not a task id.`)
-      const blocker = deps.get(id, briefKey) ?? files.find(file => file.task === id)
+      const blocker = deps.get(id, docKey) ?? files.find(file => file.task === id)
       if (!blocker) {
         throw new Error(`blockedBy names ${id}, which has no task record (missing). Open that task first. ${missingAdvice}`)
       }
       if ("state" in blocker && blocker.state !== "pending" && blocker.state !== "completed") {
         throw new Error(`blockedBy names ${id}, which was ${blocker.state}. Choose a replacement or correct the edge.`)
       }
-      const blockerBrief = blocker.briefSession ?? ""
-      if (briefKey) {
-        if (blockerBrief !== briefKey) {
+      const blockerDoc = blocker.sessionKey ?? ""
+      if (docKey) {
+        if (blockerDoc !== docKey) {
           throw new Error(
-            `blockedBy names ${id}, which is not on session brief ${briefKey}. A blocker must sit on the same brief.`,
+            `blockedBy names ${id}, which is not on session ${docKey}. A blocker must sit on the same doc.`,
           )
         }
-      } else if (blockerBrief) {
+      } else if (blockerDoc) {
         throw new Error(
-          `blockedBy names ${id}, which is on session brief ${blockerBrief}. Open this task on that brief, or drop the edge.`,
+          `blockedBy names ${id}, which is on session ${blockerDoc}. Open this task on that doc, or drop the edge.`,
         )
       }
     }
   }
-  if (options.spec && briefKey) {
-    const brief = await findSessionBrief(store, briefKey)
-    if (brief) {
-      const refusal = await ticketGateRefusal(store, brief, title, blockedBy)
+  if (options.spec && docKey) {
+    const doc = await findSessionDoc(store, docKey)
+    if (doc) {
+      const refusal = await ticketGateRefusal(store, doc, title, blockedBy)
       if (refusal) throw new Error(refusal)
     }
   }
@@ -173,7 +173,7 @@ export async function openTask(
         return {
           title,
           status: openingStatus,
-          ...(briefKey ? { briefSession: briefKey } : {}),
+          ...(docKey ? { sessionKey: docKey } : {}),
           doneWhen,
           ac,
           ...(blockedBy ? { blockedBy } : {}),
@@ -190,8 +190,8 @@ export async function openTask(
       task = deriveTaskId({ title, workItem: input.workItem, taken })
     }
   }
-  if (briefKey) {
-    await syncSessionChecklist(store, briefKey)
+  if (docKey) {
+    await syncSessionChecklist(store, docKey)
   }
-  return { task, title, created: true, briefSession: briefKey || undefined }
+  return { task, title, created: true, sessionKey: docKey || undefined }
 }

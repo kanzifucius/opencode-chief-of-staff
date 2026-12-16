@@ -171,7 +171,7 @@ test("built-in profiles name prCreator", () => {
 
 test("review uses the profile reviewer model", async () => {
   const h = await fullHost({ models: profileModels })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const sent = await h.delegate("reviewer", "[review/spec] T-1 check")
   assert.equal(sent.model, `${PROVIDER}/tier-strong#high`)

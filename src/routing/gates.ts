@@ -28,7 +28,7 @@ export async function applyRouteGates(
   const repair = route.repair
   const gated =
     (kind === "impl") ||
-    ((cfg.briefs || cfg.worktrees) && work)
+    ((cfg.sessions || cfg.worktrees) && work)
   if (gated && !task) throw reject(`Put the task id straight after the label, for example "[${label}] billing-fix-invoice short title".`)
   if (kind === "map" && !task)
     throw reject(`Put the repo name straight after the label, for example "[map] app".`)

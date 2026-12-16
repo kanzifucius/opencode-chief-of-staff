@@ -9,7 +9,7 @@
         // Start the chief session on github-copilot/tier-strong.
         // Every part is on by default, including the full workflow (grill, spec, tickets)
         // and close.retro. Switch one off with false. Options are grouped only.
-        // "features": { "workflow": "light", "briefs": false, "worktrees": false, "installDeps": true },
+        // "features": { "workflow": "light", "sessions": false, "worktrees": false, "installDeps": true },
         // "close": { "retro": false, "wikiLine": false },
         // "git": { "push": "ask" }, // or "allow"; default is "deny"
         // "paths": {

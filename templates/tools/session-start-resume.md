@@ -1,0 +1,1 @@
+True to attach to an existing open session instead of creating one: pass slug to pick a session, or omit slug to attach to the latest open doc. Creates nothing and fails when there is no open doc.

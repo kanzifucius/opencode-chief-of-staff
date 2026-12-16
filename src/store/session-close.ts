@@ -3,31 +3,31 @@ import type { FormDef, FormStringField } from "../tools/forms.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
 import { listTasks } from "./tasks.ts"
-import { briefFile, listIndex, writeIndex } from "./layout.ts"
+import { docFile, listIndex, writeIndex } from "./layout.ts"
 import { exists } from "./paths.ts"
 import {
   applyHeadingLine,
-  findSessionBrief,
+  findSessionDoc,
   isSessionId,
-  listSessionBriefs,
-  loadSessionBrief,
+  listSessionDocs,
+  loadSessionDoc,
   oneLine,
-  saveSessionBrief,
-  sessionBriefFile,
+  saveSessionDoc,
+  sessionDocFile,
   TASKS_BEGIN,
   TASKS_END,
-  type SessionBrief,
-  withBriefLock,
-  type BriefRest,
+  type SessionDoc,
+  withDocLock,
+  type DocRest,
 } from "./session-codec.ts"
 import { syncSessionChecklist } from "./session-checklist.ts"
-import { openBriefForWrite, replaceBriefBody, type BriefEnsureContext } from "./session-tools.ts"
-import { carryBriefIntoWiki, type BriefWiki, type WikiCarry } from "./session-wiki.ts"
+import { openDocForWrite, replaceDocBody, type DocEnsureContext } from "./session-tools.ts"
+import { carryDocIntoWiki, type DocWiki, type WikiCarry } from "./session-wiki.ts"
 
-export type CloseBriefResult = {
+export type CloseSessionResult = {
   session: string
   path: string
-  /** True when this call wrote status: closed. False when the brief was already closed. */
+  /** True when this call wrote status: closed. False when the doc was already closed. */
   archived: boolean
   alreadyClosed: boolean
   openTasks: string[]
@@ -61,48 +61,48 @@ function applyRetroLine(body: string, line: string) {
   return `${nextBefore}${block}${nextAfter.startsWith("\n") ? nextAfter : `\n${nextAfter}`}`
 }
 
-// Move a closed brief's whole folder to archive/<key>/ and point the index entries of any task still
-// in it (a force close leaves open tasks) at the new folder. Returns the brief path after the move.
-async function archiveBriefFolder(store: Store, key: string) {
+// Move a closed doc's whole folder to archive/<key>/ and point the index entries of any task still
+// in it (a force close leaves open tasks) at the new folder. Returns the doc path after the move.
+async function archiveDocFolder(store: Store, key: string) {
   const from = store.file("sessions", key)
   const to = store.file("archive", key)
-  if (!(await exists(from))) return briefFile(store, `archive/${key}`)
+  if (!(await exists(from))) return docFile(store, `archive/${key}`)
   await mkdir(store.file("archive"), { recursive: true })
-  // A second close can recreate sessions/<key>/ for a leftover file. The archived brief stays the copy that is kept.
-  if (await exists(to) && (await exists(briefFile(store, `archive/${key}`))) && !(await exists(briefFile(store, `sessions/${key}`)))) {
+  // A second close can recreate sessions/<key>/ for a leftover file. The archived doc stays the copy that is kept.
+  if (await exists(to) && (await exists(docFile(store, `archive/${key}`))) && !(await exists(docFile(store, `sessions/${key}`)))) {
     await rm(from, { recursive: true, force: true })
-    return briefFile(store, `archive/${key}`)
+    return docFile(store, `archive/${key}`)
   }
   if (await exists(to)) throw new Error(`${store.stateDir}/archive/${key} already exists. Move or remove it by hand, then close again.`)
   await rename(from, to)
   for (const [id, folder] of await listIndex(store)) {
     if (folder === `sessions/${key}`) await writeIndex(store, id, `archive/${key}`)
   }
-  return briefFile(store, `archive/${key}`)
+  return docFile(store, `archive/${key}`)
 }
 
 // Explicit session close only — never auto-fold when the last task closes.
-// Marks status closed, keeps the brief and moves the folder to archive/<key>/.
+// Marks status closed, keeps the doc and moves the folder to archive/<key>/.
 // `sessionID` may be a file key, slug, or attached OpenCode session id.
-export function closeSessionBrief(store: Store, sessionID: string, ...rest: BriefRest<typeof closeSessionBriefLocked>) {
-  return withBriefLock(store, sessionID, () => closeSessionBriefLocked(store, sessionID, ...rest))
+export function closeSession(store: Store, sessionID: string, ...rest: DocRest<typeof closeSessionLocked>) {
+  return withDocLock(store, sessionID, () => closeSessionLocked(store, sessionID, ...rest))
 }
 
-async function closeSessionBriefLocked(
+async function closeSessionLocked(
   store: Store,
   sessionID: string,
-  input: { force?: boolean; retro?: boolean; wiki?: BriefWiki } = {},
-): Promise<CloseBriefResult> {
+  input: { force?: boolean; retro?: boolean; wiki?: DocWiki } = {},
+): Promise<CloseSessionResult> {
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
-  const brief = await findSessionBrief(store, sessionID)
-  if (!brief) throw new Error(`No session brief for ${sessionID}.`)
-  const path = await sessionBriefFile(store, brief.session)
-  if (brief.status === "closed") {
-    const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
-    // A brief closed by an older run may still sit in sessions/; finish the move.
-    const moved = await archiveBriefFolder(store, brief.session)
+  const doc = await findSessionDoc(store, sessionID)
+  if (!doc) throw new Error(`No session for ${sessionID}.`)
+  const path = await sessionDocFile(store, doc.session)
+  if (doc.status === "closed") {
+    const wiki = input.wiki ? await carryDocIntoWiki(store, input.wiki, doc) : undefined
+    // A doc closed by an older run may still sit in sessions/; finish the move.
+    const moved = await archiveDocFolder(store, doc.session)
     return {
-      session: brief.session,
+      session: doc.session,
       path: moved,
       archived: false,
       alreadyClosed: true,
@@ -110,21 +110,21 @@ async function closeSessionBriefLocked(
       wiki,
     }
   }
-  const openTasks = brief.tasks.filter((task) => task.open).map((task) => task.id)
+  const openTasks = doc.tasks.filter((task) => task.open).map((task) => task.id)
   if (openTasks.length && !input.force) {
     throw new Error(
-      `Session brief ${brief.session} still has open checklist tasks (${openTasks.join(", ")}). Close those with task_close first, or pass force to archive anyway.`,
+      `Session ${doc.session} still has open checklist tasks (${openTasks.join(", ")}). Close those with task_close first, or pass force to archive anyway.`,
     )
   }
-  const retroMissing = Boolean(input.retro) && !retroLineOf(brief.body)
+  const retroMissing = Boolean(input.retro) && !retroLineOf(doc.body)
   if (retroMissing && !input.force) {
     throw new Error(
-      `Session brief ${brief.session} has no retro. Call brief_close again with retro (one environment change) or retroNone (a reason). Pass force to archive without a retro.`,
+      `Session ${doc.session} has no retro. Call session_close again with retro (one environment change) or retroNone (a reason). Pass force to archive without a retro.`,
     )
   }
-  const wiki = input.wiki ? await carryBriefIntoWiki(store, input.wiki, brief) : undefined
-  const closed = await saveSessionBrief(store, { ...brief, status: "closed" })
-  const moved = await archiveBriefFolder(store, brief.session)
+  const wiki = input.wiki ? await carryDocIntoWiki(store, input.wiki, doc) : undefined
+  const closed = await saveSessionDoc(store, { ...doc, status: "closed" })
+  const moved = await archiveDocFolder(store, doc.session)
   return {
     session: closed.session,
     path: moved,
@@ -136,12 +136,12 @@ async function closeSessionBriefLocked(
   }
 }
 
-export function formatBriefClose(result: CloseBriefResult, stateDir = ".chief") {
+export function formatDocClose(result: CloseSessionResult, stateDir = ".chief") {
   const rel = result.path.includes("/archive/")
-    ? `${stateDir}/archive/${result.session}/brief.md`
-    : `${stateDir}/sessions/${result.session}/brief.md`
+    ? `${stateDir}/archive/${result.session}/doc.md`
+    : `${stateDir}/sessions/${result.session}/doc.md`
   if (result.alreadyClosed) {
-    return `Session brief ${result.session} is already closed at ${rel} (kept on disk). brief_ensure with resume will not offer it as open.`
+    return `Session ${result.session} is already closed at ${rel} (kept on disk). session_start with resume will not offer it as open.`
   }
   const forced =
     result.openTasks.length > 0
@@ -151,44 +151,44 @@ export function formatBriefClose(result: CloseBriefResult, stateDir = ".chief") 
   const wiki = result.wiki?.files.length
     ? ` Wiki: ${result.wiki.files.join(", ")}.`
     : ""
-  return `Archived session brief ${result.session} at ${rel} (kept on disk; status closed).${forced}${skipped}${wiki} brief_ensure with resume will not offer it as open. Session close is explicit; task_close alone never archives the session brief.`
+  return `Archived session ${result.session} at ${rel} (kept on disk; status closed).${forced}${skipped}${wiki} session_start with resume will not offer it as open. Session close is explicit; task_close alone never archives the session.`
 }
 
-export function briefCloseTool(store: Store, retro = false, wiki?: BriefWiki) {
+export function sessionCloseTool(store: Store, retro = false, wiki?: DocWiki) {
   return {
-    name: "brief_close",
-    description: renderTemplate(retro ? "tools/brief-close-retro.md" : "tools/brief-close.md", { stateDir: store.stateDir }),
+    name: "session_close",
+    description: renderTemplate(retro ? "tools/session-close-retro.md" : "tools/session-close.md", { stateDir: store.stateDir }),
     input: {
       type: "object",
       properties: {
         session: {
           type: "string",
-          description: renderTemplate("tools/brief-close-session.md"),
+          description: renderTemplate("tools/session-close-session.md"),
         },
         force: {
           type: "boolean",
-          description: renderTemplate(retro ? "tools/brief-close-force-retro.md" : "tools/brief-close-force.md"),
+          description: renderTemplate(retro ? "tools/session-close-force-retro.md" : "tools/session-close-force.md"),
         },
         retro: {
           type: "string",
-          description: renderTemplate("tools/brief-close-retro-proposal.md"),
+          description: renderTemplate("tools/session-close-retro-proposal.md"),
         },
         retroNone: {
           type: "string",
-          description: renderTemplate("tools/brief-close-retro-none.md"),
+          description: renderTemplate("tools/session-close-retro-none.md"),
         },
       },
       additionalProperties: false,
     },
     options: { codemode: false },
-    execute: async (raw: unknown, context?: BriefEnsureContext) => {
+    execute: async (raw: unknown, context?: DocEnsureContext) => {
       const input = (raw ?? {}) as { session?: unknown; force?: unknown; retro?: unknown; retroNone?: unknown }
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
       const sessionID = fromInput || fromContext
       if (!sessionID) {
         throw new Error(
-          "No OpenCode session id is available. Call brief_close from the chief session, or pass session explicitly.",
+          "No OpenCode session id is available. Call session_close from the chief session, or pass session explicitly.",
         )
       }
       const proposal = input.retro !== undefined ? String(input.retro) : undefined
@@ -199,8 +199,8 @@ export function briefCloseTool(store: Store, retro = false, wiki?: BriefWiki) {
       if (proposal !== undefined || none !== undefined) {
         await recordSessionRetro(store, sessionID, { proposal, none: none !== undefined, reason: none })
       }
-      const result = await closeSessionBrief(store, sessionID, { force: input.force === true, retro, wiki })
-      return { content: formatBriefClose(result, store.stateDir) }
+      const result = await closeSession(store, sessionID, { force: input.force === true, retro, wiki })
+      return { content: formatDocClose(result, store.stateDir) }
     },
   }
 }
@@ -210,8 +210,8 @@ export type RetroResult = {
   line: string
 }
 
-export function recordSessionRetro(store: Store, sessionID: string, ...rest: BriefRest<typeof recordSessionRetroLocked>) {
-  return withBriefLock(store, sessionID, () => recordSessionRetroLocked(store, sessionID, ...rest))
+export function recordSessionRetro(store: Store, sessionID: string, ...rest: DocRest<typeof recordSessionRetroLocked>) {
+  return withDocLock(store, sessionID, () => recordSessionRetroLocked(store, sessionID, ...rest))
 }
 
 async function recordSessionRetroLocked(
@@ -219,52 +219,52 @@ async function recordSessionRetroLocked(
   sessionID: string,
   input: { proposal?: string; none?: boolean; reason?: string },
 ): Promise<RetroResult> {
-  const brief = await openBriefForWrite(store, sessionID)
+  const doc = await openDocForWrite(store, sessionID)
   const proposal = oneLine(input.proposal ?? "")
   const reason = oneLine(input.reason ?? "")
   if (input.none) {
-    if (!reason) throw new Error("brief_close retroNone requires a one-line reason.")
-    if (proposal) throw new Error("brief_close retroNone does not take a proposal.")
+    if (!reason) throw new Error("session_close retroNone requires a one-line reason.")
+    if (proposal) throw new Error("session_close retroNone does not take a proposal.")
   } else if (!proposal) {
-    throw new Error("brief_close retro needs one proposal, or retroNone with a reason.")
+    throw new Error("session_close retro needs one proposal, or retroNone with a reason.")
   }
   const line = input.none ? `Retro: none. ${reason}` : `Retro: ${proposal}`
-  const body = applyRetroLine(brief.body, line)
-  await replaceBriefBody(store, brief.session, body)
-  await saveSessionBrief(store, { ...brief, body })
-  return { session: brief.session, line }
+  const body = applyRetroLine(doc.body, line)
+  await replaceDocBody(store, doc.session, body)
+  await saveSessionDoc(store, { ...doc, body })
+  return { session: doc.session, line }
 }
 
-export type CloseBriefOption = {
+export type CloseSessionOption = {
   key: string
   slug?: string
   title: string
   openTaskCount: number
 }
 
-/** Open session briefs for the /chief close-brief pick list. */
-export async function listCloseableBriefs(store: Store): Promise<CloseBriefOption[]> {
-  const briefs = await listSessionBriefs(store)
-  return briefs
-    .filter((brief) => brief.status === "open")
+/** Open sessions for the /chief close-session pick list. */
+export async function listCloseableDocs(store: Store): Promise<CloseSessionOption[]> {
+  const docs = await listSessionDocs(store)
+  return docs
+    .filter((doc) => doc.status === "open")
     .sort((a, b) => {
       if (a.updated < b.updated) return 1
       if (a.updated > b.updated) return -1
       return b.session.localeCompare(a.session)
     })
-    .map((brief) => ({
-      key: brief.session,
-      slug: brief.slug,
-      title: brief.title,
-      openTaskCount: brief.tasks.filter((task) => task.open).length,
+    .map((doc) => ({
+      key: doc.session,
+      slug: doc.slug,
+      title: doc.title,
+      openTaskCount: doc.tasks.filter((task) => task.open).length,
     }))
 }
 
-const BRIEF_FORCE_FIELD: FormStringField = {
+const DOC_FORCE_FIELD: FormStringField = {
   key: "force",
   type: "string",
   title: "Force archive?",
-  description: "Set to yes only when open checklist tasks remain and you still want to archive the brief.",
+  description: "Set to yes only when open checklist tasks remain and you still want to archive the doc.",
   default: "no",
   options: [
     {
@@ -280,66 +280,66 @@ const BRIEF_FORCE_FIELD: FormStringField = {
   ],
 }
 
-export const CLOSE_BRIEF_FORM: FormDef = {
-  title: "Archive a session brief",
+export const CLOSE_SESSION_FORM: FormDef = {
+  title: "Archive a session",
   fields: [
     {
-      key: "brief",
+      key: "doc",
       type: "string",
-      title: "Session brief",
-      description: "Pick an open session brief to archive (slug, title, open task count).",
+      title: "Session",
+      description: "Pick an open session to archive (slug, title, open task count).",
       default: "",
     },
-    BRIEF_FORCE_FIELD,
+    DOC_FORCE_FIELD,
   ],
 }
 
-export function closeBriefPickForm(briefs: CloseBriefOption[]): FormDef {
-  const options = briefs.map((brief) => {
-    const slug = brief.slug ?? brief.key
+export function closeSessionPickForm(docs: CloseSessionOption[]): FormDef {
+  const options = docs.map((doc) => {
+    const slug = doc.slug ?? doc.key
     const openBit =
-      brief.openTaskCount === 1 ? "1 open task" : `${brief.openTaskCount} open tasks`
+      doc.openTaskCount === 1 ? "1 open task" : `${doc.openTaskCount} open tasks`
     return {
-      value: brief.key,
-      label: `${slug} — ${brief.title}`,
+      value: doc.key,
+      label: `${slug} — ${doc.title}`,
       description: openBit,
     }
   })
   return {
-    title: "Archive a session brief",
+    title: "Archive a session",
     fields: [
       {
-        key: "brief",
+        key: "doc",
         type: "string",
-        title: "Session brief",
-        description: "Pick an open session brief to archive (slug, title, open task count).",
+        title: "Session",
+        description: "Pick an open session to archive (slug, title, open task count).",
         default: options[0]?.value ?? "",
         options,
       },
-      BRIEF_FORCE_FIELD,
+      DOC_FORCE_FIELD,
     ],
   }
 }
 
-export type CloseBriefChoice = { brief: string; force: boolean } | "cancel"
+export type CloseSessionChoice = { doc: string; force: boolean } | "cancel"
 
-export function closeBriefOf(answer: { brief?: unknown; force?: unknown }): Exclude<CloseBriefChoice, "cancel"> {
-  const brief = String(answer.brief ?? "").trim()
+export function closeSessionOf(answer: { doc?: unknown; force?: unknown }): Exclude<CloseSessionChoice, "cancel"> {
+  const doc = String(answer.doc ?? "").trim()
   const forceRaw = String(answer.force ?? "no").trim().toLowerCase()
   const force = forceRaw === "yes" || forceRaw === "true" || forceRaw === "force" || forceRaw === "--force"
-  return { brief, force }
+  return { doc, force }
 }
 
 /**
- * Parse `/chief close-brief <slug|session> [force]` from the slash-command prompt text.
- * Returns undefined when there is no brief ref, so the pick list can ask.
+ * Parse `/chief close-session <slug|session> [force]` from the slash-command prompt text.
+ * Returns undefined when there is no doc ref, so the pick list can ask.
  */
-export function parseCloseBriefArgs(text: unknown): Exclude<CloseBriefChoice, "cancel"> | undefined {
+export function parseCloseSessionArgs(text: unknown): Exclude<CloseSessionChoice, "cancel"> | undefined {
   const raw = String(text ?? "").trim()
   if (!raw) return undefined
   const tokens = raw.split(/\s+/).filter(Boolean)
   let force = false
-  let brief = ""
+  let doc = ""
   for (const token of tokens) {
     const lower = token.toLowerCase()
     if (
@@ -352,39 +352,39 @@ export function parseCloseBriefArgs(text: unknown): Exclude<CloseBriefChoice, "c
       force = true
       continue
     }
-    if (!brief && isSessionId(token)) {
-      brief = token
+    if (!doc && isSessionId(token)) {
+      doc = token
       continue
     }
   }
-  if (!brief) return undefined
-  return { brief, force }
+  if (!doc) return undefined
+  return { doc, force }
 }
 
-export const CLOSE_BRIEF_NO_REF_MESSAGE =
-  "No session brief was given, so nothing was archived. Pass one as `/chief close-brief <slug>`, optionally with `force`, or pick a brief from the form."
+export const CLOSE_SESSION_NO_REF_MESSAGE =
+  "No session was given, so nothing was archived. Pass one as `/chief close-session <slug>`, optionally with `force`, or pick a doc from the form."
 
-export const CLOSE_BRIEF_NO_OPEN_MESSAGE =
-  "No open session briefs to archive. Create one with `brief_ensure`, or pass `/chief close-brief <slug>` for a brief that still exists."
+export const CLOSE_SESSION_NO_OPEN_MESSAGE =
+  "No open sessions to archive. Create one with `session_start`, or pass `/chief close-session <slug>` for a doc that still exists."
 
 export type CommandDelivery = "steer" | "queue"
 
-export function closeBriefCommand(
+export function closeSessionCommand(
   store: Store | undefined,
   say: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void>,
-  ask: (sessionID: string, form: FormDef) => Promise<CloseBriefChoice>,
+  ask: (sessionID: string, form: FormDef) => Promise<CloseSessionChoice>,
   retro = false,
   note: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void> = say,
-  wiki?: BriefWiki,
+  wiki?: DocWiki,
 ) {
   return {
-    name: "chief-close-brief",
+    name: "chief-close-session",
     description:
-      "Archive a session brief: mark status closed and keep the file on disk (never delete). "
-      + "Pass the slug or session key (`/chief close-brief <slug>`); without an argument a pick list of open briefs asks. "
+      "Archive a session: mark status closed and keep the file on disk (never delete). "
+      + "Pass the slug or session key (`/chief close-session <slug>`); without an argument a pick list of open docs asks. "
       + "Refuses while checklist tasks are still open unless force. "
       + (retro ? "When close.retro is on, also refuses until a Retro: line is recorded (retro or retroNone). force archives and reports that the retro was skipped. " : "")
-      + "brief_ensure resume no longer offers a closed brief. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
+      + "session_start resume no longer offers a closed doc. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
       try {
@@ -392,28 +392,28 @@ export function closeBriefCommand(
           await say(sessionID, "No home repo was found, so nothing was archived.", delivery)
           return
         }
-        const fromPrompt = parseCloseBriefArgs(input.prompt?.text)
-        let choice: CloseBriefChoice
+        const fromPrompt = parseCloseSessionArgs(input.prompt?.text)
+        let choice: CloseSessionChoice
         if (fromPrompt) {
           choice = fromPrompt
         } else {
-          await note(sessionID, "Checking for session briefs to archive.", delivery)
-          const open = await listCloseableBriefs(store)
+          await note(sessionID, "Checking for sessions to archive.", delivery)
+          const open = await listCloseableDocs(store)
           if (!open.length) {
-            await say(sessionID, CLOSE_BRIEF_NO_OPEN_MESSAGE, delivery)
+            await say(sessionID, CLOSE_SESSION_NO_OPEN_MESSAGE, delivery)
             return
           }
           await say(
             sessionID,
-            "Asking which session brief to archive… Pick one from the list, or cancel and run `/chief close-brief <slug>`.",
+            "Asking which session to archive… Pick one from the list, or cancel and run `/chief close-session <slug>`.",
             delivery,
           )
           try {
-            choice = await ask(sessionID, closeBriefPickForm(open))
+            choice = await ask(sessionID, closeSessionPickForm(open))
           } catch (error) {
             await say(
               sessionID,
-              `Could not ask which session brief to archive (${error instanceof Error ? error.message : String(error)}). Pass a slug as /chief close-brief <slug>.`,
+              `Could not ask which session to archive (${error instanceof Error ? error.message : String(error)}). Pass a slug as /chief close-session <slug>.`,
               delivery,
             )
             return
@@ -422,26 +422,26 @@ export function closeBriefCommand(
         if (choice === "cancel") {
           await say(
             sessionID,
-            "Left the session brief open. Confirm the form to archive, or pass `/chief close-brief <slug>`.",
+            "Left the session open. Confirm the form to archive, or pass `/chief close-session <slug>`.",
             delivery,
           )
           return
         }
-        if (!choice.brief.trim()) {
-          await say(sessionID, CLOSE_BRIEF_NO_REF_MESSAGE, delivery)
+        if (!choice.doc.trim()) {
+          await say(sessionID, CLOSE_SESSION_NO_REF_MESSAGE, delivery)
           return
         }
         try {
-          await note(sessionID, `Archiving session brief ${choice.brief}.`, delivery)
-          const result = await closeSessionBrief(store, choice.brief, { force: choice.force, retro, wiki })
-          await say(sessionID, formatBriefClose(result, store.stateDir), delivery)
+          await note(sessionID, `Archiving session ${choice.doc}.`, delivery)
+          const result = await closeSession(store, choice.doc, { force: choice.force, retro, wiki })
+          await say(sessionID, formatDocClose(result, store.stateDir), delivery)
         } catch (error) {
           await say(sessionID, error instanceof Error ? error.message : String(error), delivery)
         }
       } catch (error) {
         await say(
           sessionID,
-          `chief-close-brief failed: ${error instanceof Error ? error.message : String(error)}`,
+          `chief-close-session failed: ${error instanceof Error ? error.message : String(error)}`,
           delivery,
         )
       }

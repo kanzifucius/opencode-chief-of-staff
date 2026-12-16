@@ -18,7 +18,7 @@ const exists = (p) => access(p).then(() => true, () => false)
 
 async function readyClose(h) {
   await h.stakes({ task: "T-1", stakes: "low" })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")
   await h.put("repos/app.wt/T-1/new.ts", "export const n = 1\n")

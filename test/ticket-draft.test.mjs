@@ -48,7 +48,7 @@ test("ticket tools are registered only when features.spec is on", async () => {
 
 test("with the flag off, a second task still opens with a blocker and no draft", async () => {
   const h = await fullHost({ features: { spec: false } })
-  await h.briefEnsure({ title: "Flag off", session: "ses_ticket_off" })
+  await h.sessionStart({ title: "Flag off", session: "ses_ticket_off" })
   await h.open({ title: "Fix rounding", task: "ticket-off-one", session: "ses_ticket_off", ...OPEN })
   const second = await h.open({
     title: "Show rounding",
@@ -62,31 +62,31 @@ test("with the flag off, a second task still opens with a blocker and no draft",
 
 test("ticket_draft does not create task files", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "Draft only", session: "ses_draft" })
+  await h.sessionStart({ title: "Draft only", session: "ses_draft" })
   const before = await taskNames(h)
   const out = await h.ticketDraft({ session: "ses_draft", tickets: DRAFT })
   assert.match(out, /No task was opened/)
   assert.deepEqual(await taskNames(h), before)
-  const brief = await readFile(await h.located("sessions/ses_draft.md"), "utf8")
-  assert.match(brief, /^## Tickets$/m)
-  assert.match(brief, /^Approved: no$/m)
-  assert.match(brief, /^- title: Fix rounding$/m)
-  assert.match(brief, /^  delivers: the invoice total rounds half away from zero$/m)
-  assert.match(brief, /^  blocked by: Fix rounding$/m)
-  assert.match(brief, /^## Tasks$/m)
-  assert.ok(brief.indexOf("## Tickets") < brief.indexOf("## Tasks"))
+  const doc = await readFile(await h.located("sessions/ses_draft.md"), "utf8")
+  assert.match(doc, /^## Tickets$/m)
+  assert.match(doc, /^Approved: no$/m)
+  assert.match(doc, /^- title: Fix rounding$/m)
+  assert.match(doc, /^  delivers: the invoice total rounds half away from zero$/m)
+  assert.match(doc, /^  blocked by: Fix rounding$/m)
+  assert.match(doc, /^## Tasks$/m)
+  assert.ok(doc.indexOf("## Tickets") < doc.indexOf("## Tasks"))
 })
 
 test("one-task sessions still open without a draft", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "One task", session: "ses_one_ticket" })
+  await h.sessionStart({ title: "One task", session: "ses_one_ticket" })
   const first = await h.open({ title: "Only fix", task: "ticket-only", session: "ses_one_ticket", ...OPEN })
   assert.match(first, /Opened ticket-only/)
 })
 
 test("an unapproved edge refuses, then the approved blocker opens both tasks", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "Approved edges", session: "ses_approve" })
+  await h.sessionStart({ title: "Approved edges", session: "ses_approve" })
   await h.open({ title: "Fix rounding", task: "round-one", session: "ses_approve", ...OPEN })
   await h.specWrite({ ...SPEC, session: "ses_approve" })
   await assert.rejects(
@@ -122,14 +122,14 @@ test("an unapproved edge refuses, then the approved blocker opens both tasks", a
     ...OPEN,
   })
   assert.match(second, /Opened round-two/)
-  const brief = await readFile(await h.located("sessions/ses_approve.md"), "utf8")
-  assert.match(brief, /^Approved: yes$/m)
-  assert.match(brief, /blocked by: round-one/)
+  const doc = await readFile(await h.located("sessions/ses_approve.md"), "utf8")
+  assert.match(doc, /^Approved: yes$/m)
+  assert.match(doc, /blocked by: round-one/)
 })
 
 test("task_open refuses an edge the approved draft did not name", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "Extra edge", session: "ses_extra" })
+  await h.sessionStart({ title: "Extra edge", session: "ses_extra" })
   await h.open({ title: "Fix rounding", task: "extra-one", session: "ses_extra", ...OPEN })
   await h.specWrite({ ...SPEC, session: "ses_extra" })
   await h.ticketDraft({
@@ -165,7 +165,7 @@ test("task_open refuses an edge the approved draft did not name", async () => {
 
 test("a new draft clears approval until ticket_approve", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "Redraft", session: "ses_redraft" })
+  await h.sessionStart({ title: "Redraft", session: "ses_redraft" })
   await h.open({ title: "Fix rounding", task: "redraft-one", session: "ses_redraft", ...OPEN })
   await h.specWrite({ ...SPEC, session: "ses_redraft" })
   await h.ticketDraft({ session: "ses_redraft", tickets: DRAFT })
@@ -185,21 +185,21 @@ test("a new draft clears approval until ticket_approve", async () => {
 
 test("ticket_approve refuses when there is no draft", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "No draft", session: "ses_nodraft" })
+  await h.sessionStart({ title: "No draft", session: "ses_nodraft" })
   await assert.rejects(() => h.ticketApprove({ session: "ses_nodraft" }), /no ticket draft/)
 })
 
 test("checklist regeneration leaves the ticket draft in place", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "Keep draft", session: "ses_keep" })
+  await h.sessionStart({ title: "Keep draft", session: "ses_keep" })
   await h.ticketDraft({ session: "ses_keep", tickets: DRAFT })
   await h.ticketApprove({ session: "ses_keep" })
   await h.open({ title: "Fix rounding", task: "keep-one", session: "ses_keep", ...OPEN })
-  const brief = await readFile(await h.located("sessions/ses_keep.md"), "utf8")
-  assert.match(brief, /^## Tickets$/m)
-  assert.match(brief, /^Approved: yes$/m)
-  assert.match(brief, /^- title: Show rounding$/m)
-  assert.match(brief, /`keep-one`/)
+  const doc = await readFile(await h.located("sessions/ses_keep.md"), "utf8")
+  assert.match(doc, /^## Tickets$/m)
+  assert.match(doc, /^Approved: yes$/m)
+  assert.match(doc, /^- title: Show rounding$/m)
+  assert.match(doc, /`keep-one`/)
 })
 
 test("legacy task_open with no session stays open when features.spec is on", async () => {

@@ -6,9 +6,9 @@ import { mapTool } from "../tools/maps.ts"
 import { openTool } from "../tools/open.ts"
 import { specWriteTool } from "../tools/spec.ts"
 import { ticketApproveTool, ticketDraftTool } from "../tools/tickets.ts"
-import { briefCloseTool, briefDecideTool, briefEnsureTool } from "../store/sessions.ts"
+import { sessionCloseTool, sessionDecideTool, sessionStartTool } from "../store/sessions.ts"
 import { findingsTool } from "../tools/findings.ts"
-import { briefWikiOf } from "../store/session-wiki.ts"
+import { docWikiOf } from "../store/session-wiki.ts"
 import { statusTool } from "../tools/status.ts"
 import { prTool } from "../tools/pr.ts"
 import { verifyTool } from "../tools/verify.ts"
@@ -19,11 +19,11 @@ import type { Services } from "./services.ts"
 // Names the home instance registers, in registration order. Tests compare the stub host to this list.
 export function registeredToolNames(cfg: Config): string[] {
   const names = ["task_open"]
-  if (cfg.briefs) {
+  if (cfg.sessions) {
     names.push(
-      "brief_ensure",
-      "brief_close",
-      "brief_decide",
+      "session_start",
+      "session_close",
+      "session_decide",
     )
     if (cfg.spec) names.push("spec_write", "ticket_draft", "ticket_approve")
   }
@@ -134,10 +134,10 @@ export async function registerTools({ ctx, cfg, store }: Services) {
         editor.add(withActivity(guarded) as unknown as Parameters<typeof editor.add>[0])
       }
       add(openTool(store, cfg))
-      if (cfg.briefs) {
-        add(briefEnsureTool(store))
-        add(briefCloseTool(store, cfg.closeRetro, briefWikiOf(cfg)))
-        add(briefDecideTool(store))
+      if (cfg.sessions) {
+        add(sessionStartTool(store))
+        add(sessionCloseTool(store, cfg.closeRetro, docWikiOf(cfg)))
+        add(sessionDecideTool(store))
         if (cfg.spec) {
           add(specWriteTool(store, cfg))
           add(ticketDraftTool(store, cfg))

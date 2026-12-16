@@ -1,5 +1,5 @@
 import path from "node:path"
-import { stripDoneWhenPrefix } from "../policy/brief.ts"
+import { stripDoneWhenPrefix } from "../policy/doc.ts"
 import { taskGeneration } from "./history.ts"
 import {
   folderPath,
@@ -14,9 +14,9 @@ import { listWorktrees } from "./worktrees.ts"
 import { runSessionKey } from "./runs.ts"
 import {
   entryFromTask,
-  listSessionBriefs,
-  taskBoundToBrief,
-  type SessionBrief,
+  listSessionDocs,
+  taskBoundToDoc,
+  type SessionDoc,
   type SessionTaskEntry,
 } from "./session-codec.ts"
 import { parseTask } from "./task-codec.ts"
@@ -64,7 +64,7 @@ type ClosureStage = typeof closureStages[number]
 type Json = Record<string, unknown>
 type Archive = {
   task: string
-  briefSession?: string
+  sessionKey?: string
   title?: string
   terminal: TerminalState
   closedAt?: string
@@ -172,7 +172,7 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
   const worktrees = await readWorktrees(store)
   const closures = await readClosures(store, push)
   const keys = await generationKeys(store, tasks)
-  const briefs = await listSessionBriefs(store)
+  const docs = await listSessionDocs(store)
   const known = new Set<string>([...tasks.keys(), ...archives.map((archive) => archive.task), ...closures.keys()])
 
   const journalFor = (id: string) => applicableJournal(closures.get(id), tasks.has(id), keys.get(id))
@@ -197,7 +197,7 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
   await compareReports(store, known, tasks, keepsReports, push)
   await compareClosures(closures, tasks, worktrees, keys, push)
   compareDependencies(tasks, archives, push)
-  compareChecklists(tasks, briefs, journalFor, push)
+  compareChecklists(tasks, docs, journalFor, push)
 
   findings.sort(byFinding)
   return { consistent: findings.length === 0, findings }
@@ -297,7 +297,7 @@ async function readArchives(store: Store, push: (finding: ReconciliationFinding)
     }
     archives.push({
       task,
-      briefSession: text(value.briefSession),
+      sessionKey: text(value.sessionKey),
       title: text(value.title),
       terminal: terminal as TerminalState,
       closedAt: text(value.closedAt),
@@ -739,13 +739,13 @@ function compareDependencies(
     for (const edge of deps.describe(task)) {
       if (edge.state === "pending" || edge.state === "completed") continue
       if (edge.state === "missing") {
-        const elsewhere = files.find((item) => item.task === edge.id && item.briefSession !== task.briefSession)
+        const elsewhere = files.find((item) => item.task === edge.id && item.sessionKey !== task.sessionKey)
         push({
           category: "dependency",
           remedy: "reconcile-dependency",
           task: task.task,
           summary: elsewhere
-            ? `${task.task} is blocked by ${edge.id}, which is on session brief ${elsewhere.briefSession ?? "another brief"}, not ${task.briefSession ?? "this task's brief"}. Open the task on that brief or drop the edge.`
+            ? `${task.task} is blocked by ${edge.id}, which is on session ${elsewhere.sessionKey ?? "another doc"}, not ${task.sessionKey ?? "this task's doc"}. Open the task on that doc or drop the edge.`
             : `${task.task} is blocked by ${edge.id}, which has no task record. ${missingAdvice}`,
         })
         continue
@@ -762,21 +762,21 @@ function compareDependencies(
 
 function compareChecklists(
   tasks: ReadonlyMap<string, TaskFile>,
-  briefs: readonly SessionBrief[],
+  docs: readonly SessionDoc[],
   journalFor: (id: string) => ClosureJournal | undefined,
   push: (finding: ReconciliationFinding) => void,
 ) {
-  for (const brief of briefs) {
-    const live = [...tasks.values()].filter((task) => taskBoundToBrief(task, brief))
+  for (const doc of docs) {
+    const live = [...tasks.values()].filter((task) => taskBoundToDoc(task, doc))
     const seen = new Set<string>()
-    for (const entry of brief.tasks) {
+    for (const entry of doc.tasks) {
       if (seen.has(entry.id)) {
         push({
           category: "checklist",
           remedy: "rebuild-checklist",
           task: entry.id,
-          session: brief.session,
-          summary: `Checklist for ${brief.session} lists ${entry.id} more than once. Rebuild the checklist.`,
+          session: doc.session,
+          summary: `Checklist for ${doc.session} lists ${entry.id} more than once. Rebuild the checklist.`,
         })
         continue
       }
@@ -788,8 +788,8 @@ function compareChecklists(
             category: "checklist",
             remedy: "rebuild-checklist",
             task: entry.id,
-            session: brief.session,
-            summary: `Checklist for ${brief.session} still has ${entry.id} open, and no bound task supplies it. Rebuild the checklist.`,
+            session: doc.session,
+            summary: `Checklist for ${doc.session} still has ${entry.id} open, and no bound task supplies it. Rebuild the checklist.`,
           })
         }
         continue
@@ -802,8 +802,8 @@ function compareChecklists(
             category: "checklist",
             remedy: "rebuild-checklist",
             task: task.task,
-            session: brief.session,
-            summary: `Closure for ${task.task} has reached checklist, but session brief ${brief.session} still has it open. Rebuild the checklist.`,
+            session: doc.session,
+            summary: `Closure for ${task.task} has reached checklist, but session ${doc.session} still has it open. Rebuild the checklist.`,
           })
         }
         continue
@@ -813,8 +813,8 @@ function compareChecklists(
           category: "checklist",
           remedy: "rebuild-checklist",
           task: task.task,
-          session: brief.session,
-          summary: `Checklist for ${brief.session} lists ${task.task} as closed, but the task is still ${task.status}. Rebuild the checklist.`,
+          session: doc.session,
+          summary: `Checklist for ${doc.session} lists ${task.task} as closed, but the task is still ${task.status}. Rebuild the checklist.`,
         })
         continue
       }
@@ -823,8 +823,8 @@ function compareChecklists(
           category: "checklist",
           remedy: "rebuild-checklist",
           task: task.task,
-          session: brief.session,
-          summary: `Checklist for ${brief.session} does not match ${task.task}. Rebuild the checklist from the task record.`,
+          session: doc.session,
+          summary: `Checklist for ${doc.session} does not match ${task.task}. Rebuild the checklist from the task record.`,
         })
       }
     }
@@ -836,22 +836,22 @@ function compareChecklists(
         category: "checklist",
         remedy: "rebuild-checklist",
         task: task.task,
-        session: brief.session,
+        session: doc.session,
         summary: checkedOff
-          ? `Closure for ${task.task} has reached checklist, but session brief ${brief.session} has no closed entry. Rebuild the checklist.`
-          : `Task ${task.task} is bound to session brief ${brief.session}, but the checklist does not list it. Rebuild the checklist.`,
+          ? `Closure for ${task.task} has reached checklist, but session ${doc.session} has no closed entry. Rebuild the checklist.`
+          : `Task ${task.task} is bound to session ${doc.session}, but the checklist does not list it. Rebuild the checklist.`,
       })
     }
   }
 
   for (const task of tasks.values()) {
-    if (!task.briefSession) continue
-    if (briefs.some((brief) => taskBoundToBrief(task, brief))) continue
+    if (!task.sessionKey) continue
+    if (docs.some((doc) => taskBoundToDoc(task, doc))) continue
     push({
       category: "checklist",
       remedy: "resolve-orphan",
       task: task.task,
-      summary: `Task ${task.task} records brief_session ${task.briefSession}, and no session brief has that key. Restore the brief or clear the binding.`,
+      summary: `Task ${task.task} records session_key ${task.sessionKey}, and no session has that key. Restore the doc or clear the binding.`,
     })
   }
 }

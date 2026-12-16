@@ -37,7 +37,7 @@ test("grouped options flatten into the internal Config fields", () => {
       verify: { timeoutMs: 5_000 },
       close: { wikiLine: false },
       context: { replyLines: 3, mapMaxLines: 50 },
-      sidebar: { enabled: false, sessionOnly: false, sections: ["brief", "tasks"] },
+      sidebar: { enabled: false, sessionOnly: false, sections: ["doc", "tasks"] },
     },
     { warn: (message) => warnings.push(message) },
   )
@@ -69,7 +69,7 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.equal(cfg.mapMaxLines, 50)
   assert.equal(cfg.sidebar, false)
   assert.equal(cfg.sidebarSessionOnly, false)
-  assert.deepEqual(cfg.sidebarSections, ["brief", "tasks"])
+  assert.deepEqual(cfg.sidebarSections, ["doc", "tasks"])
 })
 
 test("flat aliases are ignored and warn once per key", () => {

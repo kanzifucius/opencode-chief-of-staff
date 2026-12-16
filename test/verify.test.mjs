@@ -15,7 +15,7 @@ test("commandsFromDoneWhen prefers backticks then splits", () => {
 test("task_verify runs Done when in the worktree and gates close until it passes", async () => {
   const h = await fullHost({ verifyTimeoutMs: 15_000 })
   await h.stakes({ task: "T-1", stakes: "high" })
-  await h.brief("T-1", "# T-1\nGoal: x\nDone when: `node -e \"process.exit(1)\"`\n")
+  await h.doc("T-1", "# T-1\nGoal: x\nDone when: `node -e \"process.exit(1)\"`\n")
   await h.worktree({ task: "T-1", repo: "app" })
   assert.match(await h.verify({ task: "T-1" }), /^Verify: fail/)
   assert.match(await h.taskFile("T-1"), /^verify: fail$/m)
@@ -24,7 +24,7 @@ test("task_verify runs Done when in the worktree and gates close until it passes
   await upsertTask(store, "T-1", { status: "done", stakes: "high", verify: "fail", review: "finished", findings: "none" })
   await assert.rejects(h.close({ task: "T-1" }), /needs a passing task_verify/)
 
-  await h.brief("T-1", "# T-1\nGoal: x\nDone when: `node -e \"process.exit(0)\"`\n")
+  await h.doc("T-1", "# T-1\nGoal: x\nDone when: `node -e \"process.exit(0)\"`\n")
   assert.match(await h.verify({ task: "T-1" }), /^Verify: pass/)
   assert.match(await h.taskFile("T-1"), /^verify: pass$/m)
   assert.match(await h.removeWorktree({ task: "T-1" }), /removed/)
@@ -33,7 +33,7 @@ test("task_verify runs Done when in the worktree and gates close until it passes
 
 test("task_verify refuses a missing worktree", async () => {
   const h = await fullHost()
-  await h.brief("T-9", "# T-9\nDone when: `node -e \"process.exit(0)\"`\n")
+  await h.doc("T-9", "# T-9\nDone when: `node -e \"process.exit(0)\"`\n")
   await assert.rejects(h.verify({ task: "T-9" }), /No worktree on disk/)
 })
 
@@ -46,7 +46,7 @@ test("ranNoChecks matches a runner that skipped the suite", () => {
 
 test("task_verify does not record a pass when the command ran no checks", async () => {
   const h = await fullHost({ verifyTimeoutMs: 15_000 })
-  await h.brief(
+  await h.doc(
     "T-skip",
     '# T-skip\nGoal: x\nScope: x\nDone when: `node -e "console.log(\'No unit-test-relevant changes; nothing to run\')"`\n',
   )
@@ -57,7 +57,7 @@ test("task_verify does not record a pass when the command ran no checks", async 
 
 test("task_verify still records a pass when a real command exits 0", async () => {
   const h = await fullHost({ verifyTimeoutMs: 15_000 })
-  await h.brief("T-ok", '# T-ok\nGoal: x\nScope: x\nDone when: `node -e "process.exit(0)"`\n')
+  await h.doc("T-ok", '# T-ok\nGoal: x\nScope: x\nDone when: `node -e "process.exit(0)"`\n')
   await h.worktree({ task: "T-ok", repo: "app" })
   assert.match(await h.verify({ task: "T-ok" }), /^Verify: pass/)
   assert.match(await h.taskFile("T-ok"), /^verify: pass$/m)

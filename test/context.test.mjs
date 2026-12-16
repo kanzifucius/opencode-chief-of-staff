@@ -1,10 +1,10 @@
-// Context hook hand-off: brief injection, read-only write-tool stripping, reply/tool trimming.
+// Context hook hand-off: doc injection, read-only write-tool stripping, reply/tool trimming.
 // Driven by the stub host: no OpenCode server and no model.
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   applyContextHandoff,
-  briefHeadings,
+  docHeadings,
   handoffNote,
   isReadOnlyLabel,
   stripWriteTools,
@@ -32,7 +32,7 @@ function contextEvent(overrides = {}) {
   }
 }
 
-test("briefHeadings reads Goal, Scope and Done when", () => {
+test("docHeadings reads Goal, Scope and Done when", () => {
   const text = `# T-1 Fix rounding
 Goal: invoices round half-up.
 Pointers: src/tax.ts
@@ -40,35 +40,35 @@ Scope: tax helpers only; do not touch UI.
 Done when: npm test
 Stop and report if: schema changes.
 `
-  assert.deepEqual(briefHeadings(text), {
+  assert.deepEqual(docHeadings(text), {
     goal: "invoices round half-up.",
     scope: "tax helpers only; do not touch UI.",
     doneWhen: "npm test",
   })
 })
 
-test("handoffNote names the brief path and excerpts", () => {
-  const note = handoffNote("/home/.chief/briefs/T-1.md", "Goal: ship it\nScope: one file\nDone when: npm test\n", 8)
-  assert.match(note, /Brief: \/home\/\.chief\/briefs\/T-1\.md/)
+test("handoffNote names the doc path and excerpts", () => {
+  const note = handoffNote("/home/.chief/docs/T-1.md", "Goal: ship it\nScope: one file\nDone when: npm test\n", 8)
+  assert.match(note, /Doc: \/home\/\.chief\/docs\/T-1\.md/)
   assert.match(note, /^Goal: ship it$/m)
   assert.match(note, /^Scope: one file$/m)
   assert.match(note, /^Done when: npm test$/m)
   assert.match(note, /at most 8 lines/)
 })
 
-test("handoffNote names a session brief task slice", () => {
+test("handoffNote names a session task slice", () => {
   const note = handoffNote({
-    briefPath: "/home/.chief/sessions/ses_1.md",
+    docPath: "/home/.chief/sessions/ses_1.md",
     text: "Goal: ship it\nScope: one file\nDone when: npm test\n",
     replyLines: 8,
     source: "session",
     taskId: "billing-fix",
     ac: "WHEN decimals, SHALL round.",
   })
-  assert.match(note, /Session brief: \/home\/\.chief\/sessions\/ses_1\.md; Task: `billing-fix`/)
+  assert.match(note, /Session: \/home\/\.chief\/sessions\/ses_1\.md; Task: `billing-fix`/)
   assert.match(note, /^Goal: ship it$/m)
   assert.match(note, /^AC: WHEN decimals, SHALL round\.$/m)
-  assert.doesNotMatch(note, /^Brief:/m)
+  assert.doesNotMatch(note, /^Doc:/m)
 })
 
 test("isReadOnlyLabel covers review, scout labels and scout/reviewer agents", () => {
@@ -107,7 +107,7 @@ test("trimLines keeps short text and caps long text", () => {
   assert.match(trimmed, /trimmed to 2 lines/)
 })
 
-test("applyContextHandoff injects the brief, strips writers for review, and trims assistant text", () => {
+test("applyContextHandoff injects the doc, strips writers for review, and trims assistant text", () => {
   const event = contextEvent({
     agent: "reviewer",
     messages: [
@@ -127,17 +127,17 @@ test("applyContextHandoff injects the brief, strips writers for review, and trim
     ],
   })
   applyContextHandoff(event, {
-    cfg: { briefs: true, replyLines: 3 },
+    cfg: { sessions: true, replyLines: 3 },
     bound: true,
     label: "review",
-    briefPath: "/tmp/briefs/T-9.md",
-    briefText: "Goal: check the diff\nScope: app only\nDone when: npm test\n",
+    docPath: "/tmp/docs/T-9.md",
+    docText: "Goal: check the diff\nScope: app only\nDone when: npm test\n",
   })
   assert.equal("write" in event.tools, false)
   assert.equal("edit" in event.tools, false)
   assert.ok(event.tools.read)
   const note = event.system.at(-1).text
-  assert.match(note, /Brief: \/tmp\/briefs\/T-9\.md/)
+  assert.match(note, /Doc: \/tmp\/docs\/T-9\.md/)
   assert.match(note, /Goal: check the diff/)
   assert.match(note, /Done when: npm test/)
   assert.match(event.messages[0].content[0].text, /trimmed to 3 lines/)
@@ -147,25 +147,25 @@ test("applyContextHandoff injects the brief, strips writers for review, and trim
 test("an unbound chief session is left alone aside from scout write stripping", () => {
   const chief = contextEvent({ agent: "chief", sessionID: "chief" })
   const before = JSON.stringify(chief)
-  applyContextHandoff(chief, { cfg: { briefs: true, replyLines: 2 }, bound: false })
+  applyContextHandoff(chief, { cfg: { sessions: true, replyLines: 2 }, bound: false })
   assert.equal(JSON.stringify(chief), before)
 
   const scout = contextEvent({ agent: "scout", sessionID: "scout-1" })
-  applyContextHandoff(scout, { cfg: { briefs: true, replyLines: 2 }, bound: false, label: "size" })
+  applyContextHandoff(scout, { cfg: { sessions: true, replyLines: 2 }, bound: false, label: "size" })
   assert.equal("write" in scout.tools, false)
   assert.equal(scout.system.length, 1)
 })
 
-test("the stub host registers a context hook that injects the brief for a bound child", async () => {
+test("the stub host registers a context hook that injects the doc for a bound child", async () => {
   const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   assert.equal(typeof h.at.hooks.context, "function")
-  await h.brief("T-1", `# T-1\nGoal: fix tax\nScope: tax.ts\nDone when: npm test\n`)
+  await h.doc("T-1", `# T-1\nGoal: fix tax\nScope: tax.ts\nDone when: npm test\n`)
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   const child = await h.start(sent)
   const event = contextEvent({ sessionID: child, agent: "worker" })
   await h.at.hooks.context(event)
   const note = event.system.at(-1)?.text ?? ""
-  assert.match(note, /Session brief: .*brief\.md; Task: `T-1`/)
+  assert.match(note, /Session: .*doc\.md; Task: `T-1`/)
   assert.match(note, /Goal: fix tax/)
   assert.match(note, /Done when: npm test/)
   assert.ok(event.tools.write)
@@ -174,7 +174,7 @@ test("the stub host registers a context hook that injects the brief for a bound 
 test("applyContextHandoff keeps write for a reviewer that has a report", () => {
   const event = contextEvent({ agent: "reviewer" })
   applyContextHandoff(event, {
-    cfg: { briefs: true, replyLines: 3 },
+    cfg: { sessions: true, replyLines: 3 },
     bound: true,
     label: "review/standards",
     report: "/tmp/.chief/sessions/s/reports/T-1-standards.md",
@@ -190,7 +190,7 @@ test("applyContextHandoff keeps write for a reviewer that has a report", () => {
 test("a report path does not keep write for a scout", () => {
   const event = contextEvent({ agent: "scout" })
   applyContextHandoff(event, {
-    cfg: { briefs: true, replyLines: 3 },
+    cfg: { sessions: true, replyLines: 3 },
     bound: true,
     label: "lookup",
     report: "/tmp/.chief/sessions/s/reports/T-1-standards.md",
@@ -201,7 +201,7 @@ test("a report path does not keep write for a scout", () => {
 
 test("a bound review child keeps write only for its report on the context request", async () => {
   const h = await fullHost()
-  await h.brief("T-2", `# T-2\nGoal: review\nScope: app\nDone when: npm test\n`)
+  await h.doc("T-2", `# T-2\nGoal: review\nScope: app\nDone when: npm test\n`)
   await h.worktree({ task: "T-2", repo: "app" })
   const sent = await h.delegate("reviewer", "[review/spec] T-2")
   const child = await h.start(sent)
@@ -214,9 +214,9 @@ test("a bound review child keeps write only for its report on the context reques
 })
 
 test("routing-only hosts still register context when a store exists", async () => {
-  const h = await routingHost({ briefs: false, tasks: true })
+  const h = await routingHost({ sessions: false, tasks: true })
   assert.equal(typeof h.at.hooks.context, "function")
-  // Without briefs there is no pending job / prompt binding for impl; context still runs and leaves tools alone.
+  // Without docs there is no pending job / prompt binding for impl; context still runs and leaves tools alone.
   const event = contextEvent({ sessionID: "chief", agent: "chief" })
   await h.at.hooks.context(event)
   assert.ok(event.tools.write)

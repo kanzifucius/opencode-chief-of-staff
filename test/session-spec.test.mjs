@@ -35,7 +35,7 @@ test("spec_write is registered only when features.spec is on", async () => {
 
 test("with the flag off, a second task opens without a spec", async () => {
   const h = await fullHost({ features: { spec: false } })
-  await h.briefEnsure({ title: "Flag off", session: "ses_spec_off" })
+  await h.sessionStart({ title: "Flag off", session: "ses_spec_off" })
   const first = await h.open({ title: "First", task: "spec-off-one", session: "ses_spec_off", ...OPEN })
   const second = await h.open({ title: "Second", task: "spec-off-two", session: "ses_spec_off", ...OPEN })
   assert.match(first, /Opened spec-off-one/)
@@ -44,7 +44,7 @@ test("with the flag off, a second task opens without a spec", async () => {
 
 test("with the flag on, the first task opens and the second refuses without a spec", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "Needs spec", session: "ses_spec" })
+  await h.sessionStart({ title: "Needs spec", session: "ses_spec" })
   const first = await h.open({ title: "First", task: "spec-one", session: "ses_spec", ...OPEN })
   assert.match(first, /Opened spec-one/)
   await assert.rejects(
@@ -53,10 +53,10 @@ test("with the flag on, the first task opens and the second refuses without a sp
   )
 })
 
-test("spec_write quotes brief decisions and task seams, then the second task opens", async () => {
+test("spec_write quotes doc decisions and task seams, then the second task opens", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "Write spec", session: "ses_write" })
-  await h.briefDecide({
+  await h.sessionStart({ title: "Write spec", session: "ses_write" })
+  await h.sessionDecide({
     session: "ses_write",
     question: "Which rounding",
     answer: "half away from zero",
@@ -79,8 +79,8 @@ test("spec_write quotes brief decisions and task seams, then the second task ope
   assert.match(spec, /^## Testing decisions$/m)
   assert.match(spec, /^Seam: invoice total$/m)
   assert.match(spec, /^## Out of scope$/m)
-  const brief = await readFile(await h.located("sessions/ses_write.md"), "utf8")
-  assert.match(brief, /Spec: .*sessions\/ses_write\/spec\.md/)
+  const doc = await readFile(await h.located("sessions/ses_write.md"), "utf8")
+  assert.match(doc, /Spec: .*sessions\/ses_write\/spec\.md/)
   await assert.rejects(
     () => h.open({ title: "Second", task: "spec-write-two", session: "ses_write", ...OPEN }),
     /no approved ticket draft/,
@@ -95,7 +95,7 @@ test("spec_write quotes brief decisions and task seams, then the second task ope
   await h.ticketApprove({ session: "ses_write" })
   const second = await h.open({ title: "Second", task: "spec-write-two", session: "ses_write", ...OPEN })
   assert.match(second, /Opened spec-write-two/)
-  const resumed = await h.briefResume({ session: "ses_resume" })
+  const resumed = await h.docResume({ session: "ses_resume" })
   assert.match(resumed, /ses_write/)
   const after = await readFile(await h.located("sessions/ses_write.md"), "utf8")
   assert.match(after, /Spec: .*sessions\/ses_write\/spec\.md/)
@@ -103,7 +103,7 @@ test("spec_write quotes brief decisions and task seams, then the second task ope
 
 test("a spec with no seam in Testing decisions still blocks the second task", async () => {
   const h = await fullHost({ features: { spec: true } })
-  await h.briefEnsure({ title: "No seam", session: "ses_seam" })
+  await h.sessionStart({ title: "No seam", session: "ses_seam" })
   await h.open({ title: "First", task: "seam-one", session: "ses_seam", ...OPEN })
   await assert.rejects(
     () => h.specWrite({ ...SPEC, seams: undefined, session: "ses_seam" }),

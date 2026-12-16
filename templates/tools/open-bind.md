@@ -1,1 +1,1 @@
- When called from a chief session that has a session brief (or with session set), sets brief_session and regenerates that brief's ## Tasks checklist from task records.
+ When called from a chief session that has a session (or with session set), sets session_key and regenerates that session's ## Tasks checklist from task records.

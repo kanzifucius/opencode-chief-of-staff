@@ -47,7 +47,7 @@ test("scaffoldPrBody emits Matt-style Summary, Evidence and Merge Danger", () =>
       updated: "",
       body: "",
     },
-    briefText: "Goal: round cents\nScope: billing only\nAC: half-up\nDone when: `npm test`\n",
+    docText: "Goal: round cents\nScope: billing only\nAC: half-up\nDone when: `npm test`\n",
     report: "status: done\nRounded invoice totals.\n",
     paths: ["src/billing/invoice.ts"],
   })
@@ -61,7 +61,7 @@ test("scaffoldPrBody emits Matt-style Summary, Evidence and Merge Danger", () =>
 
 test("task_pr dryRun writes a draft and lists commands without pushing", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-1", "# T-1 Round\nGoal: round\nScope: billing\nDone when: `npm test`\nAC: half-up\n")
+  await h.doc("T-1", "# T-1 Round\nGoal: round\nScope: billing\nDone when: `npm test`\nAC: half-up\n")
   await h.worktree({ task: "T-1", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-1")
   await writeFile(path.join(tree, "note.txt"), "work\n")
@@ -93,7 +93,7 @@ test("task_pr dryRun writes a draft and lists commands without pushing", async (
 
 test("task_pr refuses dirty trees, default branch, pending findings and failed verify", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-2")
+  await h.doc("T-2")
   await h.worktree({ task: "T-2", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-2")
   await writeFile(path.join(tree, "x.txt"), "x\n")
@@ -128,7 +128,7 @@ test("task_pr refuses dirty trees, default branch, pending findings and failed v
 
 test("task_pr pushes and creates a draft PR, never force-pushing", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-3", "# T-3 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-3", "# T-3 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-3", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-3")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -179,7 +179,7 @@ test("task_pr pushes and creates a draft PR, never force-pushing", async () => {
 
 test("task_pr ask path prompts and respects denial; missing gh yields body-only after push", async () => {
   const h = await fullHost({ prPush: "ask" })
-  await h.brief("T-4")
+  await h.doc("T-4")
   await h.worktree({ task: "T-4", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-4")
   await writeFile(path.join(tree, "a.txt"), "a\n")
@@ -218,7 +218,7 @@ test("task_pr ask path prompts and respects denial; missing gh yields body-only 
 test("task_pr tool is registered and dryRun works through the host", async () => {
   const h = await fullHost({ prPush: "allow" })
   assert.ok(h.tools.task_pr)
-  await h.brief("T-5")
+  await h.doc("T-5")
   await h.worktree({ task: "T-5", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-5")
   await writeFile(path.join(tree, "b.txt"), "b\n")
@@ -232,14 +232,14 @@ test("task_pr tool is registered and dryRun works through the host", async () =>
 
 test("task_pr dryRun without a context sessionID still returns a body", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-6", "# T-6 Body\nGoal: body\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-6", "# T-6 Body\nGoal: body\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-6", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-6")
   await writeFile(path.join(tree, "c.txt"), "c\n")
   git(tree, "add", "c.txt")
   git(tree, "commit", "-q", "-m", "c")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-6", { status: "done", review: "finished", findings: "none", verify: "pass", session: "ses_bound", briefSession: "ope-sprint" })
+  await upsertTask(store, "T-6", { status: "done", review: "finished", findings: "none", verify: "pass", session: "ses_bound", sessionKey: "ope-sprint" })
   const missing = await h.tools.task_pr.execute({ task: "T-6", dryRun: true }, {})
   assert.match(missing.content, /PR \(dry-run\): T-6/)
   assert.match(missing.content, /## Summary/)
@@ -249,7 +249,7 @@ test("task_pr dryRun without a context sessionID still returns a body", async ()
 
 test("task_pr ask uses a ses-prefixed session, falling back to the bound session", async () => {
   const h = await fullHost({ prPush: "ask" })
-  await h.brief("T-7")
+  await h.doc("T-7")
   await h.worktree({ task: "T-7", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-7")
   await writeFile(path.join(tree, "d.txt"), "d\n")
@@ -299,7 +299,7 @@ test("origin host decides the forge and the create link", () => {
 
 test("task_pr creates a ready-for-review GitHub PR by default", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-12", "# T-12 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-12", "# T-12 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-12", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-12")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -334,7 +334,7 @@ test("task_pr creates a ready-for-review GitHub PR by default", async () => {
 
 test("ready keeps a GitHub PR ready when prDraft is true", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-13", "# T-13 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-13", "# T-13 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-13", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-13")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -365,7 +365,7 @@ test("ready keeps a GitHub PR ready when prDraft is true", async () => {
 
 test("task_pr uses az without draft by default", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-14", "# T-14 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-14", "# T-14 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-14", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-14")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -416,7 +416,7 @@ test("task_pr uses az without draft by default", async () => {
 
 test("task_pr uses glab without --draft by default, and with --draft when prDraft is true", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-15", "# T-15 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-15", "# T-15 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-15", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-15")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -487,7 +487,7 @@ test("task_pr uses glab without --draft by default, and with --draft when prDraf
 
 test("task_pr body-only fallback stays ready unless prDraft is true", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-16", "# T-16 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-16", "# T-16 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-16", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-16")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -537,7 +537,7 @@ test("task_pr body-only fallback stays ready unless prDraft is true", async () =
 
 test("task_pr on Azure DevOps pushes and does not call gh", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-9", "# T-9 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-9", "# T-9 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-9", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-9")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -580,7 +580,7 @@ test("task_pr on Azure DevOps pushes and does not call gh", async () => {
 
 test("task_pr uses az when that tool can see an Azure DevOps remote", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-10", "# T-10 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-10", "# T-10 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-10", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-10")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -632,7 +632,7 @@ test("task_pr uses az when that tool can see an Azure DevOps remote", async () =
 
 test("a custom host uses gh when gh can see the remote", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-11")
+  await h.doc("T-11")
   await h.worktree({ task: "T-11", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-11")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -670,7 +670,7 @@ test("global push deny still blocks shell git push while task_pr can run dryRun"
 
 test("a blocked pr-creator report leaves a finished task done and task_pr proceeds", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-6", "# T-6 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
+  await h.doc("T-6", "# T-6 Ship\nGoal: ship\nScope: app\nDone when: `npm test`\n")
   await h.worktree({ task: "T-6", repo: "app" })
   const tree = path.join(h.home, "repos/app.wt/T-6")
   await writeFile(path.join(tree, "ship.txt"), "ok\n")
@@ -707,7 +707,7 @@ test("refuseDefaultBranch honours a configured base branch", () => {
 
 test("task_pr refuses to push a branch named after a custom statusBase", async () => {
   const h = await fullHost({ prPush: "allow" })
-  await h.brief("T-3")
+  await h.doc("T-3")
   await h.worktree({ task: "T-3", repo: "app", branch: "develop" })
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-3", { status: "done", stakes: "low", review: "finished", findings: "none", verify: "pass" })

@@ -13,11 +13,11 @@ import { exists } from "../src/store/paths.ts"
 
 export { reportPath, taskPath, worktreePath }
 
-// A task written before its brief exists stays unbound until the brief file is written.
+// A task written before its doc exists stays unbound until the doc file is written.
 export async function plantTaskFile(store, file, body) {
-  const brief = file.briefSession
-  const folder = brief && await exists(store.file("sessions", brief, "brief.md"))
-    ? `sessions/${brief}`
+  const doc = file.sessionKey
+  const folder = doc && await exists(store.file("sessions", doc, "doc.md"))
+    ? `sessions/${doc}`
     : UNBOUND_FOLDER
   await mkdir(folderPath(store, folder, "tasks"), { recursive: true })
   await writeFile(folderPath(store, folder, "tasks", `${file.task}.md`), body)
@@ -25,10 +25,10 @@ export async function plantTaskFile(store, file, body) {
   return folder
 }
 
-export async function plantBriefFile(store, session, body, taskIds = []) {
+export async function plantDocFile(store, session, body, taskIds = []) {
   const folder = `sessions/${session}`
   await mkdir(store.file("sessions", session), { recursive: true })
-  await writeFile(store.file("sessions", session, "brief.md"), body)
+  await writeFile(store.file("sessions", session, "doc.md"), body)
   for (const id of taskIds) {
     const current = await readIndex(store, id)
     if (current && current !== folder) await moveTaskFiles(store, id, folder)

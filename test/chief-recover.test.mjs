@@ -11,11 +11,11 @@ import { recoverProject } from "../src/store/recover.ts"
 import { reconcileProject } from "../src/store/reconcile.ts"
 import { runSessionKey } from "../src/store/runs.ts"
 import { taskGeneration, listTaskHistory } from "../src/store/history.ts"
-import { entryFromTask, renderDecisionLine, renderSessionBrief } from "../src/store/session-codec.ts"
+import { entryFromTask, renderDecisionLine, renderSessionDoc } from "../src/store/session-codec.ts"
 import { loadTask } from "../src/store/tasks.ts"
 import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
 import { chiefRecover, RECOVER_USAGE } from "../src/tools/recover.ts"
-import { plantBriefFile, plantTaskFile, plantWorktreeFile, reportPath, taskPath, unboundReport, worktreePath } from "./folder-fixture.mjs"
+import { plantDocFile, plantTaskFile, plantWorktreeFile, reportPath, taskPath, unboundReport, worktreePath } from "./folder-fixture.mjs"
 
 const when = "`npm test`"
 const ac = "The task ships."
@@ -37,13 +37,13 @@ test("a consistent project recovers nothing and writes nothing", async () => {
   await assertIdempotent(store)
 })
 
-test("checklist rebuild keeps the brief and is idempotent", async () => {
+test("checklist rebuild keeps the doc and is idempotent", async () => {
   const { left: store } = await independentStores()
   const session = "ses_invoice"
-  const task = await putTask(store, { task: "invoice", title: "Real title", briefSession: session, status: "queued" })
+  const task = await putTask(store, { task: "invoice", title: "Real title", sessionKey: session, status: "queued" })
   const drifted = entryFromTask(task, true)
   drifted.title = "Drifted title"
-  const rendered = renderSessionBrief({
+  const rendered = renderSessionDoc({
     session,
     sessions: [session],
     title: "Invoice",
@@ -54,18 +54,18 @@ test("checklist rebuild keeps the brief and is idempotent", async () => {
     tasks: [drifted, { id: "ghost", title: "Ghost", open: true }, { id: "old-task", title: "Old", open: false, status: "done" }],
     body: "",
   })
-  await plantBriefFile(store, session, `${rendered}\n## Notes\n\nHand-written note.\n`, ["invoice"])
+  await plantDocFile(store, session, `${rendered}\n## Notes\n\nHand-written note.\n`, ["invoice"])
   const taskBefore = await readFile(await taskPath(store, "invoice"))
   const text = await chiefRecover(cfg, store, "rebuild-checklist")
-  const brief = await readFile(store.file("sessions", session, "brief.md"), "utf8")
+  const doc = await readFile(store.file("sessions", session, "doc.md"), "utf8")
   assert.match(text, /Rebuilt the checklist for ses_invoice from the task records\. Goal, scope, and decisions were left in place\./)
-  assert.match(brief, /Goal: Ship the invoice\./)
-  assert.match(brief, new RegExp(renderDecisionLine({ n: 1, question: "Keep the ledger", answer: "Yes", date: "2026-01-01" })))
-  assert.match(brief, /Hand-written note\./)
-  assert.match(brief, /Real title/)
-  assert.doesNotMatch(brief, /Drifted title/)
-  assert.doesNotMatch(brief, /ghost/)
-  assert.match(brief, /- \[x\] `old-task` — Old/)
+  assert.match(doc, /Goal: Ship the invoice\./)
+  assert.match(doc, new RegExp(renderDecisionLine({ n: 1, question: "Keep the ledger", answer: "Yes", date: "2026-01-01" })))
+  assert.match(doc, /Hand-written note\./)
+  assert.match(doc, /Real title/)
+  assert.doesNotMatch(doc, /Drifted title/)
+  assert.doesNotMatch(doc, /ghost/)
+  assert.match(doc, /- \[x\] `old-task` — Old/)
   assert.deepEqual(await readFile(await taskPath(store, "invoice")), taskBefore)
   const settled = await snapshot(store.home)
   await assertIdempotent(store)
@@ -76,12 +76,12 @@ test("closure resume finishes the journal, keeps a refusal, and keeps other file
   const { left: store } = await independentStores()
   const session = "ses_close"
   const halted = await putTask(store, {
-    task: "halted", title: "Halted", status: "queued", review: "finished", briefSession: session,
+    task: "halted", title: "Halted", status: "queued", review: "finished", sessionKey: session,
   })
   const stuck = await putTask(store, {
-    task: "stuck", title: "Stuck", status: "running", review: "finished", briefSession: session,
+    task: "stuck", title: "Stuck", status: "running", review: "finished", sessionKey: session,
   })
-  await writeBrief(store, session, [halted, stuck], "Finish the close.")
+  await writeDoc(store, session, [halted, stuck], "Finish the close.")
   const haltedKey = await taskGeneration(store, "halted")
   const stuckKey = await taskGeneration(store, "stuck")
   await store.save("closures", "halted", {
@@ -96,19 +96,19 @@ test("closure resume finishes the journal, keeps a refusal, and keeps other file
   const stuckBefore = await readFile(await taskPath(store, "stuck"))
   const journalBefore = await store.load("closures", "stuck")
   const reportBefore = await readFile(unboundReport(store, "stray.md"))
-  const notesBefore = await readFile(store.file("sessions", session, "brief.md"), "utf8")
+  const notesBefore = await readFile(store.file("sessions", session, "doc.md"), "utf8")
   assert.match(notesBefore, /Goal: Finish the close\./)
   const text = await chiefRecover(cfg, store)
-  const brief = await readFile(store.file("sessions", session, "brief.md"), "utf8")
+  const doc = await readFile(store.file("sessions", session, "doc.md"), "utf8")
   assert.match(text, /Resumed the close for halted\./)
   assert.match(text, /Left the close for stuck\./)
   assert.match(text, /not done/)
   assert.match(text, /Resumed the close for cleanup-me\./)
   assert.match(text, /Left the report/)
-  assert.match(brief, /Goal: Finish the close\./)
-  assert.match(brief, /Hand-written note\./)
-  assert.match(brief, /- \[x\] `halted`/)
-  assert.match(brief, /- \[ \] `stuck`/)
+  assert.match(doc, /Goal: Finish the close\./)
+  assert.match(doc, /Hand-written note\./)
+  assert.match(doc, /- \[x\] `halted`/)
+  assert.match(doc, /- \[ \] `stuck`/)
   await assert.rejects(readFile(await taskPath(store, "halted")), { code: "ENOENT" })
   assert.deepEqual(await readFile(await taskPath(store, "stuck")), stuckBefore)
   assert.deepEqual(await store.load("closures", "stuck"), journalBefore)
@@ -140,9 +140,9 @@ test("a misnamed worktree is not moved while an interrupted close owns the task"
   const { left: store } = await independentStores()
   const session = "ses_owned"
   const halted = await putTask(store, {
-    task: "halted", title: "Halted", status: "queued", review: "finished", briefSession: session,
+    task: "halted", title: "Halted", status: "queued", review: "finished", sessionKey: session,
   })
-  await writeBrief(store, session, [halted], "Finish the close.")
+  await writeDoc(store, session, [halted], "Finish the close.")
   const tree = await keep(store, "owned")
   const named = record("halted", tree, "cos/owned")
   await plantWorktreeFile(store, "other-owned", named)
@@ -235,23 +235,23 @@ test("worktree reassociation keeps directories and is idempotent", async () => {
   assert.deepEqual(await snapshot(store.home), settled)
 })
 
-test("dependency reconciliation drops a completed cross-brief edge and keeps the rest", async () => {
+test("dependency reconciliation drops a completed cross-doc edge and keeps the rest", async () => {
   const { left: store } = await independentStores()
-  const briefA = "ses_a"
-  const briefB = "ses_b"
-  const left = await putTask(store, { task: "left", title: "Left", briefSession: briefA, blockedBy: ["right"] })
-  const right = await putTask(store, { task: "right", title: "Right", briefSession: briefA, blockedBy: ["left"] })
-  const done = await putTask(store, { task: "done-there", title: "Done there", briefSession: briefB, status: "done" })
-  const still = await putTask(store, { task: "still-there", title: "Still", briefSession: briefB, status: "queued" })
-  await putTask(store, { task: "waiter", title: "Waiter", briefSession: briefA, blockedBy: ["done-there", "missing-one"] })
-  await putTask(store, { task: "holds", title: "Holds", briefSession: briefA, blockedBy: ["still-there"] })
-  await putTask(store, { task: "legacy", title: "Legacy", briefSession: briefA, blockedBy: ["gone-task"] })
-  await putTask(store, { task: "stuck-edge", title: "Stuck", briefSession: briefA, blockedBy: ["archived-bad"] })
+  const docA = "ses_a"
+  const docB = "ses_b"
+  const left = await putTask(store, { task: "left", title: "Left", sessionKey: docA, blockedBy: ["right"] })
+  const right = await putTask(store, { task: "right", title: "Right", sessionKey: docA, blockedBy: ["left"] })
+  const done = await putTask(store, { task: "done-there", title: "Done there", sessionKey: docB, status: "done" })
+  const still = await putTask(store, { task: "still-there", title: "Still", sessionKey: docB, status: "queued" })
+  await putTask(store, { task: "waiter", title: "Waiter", sessionKey: docA, blockedBy: ["done-there", "missing-one"] })
+  await putTask(store, { task: "holds", title: "Holds", sessionKey: docA, blockedBy: ["still-there"] })
+  await putTask(store, { task: "legacy", title: "Legacy", sessionKey: docA, blockedBy: ["gone-task"] })
+  await putTask(store, { task: "stuck-edge", title: "Stuck", sessionKey: docA, blockedBy: ["archived-bad"] })
   await store.save("history", "hist-abandoned", {
-    task: "archived-bad", title: "Archived", briefSession: briefA, terminal: "abandoned",
+    task: "archived-bad", title: "Archived", sessionKey: docA, terminal: "abandoned",
     closedAt: "2026-01-02T00:00:00.000Z", revision: "abc",
   })
-  await writeBrief(store, briefA, [left, right], "Ship the invoice.")
+  await writeDoc(store, docA, [left, right], "Ship the invoice.")
   const leftBefore = await readFile(await taskPath(store, "left"))
   const rightBefore = await readFile(await taskPath(store, "right"))
   const doneBefore = await readFile(await taskPath(store, "done-there"))
@@ -272,9 +272,9 @@ test("dependency reconciliation drops a completed cross-brief edge and keeps the
   const waiter = await loadTask(store, "waiter")
   assert.deepEqual(waiter.blockedBy, ["missing-one"])
   assert.match(await readFile(await taskPath(store, "waiter"), "utf8"), /Keep this note\./)
-  const brief = await readFile(store.file("sessions", briefA, "brief.md"), "utf8")
-  assert.match(brief, /Goal: Ship the invoice\./)
-  assert.match(brief, /Hand-written note\./)
+  const doc = await readFile(store.file("sessions", docA, "doc.md"), "utf8")
+  assert.match(doc, /Goal: Ship the invoice\./)
+  assert.match(doc, /Hand-written note\./)
   assert.deepEqual(await readFile(await taskPath(store, "left")), leftBefore)
   assert.deepEqual(await readFile(await taskPath(store, "right")), rightBefore)
   assert.deepEqual(await readFile(await taskPath(store, "done-there")), doneBefore)
@@ -292,7 +292,7 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   const { left: store } = await independentStores()
   await putTask(store, { task: "live-task", title: "Live" })
   await putTask(store, { task: "reported", title: "Reported", status: "running" })
-  await putTask(store, { task: "unbound", title: "Unbound", briefSession: "ses_missing" })
+  await putTask(store, { task: "unbound", title: "Unbound", sessionKey: "ses_missing" })
   await mkdir(store.file("history"), { recursive: true })
   await writeFile(store.file("history", "broken.json"), "{")
   await mkdir(store.file("runs"), { recursive: true })
@@ -335,7 +335,7 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   assert.match(text, /The directory and its record were kept/)
   assert.match(text, /Removed the closure journal for old-close at validated/)
   assert.match(text, /stage was not recognised/)
-  assert.match(text, /Left brief_session on unbound/)
+  assert.match(text, /Left session_key on unbound/)
   assert.equal(await store.load("runs", "cos-orphan"), undefined)
   assert.equal(await exists(await worktreePath(store, "ghost-tree")), false)
   assert.equal(await store.load("closures", "old-close"), undefined)
@@ -360,13 +360,13 @@ test("orphan resolution removes pointers and keeps the work", async () => {
 test("a targeted checklist rebuild does not resume a close", async () => {
   const { left: store } = await independentStores()
   const session = "ses_one"
-  const task = await putTask(store, { task: "invoice", title: "Real title", briefSession: session })
+  const task = await putTask(store, { task: "invoice", title: "Real title", sessionKey: session })
   const halted = await putTask(store, {
-    task: "halted", title: "Halted", status: "queued", review: "finished", briefSession: session,
+    task: "halted", title: "Halted", status: "queued", review: "finished", sessionKey: session,
   })
   const drifted = entryFromTask(task, true)
   drifted.title = "Drifted title"
-  await writeBrief(store, session, [drifted, halted])
+  await writeDoc(store, session, [drifted, halted])
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "wiki", terminal: "cancelled", force: true })
   const journal = await store.load("closures", "halted")
@@ -384,9 +384,9 @@ test("/chief-recover replies, refuses flags, and leaves doctor and resume read-o
   const store = openStore(home)
   const session = "ses_cmd"
   const halted = await putTask(store, {
-    task: "halted", title: "Halted", status: "queued", review: "finished", briefSession: session,
+    task: "halted", title: "Halted", status: "queued", review: "finished", sessionKey: session,
   })
-  await writeBrief(store, session, [halted])
+  await writeDoc(store, session, [halted])
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "validated", terminal: "cancelled", force: true, outcome: "Stopped" })
   const before = await snapshot(home)
@@ -402,9 +402,9 @@ test("/chief-recover replies, refuses flags, and leaves doctor and resume read-o
   assert.equal(synthetics.at(-1).description, synthetics.at(-1).text)
   assert.match(synthetics.at(-1).text, /Resumed the close for halted\./)
   await assert.rejects(readFile(await taskPath(store, "halted")), { code: "ENOENT" })
-  const brief = await readFile(store.file("sessions", session, "brief.md"), "utf8")
-  assert.match(brief, /Goal: Ship the invoice\./)
-  assert.match(brief, /Hand-written note\./)
+  const doc = await readFile(store.file("sessions", session, "doc.md"), "utf8")
+  assert.match(doc, /Goal: Ship the invoice\./)
+  assert.match(doc, /Hand-written note\./)
   const settled = await snapshot(home)
   await commands.chief.execute({ sessionID: "chief", prompt: { text: "recover" }, delivery: "steer" })
   assert.match(synthetics.at(-1).text, /Nothing to recover|already settled|No interrupted close/)
@@ -433,8 +433,8 @@ async function putTask(store, fields) {
   return taskSnapshot(file)
 }
 
-async function writeBrief(store, session, tasks, goal = "Ship the invoice.") {
-  const rendered = renderSessionBrief({
+async function writeDoc(store, session, tasks, goal = "Ship the invoice.") {
+  const rendered = renderSessionDoc({
     session,
     sessions: [session],
     title: session,
@@ -445,7 +445,7 @@ async function writeBrief(store, session, tasks, goal = "Ship the invoice.") {
     tasks: tasks.map((task) => task.id ? task : entryFromTask(task, true)),
     body: "",
   })
-  await plantBriefFile(store, session, `${rendered}\n## Notes\n\nHand-written note.\n`, tasks.map((task) => task.task ?? task.id).filter(Boolean))
+  await plantDocFile(store, session, `${rendered}\n## Notes\n\nHand-written note.\n`, tasks.map((task) => task.task ?? task.id).filter(Boolean))
 }
 
 function record(task, tree, branch) {

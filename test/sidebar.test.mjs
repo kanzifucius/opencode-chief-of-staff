@@ -6,11 +6,11 @@ import { test } from "node:test"
 import { taskRows } from "../src/tui/board.ts"
 import { resolveConfig } from "../src/config/resolve.ts"
 import {
-  ensureSessionBrief,
+  ensureSessionDoc,
   appendSessionTask,
-  saveSessionBrief,
-  loadSessionBrief,
-  briefKeysForSession,
+  saveSessionDoc,
+  loadSessionDoc,
+  docKeysForSession,
 } from "../src/store/sessions.ts"
 import {
   buildSidebarModel,
@@ -64,10 +64,10 @@ test("statusGlyph and spend helpers summarise open tasks", () => {
   )
 })
 
-test("buildSidebarModel shows session brief title, goal and checklist", () => {
+test("buildSidebarModel shows session title, goal and checklist", () => {
   const model = buildSidebarModel({
     sessionID: "ses_chief",
-    brief: {
+    doc: {
       session: "ses_chief",
       title: "Invoice rounding sprint",
       status: "open",
@@ -88,7 +88,7 @@ test("buildSidebarModel shows session brief title, goal and checklist", () => {
         branch: "-",
         ahead: "0",
         base: "main",
-        briefSession: "ses_chief",
+        sessionKey: "ses_chief",
       },
       {
         task: "billing-fix",
@@ -101,7 +101,7 @@ test("buildSidebarModel shows session brief title, goal and checklist", () => {
         agent: "worker",
         model: "github-copilot/tier-mid",
         label: "impl/normal",
-        briefSession: "ses_chief",
+        sessionKey: "ses_chief",
         session: "ses_child",
         findings: "pending",
         spend: {
@@ -113,8 +113,8 @@ test("buildSidebarModel shows session brief title, goal and checklist", () => {
     ],
   })
   assert.equal(model.kind, "chief")
-  assert.equal(model.brief?.title, "Invoice rounding sprint")
-  assert.match(model.brief?.goal ?? "", /half-up/)
+  assert.equal(model.doc?.title, "Invoice rounding sprint")
+  assert.match(model.doc?.goal ?? "", /half-up/)
   assert.equal(model.tasks.length, 2)
   assert.equal(model.tasks[1].glyph, "[!]")
   assert.equal(model.agents[0]?.agent, "worker")
@@ -194,7 +194,7 @@ test("buildSidebarModel marks mapped and pass-through agents", () => {
 test("buildSidebarModel uses a compact child view for bound sessions", () => {
   const model = buildSidebarModel({
     sessionID: "ses_child",
-    brief: {
+    doc: {
       session: "ses_chief",
       title: "Parent sprint",
       status: "open",
@@ -212,14 +212,14 @@ test("buildSidebarModel uses a compact child view for bound sessions", () => {
         ahead: "0",
         base: "main",
         session: "ses_child",
-        briefSession: "ses_chief",
+        sessionKey: "ses_chief",
         model: "github-copilot/tier-mid",
       },
     ],
   })
   assert.equal(model.kind, "child")
   assert.equal(model.child?.task, "t1")
-  assert.equal(model.child?.briefTitle, "Parent sprint")
+  assert.equal(model.child?.docTitle, "Parent sprint")
 })
 
 test("taskRows expose model, spend and session fields for the sidebar", async () => {
@@ -234,7 +234,7 @@ test("taskRows expose model, spend and session fields for the sidebar", async ()
       "---",
       "status: running",
       "title: Fix rounding",
-      "brief_session: ses_chief",
+      "session_key: ses_chief",
       "session: ses_child",
       "label: agent/pr",
       "agent: pr",
@@ -255,12 +255,12 @@ test("taskRows expose model, spend and session fields for the sidebar", async ()
   assert.equal(routeKindOf(rows[0].label), "pass-through")
 })
 
-test("sidebar projection reads a real session brief from disk", async () => {
-  const home = await mkdtemp(path.join(tmpdir(), "chief-sidebar-brief-"))
+test("sidebar projection reads a real session from disk", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "chief-sidebar-doc-"))
   const store = openStore(home)
-  await ensureSessionBrief(store, "ses_chief", { title: "Sprint" })
-  let brief = await loadSessionBrief(store, "ses_chief")
-  brief = await saveSessionBrief(store, { ...brief, goal: "Ship the sidebar", scope: "TUI only" })
+  await ensureSessionDoc(store, "ses_chief", { title: "Sprint" })
+  let doc = await loadSessionDoc(store, "ses_chief")
+  doc = await saveSessionDoc(store, { ...doc, goal: "Ship the sidebar", scope: "TUI only" })
   await appendSessionTask(store, "ses_chief", {
     id: "sidebar-ui",
     title: "Sidebar UI",
@@ -272,20 +272,20 @@ test("sidebar projection reads a real session brief from disk", async () => {
   await writeFile(store.file("index", "sidebar-ui"), "sessions/ses_chief\n")
   await writeFile(
     store.file("sessions", "ses_chief", "tasks", "sidebar-ui.md"),
-    ["---", "status: queued", "title: Sidebar UI", "brief_session: ses_chief", "---", ""].join("\n"),
+    ["---", "status: queued", "title: Sidebar UI", "session_key: ses_chief", "---", ""].join("\n"),
   )
   const rows = await taskRows(store)
-  brief = await loadSessionBrief(store, "ses_chief")
-  const model = buildSidebarModel({ rows, sessionID: "ses_chief", brief })
-  assert.equal(model.brief?.title, "Sprint")
-  assert.match(model.brief?.goal ?? "", /Ship the sidebar/)
+  doc = await loadSessionDoc(store, "ses_chief")
+  const model = buildSidebarModel({ rows, sessionID: "ses_chief", doc })
+  assert.equal(model.doc?.title, "Sprint")
+  assert.match(model.doc?.goal ?? "", /Ship the sidebar/)
   assert.equal(model.tasks[0]?.id, "sidebar-ui")
 })
 
-test("sidebar filters slug-keyed briefs with briefKeysForSession", async () => {
+test("sidebar filters slug-keyed docs with docKeysForSession", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "chief-sidebar-slug-"))
   const store = openStore(home)
-  await ensureSessionBrief(store, "ses_chief", { title: "Slug sprint", slug: "ope-sprint-14" })
+  await ensureSessionDoc(store, "ses_chief", { title: "Slug sprint", slug: "ope-sprint-14" })
   await appendSessionTask(store, "ope-sprint-14", {
     id: "slug-task",
     title: "Slug task",
@@ -299,30 +299,30 @@ test("sidebar filters slug-keyed briefs with briefKeysForSession", async () => {
   await writeFile(store.file("index", "other-task"), "sessions/_unbound\n")
   await writeFile(
     store.file("sessions", "ope-sprint-14", "tasks", "slug-task.md"),
-    ["---", "status: queued", "title: Slug task", "brief_session: ope-sprint-14", "---", ""].join("\n"),
+    ["---", "status: queued", "title: Slug task", "session_key: ope-sprint-14", "---", ""].join("\n"),
   )
   await writeFile(
     store.file("sessions", "_unbound", "tasks", "other-task.md"),
-    ["---", "status: queued", "title: Other", "brief_session: other-brief", "---", ""].join("\n"),
+    ["---", "status: queued", "title: Other", "session_key: other-doc", "---", ""].join("\n"),
   )
   const rows = await taskRows(store)
-  const brief = await loadSessionBrief(store, "ope-sprint-14")
-  const briefKeys = await briefKeysForSession(store, "ses_chief")
+  const doc = await loadSessionDoc(store, "ope-sprint-14")
+  const docKeys = await docKeysForSession(store, "ses_chief")
   const model = buildSidebarModel({
     rows,
     sessionID: "ses_chief",
-    brief,
-    briefKeys,
+    doc,
+    docKeys,
     sessionOnly: true,
   })
   assert.equal(model.kind, "chief")
   assert.deepEqual(model.tasks.map((task) => task.id), ["slug-task"])
 })
 
-test("a closed brief is marked closed and the strip says so", () => {
+test("a closed doc is marked closed and the strip says so", () => {
   const model = buildSidebarModel({
     sessionID: "ses_chief",
-    brief: {
+    doc: {
       session: "ses_chief",
       title: "Invoice rounding sprint",
       status: "closed",
@@ -334,14 +334,14 @@ test("a closed brief is marked closed and the strip says so", () => {
     rows: [],
   })
   assert.equal(model.kind, "chief")
-  assert.equal(model.brief?.closed, true)
-  assert.equal(model.brief?.title, "Invoice rounding sprint")
-  assert.equal(model.strip, "Chief: brief closed")
-  assert.equal(model.footer, "Chief: brief closed")
+  assert.equal(model.doc?.closed, true)
+  assert.equal(model.doc?.title, "Invoice rounding sprint")
+  assert.equal(model.strip, "Chief: doc closed")
+  assert.equal(model.footer, "Chief: doc closed")
   assert.equal(model.tasks[0]?.status, "done")
 })
 
-test("sidebar session view hides tasks bound to other briefs", () => {
+test("sidebar session view hides tasks bound to other docs", () => {
   const mine = {
     task: "mine",
     title: "Mine",
@@ -350,7 +350,7 @@ test("sidebar session view hides tasks bound to other briefs", () => {
     branch: "-",
     ahead: "0",
     base: "main",
-    briefSession: "ses_chief",
+    sessionKey: "ses_chief",
   }
   const other = {
     task: "other",
@@ -361,12 +361,12 @@ test("sidebar session view hides tasks bound to other briefs", () => {
     ahead: "1",
     base: "main",
     agent: "worker",
-    briefSession: "ses_other",
+    sessionKey: "ses_other",
   }
   const filtered = buildSidebarModel({
     sessionID: "ses_chief",
     rows: [mine, other],
-    brief: {
+    doc: {
       session: "ses_chief",
       title: "This session",
       status: "open",

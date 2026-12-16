@@ -11,7 +11,7 @@ const exists = (file) => access(file).then(() => true, () => false)
 
 async function highReady(h, task = "T-1") {
   await h.stakes({ task, stakes: "high" })
-  await h.brief(task)
+  await h.doc(task)
   await h.worktree({ task, repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt", task)
   const impl = await h.start(await h.delegate("worker", `[impl/high] ${task} x`))
@@ -23,7 +23,7 @@ async function highReady(h, task = "T-1") {
 
 test("an interrupted implementation retains the host observation", async () => {
   const h = await fullHost({ continuation: false })
-  await h.brief("T-1")
+  await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }

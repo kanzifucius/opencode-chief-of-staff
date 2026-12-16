@@ -8,10 +8,10 @@ import plugin from "../src/index.ts"
 import { taskGeneration } from "../src/store/history.ts"
 import { openStore } from "../src/store/paths.ts"
 import { reconcileProject } from "../src/store/reconcile.ts"
-import { entryFromTask, renderSessionBrief } from "../src/store/session-codec.ts"
+import { entryFromTask, renderSessionDoc } from "../src/store/session-codec.ts"
 import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
 import { DOCTOR_USAGE, projectDoctor, renderDoctor } from "../src/tools/doctor.ts"
-import { plantBriefFile, plantTaskFile, plantWorktreeFile, reportPath, unboundReport } from "./folder-fixture.mjs"
+import { plantDocFile, plantTaskFile, plantWorktreeFile, reportPath, unboundReport } from "./folder-fixture.mjs"
 
 const when = "`npm test`"
 const ac = "The task ships."
@@ -22,10 +22,10 @@ test("a consistent project is one line, including live work", async () => {
   const { left: store } = await independentStores()
   assert.equal(await projectDoctor(store), HEALTHY)
 
-  const brief = "ses_ok"
+  const doc = "ses_ok"
   const tree = path.join(store.home, "trees", "ok-run")
   await mkdir(tree, { recursive: true })
-  const fields = { briefSession: brief, doneWhen: when, ac }
+  const fields = { sessionKey: doc, doneWhen: when, ac }
   const wait = await putTask(store, { ...fields, task: "ok-wait", title: "Wait", status: "queued" })
   const tasks = [
     wait,
@@ -35,7 +35,7 @@ test("a consistent project is one line, including live work", async () => {
     }),
     await putTask(store, { ...fields, task: "ok-done", title: "Done", status: "done" }),
   ]
-  await putBrief(store, brief, tasks)
+  await putDoc(store, doc, tasks)
   await treeFor(store, tasks.find((task) => task.task === "ok-run"))
   await store.save("runs", "cos-running", {
     runId: "cos-running", task: "ok-run", label: "impl", agent: "worker", parent: "chief",
@@ -109,8 +109,8 @@ test("repair arguments are refused before the comparison", async () => {
 
 test("a held task lock stays out of the report", async () => {
   const { left: store } = await independentStores()
-  const task = await putTask(store, { task: "halted", title: "Halted", status: "running", briefSession: "ses_hold" })
-  await putBrief(store, "ses_hold", [task])
+  const task = await putTask(store, { task: "halted", title: "Halted", status: "running", sessionKey: "ses_hold" })
+  await putDoc(store, "ses_hold", [task])
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "wiki", terminal: "completed", force: false })
   assert.match(await projectDoctor(store), /Now\n- Closure for halted stopped at wiki/)
@@ -172,8 +172,8 @@ function bullets(text) {
 }
 
 async function plantMixed(store) {
-  const brief = "ses_mix"
-  const fields = { briefSession: brief, doneWhen: when, ac }
+  const doc = "ses_mix"
+  const fields = { sessionKey: doc, doneWhen: when, ac }
   const named = path.join(store.home, "trees", "split-task")
   const recorded = path.join(store.home, "trees", "split-record")
   await mkdir(named, { recursive: true })
@@ -187,7 +187,7 @@ async function plantMixed(store) {
   const right = await putTask(store, { ...fields, task: "right", title: "Right", status: "queued", blockedBy: ["left"] })
   const entries = [halted, drift, split, left, right].map((task) => entryFromTask(task, true))
   entries.find((entry) => entry.id === "drift").title = "Drifted title"
-  await putBrief(store, brief, [], entries)
+  await putDoc(store, doc, [], entries)
   await treeFor(store, split, { path: recorded })
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "archive", terminal: "completed", force: false })
@@ -209,9 +209,9 @@ async function putTask(store, fields) {
   return taskSnapshot(file)
 }
 
-async function putBrief(store, session, tasks, extra = []) {
+async function putDoc(store, session, tasks, extra = []) {
   const entries = [...tasks.map((task) => entryFromTask(task, true)), ...extra]
-  await plantBriefFile(store, session, renderSessionBrief({
+  await plantDocFile(store, session, renderSessionDoc({
     session,
     sessions: [session],
     title: session,
