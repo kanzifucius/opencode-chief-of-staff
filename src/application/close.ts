@@ -16,7 +16,7 @@ import {
 import { escapeRegExp, exists, git, isTaskId, type Store } from "../store/paths.ts"
 import { deleteTaskRows, isOrphanTask, listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
-import { readIndex, removeIndex, reportPath, taskPath } from "../store/layout.ts"
+import { reportPath, taskPath } from "../store/layout.ts"
 import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "../tools/pr-state.ts"
 
 export type CloseInput = {
@@ -178,11 +178,9 @@ async function removeWorktreeIfSafe(
   return notes
 }
 
-// Deletes the task's files in its folder, then its index entry last, so a crash leaves an entry that
-// points at nothing rather than files nothing can find.
+// Deletes the task's files in its folder, then its row.
 async function deleteArtefacts(store: Store, task: string) {
   const deleted: string[] = []
-  const folder = await readIndex(store, task)
   const files = [
     await reportPath(store, task),
     await reportPath(store, task, "-standards"),
@@ -197,10 +195,6 @@ async function deleteArtefacts(store: Store, task: string) {
     }
   }
   deleteTaskRows(store, task)
-  if (folder) {
-    await removeIndex(store, task)
-    deleted.push(`${store.stateDir}/index/${task}`)
-  }
   return deleted
 }
 

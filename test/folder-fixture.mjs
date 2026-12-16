@@ -5,10 +5,9 @@ import {
   UNBOUND_FOLDER,
   folderPath,
   moveTaskFiles,
-  readIndex,
   reportPath,
+  taskFolder,
   taskPath,
-  writeIndex,
 } from "../src/store/layout.ts"
 import { renderTask } from "../src/store/task-codec.ts"
 import { upsertTask } from "../src/store/tasks.ts"
@@ -21,7 +20,7 @@ export async function plantTaskFile(store, file, body) {
   const { task, updated, ...patch } = file
   const saved = await upsertTask(store, task, patch)
   if (body) await writeFile(await taskPath(store, task), renderTask(saved, body))
-  return readIndex(store, task)
+  return taskFolder(store, task)
 }
 
 // A session is its row in chief.sqlite plus a readable spec.md view. Pass a doc object, or a body for a view only.
@@ -40,9 +39,7 @@ export async function plantDocFile(store, session, bodyOrDoc, taskIds = [], extr
   }
   await writeFile(store.file("sessions", session, "spec.md"), `${body}${extraBody}`)
   for (const id of taskIds) {
-    const current = await readIndex(store, id)
-    if (current && current !== folder) await moveTaskFiles(store, id, folder)
-    else await writeIndex(store, id, folder)
+    await moveTaskFiles(store, id, UNBOUND_FOLDER, folder)
   }
 }
 

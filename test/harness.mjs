@@ -6,6 +6,7 @@ import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { after } from "node:test"
+import { taskFolder } from "../src/store/layout.ts"
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -400,7 +401,7 @@ async function host(fx, options, models) {
       const name = flat[2]
       const id = kind === "worktrees" ? name.replace(/\.json$/, "") : name.replace(/\.md$/, "").replace(/-(?:standards|spec|pr)$/, "")
       let folder = "sessions/_unbound"
-      try { folder = (await readFile(state("index", id), "utf8")).trim() || folder } catch {}
+      if (kind !== "worktrees") folder = await taskFolder(openStore(fx.home, stateDir), id)
       const candidate = state(folder, kind, name)
       if (await there(candidate)) return candidate
       for (const root of ["sessions", "archive"]) {
@@ -507,8 +508,7 @@ async function host(fx, options, models) {
       await rm(await located("tasks", `${task}.md`), { force: true })
     },
     taskFile: async (task) => {
-      let folder = "sessions/_unbound"
-      try { folder = (await readFile(state("index", task), "utf8")).trim() || folder } catch {}
+      const folder = await taskFolder(openStore(fx.home, stateDir), task)
       return readFile(state(folder, "tasks", `${task}.md`), "utf8")
     },
   }

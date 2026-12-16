@@ -11,10 +11,8 @@ import {
   folderPath,
   listTaskFolders,
   moveTaskFiles,
-  readIndex,
   reportPath,
   taskPath,
-  writeIndex,
 } from "./layout.ts";
 import { loadWorktree, type Worktree } from "./worktrees.ts";
 
@@ -157,15 +155,15 @@ export async function saveTask(store: Store, file: TaskFile) {
 
 // Writes the markdown view of the stored row into the task's session folder (or the unbound folder).
 // A task whose doc binding moved is moved to the new folder first. The view is never read back for state.
-async function writeView(store: Store, task: string) {
+async function writeView(store: Store, task: string, previousSession?: string) {
   const db = store.openDb();
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = dbGetTask(db, task);
     if (!row) return;
     const folder = await folderForDoc(store, row.file.sessionKey);
-    const current = await readIndex(store, task);
-    if (!current) await writeIndex(store, task, folder);
-    else if (current !== folder) await moveTaskFiles(store, task, folder);
+    if (previousSession !== row.file.sessionKey) {
+      await moveTaskFiles(store, task, await folderForDoc(store, previousSession), folder);
+    }
     await mkdir(folderPath(store, folder, "tasks"), { recursive: true });
     const target = folderPath(store, folder, "tasks", `${task}.md`);
     const body = viewBody(await readOptional(target));
@@ -193,7 +191,7 @@ export async function upsertTask(
     const next = normalizeTask(applyTaskPatch(task, existing, patch));
     const saved = row ? dbUpdateTask(db, next, row.rev) : dbInsertTask(db, next);
     if (!saved) continue;
-    await writeView(store, task);
+    await writeView(store, task, row ? row.file.sessionKey : undefined);
     await recordChanges(store, row?.file, next, options.event);
     if (!options.skipChecklistSync && checklistFieldsChanged(row?.file, next)) {
       for (const hook of writeHooks) await hook(store, next, row?.file, options);

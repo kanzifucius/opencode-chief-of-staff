@@ -2,7 +2,7 @@ import { mkdir, rename, rm } from "node:fs/promises"
 import type { FormDef, FormStringField } from "../tools/forms.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
-import { specFile, listIndex, writeIndex } from "./layout.ts"
+import { specFile } from "./layout.ts"
 import { exists } from "./paths.ts"
 import {
   findSessionDoc,
@@ -46,8 +46,8 @@ function applyRetroLine(body: string, line: string) {
   return `${nextBefore}${block}${nextAfter.startsWith("\n") ? nextAfter : `\n${nextAfter}`}`
 }
 
-// Move a closed session's whole folder to archive/<key>/ and point the index entries of any task still
-// in it (a force close leaves open tasks) at the new folder. Returns the session path after the move.
+// Move a closed session's whole folder to archive/<key>/, with the files of any task still in it
+// (a force close leaves open tasks). Returns the session path after the move.
 async function archiveDocFolder(store: Store, key: string) {
   const from = store.file("sessions", key)
   const to = store.file("archive", key)
@@ -60,9 +60,6 @@ async function archiveDocFolder(store: Store, key: string) {
   }
   if (await exists(to)) throw new Error(`${store.stateDir}/archive/${key} already exists. Move or remove it by hand, then close again.`)
   await rename(from, to)
-  for (const [id, folder] of await listIndex(store)) {
-    if (folder === `sessions/${key}`) await writeIndex(store, id, `archive/${key}`)
-  }
   return specFile(store, `archive/${key}`)
 }
 

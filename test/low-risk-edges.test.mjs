@@ -6,7 +6,6 @@ import path from "node:path"
 import { test } from "node:test"
 import { independentStores } from "./harness.mjs"
 import { openChiefDb, dbAll, dbLoad } from "../src/store/db.ts"
-import { listIndex } from "../src/store/layout.ts"
 import { dbGetTask, dbInsertTask, normalizeTask } from "../src/store/task-db.ts"
 import { escapeRegExp } from "../src/store/paths.ts"
 import { assertBranchName } from "../src/store/worktrees.ts"
@@ -33,14 +32,6 @@ test("a corrupt database row is skipped in lists and named on load", async () =>
   db.prepare("INSERT INTO records (kind, id, payload) VALUES (?, ?, ?)").run("runs", "bad", "{oops")
   assert.equal(dbAll(db, "runs").length, 1)
   assert.throws(() => dbLoad(db, "runs", "bad"), /runs\/bad holds unreadable JSON/)
-})
-
-test("a leftover index temp file is not listed as a task", async () => {
-  const { left: store } = await independentStores()
-  await mkdir(store.file("index"), { recursive: true })
-  await writeFile(store.file("index", "real"), "sessions/s1\n")
-  await writeFile(store.file("index", "real.123.456.tmp"), "sessions/s1\n")
-  assert.deepEqual([...(await listIndex(store)).keys()], ["real"])
 })
 
 test("branch names git would reject are refused", async () => {

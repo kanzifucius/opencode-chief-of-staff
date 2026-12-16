@@ -12,6 +12,7 @@ import { reconcileProject } from "../src/store/reconcile.ts"
 import { runSessionKey } from "../src/store/runs.ts"
 import { taskGeneration, listTaskHistory } from "../src/store/history.ts"
 import { entryFromTask, renderDecisionLine, renderSessionDoc } from "../src/store/session-codec.ts"
+import { moveTaskFiles } from "../src/store/layout.ts"
 import { loadTask } from "../src/store/tasks.ts"
 import { taskSnapshot } from "../src/store/task-db.ts"
 import { chiefRecover, RECOVER_USAGE } from "../src/tools/recover.ts"
@@ -236,6 +237,7 @@ test("dependency reconciliation drops a completed cross-doc edge and keeps the r
     closedAt: "2026-01-02T00:00:00.000Z", revision: "abc",
   })
   await writeDoc(store, docA, [left, right], "Ship the invoice.")
+  for (const id of ["waiter", "holds", "legacy", "stuck-edge"]) await moveTaskFiles(store, id, "sessions/_unbound", `sessions/${docA}`)
   const leftBefore = await readFile(await taskPath(store, "left"))
   const rightBefore = await readFile(await taskPath(store, "right"))
   const doneBefore = await readFile(await taskPath(store, "done-there"))

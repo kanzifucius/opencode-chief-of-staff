@@ -221,7 +221,6 @@ export async function takenTaskIds(store: Store) {
       else taken.add(name)
     }
   }
-  add(await listOptional(store.file("index")).catch(() => [] as string[]))
   for (const root of ["sessions", "archive"] as const) {
     const folders = await listOptional(store.file(root)).catch(() => [] as string[])
     for (const folder of folders) {

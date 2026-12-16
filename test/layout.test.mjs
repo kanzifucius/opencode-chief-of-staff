@@ -9,7 +9,7 @@ import { fullHost } from "./harness.mjs"
 
 const exists = (file) => readFile(file).then(() => true, () => false)
 
-test("a bound task and its files live in the doc folder, and the index names that folder", async () => {
+test("a bound task and its files live in the doc folder, and no index folder is written", async () => {
   const h = await fullHost()
   await h.sessionStart({ title: "Layout sprint", session: "ses_layout" })
   await h.open({
@@ -17,9 +17,9 @@ test("a bound task and its files live in the doc folder, and the index names tha
     task: "layout-task",
     session: "ses_layout",
     doneWhen: "`npm test`",
-    ac: "WHEN the layout is read, the system SHALL find the task by its index.",
+    ac: "WHEN the layout is read, the system SHALL find the task by its session.",
   })
-  assert.equal(await readFile(h.state("index", "layout-task"), "utf8"), "sessions/ses_layout\n")
+  assert.equal(await exists(h.state("index")), false)
   assert.equal(await exists(h.state("sessions", "ses_layout", "tasks", "layout-task.md")), true)
   assert.equal(await exists(h.state("sessions", "ses_layout", "spec.md")), true)
 })
@@ -32,7 +32,7 @@ test("task_open without a session writes the unbound folder", async () => {
     doneWhen: "`npm test`",
     ac: "WHEN no doc is named, the system SHALL keep the task unbound.",
   })
-  assert.equal(await readFile(h.state("index", "unbound-task"), "utf8"), "sessions/_unbound\n")
+  assert.equal(await exists(h.state("index")), false)
   assert.equal(await exists(h.state("sessions", "_unbound", "tasks", "unbound-task.md")), true)
 })
 
@@ -58,15 +58,14 @@ test("session_close moves the doc folder to archive and keeps the closed doc", a
 })
 
 test("moving task foo leaves the reports of foo-2 alone", async () => {
-  const { folderPath, moveTaskFiles, writeIndex } = await import("../src/store/layout.ts")
+  const { folderPath, moveTaskFiles } = await import("../src/store/layout.ts")
   const h = await fullHost()
   const store = openStore(h.home, h.stateDir)
   await mkdir(folderPath(store, "sessions/_unbound", "reports"), { recursive: true })
   for (const name of ["foo.md", "foo-standards.md", "foo-2.md", "foo-2-spec.md"]) {
     await writeFile(folderPath(store, "sessions/_unbound", "reports", name), "x")
   }
-  await writeIndex(store, "foo", "sessions/_unbound")
-  await moveTaskFiles(store, "foo", "sessions/other")
+  await moveTaskFiles(store, "foo", "sessions/_unbound", "sessions/other")
   const there = (name) => exists(folderPath(store, "sessions/other", "reports", name))
   assert.equal(await there("foo.md"), true)
   assert.equal(await there("foo-standards.md"), true)

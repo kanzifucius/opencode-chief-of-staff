@@ -1,13 +1,14 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, rename } from "node:fs/promises"
 import path from "node:path"
 import { exists, isTaskId, type Store } from "./paths.ts"
 import { listOptional } from "./optional.ts"
 import { dbListSessions, sessionMatches } from "./session-db.ts"
+import { dbGetTask } from "./task-db.ts"
 
 // Folder layout for the state directory. Each session owns one folder:
 //   sessions/<key>/spec.md (the sessionument), tasks/<id>.md, reports/<id>*.md
 // A closed session's folder moves whole to archive/<key>/. Tasks with no doc live in sessions/_unbound/.
-// index/<id> holds the folder of that task, so one task is found by id with one index read and no scan.
+// A task's folder follows from its row: its session_key and that session's row (sessions/<key>, or archive/<key> once closed).
 
 export const UNBOUND_FOLDER = "sessions/_unbound"
 
@@ -20,10 +21,6 @@ export function isSafeDocRef(ref: string) {
 const SESSION_FOLDERS = ["tasks", "reports"] as const
 export type TaskFileKind = (typeof SESSION_FOLDERS)[number]
 
-export function indexPath(store: Store, task: string) {
-  return store.file("index", task)
-}
-
 // Folder names are relative to the state directory and always use "/".
 export function folderPath(store: Store, folder: string, ...parts: string[]) {
   return store.file(...folder.split("/"), ...parts)
@@ -31,46 +28,6 @@ export function folderPath(store: Store, folder: string, ...parts: string[]) {
 
 export function specFile(store: Store, folder: string) {
   return folderPath(store, folder, "spec.md")
-}
-
-// A folder value read from the index. Only the shapes this module writes are accepted.
-export function isTaskFolder(folder: string) {
-  return /^sessions\/[^/]+$/.test(folder) || /^archive\/[^/]+$/.test(folder)
-}
-
-/** The folder recorded for a task, or undefined when the task has no index entry. */
-export async function readIndex(store: Store, task: string): Promise<string | undefined> {
-  if (!isTaskId(task)) return undefined
-  const text = await readFile(indexPath(store, task), "utf8").catch(() => undefined)
-  const folder = text?.trim()
-  return folder && isTaskFolder(folder) ? folder : undefined
-}
-
-// Write then rename, so a second plugin instance never reads a half-written entry.
-export async function writeIndex(store: Store, task: string, folder: string) {
-  if (!isTaskId(task)) throw new Error(`"${task}" is not a task id.`)
-  if (!isTaskFolder(folder)) throw new Error(`"${folder}" is not a task folder.`)
-  await mkdir(store.file("index"), { recursive: true })
-  const target = indexPath(store, task)
-  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`
-  await writeFile(tmp, `${folder}\n`)
-  await rename(tmp, target)
-}
-
-export async function removeIndex(store: Store, task: string) {
-  await rm(indexPath(store, task), { force: true })
-}
-
-/** Every index entry: task id to folder. */
-export async function listIndex(store: Store): Promise<Map<string, string>> {
-  const names = await listOptional(store.file("index"))
-  const found = new Map<string, string>()
-  for (const name of names) {
-    if (name.endsWith(".tmp") || !isTaskId(name)) continue
-    const folder = await readIndex(store, name)
-    if (folder) found.set(name, folder)
-  }
-  return found
 }
 
 // Session folders: sessions/<key>/ (key never starts with "_") and archive/<key>/.
@@ -94,57 +51,47 @@ export async function listTaskFolders(store: Store): Promise<string[]> {
   return folders
 }
 
-async function findFolderByWalk(store: Store, kind: TaskFileKind, name: string) {
-  for (const folder of await listTaskFolders(store)) {
-    if (await exists(folderPath(store, folder, kind, name))) return folder
-  }
-  return undefined
+/** The folder holding a task's files, derived from its row and its session. */
+export async function taskFolder(store: Store, task: string) {
+  const db = isTaskId(task) ? store.peekDb() : undefined
+  return folderForDoc(store, db ? dbGetTask(db, task)?.file.sessionKey : undefined)
 }
 
-/** Path of one per-task file. The index names the folder; a walk covers a missing or stale entry. */
+/** Path of one per-task file. */
 export async function taskFilePath(store: Store, task: string, kind: TaskFileKind, name: string) {
-  const indexed = await readIndex(store, task)
-  if (indexed) return folderPath(store, indexed, kind, name)
-  const walked = await findFolderByWalk(store, kind, name)
-  return folderPath(store, walked ?? UNBOUND_FOLDER, kind, name)
+  return folderPath(store, await taskFolder(store, task), kind, name)
 }
 
 export const taskPath = (store: Store, task: string) => taskFilePath(store, task, "tasks", `${task}.md`)
 export const reportPath = (store: Store, task: string, suffix = "") =>
   taskFilePath(store, task, "reports", `${task}${suffix}.md`)
 
-/** Where a new or rebound task belongs: the session's folder, or the unbound folder. */
+/** Where a task bound to this session belongs: its folder, archive/<key> once closed, or the unbound folder. */
 export async function folderForDoc(store: Store, docRef: string | undefined) {
   if (!docRef || !isSafeDocRef(docRef)) return UNBOUND_FOLDER
-  for (const folder of [`sessions/${docRef}`, `archive/${docRef}`]) {
-    if (await exists(specFile(store, folder))) return folder
-  }
-  // A slug or an attached chat id names the session through its row.
   const db = store.peekDb()
   const row = db && dbListSessions(db).find((item) => sessionMatches(item, docRef))
-  if (row) {
-    for (const folder of [`sessions/${row.session}`, `archive/${row.session}`]) {
-      if (await exists(specFile(store, folder))) return folder
-    }
+  const key = row?.session ?? docRef
+  if (!isSafeDocRef(key)) return UNBOUND_FOLDER
+  const folders = row?.status === "closed" ? [`archive/${key}`, `sessions/${key}`] : [`sessions/${key}`, `archive/${key}`]
+  for (const folder of folders) {
+    if (await exists(specFile(store, folder))) return folder
   }
   return UNBOUND_FOLDER
 }
 
-/** Move every per-task file of one task from its current folder to `to`, then point the index there. */
-export async function moveTaskFiles(store: Store, task: string, to: string) {
-  const from = (await readIndex(store, task)) ?? (await findFolderByWalk(store, "tasks", `${task}.md`))
-  if (from && from !== to) {
-    for (const kind of SESSION_FOLDERS) {
-      const names = await readdir(folderPath(store, from, kind)).catch(() => [] as string[])
-      for (const name of names) {
-        const owns = kind === "reports" ? REPORT_SUFFIXES.some((suffix) => name === `${task}${suffix}.md`) : name === `${task}.md`
-        if (!owns) continue
-        await mkdir(folderPath(store, to, kind), { recursive: true })
-        await rename(folderPath(store, from, kind, name), folderPath(store, to, kind, name))
-      }
+/** Move every per-task file of one task from folder `from` to `to`. */
+export async function moveTaskFiles(store: Store, task: string, from: string, to: string) {
+  if (from === to) return
+  for (const kind of SESSION_FOLDERS) {
+    const names = await readdir(folderPath(store, from, kind)).catch(() => [] as string[])
+    for (const name of names) {
+      const owns = kind === "reports" ? REPORT_SUFFIXES.some((suffix) => name === `${task}${suffix}.md`) : name === `${task}.md`
+      if (!owns) continue
+      await mkdir(folderPath(store, to, kind), { recursive: true })
+      await rename(folderPath(store, from, kind, name), folderPath(store, to, kind, name))
     }
   }
-  await writeIndex(store, task, to)
 }
 
 export function relativeToState(store: Store, target: string) {

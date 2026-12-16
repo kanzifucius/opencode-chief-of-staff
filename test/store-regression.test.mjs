@@ -63,8 +63,8 @@ test("rebuilding after interrupted checklist sync and replaying completion keeps
   await syncSessionChecklist(peer, session)
   assert.match(await doc(), /`change` — Ship\n\s+status: done/)
   // Closure removes the live record before recording the closed ledger entry.
-  deleteTaskRows(peer, "change")
   await rm(await taskPath(peer, "change"))
+  deleteTaskRows(peer, "change")
   for (const writer of [peer, store])
     await updateSessionTask(writer, session, "change", { open: false, status: "done" })
   await syncSessionChecklist(store, session)

@@ -17,7 +17,7 @@ import { reviewComplete, reviewSettled } from "../policy/finish.ts"
 import { collectFindings, axisVerdict, reviewAxisOf } from "../policy/review.ts"
 import type { Job } from "../routing/router.ts"
 import { type Store } from "../store/paths.ts"
-import { readIndex, reportPath } from "../store/layout.ts"
+import { reportPath } from "../store/layout.ts"
 import { isPrLabel, loadTask, statusAfterRun, upsertTask, type PrStatus } from "../store/tasks.ts"
 import type { ContinuationDecision, IdleBackground } from "../policy/continuation.ts"
 
@@ -162,8 +162,8 @@ export async function completeRun(input: Completion) {
       maxRetries: cfg.continuationRetries, background, sessionID,
     })
     if (decision.action === "exhaust") {
-      // A task closed meanwhile has no index entry; do not recreate its report.
-      if (await readIndex(store, job.task)) {
+      // A task closed meanwhile has no row; do not recreate its report.
+      if (await loadTask(store, job.task)) {
         const report = await reportPath(store, job.task)
         const existing = await readOptional(report) ?? ""
         if (!existing.trim()) {
