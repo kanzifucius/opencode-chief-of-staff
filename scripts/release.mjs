@@ -1,9 +1,11 @@
 // Semver helpers for the release workflow: bump package.json / lockfile, re-render
 // README.md, and build categorised release notes from merged pull-request titles.
-//   node scripts/release.mjs next <patch|minor|major|prepatch|preminor|premajor|prerelease|release>
-//   node scripts/release.mjs bump <same kinds> [--dry-run]   (JSON includes prerelease: boolean)
-//   node scripts/release.mjs notes [--since <tag>] [--version <x.y.z[-rc.N]>]
+//   node scripts/release.mjs next <rc|release> [--level <patch|minor|major>]
+//   node scripts/release.mjs bump <rc|release> [--level <patch|minor|major>] [--dry-run]
+//        (JSON includes prerelease and levelUsed booleans)
+//   node scripts/release.mjs notes [--since <tag>] [--version <x.y.z[-rc.N]>]   (since the last stable tag by default)
 //   node scripts/release.mjs prev-tag [--stable] [--ref <ref>]
+//   node scripts/release.mjs stale-rc-tags <version>          (rc tags to delete once <version> is out)
 //   node scripts/release.mjs is-prerelease <version>          (prints true or false)
 import { readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -12,7 +14,8 @@ import { spawnSync } from "node:child_process"
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 
-const BUMPS = new Set(["patch", "minor", "major", "prepatch", "preminor", "premajor", "prerelease", "release"])
+const BUMPS = new Set(["rc", "release"])
+const LEVELS = new Set(["patch", "minor", "major"])
 const PRE_ID = "rc"
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
 
@@ -47,12 +50,26 @@ export function isPrerelease(version) {
 }
 
 /**
- * @param {string} version
- * @param {"patch"|"minor"|"major"|"prepatch"|"preminor"|"premajor"|"prerelease"|"release"} bump
+ * Whether level picks the next version: only rc on a stable version starts a new rc line.
+ * @param {string} version @param {"rc"|"release"} bump
  */
-export function nextVersion(version, bump) {
+export function levelApplies(version, bump) {
+  return bump === "rc" && !isPrerelease(version)
+}
+
+/**
+ * rc on an rc goes to rc.N+1, rc on a stable version starts the next level at rc.1,
+ * and release promotes an rc to stable. level is ignored unless levelApplies.
+ * @param {string} version
+ * @param {"rc"|"release"} bump
+ * @param {"patch"|"minor"|"major"} [level]
+ */
+export function nextVersion(version, bump, level = "patch") {
   if (!BUMPS.has(bump)) {
     throw new Error(`Bump must be one of ${[...BUMPS].join(", ")}, got ${JSON.stringify(bump)}`)
+  }
+  if (!LEVELS.has(level)) {
+    throw new Error(`Level must be one of ${[...LEVELS].join(", ")}, got ${JSON.stringify(level)}`)
   }
   const cur = parseSemver(version)
   const { major, minor, patch } = cur
@@ -60,16 +77,10 @@ export function nextVersion(version, bump) {
     if (cur.rc === null) throw new Error(`release promotes a release candidate, but ${version} is already stable`)
     return format({ major, minor, patch })
   }
-  if (bump === "prerelease") {
-    if (cur.rc !== null) return format({ major, minor, patch, rc: cur.rc + 1 })
-    return format({ major, minor, patch: patch + 1, rc: 1 })
-  }
-  if (cur.rc !== null && (bump === "patch" || bump === "minor" || bump === "major")) {
-    throw new Error(`${version} is a release candidate; use prerelease for the next rc or release to promote it`)
-  }
-  if (bump === "major" || bump === "premajor") return format({ major: major + 1, minor: 0, patch: 0, rc: bump === "premajor" ? 1 : null })
-  if (bump === "minor" || bump === "preminor") return format({ major, minor: minor + 1, patch: 0, rc: bump === "preminor" ? 1 : null })
-  return format({ major, minor, patch: patch + 1, rc: bump === "prepatch" ? 1 : null })
+  if (cur.rc !== null) return format({ major, minor, patch, rc: cur.rc + 1 })
+  if (level === "major") return format({ major: major + 1, minor: 0, patch: 0, rc: 1 })
+  if (level === "minor") return format({ major, minor: minor + 1, patch: 0, rc: 1 })
+  return format({ major, minor, patch: patch + 1, rc: 1 })
 }
 
 /** @param {string} tag */
@@ -100,6 +111,27 @@ export function selectPreviousTag(tags, { stable = false } = {}) {
     return tag
   }
   return ""
+}
+
+/**
+ * Release candidate tags to delete once version is out, so only one rc tag exists at a time:
+ * every other rc tag for an rc, and every rc tag for a stable release. Non-release tags are skipped.
+ * @param {string[]} tags @param {string} version
+ */
+export function staleRcTags(tags, version) {
+  const keep = `v${format(parseSemver(version))}`
+  const stale = []
+  for (const raw of tags) {
+    const tag = String(raw).trim()
+    let tagVersion
+    try {
+      tagVersion = versionFromTag(tag)
+    } catch {
+      continue
+    }
+    if (isPrerelease(tagVersion) && tag !== keep) stale.push(tag)
+  }
+  return stale
 }
 
 /** Categorise a merged PR title for release notes. */
@@ -161,11 +193,12 @@ async function readPackageVersion() {
 }
 
 /** Apply a semver bump to package.json and package-lock.json, then re-render README.md. */
-export async function bumpPackage(bump, { dryRun = false } = {}) {
+export async function bumpPackage(bump, { level = "patch", dryRun = false } = {}) {
   const current = await readPackageVersion()
-  const version = nextVersion(current, bump)
+  const version = nextVersion(current, bump, level)
+  const levelUsed = levelApplies(current, bump)
   if (dryRun) {
-    return { current, version, prerelease: isPrerelease(version), dryRun: true, files: [] }
+    return { current, version, prerelease: isPrerelease(version), levelUsed, dryRun: true, files: [] }
   }
   run("npm", ["version", version, "--no-git-tag-version", "--no-commit-hooks"])
   run("npm", ["run", "render"])
@@ -173,6 +206,7 @@ export async function bumpPackage(bump, { dryRun = false } = {}) {
     current,
     version,
     prerelease: isPrerelease(version),
+    levelUsed,
     dryRun: false,
     files: ["package.json", "package-lock.json", "README.md"],
   }
@@ -241,16 +275,18 @@ export function mergedPullsSince(sinceTag = "") {
 
 async function main(argv) {
   const [command, ...rest] = argv
+  const levelAt = rest.indexOf("--level")
+  const level = levelAt >= 0 ? rest[levelAt + 1] || "" : "patch"
   if (command === "next") {
     const bump = rest[0]
     const current = await readPackageVersion()
-    process.stdout.write(`${nextVersion(current, bump)}\n`)
+    process.stdout.write(`${nextVersion(current, bump, level)}\n`)
     return
   }
   if (command === "bump") {
     const bump = rest[0]
     const dryRun = rest.includes("--dry-run")
-    const result = await bumpPackage(bump, { dryRun })
+    const result = await bumpPackage(bump, { level, dryRun })
     process.stdout.write(`${JSON.stringify(result)}\n`)
     return
   }
@@ -261,7 +297,7 @@ async function main(argv) {
       if (rest[i] === "--since") since = rest[++i] || ""
       else if (rest[i] === "--version") version = rest[++i] || version
     }
-    if (!since) since = previousTag({ stable: !isPrerelease(version) })
+    if (!since) since = previousTag({ stable: true })
     const notes = formatReleaseNotes(mergedPullsSince(since), version)
     process.stdout.write(notes)
     return
@@ -276,11 +312,17 @@ async function main(argv) {
     process.stdout.write(`${previousTag({ stable, ref })}\n`)
     return
   }
+  if (command === "stale-rc-tags") {
+    const tags = run("git", ["tag", "--list", "v*"]).split("\n").filter(Boolean)
+    const stale = staleRcTags(tags, rest[0])
+    if (stale.length) process.stdout.write(`${stale.join("\n")}\n`)
+    return
+  }
   if (command === "is-prerelease") {
     process.stdout.write(`${isPrerelease(rest[0])}\n`)
     return
   }
-  throw new Error("Usage: node scripts/release.mjs <next|bump|notes|prev-tag|is-prerelease> ...")
+  throw new Error("Usage: node scripts/release.mjs <next|bump|notes|prev-tag|stale-rc-tags|is-prerelease> ...")
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

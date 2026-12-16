@@ -4,17 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Semver bump to apply on the default branch (pre* and prerelease cut an rc, release promotes an rc)
+        description: rc cuts the next release candidate (rc.N+1, or a new rc.1 from a stable version); release promotes the current rc
+        type: choice
+        options:
+          - rc
+          - release
+        default: rc
+      level:
+        description: Only used when rc starts a new rc line from a stable version
         type: choice
         options:
           - patch
           - minor
           - major
-          - prepatch
-          - preminor
-          - premajor
-          - prerelease
-          - release
         default: patch
       dry_run:
         description: Print the next version and notes without committing, tagging, pushing or publishing
@@ -77,6 +79,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BUMP: ${{ inputs.bump }}
+          LEVEL: ${{ inputs.level }}
           DRY_RUN: ${{ inputs.dry_run }}
           REF_NAME: ${{ github.ref_name }}
         run: |
@@ -95,11 +98,15 @@ jobs:
           fi
 
           if [ "$DRY_RUN" = "true" ]; then
-            RESULT="$(node scripts/release.mjs bump "$BUMP" --dry-run)"
+            RESULT="$(node scripts/release.mjs bump "$BUMP" --level "$LEVEL" --dry-run)"
           else
-            RESULT="$(node scripts/release.mjs bump "$BUMP")"
+            RESULT="$(node scripts/release.mjs bump "$BUMP" --level "$LEVEL")"
           fi
           VERSION="$(node --input-type=module -e 'const r=JSON.parse(process.argv[1]); process.stdout.write(r.version)' "$RESULT")"
+          LEVEL_USED="$(node --input-type=module -e 'const r=JSON.parse(process.argv[1]); process.stdout.write(String(r.levelUsed))' "$RESULT")"
+          if [ "$LEVEL_USED" != "true" ]; then
+            echo "Note: level $LEVEL ignored (it only applies when rc starts from a stable version)"
+          fi
           echo "mode=dispatch" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
@@ -109,14 +116,10 @@ jobs:
         id: prev
         env:
           EVENT_NAME: ${{ github.event_name }}
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          # A final release covers everything since the last stable tag; an rc since the last tag of any kind.
-          ARGS=()
-          if [ "$(node scripts/release.mjs is-prerelease "$VERSION")" = "false" ]; then
-            ARGS+=(--stable)
-          fi
+          # Older rc tags are deleted, so every release (rc or stable) covers everything since the last stable tag.
+          ARGS=(--stable)
           if [ "$EVENT_NAME" = "push" ]; then
             ARGS+=(--ref HEAD^)
           fi
@@ -143,7 +146,11 @@ jobs:
         if: steps.version.outputs.dry_run == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: echo "Dry run only — would release v$VERSION"
+        run: |
+          set -euo pipefail
+          echo "Dry run only — would release v$VERSION"
+          STALE="$(node scripts/release.mjs stale-rc-tags "$VERSION")"
+          echo "Would delete older rc tags and prereleases: ${STALE:-none}"
 
       - name: Commit bump, tag and push
         if: steps.version.outputs.mode == 'dispatch' && steps.version.outputs.dry_run != 'true'
@@ -187,6 +194,29 @@ jobs:
             --notes-file /tmp/release-notes.md \
             --verify-tag \
             "${FLAGS[@]}"
+
+      - name: Delete older rc tags and prereleases
+        # Only one rc exists at a time: a new rc replaces the previous one, and a stable release removes the last.
+        if: steps.version.outputs.dry_run != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          STALE="$(node scripts/release.mjs stale-rc-tags "$VERSION")"
+          if [ -z "$STALE" ]; then
+            echo "No older rc tags to delete"
+            exit 0
+          fi
+          for TAG in $STALE; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "Deleting prerelease and tag $TAG"
+              gh release delete "$TAG" --yes --cleanup-tag
+            else
+              echo "Deleting tag $TAG"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG"
+            fi
+          done
 
       - name: Publish to npm
         if: >-

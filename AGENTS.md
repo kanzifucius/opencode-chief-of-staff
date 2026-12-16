@@ -55,7 +55,7 @@ CI runs on pull requests and on pushes to `main`.
 
 - Test job, Node 22.18: `npm ci`, `npm run typecheck`, `npm test`, then `node scripts/render.mjs --check`.
 - Docs job, only when `docs-site/**` or `.github/workflows/docs.yml` changes: MkDocs Material, then `python -m mkdocs build --strict`. A push to `main` deploys GitHub Pages.
-- Release is `workflow_dispatch`, or a `v*.*.*` tag push (the glob also matches `v0.8.0-rc.1`). It tests, bumps on dispatch, tags, and creates the GitHub Release. Bump kinds: `patch`, `minor`, `major`, `prepatch`, `preminor`, `premajor`, `prerelease`, `release`. A release candidate (`x.y.z-rc.N`) is a GitHub prerelease and publishes to the npm `rc` dist-tag. A final release's notes cover everything since the last stable tag. npm publish stays off unless the workflow input enables it. See `docs-site/docs/reference/releasing.md`.
+- Release is `workflow_dispatch`, or a `v*.*.*` tag push (the glob also matches `v0.8.0-rc.1`). It tests, bumps on dispatch, tags, and creates the GitHub Release. Bump kinds: `rc` (rc.N+1, or a new rc.1 from a stable version at the `level` input: `patch`, `minor` or `major`) and `release` (promote the rc). A release candidate (`x.y.z-rc.N`) is a GitHub prerelease and publishes to the npm `rc` dist-tag. Only one rc tag exists at a time: each release deletes older rc tags and prereleases. Notes cover everything since the last stable tag. npm publish stays off unless the workflow input enables it. See `docs-site/docs/reference/releasing.md`.
 
 Run `npm run typecheck` before you open a pull request.
 
