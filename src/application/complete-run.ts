@@ -66,7 +66,7 @@ export async function completeRun(input: Completion) {
       const stale = Boolean(revision && (!stored || revision !== await implementationRevision(store, stored).catch(() => undefined)))
       if (stale) activity.push(`${job.task}: stale review; implementation changed during review. Send the review again.`)
       if (axis) {
-        verdict = mismatch || job.moveError ? "failed" : stale ? "stale" : axisVerdict(axis, submission, input.output ?? input.reply)
+        verdict = mismatch || job.moveError ? "failed" : stale ? "stale" : axisVerdict(submission)
         if (!submission && !input.output && input.reply && job.report && !mismatch) {
           await mkdir(path.dirname(job.report), { recursive: true })
           await writeFile(job.report, `${input.reply}\n`)
@@ -93,7 +93,7 @@ export async function completeRun(input: Completion) {
       const projected = { ...task, ...update, review: undefined }
       const finishingReview = axis ? reviewComplete(projected) : job.label === "review" && !mismatch && !stale
       // statusAfterRun delegates the run-finished event to the workflow engine.
-      const candidate = axis ? (finishingReview && (task?.execution === "done" || claimed === "done") ? "done" : "in-review")
+      const candidate = axis ? (finishingReview && task?.execution === "done" ? "done" : "in-review")
         : statusAfterRun(task, claimed, job.label, finishingReview)
       const result = blocked && candidate === "done" ? "in-review" : candidate
       if (blocked) event.reasons.push(blocked)

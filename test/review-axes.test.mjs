@@ -51,7 +51,7 @@ test("durable runs survive restart, parallel axes, retries and replay", async ()
   await bind("b", spec)
   await bind("replay", standards)
   const there = await h.boot(worktree)
-  h.world.sessionMessages.a = [{ role: "assistant", content: "Verdict: passed" }]
+  await h.submit("a", "T-1")
   await Promise.all([h.idle(there, "a"), h.idle(there, "b")])
   await h.idle(await h.boot(worktree), "a")
   await h.delegate("reviewer", "[review/spec] T-1")
@@ -97,13 +97,13 @@ test("one finished axis does not finish a high review or allow close", async () 
   const { there } = await highReady(h)
   h.world.sessionMessages = {}
   const standards = await h.start(await h.delegate("reviewer", "[review/standards] T-1"))
-  h.world.sessionMessages[standards] = [{ role: "assistant", content: "Standards: approve. No breach.\n" }]
+  await h.submit(standards, "T-1", "done", { summary: "Standards approve." })
   await h.idle(there, standards)
   const mid = await h.taskFile("T-1")
   assert.match(mid, /review_standards: passed/)
   assert.doesNotMatch(mid, /review: finished/)
   assert.doesNotMatch(mid, /findings: pending/)
-  assert.equal(await readFile(await h.located("reports/T-1-standards.md"), "utf8"), "Standards: approve. No breach.\n")
+  assert.match(await readFile(await h.located("reports/T-1-standards.md"), "utf8"), /Summary: Standards approve\./)
   assert.equal(await exists(await h.located("reports/T-1-spec.md")), false)
   await assert.rejects(h.close({ task: "T-1" }), /Finish the work|review/)
   await assert.rejects(h.findings({ task: "T-1", findings: "none" }), /still open/)
@@ -117,10 +117,10 @@ test("both axes finish the review, findings need a citation, and reports stay se
   const h = await fullHost()
   const { there } = await highReady(h)
   const standards = await h.start(await h.delegate("reviewer", "[review/standards] T-1"))
-  h.world.sessionMessages[standards] = [{ role: "assistant", content: [{ type: "text", text: "Verdict: passed\nStandards findings stay here." }] }]
+  await h.submit(standards, "T-1", "done", { summary: "Standards findings stay here." })
   await h.idle(there, standards)
   const spec = await h.start(await h.delegate("reviewer", "[review/spec] T-1"))
-  h.world.sessionMessages[spec] = [{ role: "assistant", content: "Verdict: passed\nSpec findings stay here." }]
+  await h.submit(spec, "T-1", "done", { summary: "Spec findings stay here." })
   await h.idle(there, spec)
   const after = await h.taskFile("T-1")
   assert.match(after, /review_standards: passed/)
@@ -183,7 +183,7 @@ test("structured changes permit investigation but block delivery; retries requir
   await h.idle(there, b)
   assert.match(await h.taskFile("T-1"), /review_spec: inconclusive/)
   const failed = await start("spec")
-  await h.putState("reports/T-1-spec.md", "Verdict: failed\n")
+  await h.submit(failed, "T-1", "blocked")
   await h.idle(there, failed)
   assert.match(await h.taskFile("T-1"), /review_spec: failed/)
 })
@@ -195,7 +195,7 @@ test("parallel reviews cannot combine different dirty revisions", async () => {
   const read = () => loadTask(store, "T-1")
   const start = async axis => {
     const id = await h.start(await h.delegate("reviewer", `[review/${axis}] T-1`))
-    h.world.sessionMessages[id] = [{ role: "assistant", content: "Verdict: passed" }]
+    await h.submit(id, "T-1")
     return () => h.idle(there, id)
   }
   const file = path.join(worktree, "new file")
@@ -221,7 +221,7 @@ test("review staleness is recorded once and later reads do not call git", async 
   const store = openStore(h.home, h.stateDir)
   const start = async axis => {
     const id = await h.start(await h.delegate("reviewer", `[review/${axis}] T-1`))
-    h.world.sessionMessages[id] = [{ role: "assistant", content: "Verdict: passed" }]
+    await h.submit(id, "T-1")
     await h.idle(await h.boot(worktree), id)
   }
   await start("standards")

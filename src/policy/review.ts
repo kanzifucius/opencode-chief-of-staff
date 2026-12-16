@@ -70,25 +70,15 @@ export function issueIsAdvisory(issue: string) {
   return /^advisory\s*\|/.test(issue.trim())
 }
 
-export function axisVerdict(axis: ReviewAxis, result?: RunResult, output?: string): ReviewVerdict {
+export function axisVerdict(result?: RunResult): ReviewVerdict {
   if (result) {
     if (result.status === "blocked") return "failed"
     // Mandatory issues request changes. Advisory-only notes do not block pass/close/PR.
     if (result.issues.some((issue) => !issueIsAdvisory(issue))) return "changes-requested"
     return result.status === "done" ? "passed" : "inconclusive"
   }
-  const decisions = [...(output ?? "").matchAll(/^(verdict|standards|spec):[ \t]*(.*)$/gim)]
-  if (decisions.length !== 1) return "inconclusive"
-  const [, key, value] = decisions[0]
-  if (!["verdict", axis].includes(key.toLowerCase())) return "inconclusive"
-  // Legacy axis-prefixed recommendations can include a sentence after the decision.
-  const decision = key.toLowerCase() === "verdict" ? value : value.split(".", 1)[0]
-  switch (decision.trim().toLowerCase().replace(/\.$/, "")) {
-    case "approve": case "passed": return "passed"
-    case "failed": return "failed"
-    case "changes-requested": case "changes requested": return "changes-requested"
-    default: return "inconclusive"
-  }
+  // Without a task_submit result there is no verdict. Reply prose is never read for one.
+  return "inconclusive"
 }
 
 export function axisCitationOk(citations: string, axis?: ReviewAxis) {

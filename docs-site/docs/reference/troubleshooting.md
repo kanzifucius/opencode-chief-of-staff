@@ -64,11 +64,11 @@ Repeated idle notifications from the same review axis session preserve your deci
 
 **Close refused after `task_pr` recorded a pull request.** Close looks up that request. Merge it, or drop the branch. An open request, a request closed without merging, and a lookup that cannot reach `gh`, `az`, or `glab` all refuse. The reply names which of those happened. A merged request lets close proceed even when the local tree has moved or the local branch is gone.
 
-**`task_pr` refused after `pr-creator` said blocked.** Check review, findings, and verify. A `[pr]` report that says blocked sets `pr_status`, not implementation `status`. Call `task_pr` again without `force` once those gates pass.
+**`task_pr` refused after `pr-creator` said blocked.** Check review, findings, and verify. A `[pr]` submission that says blocked sets `pr_status`, not implementation `status`. Call `task_pr` again without `force` once those gates pass.
 
-**Report status ignored?** Write `status: done`, `status: blocked` or `status: needs-decision` on its own line. The last valid declaration wins, regardless of case. Quoted, indented code, fenced code and inline examples do not count. Without a declaration the report makes no status claim.
+**Report status ignored?** Report text is never read for state. The worker or reviewer must call `task_submit` with `status` set to `done`, `blocked` or `needs-decision`. Without a submission the run makes no status claim.
 
-**`task_pr` refused because the task is `needs-decision`.** A finished review reads the last status line in the implement report and does not write `needs-decision` back. If the refusal remains, replace that status line with `status: done`, call `task_status`, then call `task_pr` again. Ask the user before you pass `force`.
+**`task_pr` refused because the task is `needs-decision`.** A finished review does not write `needs-decision` back. If the refusal remains, settle the decision (a new implement run that submits `done` clears it), call `task_status`, then call `task_pr` again. Ask the user before you pass `force`.
 
 **`session_close` refused.** Close or force the remaining checklist tasks. `close.retro` is on by default, so pass `retro` to `session_close`, or `retroNone` with a reason. Force still archives and reports that the retro was skipped. Set `close.retro` to `false` to archive without a retro. A successful close copies settled decisions and `## Terms` into the wiki. It does not copy the transcript.
 

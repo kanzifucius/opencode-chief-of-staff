@@ -569,7 +569,7 @@ async function gatePr(task: TaskFile, force: boolean) {
   if (!implementReady && !prStepOpen && !force) {
     throw new Error(
       task.status === "needs-decision"
-        ? `${task.task} is needs-decision. Replace the status line in the task report with status: done, call task_status, then call task_pr again. Ask the user before you pass force.`
+        ? `${task.task} is needs-decision. Settle the decision, call task_status, then call task_pr again. Ask the user before you pass force.`
         : `${task.task} is ${task.status}, not done. Finish implement (and review when required), then call task_pr. Ask the user before you pass force.`,
     )
   }

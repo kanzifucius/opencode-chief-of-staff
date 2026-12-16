@@ -477,7 +477,7 @@ async function host(fx, options, models) {
     reviewBoth: async (instance, task) => {
       for (const axis of ["standards", "spec"]) {
         const child = await self.start(await self.delegate("reviewer", `[review/${axis}] ${task}`))
-        world.sessionMessages[child] = [{ role: "assistant", content: `Verdict: passed\n${axis} ok.` }]
+        await self.submit(child, task)
         await self.idle(instance, child)
       }
     },

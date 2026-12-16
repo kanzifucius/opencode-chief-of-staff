@@ -51,7 +51,7 @@ test("review idle and task_status leave a finished review off needs-decision", a
   await upsertTask(store, "T-1", { status: "needs-decision" })
   await assert.rejects(
     h.tools.task_pr.execute({ task: "T-1", dryRun: true }),
-    /needs-decision[\s\S]*status: done[\s\S]*task_status[\s\S]*Ask the user before you pass force/,
+    /needs-decision[\s\S]*Settle the decision[\s\S]*task_status[\s\S]*Ask the user before you pass force/,
   )
   await upsertTask(store, "T-1", { status: "in-review" })
   const out = await h.tools.task_pr.execute({ task: "T-1", dryRun: true })
