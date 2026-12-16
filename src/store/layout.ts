@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path"
 import { exists, isTaskId, type Store } from "./paths.ts"
 import { listOptional } from "./optional.ts"
+import { dbListSessions, sessionMatches } from "./session-db.ts"
 
 // Folder layout for the state directory. Each session owns one folder:
 //   sessions/<key>/spec.md (the sessionument), tasks/<id>.md, reports/<id>*.md
@@ -112,29 +113,19 @@ export const taskPath = (store: Store, task: string) => taskFilePath(store, task
 export const reportPath = (store: Store, task: string, suffix = "") =>
   taskFilePath(store, task, "reports", `${task}${suffix}.md`)
 
-// A doc ref is a folder key, a slug, or an attached OpenCode chat id, as taskBoundToDoc accepts.
-async function docMatches(store: Store, folder: string, ref: string) {
-  const key = folder.split("/")[1] ?? ""
-  if (key === ref) return true
-  const text = await readFile(specFile(store, folder), "utf8").catch(() => "")
-  const head = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? ""
-  for (const line of head.split("\n")) {
-    const slug = /^slug:\s*(.+)$/.exec(line)?.[1]?.trim()
-    if (slug === ref) return true
-    const sessions = /^sessions:\s*(.+)$/.exec(line)?.[1]
-    if (sessions?.split(",").map((part) => part.trim()).includes(ref)) return true
-  }
-  return false
-}
-
 /** Where a new or rebound task belongs: the session's folder, or the unbound folder. */
 export async function folderForDoc(store: Store, docRef: string | undefined) {
   if (!docRef || !isSafeDocRef(docRef)) return UNBOUND_FOLDER
   for (const folder of [`sessions/${docRef}`, `archive/${docRef}`]) {
     if (await exists(specFile(store, folder))) return folder
   }
-  for (const folder of await listDocFolders(store)) {
-    if (await docMatches(store, folder, docRef)) return folder
+  // A slug or an attached chat id names the session through its row.
+  const db = store.peekDb()
+  const row = db && dbListSessions(db).find((item) => sessionMatches(item, docRef))
+  if (row) {
+    for (const folder of [`sessions/${row.session}`, `archive/${row.session}`]) {
+      if (await exists(specFile(store, folder))) return folder
+    }
   }
   return UNBOUND_FOLDER
 }

@@ -1,7 +1,6 @@
 import { runFile } from "./exec.ts"
 import path from "node:path"
 import { listTaskHistory, taskGeneration, type TerminalTask } from "./history.ts"
-import { taskPath } from "./layout.ts"
 import { exists, isTaskId, type Store } from "./paths.ts"
 import { reconcileProject, type ReconciliationFinding, type ReconciliationRemedy } from "./reconcile.ts"
 import { runSessionKey } from "./runs.ts"
@@ -125,7 +124,7 @@ async function reassociateTask(store: Store, taskId: string): Promise<RecoveryCh
   if (await closureOwns(store, taskId)) {
     return [change("worktree", "skipped", `Left the worktree record for ${taskId}. An interrupted close still owns it, so the record was not moved.`, { task: taskId })]
   }
-  return alignWorktree(store, taskId, await loadTaskSafe(store, taskId), await loadWorktree(store, taskId))
+  return alignWorktree(store, taskId, await loadTask(store, taskId), await loadWorktree(store, taskId))
 }
 
 async function alignWorktree(store: Store, taskId: string, task: TaskFile | undefined, record: Worktree | undefined): Promise<RecoveryChange[]> {
@@ -332,17 +331,13 @@ async function resolveRun(store: Store, finding: ReconciliationFinding, removedR
   if (!parsed.ok) return change("orphan", "skipped", `Left run ${runId}. The file could not be read, so it was not removed.`, finding)
   if (!parsed.value) return change("orphan", "unchanged", `Run ${runId} is already gone.`, finding)
   const task = text(parsed.value.task)
-  const onDisk = task ? await exists(await taskPath(store, task)) : false
   const known = task ? await taskKnown(store, task) : false
-  if (!task || (!known && !onDisk)) {
+  if (!task || !known) {
     await store.remove("runs", runId)
     removedRuns.add(runId)
     const indexes = await removeIndexes(store, runId, removedIndexes)
     const extra = indexes.length ? ` Removed session index ${indexes.join(", ")}.` : ""
     return change("orphan", "applied", `Removed orphaned run ${runId}.${extra} No task file was deleted.`, finding)
-  }
-  if (!known && onDisk) {
-    return change("orphan", "skipped", `Left run ${runId}. The task file for ${task} is still on disk, so the run was kept.`, finding)
   }
   const child = text(parsed.value.child)
   if (!child) return change("orphan", "skipped", `Left run ${runId}. There is no child session to index, and the run was kept.`, finding)
@@ -428,8 +423,8 @@ async function resolveClosureOrphan(store: Store, finding: ReconciliationFinding
   if (!isStage(stage)) {
     return change("orphan", "skipped", `Left the closure journal for ${task}. The stage was not recognised, so the journal was not removed.`, finding)
   }
-  if (await exists(await taskPath(store, task))) {
-    return change("orphan", "skipped", `Left the closure journal for ${task}. The task file is still on disk, so the close was not discarded.`, finding)
+  if (await loadTask(store, task)) {
+    return change("orphan", "skipped", `Left the closure journal for ${task}. The task record still exists, so the close was not discarded.`, finding)
   }
   const early = stage === "validated" || stage === "archive" || stage === "worktree" || stage === "wiki"
   if (!early) return change("orphan", "unchanged", `Closure journal for ${task} is already at ${stage}.`, finding)
@@ -448,7 +443,7 @@ function completedElsewhere(task: TaskFile, edgeId: string, files: readonly Task
 }
 
 async function taskKnown(store: Store, task: string) {
-  if (await loadTaskSafe(store, task)) return true
+  if (await loadTask(store, task)) return true
   if (await store.load("closures", task)) return true
   for (const { value } of await store.entries<{ task?: unknown }>("history")) {
     if (text(value?.task) === task) return true
@@ -472,20 +467,12 @@ async function removeIndexes(store: Store, runId: string, removed: Set<string>) 
 async function closureOwns(store: Store, taskId: string) {
   const parsed = await readRecord(store, "closures", taskId)
   if (!parsed.ok || !parsed.value || !isStage(text(parsed.value.stage))) return false
-  const task = await loadTaskSafe(store, taskId)
+  const task = await loadTask(store, taskId)
   if (!task) return false
   try {
     return text(parsed.value.key) === (await taskGeneration(store, taskId)).key
   } catch {
     return false
-  }
-}
-
-async function loadTaskSafe(store: Store, task: string) {
-  try {
-    return await loadTask(store, task)
-  } catch {
-    return undefined
   }
 }
 

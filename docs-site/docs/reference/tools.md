@@ -77,7 +77,7 @@ Use `listTaskHistory(store, optionalTaskId)` from `src/store/history.ts` for new
 
 The remedies are `resume-closure`, `rebuild-checklist`, `reassociate-worktree`, `resolve-orphan`, and `reconcile-dependency`. They name the recovery. The function does not run it. `/chief recover` does.
 
-These are not inconsistencies: a task that is queued, running, blocked, needs-decision, in-review, or done; an unfinished run, including one whose report is not written yet; a pending blocker; a blocker that is done or archived as completed; an open checklist line that matches the task; a closed checklist line whose task file has gone; and a worktree record that matches the task and is on disk. A missing or mismatched worktree, a claimed report that is gone, an interrupted closure, a dependency cycle, a missing or unsuccessful dependency, and a checklist that has drifted are findings. A held `task:<id>` lock hides that task, so a live close is not classified as interrupted.
+These are not inconsistencies: a task that is queued, running, blocked, needs-decision, in-review, or done; an unfinished run, and a run whose report file is gone (a report is an artefact, not state); a pending blocker; a blocker that is done or archived as completed; an open checklist line that matches the task; a closed checklist line whose task file has gone; and a worktree record that matches the task and is on disk. A missing or mismatched worktree, an interrupted closure, a dependency cycle, a missing or unsuccessful dependency, and a checklist that has drifted are findings. A held `task:<id>` lock hides that task, so a live close is not classified as interrupted.
 
 ## Chief doctor
 
@@ -108,7 +108,7 @@ Task updates are atomic per task: a writer that loses a race rederives its chang
 
 ## Sessions (`features.sessions`)
 
-The session is one file, `<stateDir>/sessions/<key>/spec.md`. Its front matter is the session record (key, slug, chat ids, grill state, status). The body holds `## Problem`, `## Solution`, `## Decisions`, the sections `spec_write` fills, and the checklist between the `chief:tasks` markers, which is generated from task records. There is no separate brief file. With `features.sessions` off the plugin is routing-only: no session file, no grill or spec gate, and tasks are not bound to a session.
+The session is one file, `<stateDir>/sessions/<key>/spec.md`. The session record (key, slug, chat ids, status, grill state, decisions, the spec gate, the ticket draft, the retro and the checklist ledger) lives in the `sessions` table of `chief.sqlite` and is never parsed back from the file. The file is a readable view and holds `## Problem`, `## Solution`, `## Decisions`, the sections `spec_write` fills, and the checklist between the `chief:tasks` markers, which is generated from task records. There is no separate brief file. With `features.sessions` off the plugin is routing-only: no session file, no grill or spec gate, and tasks are not bound to a session.
 
 | Tool | What it does |
 | --- | --- |
@@ -120,7 +120,7 @@ The session is one file, `<stateDir>/sessions/<key>/spec.md`. Its front matter i
 
 | Tool | What it does |
 | --- | --- |
-| `spec_write` | Writes `<stateDir>/sessions/<key>/spec.md` with Problem, Solution, Implementation decisions, Testing decisions, and Out of scope. Fills those sections of the session spec in place and keeps Decisions, the checklist and the session record. Collects seams already on the session's tasks. Does not read the repo and does not run git. Refuses when `features.grill` is also on and the grill is not confirmed or skipped. |
+| `spec_write` | Writes `<stateDir>/sessions/<key>/spec.md` with Problem, Solution, Implementation decisions, Testing decisions, and Out of scope. Fills those sections of the session spec in place and keeps Decisions and the checklist, and sets the spec gate in the session record. A `Seam:` line typed into the file does not satisfy the gate. Collects seams already on the session's tasks. Does not read the repo and does not run git. Refuses when `features.grill` is also on and the grill is not confirmed or skipped. |
 | `ticket_draft` | Stores a proposed ticket list under `## Tickets`, one `NN-slug` block each: `title`, `whatToBuild`, `blockedBy` (ticket ids or titles, or open task ids), `ac` and a runnable `doneWhen`. Does not open tasks. A new draft is unapproved until `ticket_approve`. Same grill refusal as `spec_write`. |
 | `ticket_approve` | Marks the last ticket draft approved and opens every ticket as a task, in blocker order, with `blockedBy` wired to the new task ids. Needs the spec seam. Writes `Status: open: <task>` back to each ticket, so a re-run opens only tickets without a task. Refuses when there is no draft. A task does not start while a blocker is not done. |
 

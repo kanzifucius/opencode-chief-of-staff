@@ -47,7 +47,7 @@ If a reply says blocked, or its checks fail twice, confirm open findings first, 
 
 ## Session spec
 
-`.chief/sessions/<key>/spec.md` is the whole session: a small front-matter record, then `## Problem` (the outcome and why it matters), `## Solution` (what may change; what must not), `## Decisions`, the spec sections `spec_write` fills, and the generated task checklist. Every task carries its own `doneWhen` (the exact commands that must pass) and `ac`.
+`.chief/sessions/<key>/spec.md` is the readable session document (session state is in `chief.sqlite`):  `## Problem` (the outcome and why it matters), `## Solution` (what may change; what must not), `## Decisions`, the spec sections `spec_write` fills, and the generated task checklist. Every task carries its own `doneWhen` (the exact commands that must pass) and `ac`.
 
 The worktree, the report path and the reply format are added to the delegation for you. Judge by the checks a reply lists, not by its claim. A session spec missing `Problem` or `Solution`, or a task `Done when:` that names a runnable command (backticked, or a runner such as npm, pnpm, make, cargo, pytest, go, or a path under ./ bin/ or scripts/) is refused.
 

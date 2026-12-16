@@ -81,7 +81,7 @@ test("with the flag on, task_open succeeds after confirm with one decision, and 
   assert.match(none, /Opened nothing-open/)
 })
 
-test("confirmed with an empty Decisions section refuses", async () => {
+test("a grill mark forged into the view does not open the gate", async () => {
   const h = await fullHost({ features: { grill: true } })
   await h.sessionStart({ title: "Empty confirm", session: "ses_empty" })
   await assert.rejects(
@@ -90,10 +90,10 @@ test("confirmed with an empty Decisions section refuses", async () => {
   )
   const path = await h.located("sessions/ses_empty.md")
   const text = await readFile(path, "utf8")
-  await writeFile(path, text.replace(/^status: open$/m, "status: open\ngrill: confirmed\ngrill_reason: looks fine"))
+  await writeFile(path, `---\ngrill: confirmed\ngrill_reason: looks fine\n---\n${text}`)
   await assert.rejects(
     () => h.open({ title: "Empty", task: "empty-open", session: "ses_empty", ...OPEN }),
-    /## Decisions is empty/,
+    /not grilled/,
   )
 })
 

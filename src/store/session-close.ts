@@ -2,24 +2,19 @@ import { mkdir, rename, rm } from "node:fs/promises"
 import type { FormDef, FormStringField } from "../tools/forms.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
-import { listTasks } from "./tasks.ts"
 import { specFile, listIndex, writeIndex } from "./layout.ts"
 import { exists } from "./paths.ts"
 import {
   findSessionDoc,
   isSessionId,
   listSessionDocs,
-  loadSessionDoc,
   oneLine,
   saveSessionDoc,
-  sessionDocFile,
   TASKS_BEGIN,
   TASKS_END,
-  type SessionDoc,
   withDocLock,
   type DocRest,
 } from "./session-codec.ts"
-import { syncSessionChecklist } from "./session-checklist.ts"
 import { openDocForWrite, replaceDocBody, type DocEnsureContext } from "./session-tools.ts"
 import { carryDocIntoWiki, type DocWiki, type WikiCarry } from "./session-wiki.ts"
 
@@ -35,15 +30,6 @@ export type CloseSessionResult = {
 }
 
 const RETRO_LINE = /^Retro:\s+\S.*$/m
-
-/** Retro line outside the generated checklist. A line inside the markers does not count. */
-export function retroLineOf(body: string): string | undefined {
-  const begin = body.indexOf(TASKS_BEGIN)
-  const end = body.indexOf(TASKS_END)
-  const outside =
-    begin >= 0 && end > begin ? `${body.slice(0, begin)}\n${body.slice(end + TASKS_END.length)}` : body
-  return RETRO_LINE.exec(outside)?.[0]?.trim()
-}
 
 function applyRetroLine(body: string, line: string) {
   const begin = body.indexOf(TASKS_BEGIN)
@@ -95,7 +81,6 @@ async function closeSessionLocked(
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
   const doc = await findSessionDoc(store, sessionID)
   if (!doc) throw new Error(`No session for ${sessionID}.`)
-  const path = await sessionDocFile(store, doc.session)
   if (doc.status === "closed") {
     const wiki = input.wiki ? await carryDocIntoWiki(store, input.wiki, doc) : undefined
     // A doc closed by an older run may still sit in sessions/; finish the move.
@@ -115,7 +100,7 @@ async function closeSessionLocked(
       `Session ${doc.session} still has open checklist tasks (${openTasks.join(", ")}). Close those with task_close first, or pass force to archive anyway.`,
     )
   }
-  const retroMissing = Boolean(input.retro) && !retroLineOf(doc.body)
+  const retroMissing = Boolean(input.retro) && !doc.retro
   if (retroMissing && !input.force) {
     throw new Error(
       `Session ${doc.session} has no retro. Call session_close again with retro (one environment change) or retroNone (a reason). Pass force to archive without a retro.`,
@@ -230,7 +215,7 @@ async function recordSessionRetroLocked(
   const line = input.none ? `Retro: none. ${reason}` : `Retro: ${proposal}`
   const body = applyRetroLine(doc.body, line)
   await replaceDocBody(store, doc.session, body)
-  await saveSessionDoc(store, { ...doc, body })
+  await saveSessionDoc(store, { ...doc, body, retro: line })
   return { session: doc.session, line }
 }
 

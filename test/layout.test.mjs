@@ -1,4 +1,5 @@
 // Session-folder layout: index lookup, unbound tasks, archive on session_close, and flat-store migration.
+import { findSessionDoc } from "../src/store/session-codec.ts"
 import assert from "node:assert/strict"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -52,7 +53,8 @@ test("session_close moves the doc folder to archive and keeps the closed doc", a
   const closed = await h.sessionClose({ session: "ses_archive", retroNone: "layout test" })
   assert.match(closed, /Archived session ses_archive/)
   assert.equal(await exists(h.state("sessions", "ses_archive", "spec.md")), false)
-  assert.match(await readFile(h.state("archive", "ses_archive", "spec.md"), "utf8"), /^status: closed$/m)
+  assert.equal((await findSessionDoc(store, "ses_archive")).status, "closed")
+  assert.doesNotMatch(await readFile(h.state("archive", "ses_archive", "spec.md"), "utf8"), /^---/m)
 })
 
 test("moving task foo leaves the reports of foo-2 alone", async () => {

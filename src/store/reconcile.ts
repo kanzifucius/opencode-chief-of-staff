@@ -2,7 +2,7 @@ import path from "node:path"
 import { stripDoneWhenPrefix } from "../policy/doc.ts"
 import { taskGeneration } from "./history.ts"
 import { folderPath, listTaskFolders, reportPath } from "./layout.ts"
-import { listOptional, readOptional } from "./optional.ts"
+import { listOptional } from "./optional.ts"
 import { exists, type Store } from "./paths.ts"
 import { listTasks } from "./tasks.ts"
 import { listWorktrees, type Worktree } from "./worktrees.ts"
@@ -182,8 +182,7 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
     return journal.stage === "cleanup" ? tasks.has(id) : true
   }
 
-  const deletesReports = (id: string) => journalFor(id)?.stage === "cleanup" && tasks.has(id)
-  await compareRuns(runs, sessions, tasks, known, deletesReports, push)
+  await compareRuns(runs, sessions, known, push)
   await compareWorktrees(store, worktrees, tasks, archives, ownsWorktree, locks, push)
   await compareReports(store, known, tasks, keepsReports, push)
   await compareClosures(closures, tasks, worktrees, keys, push)
@@ -281,9 +280,7 @@ function applicableJournal(journal: ClosureJournal | undefined, taskPresent: boo
 async function compareRuns(
   runs: ReadonlyMap<string, Json>,
   sessions: ReadonlyMap<string, Json>,
-  tasks: ReadonlyMap<string, TaskFile>,
   known: ReadonlySet<string>,
-  deletesReports: (id: string) => boolean,
   push: (finding: ReconciliationFinding) => void,
 ) {
   for (const [runId, run] of runs) {
@@ -322,19 +319,6 @@ async function compareRuns(
         })
       }
     }
-    // A finish timestamp without a claimed report is not proof of a missing file.
-    // Cleanup deletes reports while the task file still exists; an archive no longer has them.
-    if (!text(run.finishedAt) || !tasks.has(task) || deletesReports(task)) continue
-    const claimed = run.reportWritten === true || (run.result !== undefined && run.result !== null && typeof run.result === "object")
-    const report = text(run.report)
-    if (!claimed || !report || await exists(report)) continue
-    push({
-      category: "report",
-      remedy: "resolve-orphan",
-      runId,
-      task,
-      summary: `Run ${runId} recorded a report at ${report}, but the file is missing. Restore the report. An unfinished run is not treated as missing.`,
-    })
   }
 
   for (const [key, index] of sessions) {

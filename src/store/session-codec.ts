@@ -3,45 +3,25 @@ import { readOptional } from "./optional.ts"
 import { mkdir } from "node:fs/promises"
 import { writeAtomic } from "./atomic.ts"
 import { exists, type Store } from "./paths.ts"
-import { isSafeDocRef } from "./layout.ts"
 import {
   specFile,
-  listDocFolders,
 } from "./layout.ts"
-import { formatSeams, loadTask, type Seams, type TaskFile } from "./tasks.ts"
+import { formatSeams, loadTask, type TaskFile } from "./tasks.ts"
 import { stripDoneWhenPrefix } from "../policy/doc.ts"
 import { readTemplate } from "../templates.ts"
+import {
+  dbGetSession, dbListSessions, dbSaveSession, sessionMatches,
+  type DocDecision, type GrillMark, type SessionDocStatus, type SessionRow, type SessionTaskEntry, type TicketList,
+} from "./session-db.ts"
 
-// One durable sessionument, stored under sessions/<key>/spec.md. Front matter holds the small
-// session record (key, slug, chat ids, grill state, status); the body is the spec (Problem, Solution,
-// Decisions, Implementation/Testing/Out of scope) plus the derived task checklist.
-// The file key (`session`) is either a human slug (preferred for multi-chat work) or the first
-// OpenCode session id. Several OpenCode chief chats may attach via `sessions:`; task files still
-// point at the file key through session_key. Tasks are the checklist source of truth: the
-// ## Tasks block between chief:tasks markers is regenerated from task records.
+export type { DocDecision, GrillMark, SessionDocStatus, SessionTaskEntry, TicketDraft, TicketList } from "./session-db.ts"
 
-export type SessionDocStatus = "open" | "closed"
-
-export type SessionTaskEntry = {
-  id: string
-  title: string
-  open: boolean
-  // Optional lines nested under the checklist item (Done when / AC / status).
-  doneWhen?: string
-  ac?: string
-  seams?: Seams
-  status?: string
-  blockedBy?: string[]
-}
-
-export type GrillMark = "confirmed" | "skipped"
-
-export type DocDecision = {
-  n: number
-  question: string
-  answer: string
-  date: string
-}
+// One durable session document, written to sessions/<key>/spec.md as a readable view. Session state
+// (key, slug, chat ids, status, grill mark, decisions, spec gate, ticket draft, retro, checklist ledger)
+// lives in the `sessions` table of chief.sqlite (session-db.ts) and is never parsed back from the file.
+// The body holds Problem, Solution, Decisions, Terms and the generated checklist. The file key (`session`)
+// is either a human slug (preferred for multi-chat work) or the first OpenCode session id. Several chief
+// chats may attach through `sessions`; task rows point at the file key through session_key.
 
 export type SessionDoc = {
   // Canonical file key under sessions/<session>.md (slug when set on create, else first OpenCode id).
@@ -55,17 +35,16 @@ export type SessionDoc = {
   updated: string
   problem?: string
   solution?: string
-  // Grill mark written by session_decide. Absent on docs written before this field existed.
   grill?: GrillMark
   grillReason?: string
   decisions: DocDecision[]
   tasks: SessionTaskEntry[]
+  tickets?: TicketList
+  specSeam: boolean
+  retro?: string
+  // The readable view. Problem and Solution are content, read from it; no state is.
   body: string
 }
-
-const STATUSES: readonly SessionDocStatus[] = ["open", "closed"]
-const isStatus = (value: string): value is SessionDocStatus =>
-  (STATUSES as readonly string[]).includes(value)
 
 const GRILL_MARKS: readonly GrillMark[] = ["confirmed", "skipped"]
 export const isGrillMark = (value: string): value is GrillMark =>
@@ -80,31 +59,11 @@ export function isDocSlug(id: string): id is DocId {
   return parseDocId(id) !== undefined
 }
 
-function parseSessionsField(raw: string | undefined, fallback: string): string[] {
-  if (!raw?.trim()) return fallback ? [fallback] : []
-  const parts = raw
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean)
-  return parts.length ? [...new Set(parts)] : fallback ? [fallback] : []
-}
-
 export const SESSION_DOC_TEMPLATE = readTemplate("init/session-spec.md")
 
 /** Delimiters for the generated checklist. Hand-written doc content outside this block is preserved. */
 export const TASKS_BEGIN = "<!-- chief:tasks:begin -->"
 export const TASKS_END = "<!-- chief:tasks:end -->"
-
-export function parseFrontMatter(text: string): { meta: Record<string, string>; body: string } {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
-  const meta: Record<string, string> = {}
-  if (!match) return { meta, body: text }
-  for (const line of match[1].split(/\r?\n/)) {
-    const i = line.indexOf(":")
-    if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim()
-  }
-  return { meta, body: match[2] }
-}
 
 /** Text under `## name`, stopping at the next `## ` heading. Empty when the section is missing. */
 export function sectionOf(body: string, name: string): string {
@@ -131,83 +90,6 @@ export function applySection(body: string, name: string, text: string): string {
   }
   const trimmed = body.trimEnd()
   return `${trimmed}${trimmed ? "\n\n" : ""}${block}`
-}
-
-const TASK_ITEM = /^[-*+]\s+\[([ xX])\]\s+`([^`]+)`\s*(?:—|-)?\s*(.*)$/
-const NESTED = /^\s{2,}(Done when|AC|Seams|status|blocked by):\s*(.*)$/i
-
-function parseTaskEntries(section: string): SessionTaskEntry[] {
-  const tasks: SessionTaskEntry[] = []
-  let current: SessionTaskEntry | undefined
-  for (const raw of section.split("\n")) {
-    const line = raw.replace(/\s+$/, "")
-    if (line.includes("chief:tasks:begin") || line.includes("chief:tasks:end")) continue
-    const item = TASK_ITEM.exec(line.trim())
-    if (item) {
-      current = {
-        id: item[2].trim(),
-        title: (item[3] || "").trim() || item[2].trim(),
-        open: item[1] === " ",
-      }
-      tasks.push(current)
-      continue
-    }
-    if (!current) continue
-    const nested = NESTED.exec(line)
-    if (!nested) continue
-    const key = nested[1].toLowerCase()
-    const value = nested[2].trim()
-    if (key === "done when") current.doneWhen = value
-    else if (key === "ac") current.ac = value
-    else if (key === "seams") current.seams = value
-    else if (key === "status") current.status = value
-    else if (key === "blocked by") {
-      const ids = value.split(",").map((part) => part.trim()).filter(Boolean)
-      current.blockedBy = ids.length ? ids : undefined
-    }
-  }
-  return tasks
-}
-
-/** Slice of the body that holds checklist items (generated markers when present, else ## Tasks). */
-export function tasksSectionOf(body: string): string {
-  const begin = body.indexOf(TASKS_BEGIN)
-  const end = body.indexOf(TASKS_END)
-  if (begin >= 0 && end > begin) {
-    return body.slice(begin + TASKS_BEGIN.length, end)
-  }
-  const start = /^##\s+Tasks\s*$/im.exec(body)
-  if (!start || start.index === undefined) return ""
-  const after = body.slice(start.index + start[0].length)
-  const next = /^##\s+/m.exec(after)
-  return (next ? after.slice(0, next.index) : after).trimEnd()
-}
-
-// Checklist under ## Tasks (generated block when markers exist; legacy section otherwise).
-export function tasksOf(body: string): SessionTaskEntry[] {
-  return parseTaskEntries(tasksSectionOf(body))
-}
-
-const DECISION_LINE = /^D(\d+):\s*(.+)\.\s+(.+)\.\s+(\d{4}-\d{2}-\d{2})\.\s*$/
-
-/** Slice of the body under ## Decisions, stopping at the next heading. */
-export function decisionsSectionOf(body: string): string {
-  return sectionOf(body, "Decisions")
-}
-
-export function decisionsOf(body: string): DocDecision[] {
-  const decisions: DocDecision[] = []
-  for (const raw of decisionsSectionOf(body).split("\n")) {
-    const match = DECISION_LINE.exec(raw.trim())
-    if (!match) continue
-    decisions.push({
-      n: Number(match[1]),
-      question: match[2].trim(),
-      answer: match[3].trim(),
-      date: match[4],
-    })
-  }
-  return decisions
 }
 
 export function renderDecisionLine(decision: DocDecision) {
@@ -304,33 +186,59 @@ export function entryFromTask(task: TaskFile, open = true): SessionTaskEntry {
   }
 }
 
-export function parseSessionDoc(session: string, text: string): SessionDoc {
-  const { meta, body } = parseFrontMatter(text)
-  const key = meta.session && isSafeDocRef(meta.session) ? meta.session : session
-  const title =
-    meta.title ||
-    /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ||
-    key
-  const status: SessionDocStatus =
-    meta.status && isStatus(meta.status) ? meta.status : "open"
-  const slug = meta.slug?.trim() || undefined
-  const grill = meta.grill && isGrillMark(meta.grill) ? meta.grill : undefined
-  const grillReason = meta.grill_reason?.trim() || undefined
-  const parsedBody = body.trim() ? body : `# ${title}\n`
+const TICKETS_HEADING = /^##\s+Tickets\s*$/im
+
+export function renderTicketList(list: TicketList) {
+  const lines = ["## Tickets", `Approved: ${list.approved ? "yes" : "no"}`]
+  for (const ticket of list.tickets) {
+    lines.push("", `### ${ticket.id}`)
+    lines.push(`Title: ${ticket.title}`)
+    lines.push(`What to build: ${ticket.whatToBuild}`)
+    lines.push(`Blocked by: ${ticket.blockedBy.length ? ticket.blockedBy.join(", ") : "none"}`)
+    lines.push(`Acceptance criteria: ${ticket.ac}`)
+    lines.push(`Done when: ${ticket.doneWhen}`)
+    lines.push(`Status: ${ticket.task ? `open: ${ticket.task}` : "draft"}`)
+  }
+  return `${lines.join("\n")}\n`
+}
+
+/** Replace or insert the readable ## Tickets block, before ## Tasks when it is new. */
+export function applyTicketList(body: string, list: TicketList) {
+  const block = renderTicketList(list)
+  const start = TICKETS_HEADING.exec(body)
+  if (start && start.index !== undefined) {
+    const after = body.slice(start.index + start[0].length)
+    const next = /^##\s+/m.exec(after)
+    const rest = next ? after.slice(next.index) : ""
+    return `${body.slice(0, start.index).trimEnd()}\n\n${block}\n${rest}`.replace(/\n{3,}/g, "\n\n")
+  }
+  const tasks = /^##\s+Tasks\s*$/im.exec(body)
+  if (tasks && tasks.index !== undefined) {
+    return `${body.slice(0, tasks.index).trimEnd()}\n\n${block}\n${body.slice(tasks.index)}`
+  }
+  const trimmed = body.trimEnd()
+  return `${trimmed}${trimmed ? "\n\n" : ""}${block}`
+}
+
+function docOf(row: SessionRow, text: string | undefined): SessionDoc {
+  const body = text?.trim() ? text : `# ${row.title}\n`
   return {
-    session: key,
-    slug,
-    sessions: parseSessionsField(meta.sessions, key),
-    title,
-    status,
-    updated: meta.updated || new Date().toISOString(),
+    session: row.session,
+    slug: row.slug,
+    sessions: row.chats,
+    title: row.title,
+    status: row.status,
+    updated: row.updated,
     problem: sectionOf(body, "Problem") || undefined,
     solution: sectionOf(body, "Solution") || undefined,
-    grill,
-    grillReason,
-    decisions: decisionsOf(parsedBody),
-    tasks: tasksOf(body),
-    body: parsedBody,
+    grill: row.grill,
+    grillReason: row.grillReason,
+    decisions: row.decisions,
+    tasks: row.checklist,
+    tickets: row.tickets,
+    specSeam: row.specSeam,
+    retro: row.retro,
+    body,
   }
 }
 
@@ -353,29 +261,10 @@ function renderBody(doc: SessionDoc) {
   return lines.join("\n")
 }
 
-function renderFrontMatter(doc: SessionDoc) {
-  const sessions =
-    doc.sessions.length > 0 ? doc.sessions : [doc.session]
-  return [
-    "---",
-    `session: ${doc.session}`,
-    ...(doc.slug ? [`slug: ${doc.slug}`] : []),
-    `sessions: ${sessions.join(", ")}`,
-    `title: ${doc.title}`,
-    `status: ${doc.status}`,
-    ...(doc.grill ? [`grill: ${doc.grill}`] : []),
-    ...(doc.grillReason ? [`grill_reason: ${doc.grillReason}`] : []),
-    `updated: ${doc.updated}`,
-    "---",
-    "",
-  ].join("\n")
-}
-
+/** The readable view of a session. There is no front matter: state is in chief.sqlite. */
 export function renderSessionDoc(doc: SessionDoc) {
-  const body = doc.body.trim()
-    ? applyTasksBlock(doc.body, doc.tasks).body
-    : renderBody(doc)
-  return `${renderFrontMatter(doc)}${body.trimEnd()}\n`
+  const body = doc.body.trim() ? applyTasksBlock(doc.body, doc.tasks).body : renderBody(doc)
+  return `${body.trimEnd()}\n`
 }
 
 // The sessionument is sessions/<key>/spec.md while open, and archive/<key>/spec.md once session_close moved it.
@@ -394,40 +283,30 @@ export async function sessionDocFile(store: Store, sessionID: string) {
   return specFile(store, await docFolderOf(store, sessionID))
 }
 
+async function viewOf(store: Store, row: SessionRow) {
+  return docOf(row, await readOptional(await sessionDocFile(store, row.session)))
+}
+
 export async function loadSessionDoc(store: Store, sessionID: string) {
   if (!isSessionId(sessionID)) return undefined
-  const text = await readOptional(await sessionDocFile(store, sessionID))
-  return text === undefined ? undefined : parseSessionDoc(sessionID, text)
+  const db = store.peekDb()
+  const row = db && dbGetSession(db, sessionID)
+  return row ? viewOf(store, row) : undefined
 }
 
 export async function listSessionDocs(store: Store): Promise<SessionDoc[]> {
-  const docs: SessionDoc[] = []
-  for (const folder of await listDocFolders(store)) {
-    const key = folder.split("/")[1] ?? ""
-    const text = await readOptional(specFile(store, folder))
-    if (text !== undefined && isSessionId(key)) docs.push(parseSessionDoc(key, text))
-  }
-  return docs
-}
-
-function docMatchesRef(doc: SessionDoc, ref: string) {
-  return (
-    doc.session === ref ||
-    doc.slug === ref ||
-    doc.sessions.includes(ref)
-  )
+  const db = store.peekDb()
+  return Promise.all((db ? dbListSessions(db) : []).map((row) => viewOf(store, row)))
 }
 
 // Resolve a file key, slug, or attached OpenCode session id to the session.
 export async function findSessionDoc(store: Store, ref: string) {
   const trimmed = ref.trim()
   if (!isSessionId(trimmed)) return undefined
-  const byPath = await loadSessionDoc(store, trimmed)
-  if (byPath) return byPath
-  for (const doc of await listSessionDocs(store)) {
-    if (docMatchesRef(doc, trimmed)) return doc
-  }
-  return undefined
+  const db = store.peekDb()
+  if (!db) return undefined
+  const row = dbGetSession(db, trimmed) ?? dbListSessions(db).find((item) => sessionMatches(item, trimmed))
+  return row ? viewOf(store, row) : undefined
 }
 
 export type DocRest<F> = F extends (store: Store, sessionID: string, ...rest: infer R) => unknown ? R : never
@@ -444,7 +323,7 @@ export async function withDocLock<T>(store: Store, ref: string, write: () => Pro
 export async function docKeysForSession(store: Store, sessionID: string) {
   const keys = new Set<string>([sessionID])
   for (const doc of await listSessionDocs(store)) {
-    if (!docMatchesRef(doc, sessionID)) continue
+    if (!sessionMatches({ session: doc.session, slug: doc.slug, chats: doc.sessions }, sessionID)) continue
     keys.add(doc.session)
     if (doc.slug) keys.add(doc.slug)
   }
@@ -462,37 +341,37 @@ function applyDocSections(body: string, doc: SessionDoc) {
   return next
 }
 
+/**
+ * Write the session row, then the readable view. A checklist-only save touches just the checklist column
+ * so it cannot overwrite a concurrent decision, and other saves leave the stored checklist alone unless
+ * `checklist` is set.
+ */
 export async function saveSessionDoc(
   store: Store,
   doc: SessionDoc,
-  options: { checklistOnly?: boolean } = {},
+  options: { checklistOnly?: boolean; checklist?: boolean } = {},
 ) {
-  await mkdir(store.file("sessions"), { recursive: true })
-  const sessions =
-    doc.sessions.length > 0 ? [...new Set(doc.sessions)] : [doc.session]
-  const next = { ...doc, sessions, updated: new Date().toISOString() }
-  const path = await sessionDocFile(store, doc.session)
+  const db = store.openDb()
+  const current = dbGetSession(db, doc.session)
+  const chats = doc.sessions.length > 0 ? [...new Set(doc.sessions)] : [doc.session]
+  const checklist = options.checklistOnly || options.checklist || !current ? doc.tasks : current.checklist
+  const base: SessionRow = options.checklistOnly && current ? current : {
+    session: doc.session, slug: doc.slug, chats, title: doc.title, status: doc.status, grill: doc.grill,
+    grillReason: doc.grillReason, decisions: doc.decisions, checklist, tickets: doc.tickets, specSeam: doc.specSeam,
+    retro: doc.retro, updated: "",
+  }
+  const row = { ...base, checklist, updated: new Date().toISOString() }
+  dbSaveSession(db, row)
   await mkdir(store.file(...(await docFolderOf(store, doc.session)).split("/")), { recursive: true })
+  const path = await sessionDocFile(store, doc.session)
   const existing = await readOptional(path)
-  let bodySource = next.body
-  if (existing) {
-    const { body: rawBody } = parseFrontMatter(existing)
-    bodySource = rawBody.trim() ? rawBody : next.body
-  }
-  if (!bodySource.trim()) {
-    bodySource = renderBody({ ...next, tasks: [] })
-  } else if (!options.checklistOnly) {
-    bodySource = applyDocSections(bodySource, next)
-  }
-  const applied = applyTasksBlock(bodySource, next.tasks)
-  const toWrite = {
-    ...next,
-    body: applied.body,
-    tasks: tasksOf(applied.body),
-  }
-  const body = options.checklistOnly ? applied.body : `${applied.body.trimEnd()}\n`
-  await writeAtomic(path, `${renderFrontMatter(toWrite)}${body}`)
-  return toWrite
+  let body = existing?.trim() ? existing : doc.body
+  if (!body.trim()) body = renderBody({ ...doc, ...row, sessions: row.chats, tasks: [] })
+  else if (!options.checklistOnly) body = applyDocSections(body, { ...doc, title: row.title })
+  if (!options.checklistOnly && row.tickets) body = applyTicketList(body, row.tickets)
+  const applied = applyTasksBlock(body, row.checklist)
+  await writeAtomic(path, `${applied.body.trimEnd()}\n`)
+  return docOf(row, applied.body)
 }
 
 

@@ -9,7 +9,6 @@ import {
   syncSessionChecklist,
   TASKS_BEGIN,
   TASKS_END,
-  tasksOf,
 } from "../src/store/sessions.ts"
 import { openStore } from "../src/store/paths.ts"
 import { loadTask, upsertTask } from "../src/store/tasks.ts"
@@ -123,15 +122,7 @@ test("an unmarked ## Tasks section is replaced by the generated block and free t
   })
   const store = openStore(h.home, h.stateDir)
   // Strip markers to simulate a pre-SSOT doc, keep a Notes section.
-  const unmarked = `---
-session: ses_legacy
-sessions: ses_legacy
-title: Legacy
-status: open
-updated: 2026-01-01T00:00:00.000Z
----
-
-# Legacy
+  const unmarked = `# Legacy
 
 ## Problem
 preserve goal
@@ -142,8 +133,6 @@ preserve scope
 ## Tasks
 - [ ] \`leg-task\` — stale title
   Done when: \`stale\`
-- [x] \`already-done\` — Finished earlier
-  status: done
 
 ## Notes
 Chief scratch that must survive.
@@ -158,7 +147,6 @@ Chief scratch that must survive.
   assert.match(next, /## Notes\nChief scratch that must survive\./)
   assert.match(next, /- \[ \] `leg-task` — Legacy task/)
   assert.match(next, /Done when: `npm test`/)
-  assert.match(next, /- \[x\] `already-done` — Finished earlier/)
 
   const task = await loadTask(store, "leg-task")
   assert.equal(task?.doneWhen, "`npm test`")
@@ -228,5 +216,4 @@ tail
   assert.match(next, /## Epilogue\ntail/)
   assert.match(next, /- \[ \] `b` — B/)
   assert.doesNotMatch(next, /`a`/)
-  assert.deepEqual(tasksOf(next).map((t) => t.id), ["b"])
 })

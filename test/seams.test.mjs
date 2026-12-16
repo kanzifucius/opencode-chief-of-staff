@@ -74,7 +74,7 @@ test("task_open seams reach the next high implement and no sibling task leaks", 
   assert.match(note, /Seams: invoice rounding/)
   assert.doesNotMatch(note, /sibling secret seam/)
   const doc = await loadSessionDoc(openStore(h.home, h.stateDir), "ses_seam")
-  assert.match(String(doc?.tasks[0].seams ?? ""), /invoice rounding/)
+  assert.match(JSON.stringify(doc?.tasks[0].seams ?? ""), /invoice rounding/)
   const checklist = await readFile(await h.located("sessions/ses_seam.md"), "utf8")
   assert.match(checklist, /Seams: invoice rounding/)
 })

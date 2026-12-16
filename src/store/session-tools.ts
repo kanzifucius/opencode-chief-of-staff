@@ -1,10 +1,6 @@
-import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises"
-import { readOptional } from "./optional.ts"
 import { writeAtomic } from "./atomic.ts"
-import { docHeadings } from "../policy/context.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
-import { listTasks, upsertTask } from "./tasks.ts"
 import {
   applyDecisionLine,
   applySection,
@@ -14,9 +10,7 @@ import {
   isGrillMark,
   isSessionId,
   listSessionDocs,
-  loadSessionDoc,
   oneLine,
-  parseFrontMatter,
   renderDecisionLine,
   saveSessionDoc,
   sessionDocFile,
@@ -168,6 +162,7 @@ async function ensureSessionDocBase(
       solution: "",
       decisions: [],
       tasks: [],
+      specSeam: false,
       body: "",
     }
     const saved = await saveSessionDoc(store, doc)
@@ -192,6 +187,7 @@ async function ensureSessionDocBase(
     solution: "",
     decisions: [],
     tasks: [],
+    specSeam: false,
     body: "",
   }
   const saved = await saveSessionDoc(store, doc)
@@ -345,10 +341,7 @@ export async function openDocForWrite(store: Store, sessionID: string) {
 
 export async function replaceDocBody(store: Store, session: string, body: string) {
   const path = await sessionDocFile(store, session)
-  const existing = await readFile(path, "utf8")
-  const parsed = parseFrontMatter(existing)
-  const header = existing.slice(0, existing.length - parsed.body.length)
-  await writeAtomic(path, `${header}${body.trimEnd()}\n`)
+  await writeAtomic(path, `${body.trimEnd()}\n`)
 }
 
 export type DecideResult = {

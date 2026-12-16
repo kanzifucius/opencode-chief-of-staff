@@ -1,6 +1,6 @@
 // Session store and session_start: one doc per chief OpenCode session.
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
@@ -8,15 +8,14 @@ import { resolveConfig, stateDirOf } from "../src/config/resolve.ts"
 import { ensureHome } from "../src/init/command.ts"
 import {
   ensureSessionDoc,
+  findSessionDoc,
   isDocSlug,
   isSessionId,
   loadSessionDoc,
-  parseSessionDoc,
-  tasksOf,
-  decisionsOf,
 } from "../src/store/sessions.ts"
 import { openStore } from "../src/store/paths.ts"
-import { fullHost } from "./harness.mjs"
+import { dbSaveSession } from "../src/store/session-db.ts"
+import { fullHost, independentStores } from "./harness.mjs"
 
 test("isSessionId rejects empty and path-unsafe ids", () => {
   assert.equal(isSessionId("ses_abc"), true)
@@ -33,87 +32,28 @@ test("isDocSlug accepts durable human ids", () => {
   assert.equal(isDocSlug("ses_abc"), false)
 })
 
-test("parseSessionDoc reads front matter, headings and ## Tasks checklist", () => {
-  const text = `---
-session: ses_1
-title: Invoice sprint
-status: open
-updated: 2026-01-01T00:00:00.000Z
----
-
-# Invoice sprint
-
-## Problem
-fix rounding.
-
-## Solution
-tax helpers only
-
-## Tasks
-- [ ] \`billing-fix-invoice\` — Fix invoice rounding
-  Done when: \`npm test -- invoice\`
-  AC: WHEN amount has >2 decimals, the service SHALL round half-up to cents.
-- [x] \`ope-10-readable-names\` — Names
-  status: done
-`
-
-  const doc = parseSessionDoc("ses_1", text)
-  assert.equal(doc.session, "ses_1")
-  assert.deepEqual(doc.sessions, ["ses_1"])
-  assert.equal(doc.slug, undefined)
-  assert.equal(doc.title, "Invoice sprint")
-  assert.equal(doc.status, "open")
-  assert.equal(doc.problem, "fix rounding.")
-  assert.equal(doc.solution, "tax helpers only")
-  assert.equal(doc.tasks.length, 2)
-  assert.equal(doc.tasks[0].id, "billing-fix-invoice")
-  assert.equal(doc.tasks[0].open, true)
-  assert.equal(doc.tasks[0].doneWhen, "`npm test -- invoice`")
-  assert.match(doc.tasks[0].ac ?? "", /round half-up/)
-  assert.equal(doc.tasks[1].open, false)
-  assert.equal(doc.tasks[1].status, "done")
-})
-
-test("tasksOf returns [] when ## Tasks is absent", () => {
-  assert.deepEqual(tasksOf("# Only\nProblem: x\n"), [])
-})
-
-test("parseSessionDoc reads ## Decisions and an optional grill mark", () => {
-  const text = `---
-session: ses_dec
-title: Grill sprint
-status: open
-grill: confirmed
-grill_reason: user confirmed the shared understanding
-updated: 2026-01-01T00:00:00.000Z
----
-
-# Grill sprint
-
-## Problem
-settle the store
-
-## Solution
-billing only
-
-## Decisions
-D1: Which store holds invoices. SQLite. 2026-12-12.
-D2: Who owns retries. The worker. 2026-12-12.
-
-## Tasks
-- [ ] \`billing-fix-invoice\` — Fix invoice rounding
-`
-
-  const doc = parseSessionDoc("ses_dec", text)
-  assert.equal(doc.grill, "confirmed")
-  assert.equal(doc.grillReason, "user confirmed the shared understanding")
-  assert.equal(doc.decisions.length, 2)
-  assert.equal(doc.decisions[0].n, 1)
-  assert.equal(doc.decisions[0].question, "Which store holds invoices")
-  assert.equal(doc.decisions[0].answer, "SQLite")
-  assert.equal(doc.decisions[0].date, "2026-12-12")
-  assert.equal(doc.tasks[0].id, "billing-fix-invoice")
-  assert.deepEqual(decisionsOf("# Only\nProblem: x\n"), [])
+test("session state comes from the sessions table; spec.md front matter is never read back", async () => {
+  const { left: store } = await independentStores()
+  dbSaveSession(store.openDb(), { session: "ses_dec", chats: ["ses_dec", "ses_other"], slug: "grill-sprint", title: "Grill sprint",
+    status: "open", grill: "confirmed", grillReason: "user confirmed", specSeam: true,
+    decisions: [{ n: 1, question: "Which store", answer: "SQLite", date: "2026-12-12" }],
+    checklist: [{ id: "billing-fix-invoice", title: "Fix", open: true }], updated: "2026-01-01T00:00:00.000Z" })
+  // A forged front matter and checklist in the view change nothing.
+  await mkdir(store.file("sessions", "ses_dec"), { recursive: true })
+  await writeFile(store.file("sessions", "ses_dec", "spec.md"),
+    "---\nstatus: closed\ngrill: skipped\n---\n# Grill sprint\n\n## Problem\nsettle the store\n\n## Solution\nbilling only\n\n## Decisions\nD9: Forged. Yes. 2026-01-01.\n")
+  for (const ref of ["ses_dec", "grill-sprint", "ses_other"]) {
+    const doc = await findSessionDoc(store, ref)
+    assert.equal(doc.session, "ses_dec")
+    assert.equal(doc.status, "open")
+    assert.equal(doc.grill, "confirmed")
+    assert.equal(doc.grillReason, "user confirmed")
+    assert.deepEqual(doc.decisions.map((d) => d.n), [1])
+    assert.deepEqual(doc.tasks.map((t) => t.id), ["billing-fix-invoice"])
+    assert.equal(doc.specSeam, true)
+    assert.equal(doc.problem, "settle the store")
+    assert.equal(doc.solution, "billing only")
+  }
 })
 
 test("session_decide appends a decision and session_decide grill writes the mark", async () => {
@@ -133,7 +73,9 @@ test("session_decide appends a decision and session_decide grill writes the mark
   const confirmed = await h.docGrill({ session: "ses_decide", status: "confirmed" })
   assert.match(confirmed, /grill is confirmed/)
   const text = await readFile(await h.located("sessions/ses_decide.md"), "utf8")
-  assert.match(text, /^grill: confirmed$/m)
+  const row = await findSessionDoc(openStore(h.home, h.stateDir), "ses_decide")
+  assert.equal(row.grill, "confirmed")
+  assert.doesNotMatch(text, /^grill:/m)
   assert.match(text, /^## Decisions$/m)
   assert.match(text, /^D1: Which store holds invoices\. SQLite\. 2026-12-12\.$/m)
 
@@ -148,7 +90,7 @@ test("session_decide appends a decision and session_decide grill writes the mark
     reason: "single known fix",
   })
   assert.match(skipped, /grill is skipped/)
-  assert.match(await readFile(await h.located("sessions/ses_skip.md"), "utf8"), /^grill: skipped$/m)
+  assert.equal((await findSessionDoc(openStore(h.home, h.stateDir), "ses_skip")).grill, "skipped")
 
   await h.sessionStart({ title: "Empty confirm", session: "ses_empty" })
   const empty = await h.docGrill({
@@ -180,8 +122,8 @@ test("ensureSessionDoc creates once and reloads the same file", async () => {
   assert.equal(first.created, true)
   assert.equal(first.title, "Sprint A")
   const text = await readFile(first.path, "utf8")
-  assert.match(text, /^session: ses_test1$/m)
-  assert.match(text, /^status: open$/m)
+  assert.doesNotMatch(text, /^---/m)
+  assert.equal((await findSessionDoc(store, "ses_test1")).status, "open")
   assert.match(text, /^## Tasks$/m)
   assert.match(text, /^## Problem$/m)
   assert.match(text, /^## Solution$/m)
@@ -248,15 +190,15 @@ test("session_start with slug creates a durable doc; a second OpenCode session a
 
   const store = openStore(h.home, h.stateDir)
   const text = await readFile(store.file("sessions", "ope-sprint-14", "spec.md"), "utf8")
-  assert.match(text, /^session: ope-sprint-14$/m)
-  assert.match(text, /^slug: ope-sprint-14$/m)
-  assert.match(text, /^sessions: ses_a$/m)
+  assert.doesNotMatch(text, /^---/m)
+  const row = await findSessionDoc(store, "ope-sprint-14")
+  assert.equal(row.slug, "ope-sprint-14")
+  assert.deepEqual(row.sessions, ["ses_a"])
 
   const attached = await h.sessionStart({ slug: "ope-sprint-14", session: "ses_b" })
   assert.match(attached, /Attached this chief session to session ope-sprint-14/)
   assert.match(attached, /ses_a, ses_b/)
-  const again = await readFile(store.file("sessions", "ope-sprint-14", "spec.md"), "utf8")
-  assert.match(again, /^sessions: ses_a, ses_b$/m)
+  assert.deepEqual((await findSessionDoc(store, "ope-sprint-14")).sessions, ["ses_a", "ses_b"])
 })
 
 test("session_start resume attaches to the latest open doc or a named slug", async () => {

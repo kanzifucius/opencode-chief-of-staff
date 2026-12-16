@@ -28,7 +28,7 @@ async function putTask(store, fields) {
 
 async function putDoc(store, session, tasks, extra = []) {
   const entries = [...tasks.map((task) => entryFromTask(task, true)), ...extra]
-  await plantDocFile(store, session, renderSessionDoc({
+  await plantDocFile(store, session, ({
     session,
     sessions: [session],
     title: session,
@@ -298,10 +298,8 @@ test("runs and reports: unfinished work is kept, claimed and orphaned files are 
   assert.deepEqual(await snapshot(store.file()), before)
   assert.equal(result.findings.some((finding) => finding.runId === "cos-11111111"), false)
   assert.equal(result.findings.some((finding) => finding.runId === "cos-22222222"), false)
-  const missing = result.findings.find((finding) => finding.runId === "cos-33333333")
-  assert.equal(missing.category, "report")
-  assert.equal(missing.remedy, "resolve-orphan")
-  assert.match(missing.summary, /An unfinished run is not treated as missing/)
+  // A report is an artefact, not state: a run whose report file is gone is not a finding.
+  assert.equal(result.findings.some((finding) => finding.runId === "cos-33333333"), false)
   const index = result.findings.find((finding) => finding.summary.includes("cos-99999999"))
   assert.equal(index.category, "run")
   assert.equal(index.remedy, "resolve-orphan")

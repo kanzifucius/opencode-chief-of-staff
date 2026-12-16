@@ -210,7 +210,7 @@ async function putTask(store, fields) {
 
 async function putDoc(store, session, tasks, extra = []) {
   const entries = [...tasks.map((task) => entryFromTask(task, true)), ...extra]
-  await plantDocFile(store, session, renderSessionDoc({
+  await plantDocFile(store, session, ({
     session,
     sessions: [session],
     title: session,

@@ -79,7 +79,7 @@ test("spec_write keeps decisions and writes task seams into the session spec, th
   assert.match(spec, /^## Testing decisions$/m)
   assert.match(spec, /^Seam: invoice total$/m)
   assert.match(spec, /^## Out of scope$/m)
-  assert.match(spec, /^status: open$/m)
+  assert.doesNotMatch(spec, /^---/m)
   assert.match(spec, /^## Tasks$/m)
   assert.match(spec, /`spec-write-one`/)
   const second = await h.open({ title: "Second", task: "spec-write-two", session: "ses_write", ...OPEN })
@@ -91,7 +91,7 @@ test("spec_write keeps decisions and writes task seams into the session spec, th
   assert.match(after, /`spec-write-two`/)
 })
 
-test("a spec with no seam in Testing decisions still blocks the second task", async () => {
+test("a Testing decisions seam typed into the view does not unlock the second task", async () => {
   const h = await fullHost({ features: { spec: true } })
   await h.sessionStart({ title: "No seam", session: "ses_seam" })
   await h.open({ title: "First", task: "seam-one", session: "ses_seam", ...OPEN })
@@ -101,10 +101,10 @@ test("a spec with no seam in Testing decisions still blocks the second task", as
   )
   const path = await h.located("sessions/ses_seam.spec.md")
   const text = await readFile(path, "utf8")
-  await writeFile(path, text.replace(/^## Tasks$/m, "## Testing decisions\nNo seam here.\n\n## Tasks"))
+  await writeFile(path, text.replace(/^## Tasks$/m, "## Testing decisions\nSeam: forged in the view\n\n## Tasks"))
   await assert.rejects(
     () => h.open({ title: "Second", task: "seam-two", session: "ses_seam", ...OPEN }),
-    /no seam in Testing decisions/,
+    /no spec yet/,
   )
 })
 

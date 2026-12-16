@@ -44,7 +44,7 @@ test("checklist rebuild keeps the doc and is idempotent", async () => {
   const task = await putTask(store, { task: "invoice", title: "Real title", sessionKey: session, status: "queued" })
   const drifted = entryFromTask(task, true)
   drifted.title = "Drifted title"
-  const rendered = renderSessionDoc({
+  const planted = ({
     session,
     sessions: [session],
     title: "Invoice",
@@ -55,7 +55,7 @@ test("checklist rebuild keeps the doc and is idempotent", async () => {
     tasks: [drifted, { id: "ghost", title: "Ghost", open: true }, { id: "old-task", title: "Old", open: false, status: "done" }],
     body: "",
   })
-  await plantDocFile(store, session, `${rendered}\n## Notes\n\nHand-written note.\n`, ["invoice"])
+  await plantDocFile(store, session, planted, ["invoice"], "\n## Notes\n\nHand-written note.\n")
   const taskBefore = await readFile(await taskPath(store, "invoice"))
   const text = await chiefRecover(cfg, store, "rebuild-checklist")
   const doc = await readFile(store.file("sessions", session, "spec.md"), "utf8")
@@ -305,7 +305,7 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   const text = await chiefRecover(cfg, store, "orphan")
   assert.match(text, /Removed orphaned run cos-orphan/)
   assert.match(text, /Restored the session index for run cos-linked/)
-  assert.match(text, /Left the report for reported/)
+  assert.match(text, /Left the report\. The file was kept/)
   assert.match(text, new RegExp(`Removed orphaned session index ${dangling}`))
   assert.match(text, /Removed the worktree record for ghost-tree/)
   assert.match(text, /The directory and its record were kept/)
@@ -407,7 +407,7 @@ async function putTask(store, fields) {
 }
 
 async function writeDoc(store, session, tasks, goal = "Ship the invoice.") {
-  const rendered = renderSessionDoc({
+  const planted = ({
     session,
     sessions: [session],
     title: session,
@@ -418,7 +418,7 @@ async function writeDoc(store, session, tasks, goal = "Ship the invoice.") {
     tasks: tasks.map((task) => task.id ? task : entryFromTask(task, true)),
     body: "",
   })
-  await plantDocFile(store, session, `${rendered}\n## Notes\n\nHand-written note.\n`, tasks.map((task) => task.task ?? task.id).filter(Boolean))
+  await plantDocFile(store, session, planted, tasks.map((task) => task.task ?? task.id).filter(Boolean), "\n## Notes\n\nHand-written note.\n")
 }
 
 function record(task, tree, branch) {

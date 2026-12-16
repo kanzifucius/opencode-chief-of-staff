@@ -2,7 +2,7 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { DONE_WHEN_ACCEPTED_FORMAT, doneWhenRunnable, stripDoneWhenPrefix } from "../policy/doc.ts"
 import { openTask } from "../application/open.ts"
-import { findSessionDoc, replaceDocBody, saveSessionDoc, withDocLock, type DocRest, type SessionDoc } from "../store/sessions.ts"
+import { findSessionDoc, saveSessionDoc, withDocLock, type DocRest, type SessionDoc, type TicketDraft, type TicketList } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
 import { dependencyIndex, listTasks, type TaskFile } from "../store/tasks.ts"
 import { specRefusal } from "./spec.ts"
@@ -11,28 +11,12 @@ import { specRefusal } from "./spec.ts"
 // What to build, Blocked by, Acceptance criteria, Done when and Status. ticket_draft writes the list.
 // ticket_approve marks it accepted and opens every ticket as a task with its blockers wired.
 
-export type TicketDraft = {
-  id: string
-  title: string
-  whatToBuild: string
-  blockedBy: string[]
-  ac: string
-  doneWhen: string
-  // Task id once the ticket is open, empty while it is a draft.
-  task: string
-}
-
-export type TicketList = {
-  approved: boolean
-  tickets: TicketDraft[]
-}
+export type { TicketDraft, TicketList }
 
 type TicketContext = {
   sessionID?: string
   progress?: (update: { title: string }) => Promise<void>
 }
-
-const TICKETS_HEADING = /^##\s+Tickets\s*$/im
 
 function oneLine(value: string) {
   return value.replace(/\s+/g, " ").trim()
@@ -55,14 +39,6 @@ function boundToDoc(task: Blocker, doc: SessionDoc) {
   )
 }
 
-export function ticketsSection(body: string) {
-  const start = TICKETS_HEADING.exec(body)
-  if (!start || start.index === undefined) return ""
-  const after = body.slice(start.index + start[0].length)
-  const next = /^##\s+/m.exec(after)
-  return next ? after.slice(0, next.index) : after
-}
-
 function ticketSlug(title: string) {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "")
   return slug || "ticket"
@@ -70,71 +46,6 @@ function ticketSlug(title: string) {
 
 function ticketId(index: number, title: string) {
   return `${String(index + 1).padStart(2, "0")}-${ticketSlug(title)}`
-}
-
-export function parseTicketList(body: string): TicketList {
-  const section = ticketsSection(body)
-  const approved = /^Approved:[ \t]*yes[ \t]*$/im.test(section)
-  const tickets: TicketDraft[] = []
-  let current: TicketDraft | undefined
-  for (const raw of section.split("\n")) {
-    const line = raw.replace(/\s+$/, "")
-    const heading = /^###\s+(\S+)\s*$/.exec(line)
-    if (heading) {
-      current = { id: heading[1], title: "", whatToBuild: "", blockedBy: [], ac: "", doneWhen: "", task: "" }
-      tickets.push(current)
-      continue
-    }
-    if (!current) continue
-    const field = /^(Title|What to build|Blocked by|Acceptance criteria|Done when|Status):[ \t]*(.*)$/i.exec(line)
-    if (!field) continue
-    const value = field[2].trim()
-    switch (field[1].toLowerCase()) {
-      case "title": current.title = value; break
-      case "what to build": current.whatToBuild = value; break
-      case "acceptance criteria": current.ac = value; break
-      case "done when": current.doneWhen = value; break
-      case "status": current.task = /^open:\s*(\S+)/i.exec(value)?.[1] ?? ""; break
-      case "blocked by":
-        current.blockedBy = !value || /^none$/i.test(value)
-          ? []
-          : value.split(",").map((part) => part.trim()).filter(Boolean)
-        break
-    }
-  }
-  return { approved, tickets: tickets.filter((ticket) => ticket.title) }
-}
-
-export function renderTicketList(list: TicketList) {
-  const lines = ["## Tickets", `Approved: ${list.approved ? "yes" : "no"}`]
-  for (const ticket of list.tickets) {
-    lines.push("", `### ${ticket.id}`)
-    lines.push(`Title: ${ticket.title}`)
-    lines.push(`What to build: ${ticket.whatToBuild}`)
-    lines.push(`Blocked by: ${ticket.blockedBy.length ? ticket.blockedBy.join(", ") : "none"}`)
-    lines.push(`Acceptance criteria: ${ticket.ac}`)
-    lines.push(`Done when: ${ticket.doneWhen}`)
-    lines.push(`Status: ${ticket.task ? `open: ${ticket.task}` : "draft"}`)
-  }
-  return `${lines.join("\n")}\n`
-}
-
-export function applyTicketList(body: string, list: TicketList) {
-  const block = renderTicketList(list)
-  const start = TICKETS_HEADING.exec(body)
-  if (start && start.index !== undefined) {
-    const afterStart = start.index + start[0].length
-    const after = body.slice(afterStart)
-    const next = /^##\s+/m.exec(after)
-    const rest = next ? after.slice(next.index) : ""
-    return `${body.slice(0, start.index).trimEnd()}\n\n${block}\n${rest}`.replace(/\n{3,}/g, "\n\n")
-  }
-  const tasks = /^##\s+Tasks\s*$/im.exec(body)
-  if (tasks && tasks.index !== undefined) {
-    return `${body.slice(0, tasks.index).trimEnd()}\n\n${block}\n${body.slice(tasks.index)}`
-  }
-  const trimmed = body.trimEnd()
-  return `${trimmed}${trimmed ? "\n\n" : ""}${block}`
 }
 
 type RawTicket = { title: string; whatToBuild: string; blockedBy: string[]; ac: string; doneWhen: string }
@@ -231,7 +142,7 @@ async function writeTicketDraftLocked(
 ) {
   const doc = await requireDoc(store, sessionID, "ticket_draft", cfg)
   const raw = readTickets(rawTickets)
-  const before = parseTicketList(doc.body).tickets
+  const before = doc.tickets?.tickets ?? []
   const tickets: TicketDraft[] = raw.map((ticket, index) => ({
     id: ticketId(index, ticket.title),
     ...ticket,
@@ -262,9 +173,7 @@ async function writeTicketDraftLocked(
     throw new Error("ticket_draft blockedBy would cycle. Remove the cycle before the quiz.")
   }
   const list = { approved: false, tickets }
-  const body = applyTicketList(doc.body, list)
-  await replaceDocBody(store, doc.session, body)
-  await saveSessionDoc(store, { ...doc, body })
+  await saveSessionDoc(store, { ...doc, tickets: list })
   return { session: doc.session, tickets: tickets.length }
 }
 
@@ -276,7 +185,7 @@ type ApproveConfig = Pick<Config, "grill" | "spec">
 export async function approveTicketDraft(store: Store, sessionID: string, cfg?: ApproveConfig) {
   const doc = await withDocLock(store, sessionID, async () => {
     const found = await requireDoc(store, sessionID, "ticket_approve", cfg)
-    const list = parseTicketList(found.body)
+    const list = found.tickets ?? { approved: false, tickets: [] }
     if (list.tickets.length === 0) {
       throw new Error(`Session ${found.session} has no ticket draft. Call ticket_draft before ticket_approve.`)
     }
@@ -284,12 +193,10 @@ export async function approveTicketDraft(store: Store, sessionID: string, cfg?: 
       const refusal = await specRefusal(store, found)
       if (refusal) throw new Error(refusal)
     }
-    const body = applyTicketList(found.body, { approved: true, tickets: list.tickets })
-    await replaceDocBody(store, found.session, body)
-    await saveSessionDoc(store, { ...found, body })
+    await saveSessionDoc(store, { ...found, tickets: { approved: true, tickets: list.tickets } })
     return found
   })
-  const list = parseTicketList((await findSessionDoc(store, doc.session))?.body ?? "")
+  const list = (await findSessionDoc(store, doc.session))?.tickets ?? { approved: true, tickets: [] }
   const taskOf = new Map(list.tickets.filter((ticket) => ticket.task).map((ticket) => [ticket.id, ticket.task]))
   const opened: string[] = []
   const pending = list.tickets.filter((ticket) => !ticket.task)
@@ -310,13 +217,14 @@ export async function approveTicketDraft(store: Store, sessionID: string, cfg?: 
     await withDocLock(store, doc.session, async () => {
       const fresh = await findSessionDoc(store, doc.session)
       if (!fresh) return
-      const current = parseTicketList(fresh.body)
-      const body = applyTicketList(fresh.body, {
-        approved: current.approved,
-        tickets: current.tickets.map((item) => (item.id === ticket.id ? { ...item, task: result.task } : item)),
+      const current = fresh.tickets ?? { approved: true, tickets: [] }
+      await saveSessionDoc(store, {
+        ...fresh,
+        tickets: {
+          approved: current.approved,
+          tickets: current.tickets.map((item) => (item.id === ticket.id ? { ...item, task: result.task } : item)),
+        },
       })
-      await replaceDocBody(store, fresh.session, body)
-      await saveSessionDoc(store, { ...fresh, body })
     })
   }
   return { session: doc.session, tickets: list.tickets.length, opened }

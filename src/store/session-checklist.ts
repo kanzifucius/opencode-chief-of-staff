@@ -1,6 +1,6 @@
 import { withFileLock } from "./atomic.ts"
 import type { Store } from "./paths.ts"
-import { listTasks, loadTask, onTaskWrite, upsertTask, type TaskFile } from "./tasks.ts"
+import { listTasks, onTaskWrite, upsertTask } from "./tasks.ts"
 import {
   applyTasksBlock,
   sessionDocFile,
@@ -9,7 +9,6 @@ import {
   loadSessionDoc,
   saveSessionDoc,
   taskBoundToDoc,
-  tasksOf,
   type SessionDoc,
   type SessionTaskEntry,
 } from "./session-codec.ts"
@@ -103,7 +102,7 @@ async function regenerate(
     return byClosed.get(id) ?? { id, title: id, open: false, status: "done" }
   })
 
-  if (applyTasksBlock(doc.body, tasks).body === doc.body) return doc
+  if (JSON.stringify(tasks) === JSON.stringify(doc.tasks) && applyTasksBlock(doc.body, tasks).body === doc.body) return doc
   return saveSessionDoc(store, { ...doc, tasks }, { checklistOnly: true })
 }
 
@@ -135,7 +134,7 @@ export async function appendSessionTask(
     return saveSessionDoc(store, {
       ...synced,
       tasks: [...synced.tasks, { ...entry, open: entry.open !== false }],
-    })
+    }, { checklist: true })
   }
   return synced
 }

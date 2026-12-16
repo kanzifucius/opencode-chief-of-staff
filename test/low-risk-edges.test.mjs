@@ -7,7 +7,6 @@ import { test } from "node:test"
 import { independentStores } from "./harness.mjs"
 import { openChiefDb, dbAll, dbLoad } from "../src/store/db.ts"
 import { listIndex } from "../src/store/layout.ts"
-import { parseFrontMatter } from "../src/store/session-codec.ts"
 import { dbGetTask, dbInsertTask, normalizeTask } from "../src/store/task-db.ts"
 import { escapeRegExp } from "../src/store/paths.ts"
 import { assertBranchName } from "../src/store/worktrees.ts"
@@ -16,11 +15,6 @@ test("escapeRegExp makes a dotted task id match literally", () => {
   const re = new RegExp(`^${escapeRegExp("a.b+c")}\\s+`)
   assert.equal(re.test("a.b+c title"), true)
   assert.equal(re.test("aXb+c title"), false)
-})
-
-test("front matter with CRLF line endings parses", () => {
-  const text = "---\r\nstatus: done\r\ntitle: Hello\r\n---\r\n\r\nbody\r\n"
-  assert.equal(parseFrontMatter(text).meta.title, "Hello")
 })
 
 test("malformed JSON in a completion_runs or review_findings cell does not throw", () => {

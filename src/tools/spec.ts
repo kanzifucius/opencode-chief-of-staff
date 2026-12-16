@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import {
@@ -7,7 +6,6 @@ import {
   applySection,
   replaceDocBody,
   saveSessionDoc,
-  sectionOf,
   sessionDocFile,
   withDocLock,
   type DocRest,
@@ -34,24 +32,12 @@ export type SpecWriteInput = {
 
 type SpecContext = { sessionID?: string }
 
-const SEAM_LINE = /^\s*(?:Seam|Seams):\s+\S/
-
 export async function sessionSpecPath(store: Store, session: string) {
   return sessionDocFile(store, session)
 }
 
 export async function sessionSpecRef(store: Store, session: string) {
   return `${store.stateDir}/${await docFolderOf(store, session)}/spec.md`
-}
-
-function testingSection(text: string) {
-  return sectionOf(text, "Testing decisions")
-}
-
-export function specHasSeam(text: string) {
-  return testingSection(text)
-    .split("\n")
-    .some((line) => SEAM_LINE.test(line))
 }
 
 function boundToDoc(task: TaskFile, doc: SessionDoc) {
@@ -70,18 +56,11 @@ export async function specGateRefusal(store: Store, doc: SessionDoc, repository:
   return specRefusal(store, doc)
 }
 
-// The spec must exist with a seam under Testing decisions. ticket_approve needs it before opening tickets.
+// The spec must have been written with a seam. ticket_approve needs it before opening tickets.
 export async function specRefusal(store: Store, doc: SessionDoc): Promise<string | undefined> {
-  const path = await sessionSpecPath(store, doc.session)
-  const text = await readFile(path, "utf8").catch(() => "")
+  if (doc.specSeam) return undefined
   const ref = await sessionSpecRef(store, doc.session)
-  if (!testingSection(text)) {
-    return `Session ${doc.session} ${ref} has no spec yet. Call spec_write before opening a second task or approving tickets on this session.`
-  }
-  if (!specHasSeam(text)) {
-    return `Spec ${ref} has no seam in Testing decisions. Call spec_write again and list at least one seam.`
-  }
-  return undefined
+  return `Session ${doc.session} ${ref} has no spec yet. Call spec_write with at least one seam before opening a second task or approving tickets on this session.`
 }
 
 function required(name: string, value: string) {
@@ -142,7 +121,7 @@ async function writeSessionSpecLocked(store: Store, sessionID: string, input: Sp
   body = applySection(body, "Testing decisions", [...seamLines, "", testing].join("\n"))
   body = applySection(body, "Out of scope", outOfScope)
   await replaceDocBody(store, doc.session, body)
-  await saveSessionDoc(store, { ...doc, body, problem, solution })
+  await saveSessionDoc(store, { ...doc, body, problem, solution, specSeam: true })
   return { session: doc.session, spec: await sessionSpecRef(store, doc.session) }
 }
 

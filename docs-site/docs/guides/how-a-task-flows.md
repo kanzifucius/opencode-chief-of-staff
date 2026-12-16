@@ -26,7 +26,7 @@ The chief prefers `grilling` and `domain-modeling` (grill), `to-spec`, `to-ticke
 
 ## 1. Grill
 
-`session_start` creates or loads `<stateDir>/sessions/<key>/spec.md`, the one session document (a small front-matter record, then Problem, Solution, Decisions, Terms, the spec sections, the tickets and the generated checklist). Pass a durable `slug` so a later chat can attach with `session_start` (`resume: true` takes the latest open session). Pass `problem` and `solution`, or fill those two sections.
+`session_start` creates or loads `<stateDir>/sessions/<key>/spec.md`, the readable session document (no state in it: the session record lives in the `sessions` table of `chief.sqlite`; the file holds Problem, Solution, Decisions, Terms, the spec sections, the tickets and the generated checklist). Pass a durable `slug` so a later chat can attach with `session_start` (`resume: true` takes the latest open session). Pass `problem` and `solution`, or fill those two sections.
 
 The chief grills the user in rounds and records each answer with `session_decide`. Pass `term` and `definition` and the term is written to `GLOSSARY.md` in `paths.wiki` at once. Pass `adr: true` and the decision is written as `adr/NNNN-slug.md` there at once. Then `session_decide` with `grill` marks the session `confirmed` or `skipped`. Skip with a one-line reason for a single known fix. By default a chief-session `task_open` or `ticket_approve` refuses until the session is marked. `session_start` does not start the grill. Set `features.workflow` to `"light"` to open without that mark.
 

@@ -2,6 +2,7 @@
 // accept prompt args that skip the pick list, and /chief <sub> must dispatch.
 import { openStore } from "../src/store/paths.ts"
 import { upsertTask } from "../src/store/tasks.ts"
+import { dbSaveSession } from "../src/store/session-db.ts"
 import assert from "node:assert/strict"
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
@@ -146,33 +147,11 @@ async function seedReport(home, id, outcome) {
 async function seedDoc(home, key, { title = key, slug, status = "open", openTasks = [] } = {}) {
   const dir = path.join(home, ".chief", "sessions", key)
   await mkdir(dir, { recursive: true })
-  const tasks = openTasks
-    .map((id) => `- [ ] \`${id}\` — ${id}`)
-    .concat([])
-    .join("\n")
-  await writeFile(
-    path.join(dir, "spec.md"),
-    [
-      "---",
-      `session: ${key}`,
-      ...(slug ? [`slug: ${slug}`] : []),
-      `sessions: ${key}`,
-      `title: ${title}`,
-      `status: ${status}`,
-      "updated: 2026-01-01T00:00:00.000Z",
-      "---",
-      "",
-      `# ${title}`,
-      "## Problem",
-      "",
-      "## Solution",
-      "",
-      "",
-      "## Tasks",
-      tasks,
-      "",
-    ].join("\n"),
-  )
+  dbSaveSession(openStore(home).openDb(), {
+    session: key, slug, chats: [key], title, status, decisions: [], specSeam: false,
+    checklist: openTasks.map((id) => ({ id, title: id, open: true })), updated: "2026-01-01T00:00:00.000Z",
+  })
+  await writeFile(path.join(dir, "spec.md"), `# ${title}\n\n## Problem\n\n## Solution\n\n`)
 }
 
 test("parseCloseArgs reads task, outcome and force from prompt text", () => {

@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { repoRoots, type Config } from "../config/resolve.ts"
 import { exists, git, type Store } from "./paths.ts"
-import { decisionsOf, type SessionDoc } from "./session-codec.ts"
+import { type SessionDoc } from "./session-codec.ts"
 
 export type DocWiki = {
   wikiPath: string
@@ -178,7 +178,7 @@ export async function writeAdr(
 
 /** Copy settled decisions and ## Terms into the wiki. A second call writes nothing already present. */
 export async function carryDocIntoWiki(store: Store, wiki: DocWiki, doc: SessionDoc): Promise<WikiCarry> {
-  const decisions = decisionsOf(doc.body)
+  const decisions = doc.decisions
   const terms = termsOf(doc.body)
   if (!decisions.length && !terms.length) return { files: [], lines: [] }
 
