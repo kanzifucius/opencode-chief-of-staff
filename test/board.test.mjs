@@ -127,7 +127,7 @@ test("worktree-only orphans do not appear as queued board cards", async () => {
 
 test("the task list shows status, worktree, branch and ahead, and does not write", async () => {
   const task = { status: "running", title: "Fix rounding", worktree: "repos/app.wt/T-1", branch: "task/T-1",
-    base: "origin/main", stakes: "low", agent: "senior-worker", review: "finished", findings: "pending" }
+    base: "origin/main", agent: "senior-worker", review: "finished", findings: "pending" }
   const { store } = await homeWith(task)
   const before = await readFile(store.file("sessions", "t-default", "tasks", "T-1.md"), "utf8")
   const rows = await taskRows(store)
@@ -138,7 +138,6 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   assert.equal(rows[0].ahead, "-")
   assert.equal(rows[0].base, "origin/main")
   assert.equal(rows[0].agent, "senior-worker")
-  assert.equal(rows[0].stakes, "low")
   assert.equal(rows[0].review, "finished")
   assert.equal(rows[0].findings, "pending")
   assert.match(cardLines(rows[0]).join("\n"), /^T-1 Fix rounding\nsenior-worker\n/)
@@ -211,10 +210,10 @@ test("ctrl+shift+b and /chief-board open the task panel", () => {
 
 test("kanban columns group by status and window on narrow widths", () => {
   const rows = [
-    { task: "T-1", title: "Auth", status: "running", worktree: "-", branch: "feat/auth", ahead: "3", base: "main", agent: "worker", stakes: "high", review: "finished" },
-    { task: "T-2", title: "Docs", status: "done", worktree: "-", branch: "docs", ahead: "0", base: "main", stakes: "low" },
-    { task: "T-3", title: "Fix", status: "queued", worktree: "-", branch: "feat/t3", ahead: "0", base: "main", stakes: "low" },
-    { task: "T-4", title: "Pay", status: "needs-decision", worktree: "-", branch: "feat/pay", ahead: "1", base: "main", agent: "pr", stakes: "high", findings: "pending" },
+    { task: "T-1", title: "Auth", status: "running", worktree: "-", branch: "feat/auth", ahead: "3", base: "main", agent: "worker", review: "finished" },
+    { task: "T-2", title: "Docs", status: "done", worktree: "-", branch: "docs", ahead: "0", base: "main" },
+    { task: "T-3", title: "Fix", status: "queued", worktree: "-", branch: "feat/t3", ahead: "0", base: "main" },
+    { task: "T-4", title: "Pay", status: "needs-decision", worktree: "-", branch: "feat/pay", ahead: "1", base: "main", agent: "pr", findings: "pending" },
   ]
   const columns = groupColumns(rows)
   assert.equal(columns.map((column) => column.id).join(","), "queued,running,blocked,decide,review,done")

@@ -12,11 +12,9 @@ const exists = (p) => access(p).then(() => true, () => false)
 
 test("rated implement labels rewrite to impl and keep the profile worker", async () => {
   const h = await host()
-  await h.stakes({ task: "T-1", stakes: "low" })
   const up = await h.delegate("worker", "[impl/high] T-1 x")
   assert.equal(up.description, `[impl] T-1 x · ${PROVIDER}/tier-mid`)
   assert.equal(up.model, `${PROVIDER}/tier-mid`)
-  await h.stakes({ task: "T-2", stakes: "low" })
   const down = await h.delegate("worker", "[impl/low] T-2 x")
   assert.equal(down.description, `[impl] T-2 x · ${PROVIDER}/tier-mid`)
   assert.equal(down.model, `${PROVIDER}/tier-mid`)
@@ -106,23 +104,8 @@ test("narration names the route on the subagent result and the tool title while 
   assert.match(result.content, /^Chief of staff: Routed \[lookup\] via scout on profile balanced \([\s\S]*\n\nFound it\.$/)
 })
 
-test("high stakes do not change the profile worker", async () => {
-  const h = await host()
-  assert.match(await h.stakes({ task: "T-1", stakes: "high" }), /^Stakes: high/)
-  const sent = await h.delegate("worker", "[impl/low] T-1 x")
-  assert.equal(sent.description, `[impl] T-1 x · ${PROVIDER}/tier-mid`)
-  assert.equal(sent.model, `${PROVIDER}/tier-mid`)
-  const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
-  assert.match(record, /stakes: high/)
-  assert.match(record, /tier: worker/)
-  assert.match(record, new RegExp(`model: ${PROVIDER}/tier-mid`))
-  assert.match(record, /corrected: impl\/low -> impl/)
-  assert.equal(await exists(h.state("routing.jsonl")), false)
-})
-
 test("a successful route records model, profile role and the impl rewrite", async () => {
   const h = await host()
-  await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/high] T-1 x")
   const record = await readFile(await h.located("tasks", "T-1.md"), "utf8")
   assert.match(record, /tier: worker/)
@@ -133,7 +116,6 @@ test("a successful route records model, profile role and the impl rewrite", asyn
 
 test("pending findings block escalate and repair until confirmed", async () => {
   const h = await host()
-  await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
   const { upsertTask } = await import("./folder-fixture.mjs")
   const { openStore } = await import("../src/store/paths.ts")
@@ -162,7 +144,6 @@ test("a delegate map sends a custom label to that agent and keeps its model", as
   assert.match(record, /agent: pr/)
   assert.match(record, /tier: prCreator/)
   assert.match(record, new RegExp(`model: ${PROVIDER}/tier-mid`))
-  await h.stakes({ task: "T-1", stakes: "low" })
   const high = await h.delegate("worker", "[impl/high] T-1 x")
   assert.equal(high.agent, "senior-worker")
   assert.equal(high.model, `${PROVIDER}/tier-mid`)
@@ -223,7 +204,6 @@ test("discovery fills the pass-through allowlist from ctx.agent.list", async () 
 
 test("a successful built-in route records the dispatched agent", async () => {
   const h = await host()
-  await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
   assert.match(await readFile(await h.located("tasks", "T-1.md"), "utf8"), /agent: worker/)
 })

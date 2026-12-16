@@ -446,10 +446,6 @@ async function host(fx, options, models) {
     specWrite: call("spec_write"),
     ticketDraft: call("ticket_draft"),
     ticketApprove: call("ticket_approve"),
-    stakes: async ({ task, stakes }) => {
-      await upsertTask(openStore(fx.home, stateDir), task, { stakes })
-      return `Stakes: ${stakes}`
-    },
     // What a delegated worker does when it finishes: the claim goes through task_submit, not a report file.
     submit: (sessionID, task, status = "done", extra = {}) => at.tools.task_submit.execute(
       { task, status, summary: "Submitted.", evidence: [], changedFiles: [], issues: [], ...extra }, { sessionID }),

@@ -19,7 +19,6 @@ async function readyDoc(h, title) {
 
 async function prepared(h, task) {
   const extra = await h.put("repos/app/src/other.ts", "export const other = 1\n")
-  await h.stakes({ task, stakes: "low" })
 }
 
 test("flag on refuses implement until the blocker is done", async () => {
@@ -63,7 +62,6 @@ test("flag on refuses a chief product edit for the only waiting task", async () 
   await readyDoc(h, "Self impl")
   await h.open({ session: SESSION, task: "front-base", title: "Base", doneWhen, ac })
   await h.open({ session: SESSION, task: "front-self", title: "Self", doneWhen, ac, blockedBy: ["front-base"] })
-  await h.stakes({ task: "front-self", stakes: "low" })
   await assert.rejects(
     h.at.hooks["execute.before"]({
       tool: "edit",

@@ -14,14 +14,13 @@ test("commandsFromDoneWhen prefers backticks then splits", () => {
 
 test("task_verify runs Done when in the worktree and gates close until it passes", async () => {
   const h = await fullHost({ verifyTimeoutMs: 15_000 })
-  await h.stakes({ task: "T-1", stakes: "high" })
   await h.doc("T-1", "# T-1\nProblem: x\nDone when: `node -e \"process.exit(1)\"`\n")
   await h.worktree({ task: "T-1", repo: "app" })
   assert.match(await h.verify({ task: "T-1" }), /^Verify: fail/)
   assert.match(await h.taskFile("T-1"), /^verify: fail$/m)
 
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-1", { status: "done", stakes: "high", verify: "fail", review: "finished", findings: "none" })
+  await upsertTask(store, "T-1", { status: "done", verify: "fail", review: "finished", findings: "none" })
   await assert.rejects(h.close({ task: "T-1" }), /needs a passing task_verify/)
 
   await h.doc("T-1", "# T-1\nProblem: x\nDone when: `node -e \"process.exit(0)\"`\n")

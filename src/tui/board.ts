@@ -41,7 +41,6 @@ export type TaskRow = {
   spend?: TaskSpend
   verify?: "pass" | "fail"
   verifyDetail?: string
-  stakes?: "low" | "high"
   review?: "finished"
   findings?: Findings
   prUrl?: string
@@ -163,7 +162,6 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       spend: file?.spend,
       verify: file?.verify,
       verifyDetail: file?.verifyDetail,
-      stakes: file?.stakes,
       review: file?.review,
       findings: file?.findings,
       prUrl: file?.prUrl,
@@ -296,7 +294,6 @@ export function cardTitle(row: Pick<TaskRow, "task" | "title">) {
 
 // Compact card body for a column cell (matches the design mock-up lines).
 export function cardLines(row: TaskRow) {
-  const stakes = row.stakes ? `stakes ${row.stakes === "high" ? "hi" : "lo"}` : "stakes -"
   const flags = cardFlags(row)
   const ahead = `ahead ${row.ahead}${flags ? ` ${flags}` : ""}`
   const lines = [cardTitle(row)]
@@ -307,7 +304,7 @@ export function cardLines(row: TaskRow) {
     const clipped = shown.length > 22 ? `${shown.slice(0, 21)}…` : shown
     lines.push(row.modelMatch === "mismatch" ? `model! ${clipped}` : clipped)
   }
-  lines.push(stakes, row.branch === "-" ? "-" : row.branch, ahead)
+  lines.push(row.branch === "-" ? "-" : row.branch, ahead)
   if (row.blockedBy?.length) {
     const waiting = row.ready === false ? "waiting" : "ready"
     lines.push(`${waiting} · blocked by ${(row.dependencies ?? row.blockedBy).join(", ")}`)

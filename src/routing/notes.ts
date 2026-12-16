@@ -88,9 +88,6 @@ export async function handoffNotes(
     if (cfg.sessions && kind !== "review") {
       job.report = await reportPath(store, task)
       mine.push(renderTemplate("handoff/report.md", { report: job.report, replyLines: cfg.replyLines }))
-      if (kind === "impl" && recorded?.stakes === "high") {
-        mine.push(renderTemplate("handoff/test-first.md"))
-      }
       if (kind === "impl" && recorded?.kind === "bug") {
         mine.push(renderTemplate("handoff/bug.md"))
       }

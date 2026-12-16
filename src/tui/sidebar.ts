@@ -10,6 +10,7 @@ import type { SessionDoc } from "../store/sessions.ts"
 const BUILTIN_LABELS = new Set([
   "lookup",
   "map",
+  "impl",
   "impl/low",
   "impl/normal",
   "impl/high",

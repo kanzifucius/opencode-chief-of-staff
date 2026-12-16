@@ -13,7 +13,6 @@ export const TEMPLATE_VARS = {
   "handoff/review-reply.md": ["replyLines"],
   "handoff/seams.md": ["seams"],
   "handoff/session.md": ["path", "task"],
-  "handoff/test-first.md": [],
   "handoff/worktree.md": ["branch", "path"],
   "init/agents-layout.md": ["stateDir", "wikiPath"],
   "init/area.md": [],

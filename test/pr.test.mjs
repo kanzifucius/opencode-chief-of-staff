@@ -41,7 +41,6 @@ test("scaffoldPrBody emits Matt-style Summary, Evidence and Merge Danger", () =>
     task: {
       task: "billing-fix",
       status: "done",
-      stakes: "high",
       verify: "pass",
       branch: "task/billing-fix",
       updated: "",
@@ -54,7 +53,7 @@ test("scaffoldPrBody emits Matt-style Summary, Evidence and Merge Danger", () =>
   assert.match(body, /^## Summary/m)
   assert.match(body, /^## Evidence/m)
   assert.match(body, /^## Merge Danger/m)
-  assert.match(body, /\*\*Door:\*\* one-way/)
+  assert.match(body, /\*\*Door:\*\* two-way/)
   assert.match(body, /src\/billing\/invoice\.ts/)
   assert.doesNotMatch(body, /^This PR/m)
 })
@@ -68,7 +67,7 @@ test("task_pr dryRun writes a draft and lists commands without pushing", async (
   git(tree, "add", "note.txt")
   git(tree, "commit", "-q", "-m", "work")
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-1", { status: "done", stakes: "low", review: "finished", findings: "none", verify: "pass" })
+  await upsertTask(store, "T-1", { status: "done", review: "finished", findings: "none", verify: "pass" })
 
   const ran = []
   const result = await runTaskPr(
@@ -110,13 +109,12 @@ test("task_pr refuses dirty trees, default branch, pending findings and failed v
     runTaskPr({ prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" }, store, { task: "T-2", dryRun: true }),
     /Findings.*pending/,
   )
-  await upsertTask(store, "T-2", { findings: "none", stakes: "high", verify: "fail" })
+  await upsertTask(store, "T-2", { findings: "none", verify: "fail" })
   await assert.rejects(
     runTaskPr({ prPush: "allow", prDraft: true, prCloses: false, statusBase: "main" }, store, { task: "T-2", dryRun: true }),
     /needs a passing task_verify/,
   )
   await upsertTask(store, "T-2", {
-    stakes: "low",
     verify: "pass",
     review: undefined,
   })
@@ -679,7 +677,6 @@ test("a blocked pr-creator report leaves a finished task done and task_pr procee
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-6", {
     status: "done",
-    stakes: "high",
     review: "finished",
     findings: "none",
     verify: "pass",
@@ -710,7 +707,7 @@ test("task_pr refuses to push a branch named after a custom statusBase", async (
   await h.doc("T-3")
   await h.worktree({ task: "T-3", repo: "app", branch: "develop" })
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, "T-3", { status: "done", stakes: "low", review: "finished", findings: "none", verify: "pass" })
+  await upsertTask(store, "T-3", { status: "done", review: "finished", findings: "none", verify: "pass" })
   const ran = []
   await assert.rejects(
     runTaskPr(

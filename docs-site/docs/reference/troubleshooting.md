@@ -80,7 +80,7 @@ Repeated idle notifications from the same review axis session preserve your deci
 
 **Can workers push?** Not by default. `git.push` is `"deny"`. `task_pr` uses `pr.push`, default `"ask"`. The push guard matches command text. It is not a security boundary. Use branch protection for that.
 
-**Does the plugin trust the facts it is given?** Yes. Stakes are a recorded assertion. The router does not re-read the rubric.
+**Does the plugin trust the facts it is given?** Yes. Seams, Done when and acceptance criteria are recorded assertions. The router does not re-read the rubric.
 
 **Concurrent task opens.** When several `task_open` calls derive the same ID, each gets a distinct ID (for example, `shared`, `shared-2`). If you supply the same explicit ID twice, only one call succeeds. A failed write before publication leaves the ID available for retry.
 

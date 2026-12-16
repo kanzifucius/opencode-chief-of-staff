@@ -9,8 +9,7 @@ import {
   allowQuestion,
   allowReviewerReport,
   applyWorktreeLock,
-  escalateHighStakes,
-  installHighStakesHook,
+  installPermissionHook,
   installQuestionHook,
   worktreeLockRules,
 } from "../src/agents/lockdown.ts"
@@ -42,7 +41,6 @@ function areaMarkdown(repos, { title = "Billing", prose = "Repos in this area.\n
 
 // A task sized, rated, doced and given a worktree: ready to delegate.
 async function ready(h, task = "T-1") {
-  await h.stakes({ task, stakes: "high" })
   await h.doc(task)
   await h.worktree({ task, repo: "app" })
   return path.join(h.home, "repos/app.wt", task)
@@ -72,7 +70,6 @@ test("each part can be switched off", async () => {
 test("full host default profile routing uses the balanced worker", async () => {
   const h = await fullHost({ chiefSelfImpl: false })
   assert.deepEqual(Object.keys(h.tools), h.toolNames)
-  await h.stakes({ task: "T-1", stakes: "high" })
   await h.doc("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 tidy the wiki")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
@@ -173,7 +170,6 @@ test("task_close worktreeOnly removes what was created and leaves what was adopt
 
 test("an implementation needs a doc and, if it touches a sub-repo, a worktree", async () => {
   const h = await fullHost()
-  await h.stakes({ task: "T-1", stakes: "low" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Problem; Solution; Done when\)/)
   await h.doc("T-1", "# T-1\nProblem: x\n")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Solution; Done when\)/)
@@ -194,7 +190,6 @@ test("an implementation needs a doc and, if it touches a sub-repo, a worktree", 
 
 test("a task with no worktree record stays in the home repo", async () => {
   const home = await fullHost()
-  await home.stakes({ task: "T-2", stakes: "high" })
   await home.doc("T-2")
   const sent = await home.delegate("worker", "[impl/low] T-2 tidy the wiki")
   assert.doesNotMatch(sent.prompt, /Worktree:/)
@@ -208,7 +203,6 @@ test("a task with no worktree record stays in the home repo", async () => {
 
 test("a recorded worktree must still exist", async () => {
   const h = await fullHost()
-  await h.stakes({ task: "T-1", stakes: "high" })
   await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   await h.delegate("worker", "[impl/low] T-1 x")
@@ -351,9 +345,9 @@ test("an axis reviewer may write its report and no other file", async () => {
   await evaluate(allowed)
   assert.equal(allowed.effect, "allow")
   assert.equal(allowed.message, undefined)
-  const product = { sessionID: child, action: "edit", effect: "allow", resources: [`${worktree}/src/invoice.ts`] }
+  const product = { sessionID: child, action: "edit", effect: "deny", resources: [`${worktree}/src/invoice.ts`] }
   await evaluate(product)
-  assert.equal(product.effect, "ask")
+  assert.equal(product.effect, "deny")
 })
 
 test("a failed worktree lock fails the run closed", async () => {
@@ -391,31 +385,20 @@ test("session.update errors fail soft", async () => {
   )
 })
 
-test("high-stakes evaluate escalates shell and edit to ask", async () => {
+test("a worker keeps normal shell and edit permissions", async () => {
   const h = await fullHost()
   await ready(h)
-  await h.stakes({ task: "T-1", stakes: "high" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
   const evaluate = h.at.hooks["permission.evaluate"]
   assert.ok(evaluate)
   const edit = { sessionID: child, action: "edit", effect: "allow", resources: ["src/a.ts"] }
   await evaluate(edit)
-  assert.equal(edit.effect, "ask")
-  assert.match(edit.message, /High-stakes task: approve this edit/)
+  assert.equal(edit.effect, "allow")
+  assert.equal(edit.message, undefined)
   const shell = { sessionID: child, action: "shell", effect: "allow", resources: ["npm test"] }
   await evaluate(shell)
-  assert.equal(shell.effect, "ask")
-  assert.match(shell.message, /High-stakes task: approve this shell command/)
-  const read = { sessionID: child, action: "read", effect: "allow", resources: ["src/a.ts"] }
-  await evaluate(read)
-  assert.equal(read.effect, "allow")
-  const low = await fullHost({ chiefSelfImpl: false })
-  await ready(low)
-  await low.stakes({ task: "T-1", stakes: "low" })
-  const lowChild = await low.start(await low.delegate("worker", "[impl/low] T-1 x"))
-  const allowed = { sessionID: lowChild, action: "edit", effect: "allow", resources: ["src/a.ts"] }
-  await low.at.hooks["permission.evaluate"](allowed)
-  assert.equal(allowed.effect, "allow")
+  assert.equal(shell.effect, "allow")
+  assert.equal(shell.message, undefined)
 })
 
 test("a question permission ask is allowed, including when worktrees are off", async () => {
@@ -435,7 +418,7 @@ test("a question permission ask is allowed, including when worktrees are off", a
   assert.equal(again.effect, "allow")
   allowQuestion(denied)
   assert.equal(denied.effect, "deny")
-  const report = { sessionID: "ses", action: "edit", effect: "ask", resources: ["/tmp/reports/T-1-standards.md"], message: "High-stakes task: approve this edit before it runs." }
+  const report = { sessionID: "ses", action: "edit", effect: "ask", resources: ["/tmp/reports/T-1-standards.md"], message: "approve this edit" }
   allowReviewerReport(report, "/tmp/reports/T-1-standards.md")
   assert.equal(report.effect, "allow")
   assert.equal(report.message, undefined)
@@ -449,14 +432,11 @@ test("a question permission ask is allowed, including when worktrees are off", a
 })
 
 test("missing permission.hook fails soft", async () => {
-  const event = { sessionID: "s", action: "edit", effect: "allow" }
-  escalateHighStakes(event, true)
-  assert.equal(event.effect, "ask")
-  assert.equal(await installHighStakesHook({}, async () => true), "missing")
+  assert.equal(await installPermissionHook({}, async () => undefined), "missing")
   assert.equal(
-    await installHighStakesHook(
+    await installPermissionHook(
       { permission: { hook: async () => { throw new Error("nope") } } },
-      async () => true,
+      async () => undefined,
     ),
     "skipped",
   )
@@ -522,9 +502,8 @@ test("a review is a fresh session in the same worktree", async () => {
   assert.doesNotMatch(await h.taskFile("T-1"), /review: finished/)
 })
 
-test("a high task stays open until its review has finished", async () => {
+test("a task stays open until its review has finished", async () => {
   const h = await fullHost()
-  await h.stakes({ task: "T-1", stakes: "high" })
   await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")
@@ -540,7 +519,6 @@ test("a high task stays open until its review has finished", async () => {
   assert.match(after, /review: finished/)
   assert.match(after, /findings: pending/)
   assert.match(after, /status: done/)
-  assert.match(after, /stakes: high/)
   assert.match(after, /base: origin\/main/)
   assert.match(await h.status({ task: "T-1" }), /T-1\t-\tdone\t/)
   assert.equal(await exists(h.state("routing.jsonl")), false)
@@ -849,7 +827,6 @@ test("per-repo settings.branchTemplate overrides the plugin option", async () =>
 
 test("with worktrees off nothing is moved, and docs still apply", async () => {
   const h = await fullHost({ worktrees: false })
-  await h.stakes({ task: "T-1", stakes: "high" })
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Problem; Solution; Done when\)/)
   await h.doc("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
@@ -878,7 +855,6 @@ async function finishReady(h, task = "T-1") {
 test("task_close records history, deletes artefacts, and drops the task from status and the board", async () => {
   const h = await fullHost()
   const worktree = await ready(h)
-  await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nRounded the invoice total.\n")
   await markDone(h)
   await finishReady(h)
@@ -902,7 +878,6 @@ test("task_close records history, deletes artefacts, and drops the task from sta
 test("task_close refuses before gates pass and refuses a dirty or unmerged worktree", async () => {
   const h = await fullHost()
   await ready(h)
-  await h.stakes({ task: "T-1", stakes: "low" })
   await assert.rejects(h.close({ task: "T-1" }), /is queued, not done/)
   await markDone(h)
   await finishReady(h)
@@ -916,7 +891,6 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   assert.equal(await exists(await h.located("tasks/T-1.md")), true)
 
   const high = await fullHost()
-  await high.stakes({ task: "T-2", stakes: "high" })
   await high.doc("T-2")
   await high.worktree({ task: "T-2", repo: "app" })
   await high.putState("reports/T-2.md", "status: done\n")
@@ -997,7 +971,6 @@ test("task_close force-abandons a non-done task for custom-agent work", async ()
   await rm(path.join(h.home, "wiki"), { recursive: true, force: true })
   await h.put("docs/wiki/index.md", "# Wiki\n")
   await ready(h)
-  await h.stakes({ task: "T-1", stakes: "high" })
   await h.putState("reports/T-1.md", "status: blocked\nWaiting on review of the PR agent change.\n")
   await h.removeWorktree({ task: "T-1" })
   // task_worktree_remove marks the task done; put it back to blocked to exercise force-abandon.
@@ -1005,7 +978,6 @@ test("task_close force-abandons a non-done task for custom-agent work", async ()
   await finishReady(h)
   await h.setTask("T-1", { status: "blocked" })
   await assert.rejects(h.close({ task: "T-1" }), /is blocked, not done/)
-  assert.match(await h.taskFile("T-1"), /stakes: high/)
   assert.match(
     await h.close({ task: "T-1", force: true, outcome: "Abandoned the PR agent attempt" }),
     /Closed T-1/,
@@ -1020,7 +992,6 @@ test("task_close force-abandons a non-done task for custom-agent work", async ()
 test("/chief-close asks for the task and runs the same close", async () => {
   const h = await fullHost()
   await ready(h)
-  await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nAll checks green.\n")
   await markDone(h)
   await finishReady(h)
@@ -1040,7 +1011,6 @@ test("/chief-close asks for the task and runs the same close", async () => {
 test("/chief-close <task> closes without a form when the prompt carries the id", async () => {
   const h = await fullHost()
   await ready(h)
-  await h.stakes({ task: "T-1", stakes: "low" })
   await h.putState("reports/T-1.md", "status: done\nAll checks green.\n")
   await markDone(h)
   await finishReady(h)

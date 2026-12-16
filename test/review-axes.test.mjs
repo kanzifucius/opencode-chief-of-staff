@@ -12,7 +12,6 @@ import { fullHost, PROVIDER } from "./harness.mjs"
 const exists = (file) => access(file).then(() => true, () => false)
 
 async function highReady(h, task = "T-1") {
-  await h.stakes({ task, stakes: "high" })
   await h.doc(task)
   await h.worktree({ task, repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt", task)

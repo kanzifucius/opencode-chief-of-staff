@@ -19,10 +19,10 @@ Each profile names four required models: `chief`, `scout`, `worker`, and `review
 | Label | Role model |
 | --- | --- |
 | `[lookup]`, `[map]` | profile scout |
-| `[impl]`, `[impl/low]`, `[impl/normal]`, `[impl/high]`, `[escalate]` | profile worker |
+| `[impl]`, `[escalate]` | profile worker |
 | `[review]`, `[review/standards]`, `[review/spec]` | profile reviewer |
 
-Stakes do not choose the model. Stakes are set on `task_open`. They do not tell the chief to implement the task. The prompt still favours the worker for implementation, even though the chief has broad home-repo edit rights.
+The older `[impl/low]`, `[impl/normal]`, and `[impl/high]` labels are rewritten to `[impl]`. The prompt still favours the worker for implementation, even though the chief has broad home-repo edit rights.
 
 If the reviewer model is the same listed model as the worker, narration says independence is unverified. The route still runs.
 
@@ -67,7 +67,7 @@ If `models.profiles` is omitted, the built-in `economy`, `balanced`, and `carefu
 
 Each child session contributes its latest cumulative cost and token counts to the task. Repeated idle notifications replace reported totals, even after a review finishes. Missing counters retain their previous values.
 
-When `budget.taskUsd` is greater than 0, profile-mode `[impl]`, `[impl/*]`, and `[escalate]` refuse after the limit unless the description contains `budget-ok`. The budget is the task spend. It does not change when `/profile` switches the session. When `models.maxStrongPerSession` is greater than 0, profile mode counts `[impl]` and `[escalate]` only while the task is on the last profile in `profileOrder`. That check uses the profile the route selected, which starts from the session profile.
+When `budget.taskUsd` is greater than 0, profile-mode `[impl]` and `[escalate]` refuse after the limit unless the description contains `budget-ok`. The budget is the task spend. It does not change when `/profile` switches the session. When `models.maxStrongPerSession` is greater than 0, profile mode counts `[impl]` and `[escalate]` only while the task is on the last profile in `profileOrder`. That check uses the profile the route selected, which starts from the session profile.
 
 `[escalate]` without `sessionID` is refused. `[review]` with a `sessionID` is refused. Review always starts a fresh session.
 

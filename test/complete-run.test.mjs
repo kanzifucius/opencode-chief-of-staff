@@ -133,7 +133,7 @@ test('replayed review updates spend without reopening findings or changing certi
 const baseline = { kind: 'criterion', name: 'acceptance' }
 const extra = { kind: 'manual', name: 'risk assessment' }
 
-test('category policies add high stakes checks and retain independent review evidence', () => {
+test('category policies apply low and high checks to every task and retain independent review evidence', () => {
   for (const [label, category] of Object.entries({ 'impl/normal': 'implementation', escalate: 'bug',
     lookup: 'research', docs: 'documentation', design: 'design', 'review/spec': 'review' })) {
     const requirements = { [category]: { low: [baseline], high: [extra] } }
@@ -142,8 +142,6 @@ test('category policies add high stakes checks and retain independent review evi
     const task = { task: 'demo', kind: category === 'bug' ? 'bug' : undefined }
     assert.equal(completionBlock(task, rules), undefined)
     task.completionRuns = recordCompletion(undefined, job, [{ ...baseline, outcome: 'passed' }])
-    assert.equal(completionBlock(task, rules), undefined)
-    task.stakes = 'high'
     assert.match(completionBlock(task, rules), /risk assessment.*missing.*task_submit/)
     task.completionRuns = recordCompletion(task.completionRuns, { label: 'review/standards', runId: 'cos-87654321' }, [])
     assert.match(completionBlock(task, rules), /cos-12345678/)

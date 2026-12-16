@@ -14,13 +14,6 @@ function readKind(raw: unknown): string | undefined {
   return kind
 }
 
-function readStakes(raw: unknown): "low" | "high" | undefined {
-  if (raw === undefined || raw === null || raw === "") return undefined
-  const value = String(raw).trim()
-  if (value !== "low" && value !== "high") throw new Error(`task_open stakes must be low or high when set. Got ${value}.`)
-  return value
-}
-
 export type OpenContext = {
   sessionID?: string
 }
@@ -80,8 +73,6 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" |
           description: renderTemplate("tools/open-kind.md"),
         },
         stakes: {
-          type: "string",
-          enum: ["low", "high"],
           description: renderTemplate("tools/open-stakes.md"),
         },
       },
@@ -103,7 +94,6 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" |
         blockedBy: input.blockedBy,
         seams: parseSeamsInput((input as { seams?: unknown }).seams),
         kind: readKind((input as { kind?: unknown }).kind),
-        stakes: readStakes((input as { stakes?: unknown }).stakes),
       }, { grill: grillGate, spec: specGate })
       return { content: formatOpen(result, store.stateDir) }
     },

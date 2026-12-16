@@ -484,7 +484,7 @@ export async function removeTaskWorktree(cfg: Config, store: Store, task: string
   // Validate the reviewed revision under the task lock before removing its checkout.
   await upsertTask(store, task, async record => {
     notes.push(...await unbind(cfg, store, task))
-    const open = record?.reviewStale || (record?.stakes === "high" && record.review !== "finished")
+    const open = record?.reviewStale || record?.review !== "finished"
     return {
       status: open ? (record?.status ?? "in-review") : "done",
       worktree: undefined,

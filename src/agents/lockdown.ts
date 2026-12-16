@@ -95,8 +95,8 @@ export function allowQuestion(event: PermissionEvaluation) {
   event.effect = "allow"
 }
 
-// The axis report is the one edit a reviewer is supposed to make. A high-stakes ask would
-// stop that write. Configured deny stays final (hook not invoked).
+// The axis report is the one edit a reviewer is supposed to make. An ask would stop that
+// write. Configured deny stays final (hook not invoked).
 export function allowReviewerReport(event: PermissionEvaluation, report: string | undefined) {
   if (!report || event.action !== "edit" || event.effect === "deny") return
   const resources = event.resources ?? []
@@ -105,23 +105,11 @@ export function allowReviewerReport(event: PermissionEvaluation, report: string 
   event.message = undefined
 }
 
-// Escalate high-stakes shell and edit from allow to ask. Configured deny stays final (hook not invoked).
-export function escalateHighStakes(event: PermissionEvaluation, high: boolean) {
-  if (!high) return
-  if (event.action !== "edit" && event.action !== "shell") return
-  if (event.effect !== "allow") return
-  event.effect = "ask"
-  event.message =
-    event.action === "shell"
-      ? "High-stakes task: approve this shell command before it runs."
-      : "High-stakes task: approve this edit before it runs."
-}
-
 // Register permission.hook("evaluate") when the host supports it. Fails soft otherwise.
-export async function installHighStakesHook(
+// Workers run with the normal shell and edit rules; this hook only lets reviewers write their report and agents ask questions.
+export async function installPermissionHook(
   host: LockHost,
-  isHigh: (sessionID: string) => boolean | Promise<boolean>,
-  reportOf?: (sessionID: string) => string | undefined | Promise<string | undefined>,
+  reportOf: (sessionID: string) => string | undefined | Promise<string | undefined>,
 ): Promise<"installed" | "missing" | "skipped"> {
   const hook = host.permission?.hook
   if (typeof hook !== "function") return "missing"
@@ -129,18 +117,17 @@ export async function installHighStakesHook(
     await hook("evaluate", async (event) => {
       allowQuestion(event)
       try {
-        escalateHighStakes(event, await isHigh(event.sessionID))
-        if (reportOf) allowReviewerReport(event, await reportOf(event.sessionID))
+        allowReviewerReport(event, await reportOf(event.sessionID))
       } catch (error) {
         console.warn(
-          `opencode-chief-of-staff: high-stakes permission check failed (${error instanceof Error ? error.message : String(error)}).`,
+          `opencode-chief-of-staff: reviewer report permission check failed (${error instanceof Error ? error.message : String(error)}).`,
         )
       }
     })
     return "installed"
   } catch (error) {
     console.warn(
-      `opencode-chief-of-staff: could not install the high-stakes permission hook (${error instanceof Error ? error.message : String(error)}).`,
+      `opencode-chief-of-staff: could not install the permission hook (${error instanceof Error ? error.message : String(error)}).`,
     )
     return "skipped"
   }

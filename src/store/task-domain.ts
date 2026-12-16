@@ -3,18 +3,16 @@ import { transition } from "../policy/workflow.ts"
 import { reviewComplete } from "../policy/finish.ts"
 import { completionStatus, interruption, openingStatus } from "../policy/task-lifecycle.ts"
 import type { ModelMatch } from "../config/model-cert.ts"
-import type { Findings, NamedSeam, PrStatus, Seams, Stakes, TaskFile, TaskStatus, TerminalState } from "./task-types.ts"
+import type { Findings, NamedSeam, PrStatus, Seams, TaskFile, TaskStatus, TerminalState } from "./task-types.ts"
 
 export * from "./task-types.ts"
 
 const STATUSES: readonly TaskStatus[] = ["queued", "running", "blocked", "needs-decision", "in-review", "done"]
-const STAKES: readonly Stakes[] = ["low", "high"]
 const FINDINGS: readonly Findings[] = ["pending", "confirmed", "not-reproduced", "none"]
 const MODEL_MATCHES: readonly ModelMatch[] = ["match", "mismatch", "unknown"]
 const PR_STATUSES: readonly PrStatus[] = ["done", "blocked", "needs-decision"]
 export const isStatus = (value: string): value is TaskStatus => (STATUSES as readonly string[]).includes(value)
 export const isPrStatus = (value: string): value is PrStatus => (PR_STATUSES as readonly string[]).includes(value)
-export const isStakes = (value: string): value is Stakes => (STAKES as readonly string[]).includes(value)
 export const isFindings = (value: string): value is Findings => (FINDINGS as readonly string[]).includes(value)
 export const isModelMatch = (value: string): value is ModelMatch => (MODEL_MATCHES as readonly string[]).includes(value)
 

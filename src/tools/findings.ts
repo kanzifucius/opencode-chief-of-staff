@@ -81,7 +81,7 @@ export function findingsTool(cfg: Config, store: Store) {
       if (before?.reviewStale) throw new Error(`Stale review for ${task}. Implementation changed or cannot be checked. Repeat the stale review before task_findings.`)
       if (
         !reviewSettled(before) &&
-        (before?.findings === "pending" || before?.reviewStandards || before?.reviewSpec || before?.stakes === "high")
+        (before?.findings === "pending" || before?.reviewStandards || before?.reviewSpec)
       )
         throw new Error(
           `Review axes for ${task} are still open. Finish [review/standards] and [review/spec], then call task_findings.`,

@@ -23,7 +23,6 @@ export type TaskStatus = "queued" | "running" | "blocked" | "needs-decision" | "
 export type PrStatus = "done" | "blocked" | "needs-decision"
 
 // Consequence of a mistake, a property of the task, not of its size.
-export type Stakes = "low" | "high"
 
 // After a review finishes, findings stay pending until the chief confirms or clears them.
 export type Findings = "pending" | "confirmed" | "not-reproduced" | "none"
@@ -64,8 +63,7 @@ export type TaskFile = {
   reviewStandardsSession?: string
   reviewSpecSession?: string
   reviewSpec?: ReviewVerdict
-  stakes?: Stakes
-  // What the router last chose for this task: tier, model, dispatched agent, and any label or stakes correction.
+  // What the router last chose for this task: tier, model, dispatched agent, and any label correction.
   // Profile role stored by the route: scout, worker, reviewer, or prCreator. An old task file may still hold a tier name.
   tier?: string
   /** Requested model ref from the last route (`provider/id` or `provider/id#variant`). */

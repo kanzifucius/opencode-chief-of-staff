@@ -127,13 +127,7 @@ function fileTree(paths: string[]) {
   return lines.join("\n")
 }
 
-function doorFor(task: TaskFile) {
-  if (task.stakes === "high") return "one-way"
-  return "two-way"
-}
-
-function blastFor(task: TaskFile, scope?: string) {
-  if (task.stakes === "high") return "high-stakes"
+function blastFor(scope?: string) {
   if (scope && /schema|auth|payment|secret|migrat/i.test(scope)) return "contracts"
   return "local"
 }
@@ -162,8 +156,8 @@ export function scaffoldPrBody(input: {
         ? reportLine
         : "checks recorded in the worker report"
   const before = ac.length ? `AC unmet: ${ac[0]}` : "behaviour before this branch"
-  const door = doorFor(input.task)
-  const blast = blastFor(input.task, scope)
+  const door = "two-way"
+  const blast = blastFor(scope)
   const closes = input.closes && input.task.task.match(/^\d+$/) ? `\n\nCloses #${input.task.task}.` : ""
   const summaryBits = [
     goal ? `Problem: ${goal}` : undefined,

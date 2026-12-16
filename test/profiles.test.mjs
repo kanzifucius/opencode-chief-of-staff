@@ -282,7 +282,6 @@ test("profile budget refuses implement after the limit", async () => {
 
 test("chief self-impl does not refuse a low rating in profile mode", async () => {
   const h = await profileHost({ chiefSelfImpl: true })
-  await h.stakes({ task: "T-1", stakes: "low" })
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })

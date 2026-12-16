@@ -3,7 +3,10 @@ import { reviewAxisOf } from "../policy/review.ts"
 import { parseTaskId, type TaskId } from "../store/identifiers.ts"
 
 // Built-in class labels at the start of a delegation's description.
-export const BUILTIN_LABELS = new Set(["lookup", "map", "impl/low", "impl/normal", "impl/high", "review", "escalate"])
+export const BUILTIN_LABELS = new Set(["lookup", "map", "impl", "review", "escalate"])
+
+// Older implement labels. They are still accepted and rewritten to [impl], but no longer advertised.
+export const LEGACY_IMPL_LABELS = new Set(["impl/low", "impl/normal", "impl/high"])
 
 export type RouteInput = { agent: string; description?: string; prompt?: string; model?: string; sessionID?: string }
 
@@ -29,7 +32,7 @@ export function labelHelp(cfg: Config, allow: readonly string[]) {
   const mapped = [...parseDelegate(cfg.delegate).keys()].map((key) => `[${key}]`)
   const pass = allow.length ? " [agent/<name>]" : ""
   const axes = " [review/standards] [review/spec]"
-  return `${[...[...BUILTIN_LABELS].map((k) => `[${k}]`), ...mapped].join(" ")} [impl]${axes}${pass}`
+  return `${[...[...BUILTIN_LABELS].map((k) => `[${k}]`), ...mapped].join(" ")}${axes}${pass}`
 }
 
 function unknownLabelMessage(cfg: Config, allow: readonly string[]) {
@@ -72,7 +75,7 @@ export function resolveRouteLabel(
     )
   const builtin =
     label !== undefined &&
-    (BUILTIN_LABELS.has(label) || Boolean(axis) || label === "impl")
+    (BUILTIN_LABELS.has(label) || LEGACY_IMPL_LABELS.has(label) || Boolean(axis))
   if (label === undefined || (label === "escalate" && !followUp) || (!builtin && !mapped && !pass))
     throw reject(unknownLabelMessage(cfg, [...allow]))
   if (pass && !allow.has(pass[1]))

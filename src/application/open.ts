@@ -40,8 +40,6 @@ export type OpenInput = {
   seams?: Seams
   // Optional. `bug` marks a defect. Omitted keeps the feature-task path.
   kind?: string
-  // Optional. high escalates shell and edit to ask and asks the worker for a test-first Red: line.
-  stakes?: "low" | "high"
 }
 
 function readBlockedBy(raw: unknown): string[] | undefined {
@@ -165,7 +163,6 @@ export async function openTask(
           ...(blockedBy ? { blockedBy } : {}),
           ...(input.seams && !seamsEmpty(input.seams) ? { seams: input.seams } : {}),
           ...(input.kind === "bug" ? { kind: "bug" as const } : {}),
-          ...(input.stakes ? { stakes: input.stakes } : {}),
         }
       }, { skipChecklistSync: true })
       break

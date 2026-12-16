@@ -36,7 +36,7 @@ The chief grills the user in rounds and records each answer with `session_decide
 
 ## 3. Tickets
 
-`ticket_draft` stores the proposed split under `## Tickets`, one `NN-slug` block per ticket: Title, What to build, Blocked by, Acceptance criteria, Done when and Status. Nothing is opened yet, so the chief can quiz the user and redraft. `ticket_approve` marks the list approved and opens every ticket as a task, in blocker order, with `blockedBy` wired to the new task ids. Each ticket then shows `Status: open: <task>`. A re-run opens only tickets without a task. A single known fix skips tickets: `task_open` with a short title, runnable `doneWhen`, and `ac` opens one task. A leading `Done when:` on `doneWhen` is stripped. The task id, such as `billing-fix-invoice`, keys the worktree and close. Optional `kind: bug` marks a defect. Optional `stakes: low|high` does not choose the model; high stakes ask for approval on shell and edit.
+`ticket_draft` stores the proposed split under `## Tickets`, one `NN-slug` block per ticket: Title, What to build, Blocked by, Acceptance criteria, Done when and Status. Nothing is opened yet, so the chief can quiz the user and redraft. `ticket_approve` marks the list approved and opens every ticket as a task, in blocker order, with `blockedBy` wired to the new task ids. Each ticket then shows `Status: open: <task>`. A re-run opens only tickets without a task. A single known fix skips tickets: `task_open` with a short title, runnable `doneWhen`, and `ac` opens one task. A leading `Done when:` on `doneWhen` is stripped. The task id, such as `billing-fix-invoice`, keys the worktree and close. Optional `kind: bug` marks a defect. Every task needs both review axes finished and a verify pass before close or a pull request; `force` skips the verify gate. A `stakes` argument from older prompts is accepted and ignored.
 
 ## 4. Implement
 
@@ -46,7 +46,7 @@ The chief grills the user in rounds and records each answer with `session_decide
 
 **Session slice.** Problem and Solution stay on the session. Done when and AC live on the task.
 
-**Implement.** Send `[impl] <id>`. The older `[impl/low]`, `[impl/normal]`, and `[impl/high]` labels stay valid and are rewritten to `[impl]`. A `kind: bug` task gets a note in the handoff: run a Done when command and see it fail first. The plugin does not enforce it. Implement and review also wait until each `blockedBy` task is done or archived as completed. Implement does not wait for seams. A high-stakes implement gets a test-first note asking for a `Red:` line, which close no longer checks. The worker session is moved into the worktree. The chief favours the worker for product work, even though it has broad rights on the home repo.
+**Implement.** Send `[impl] <id>`. The older `[impl/low]`, `[impl/normal]`, and `[impl/high]` labels are no longer advertised; they are still accepted and rewritten to `[impl]`. A `kind: bug` task gets a note in the handoff: run a Done when command and see it fail first. The plugin does not enforce it. Implement and review also wait until each `blockedBy` task is done or archived as completed. Implement does not wait for seams. The worker session is moved into the worktree. The chief favours the worker for product work, even though it has broad rights on the home repo.
 
 ## 5. Review
 

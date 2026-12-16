@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import type { ChiefDb } from "./db.ts"
 import { dimensions, displayStatus } from "../policy/task-lifecycle.ts"
-import { isFindings, isInstallStatus, isModelMatch, isPrStatus, isStakes, isStatus, namedSeam, seamsEmpty,
+import { isFindings, isInstallStatus, isModelMatch, isPrStatus, isStatus, namedSeam, seamsEmpty,
   type NamedSeam, type Seams, type TaskFile, type TaskStatus } from "./task-domain.ts"
 import { spendOf } from "./cost.ts"
 import { verdicts } from "./task-types.ts"
@@ -41,7 +41,6 @@ const COLUMNS: readonly Column[] = [
   ["reviewStandardsSession", "review_standards_session", "text"],
   ["reviewSpecSession", "review_spec_session", "text"],
   ["reviewSpec", "review_spec", "text"],
-  ["stakes", "stakes", "text"],
   ["tier", "tier", "text"],
   ["model", "model", "text"],
   ["modelActual", "model_actual", "text"],
@@ -136,7 +135,6 @@ export function normalizeTask(file: TaskFile): TaskFile {
     reviewStandardsSession: text(file.reviewStandardsSession),
     reviewSpecSession: text(file.reviewSpecSession),
     reviewSpec: verdict(file.reviewSpec),
-    stakes: file.stakes && isStakes(file.stakes) ? file.stakes : undefined,
     tier: text(file.tier),
     model: text(file.model),
     modelActual: text(file.modelActual),

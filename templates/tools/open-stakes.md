@@ -1,1 +1,1 @@
-Optional. low or high. High means a mistake is costly (production path, auth, payments, secrets, schema, or irreversible): shell and edit ask for approval. Stakes do not choose the model.
+Ignored. Stakes were removed: every task needs both review axes finished and a verify pass before close or a pull request. Accepted so older callers are not refused.

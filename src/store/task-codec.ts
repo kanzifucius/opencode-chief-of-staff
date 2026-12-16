@@ -43,7 +43,6 @@ export function renderTask(file: TaskFile, existingBody?: string) {
     ...(file.reviewStandardsSession ? [`review_standards_session: ${file.reviewStandardsSession}`] : []),
     ...(file.reviewSpecSession ? [`review_spec_session: ${file.reviewSpecSession}`] : []),
     ...(file.reviewSpec ? [`review_spec: ${file.reviewSpec}`] : []),
-    ...(file.stakes ? [`stakes: ${file.stakes}`] : []),
     ...(file.tier ? [`tier: ${file.tier}`] : []),
     ...(file.model ? [`model: ${file.model}`] : []),
     ...(file.modelActual ? [`model_actual: ${file.modelActual}`] : []),

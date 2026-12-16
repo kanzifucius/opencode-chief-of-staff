@@ -1,4 +1,4 @@
-// Test seams beside Done when, and the high test-first gates when features.seams is on.
+// Test seams beside Done when.
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
@@ -14,11 +14,7 @@ const seam = {
   misses: "tax table lookups",
 }
 
-async function rateHigh(h, task) {
-  await h.stakes({ task, stakes: "high" })
-}
-
-test("high implement without seams is accepted under profile routing", async () => {
+test("an implement without seams is accepted under profile routing", async () => {
   const h = await routingHost()
   await h.open({
     title: "High no seams",
@@ -26,13 +22,12 @@ test("high implement without seams is accepted under profile routing", async () 
     doneWhen: "`npm test`",
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
-  await rateHigh(h, "high-no-seams")
   const sent = await h.delegate("worker", "[impl/high] high-no-seams x")
   assert.match(sent.description, /^\[impl\] high-no-seams/)
   assert.equal(sent.model, `${PROVIDER}/tier-mid`)
 })
 
-test("task_open seams reach the next high implement and no sibling task leaks", async () => {
+test("task_open seams reach the next implement and no sibling task leaks", async () => {
   const h = await routingHost({ sessions: true })
   await h.sessionStart({ title: "Seam sprint", session: "ses_seam" })
   const raw = await readFile(await h.located("sessions/ses_seam.md"), "utf8")
@@ -48,7 +43,6 @@ test("task_open seams reach the next high implement and no sibling task leaks", 
     ac: "WHEN amount has >2 decimals, the service SHALL round half-up.",
     seams: [seam],
   })
-  await rateHigh(h, "fix-rounding")
   await h.open({
     title: "Sibling seam",
     task: "sibling-seam",
@@ -59,7 +53,7 @@ test("task_open seams reach the next high implement and no sibling task leaks", 
   })
   const sent = await h.delegate("worker", "[impl/high] fix-rounding x")
   assert.match(sent.prompt, /Seams: invoice rounding/)
-  assert.match(sent.prompt, /Red:/)
+  assert.doesNotMatch(sent.prompt, /Red:/)
   assert.doesNotMatch(sent.prompt, /sibling secret seam/)
   const child = await h.start(sent)
   const event = {
@@ -106,7 +100,7 @@ test("task_open stores a short seams string and the handoff names it", async () 
   assert.match(note, /Seams: invoice public API/)
 })
 
-test("high close no longer needs a Red: line", async () => {
+test("close does not need a Red: line", async () => {
   const h = await fullHost()
   await h.open({
     title: "High close",
@@ -120,18 +114,18 @@ test("high close no longer needs a Red: line", async () => {
     findings: "none",
     review: "finished",
     verify: "pass",
-    stakes: "high",
   })
   await h.putState("reports/high-close.md", "status: done\nChecks passed.\n")
   assert.match(await h.close({ task: "high-close", outcome: "Shipped" }), /Closed high-close/)
 })
 
-test("task_open records stakes and refuses other values", async () => {
+test("task_open ignores a stakes argument", async () => {
   const h = await fullHost()
   const base = { doneWhen: "`npm test`", ac: "WHEN done, the system SHALL pass." }
   await h.open({ ...base, title: "Pay", task: "pay", stakes: "high" })
-  assert.equal((await loadTask(openStore(h.home, h.stateDir), "pay")).stakes, "high")
-  await assert.rejects(h.open({ ...base, title: "Odd", task: "odd", stakes: "medium" }), /stakes must be low or high/)
+  await h.open({ ...base, title: "Odd", task: "odd", stakes: "medium" })
+  assert.equal((await loadTask(openStore(h.home, h.stateDir), "pay")).stakes, undefined)
+  assert.ok(await loadTask(openStore(h.home, h.stateDir), "odd"))
 })
 
 test("a bug implement carries a reproduce-first note and is not gated on a failing verify", async () => {
