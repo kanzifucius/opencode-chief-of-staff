@@ -37,7 +37,7 @@ test("task_open seams reach the next high implement and no sibling task leaks", 
   const raw = await readFile(await h.located("sessions/ses_seam.md"), "utf8")
   await h.putState(
     "sessions/ses_seam.md",
-    raw.replace(/^Goal:.*$/m, "Goal: round invoices").replace(/^Scope:.*$/m, "Scope: billing"),
+    raw.replace(/^## Problem$/m, "## Problem\nround invoices").replace(/^## Solution$/m, "## Solution\nbilling"),
   )
   await h.open({
     title: "Fix rounding",
@@ -88,7 +88,7 @@ test("task_open stores a short seams string and the handoff names it", async () 
     ac: "WHEN the task is done, the system SHALL pass its checks.",
     seams: "invoice public API",
   })
-  await h.doc("string-seam", "# string-seam\nGoal: seam\nScope: billing\nDone when: `npm test`\n")
+  await h.doc("string-seam", "# string-seam\nProblem: seam\nSolution: billing\nDone when: `npm test`\n")
   const sent = await h.delegate("worker", "[impl/low] string-seam x")
   assert.match(sent.prompt, /Seams: invoice public API/)
   const child = await h.start(sent)
@@ -142,7 +142,7 @@ test("a bug implement carries a reproduce-first note and is not gated on a faili
     doneWhen: "`npm test`",
     ac: "WHEN the bug is fixed, the system SHALL pass its checks.",
   })
-  await h.doc("bug-note", "# bug-note\nGoal: fix\nScope: billing\nDone when: `npm test`\n")
+  await h.doc("bug-note", "# bug-note\nProblem: fix\nSolution: billing\nDone when: `npm test`\n")
   const sent = await h.delegate("worker", "[impl] bug-note x")
   assert.match(sent.prompt, /Bug: before changing product code, run a Done when command and see it fail/)
 })

@@ -145,8 +145,8 @@ function SidebarBody(props: SidebarViewProps) {
             <Show when={model().doc?.closed}>
               <text fg={ctx.theme.text.muted}>closed</text>
             </Show>
-            <Show when={model().doc?.goal}>
-              <text fg={ctx.theme.text.muted}>Goal: {model().doc?.goal}</text>
+            <Show when={model().doc?.problem}>
+              <text fg={ctx.theme.text.muted}>{model().doc?.problem}</text>
             </Show>
           </Section>
         </Show>

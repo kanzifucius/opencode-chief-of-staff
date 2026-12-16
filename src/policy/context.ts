@@ -8,8 +8,8 @@ export const WRITE_TOOLS = ["write", "edit", "patch", "apply_patch", "multiedit"
 export const TOOL_RESULT_LINE_FACTOR = 40
 
 export type DocHeadings = {
-  goal?: string
-  scope?: string
+  problem?: string
+  solution?: string
   doneWhen?: string
 }
 
@@ -27,18 +27,18 @@ export type ContextEvent = {
   options: Record<string, unknown>
 }
 
-// Pull Goal / Scope / Done when from a doc. Each value is the rest of that line (trimmed).
+// Pull Problem / Solution / Done when from a session. Each value is the rest of that line (trimmed).
 export function docHeadings(text: string): DocHeadings {
   const out: DocHeadings = {}
   for (const line of text.split(/\r?\n/)) {
-    const goal = /^Goal:\s*(.*)$/i.exec(line)
-    if (goal && out.goal === undefined) {
-      out.goal = goal[1].trim()
+    const problem = /^Problem:\s*(.*)$/i.exec(line)
+    if (problem && out.problem === undefined) {
+      out.problem = problem[1].trim()
       continue
     }
-    const scope = /^Scope:\s*(.*)$/i.exec(line)
-    if (scope && out.scope === undefined) {
-      out.scope = scope[1].trim()
+    const solution = /^Solution:\s*(.*)$/i.exec(line)
+    if (solution && out.solution === undefined) {
+      out.solution = solution[1].trim()
       continue
     }
     const done = /^Done when:\s*(.*)$/i.exec(line)
@@ -70,13 +70,13 @@ export function handoffNote(
   const lines =
     input.taskId
       ? [
-          `Chief of staff hand-off. Session: ${input.docPath}; Task: \`${input.taskId}\`. Read the session Goal/Scope and this task's acceptance criteria; do not assume sibling tasks.`,
+          `Chief of staff hand-off. Session: ${input.docPath}; Task: \`${input.taskId}\`. Read the session Problem/Solution and this task's acceptance criteria; do not assume sibling tasks.`,
         ]
       : [`Chief of staff hand-off. Doc: ${input.docPath}. Read it first; it is the whole task.`]
   if (input.text) {
     const headings = docHeadings(input.text)
-    if (headings.goal) lines.push(`Goal: ${headings.goal}`)
-    if (headings.scope) lines.push(`Scope: ${headings.scope}`)
+    if (headings.problem) lines.push(`Problem: ${headings.problem}`)
+    if (headings.solution) lines.push(`Solution: ${headings.solution}`)
     if (headings.doneWhen) lines.push(`Done when: ${headings.doneWhen}`)
   }
   if (input.ac) lines.push(`AC: ${input.ac}`)

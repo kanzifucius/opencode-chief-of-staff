@@ -14,7 +14,7 @@ import { factsFor, listTasks, dependencyIndex, type Findings, type TaskStatus } 
 import { listWorktrees } from "../store/worktrees.ts"
 import { docGaps } from "../policy/doc.ts"
 
-// Re-export so existing imports of the doc rules from the board keep working.
+// Re-export so existing imports of the session rules from the board keep working.
 export { DOC_HEADINGS, DONE_WHEN_ACCEPTED_FORMAT, docGaps, doneWhenRunnable } from "../policy/doc.ts"
 
 export type TaskRow = {
@@ -123,7 +123,7 @@ function place(home: string, value: string | undefined) {
 }
 
 // Reads the task record and, when a worktree is recorded, how far HEAD is ahead of the stored base.
-// Does not write the task, the doc, or a log. Closed tasks are absent: task_close deletes their files.
+// Does not write the task, the session, or a log. Closed tasks are absent: task_close deletes their files.
 export async function taskRows(store: Store): Promise<TaskRow[]> {
   const files = await listTasks(store)
   const deps = await dependencyIndex(store, files)
@@ -358,8 +358,8 @@ export function docScreen(task: string, text: string | undefined) {
   const missing = docGaps(text)
   const head = missing.length
     ? missing.map((heading) => `Missing: ${heading}`).join("\n")
-    : "Goal, Scope and Done when are present."
-  const body = text?.trim() ? text.trimEnd() : "(no doc)"
+    : "Problem, Solution and Done when are present."
+  const body = text?.trim() ? text.trimEnd() : "(no session)"
   return `${head}\n\n${body}`
 }
 
@@ -374,12 +374,12 @@ export function taskSliceScreen(input: {
   const missing = docGaps(input.text)
   const head = missing.length
     ? missing.map((heading) => `Missing: ${heading}`).join("\n")
-    : "Goal, Scope and Done when are present."
+    : "Problem, Solution and Done when are present."
   const link =
     input.sessionTitle
       ? `Session: ${input.sessionTitle}${input.sessionPath ? ` (${input.sessionPath})` : ""}`
       : undefined
-  const body = input.text?.trim() ? input.text.trimEnd() : "(no doc)"
+  const body = input.text?.trim() ? input.text.trimEnd() : "(no session)"
   const ac = input.ac ? `\nAC: ${input.ac}` : ""
   return [head, link, "", body + ac].filter((line) => line !== undefined).join("\n")
 }

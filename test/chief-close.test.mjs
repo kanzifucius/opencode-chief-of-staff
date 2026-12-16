@@ -151,7 +151,7 @@ async function seedDoc(home, key, { title = key, slug, status = "open", openTask
     .concat([])
     .join("\n")
   await writeFile(
-    path.join(dir, "doc.md"),
+    path.join(dir, "spec.md"),
     [
       "---",
       `session: ${key}`,
@@ -163,8 +163,10 @@ async function seedDoc(home, key, { title = key, slug, status = "open", openTask
       "---",
       "",
       `# ${title}`,
-      "Goal:",
-      "Scope:",
+      "## Problem",
+      "",
+      "## Solution",
+      "",
       "",
       "## Tasks",
       tasks,

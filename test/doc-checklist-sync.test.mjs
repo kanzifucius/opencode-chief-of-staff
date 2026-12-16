@@ -46,10 +46,10 @@ test("hand-edited checklist is overwritten on sync; notes outside the block are 
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
-  const path = store.file("sessions", "ses_hand", "doc.md")
+  const path = store.file("sessions", "ses_hand", "spec.md")
   let raw = await readFile(path, "utf8")
   raw = raw
-    .replace(/^Goal:.*$/m, "Goal: keep me")
+    .replace(/^## Problem$/m, "## Problem\nkeep me")
     .replace(
       new RegExp(`${TASKS_BEGIN}[\\s\\S]*?${TASKS_END}`),
       `${TASKS_BEGIN}\n- [ ] \`fake-task\` — Hand forged\n  Done when: \`false\`\n${TASKS_END}`,
@@ -59,7 +59,7 @@ test("hand-edited checklist is overwritten on sync; notes outside the block are 
 
   await syncSessionChecklist(store, "ses_hand")
   const next = await readFile(path, "utf8")
-  assert.match(next, /^Goal: keep me$/m)
+  assert.match(next, /^## Problem\nkeep me$/m)
   assert.match(next, /## Notes\nDo not lose this chief note\./)
   assert.match(next, /- \[ \] `real-task` — Real task/)
   assert.doesNotMatch(next, /fake-task/)
@@ -130,10 +130,12 @@ updated: 2026-01-01T00:00:00.000Z
 ---
 
 # Legacy
-Goal: preserve goal
-Pointers:
-Ruled out:
-Scope: preserve scope
+
+## Problem
+preserve goal
+
+## Solution
+preserve scope
 
 ## Tasks
 - [ ] \`leg-task\` — stale title
@@ -150,7 +152,7 @@ Chief scratch that must survive.
   const next = await readFile(await h.located("sessions/ses_legacy.md"), "utf8")
   assert.match(next, /chief:tasks:begin/)
   assert.match(next, /chief:tasks:end/)
-  assert.match(next, /^Goal: preserve goal$/m)
+  assert.match(next, /^## Problem\npreserve goal$/m)
   assert.match(next, /## Notes\nChief scratch that must survive\./)
   assert.match(next, /- \[ \] `leg-task` — Legacy task/)
   assert.match(next, /Done when: `npm test`/)
@@ -205,7 +207,7 @@ test("twenty-task checklist sync stays within the current budget", async () => {
 
 test("applyTasksBlock preserves content outside the generated markers", () => {
   const body = `# Sprint
-Goal: g
+Problem: g
 ## Notes
 keep
 

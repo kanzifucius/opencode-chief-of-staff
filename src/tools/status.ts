@@ -23,7 +23,7 @@ const STATUS_HEADER =
 async function docAndPr(store: Store, task: { sessionKey?: string; prUrl?: string } | undefined) {
   const key = task?.sessionKey?.trim()
   const folder = key ? await folderForDoc(store, key) : undefined
-  return [key || "-", folder && folder !== "sessions/_unbound" ? `${folder}/doc.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
+  return [key || "-", folder && folder !== "sessions/_unbound" ? `${folder}/spec.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
 }
 
 export function statusTool(cfg: Config, store: Store) {
@@ -60,7 +60,7 @@ export function statusTool(cfg: Config, store: Store) {
         ids.clear()
         ids.add(input.task)
       }
-      if (ids.size === 0) return { content: "No tasks recorded. Call task_worktree or write a doc first." }
+      if (ids.size === 0) return { content: "No tasks recorded. Call task_worktree or write a session first." }
 
       const withBlockers = (line: string, blockedBy: string[] | undefined) =>
         blockedBy?.length ? `${line}\tblocked_by=${blockedBy.join(",")}` : line

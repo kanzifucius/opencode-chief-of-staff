@@ -76,7 +76,7 @@ test("session_close copies ## Terms and leaves the rest of the doc out of the wi
     raw.replace(
       /^## Decisions$/m,
       "## Terms\nInvoice: a bill issued to a customer. 2026-12-11.\n\n## Decisions",
-    ).replace(/^Goal:.*$/m, "Goal: never copy this transcript sentence into the wiki"),
+    ).replace(/^## Problem$/m, "## Problem\nnever copy this transcript sentence into the wiki"),
   )
   await closedTask(h, "ses_terms", "terms-item")
   await h.sessionClose({ session: "ses_terms" })
@@ -85,7 +85,7 @@ test("session_close copies ## Terms and leaves the rest of the doc out of the wi
   assert.match(terms, /^- 2026-12-11 — ses_terms Invoice: a bill issued to a customer\.$/m)
   const wiki = `${terms}\n${await readFile(path.join(h.home, "wiki/decisions.md"), "utf8")}`
   assert.doesNotMatch(wiki, /never copy this transcript/)
-  assert.doesNotMatch(wiki, /Goal:/)
+  assert.doesNotMatch(wiki, /Problem/)
 })
 
 test("a code claim cites the merged task commit", async () => {

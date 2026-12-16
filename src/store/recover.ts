@@ -276,7 +276,7 @@ async function reconcileEdges(store: Store, findings: ReconciliationFinding[]) {
       }
       const elsewhere = files.find((item) => item.task === edge.id && (item.sessionKey ?? "") !== (task.sessionKey ?? ""))
       if (elsewhere && elsewhere.status !== "done") {
-        notes.push(change("dependency", "skipped", `Left ${task.task} blocked by ${edge.id}. ${edge.id} is still ${elsewhere.status} on session ${elsewhere.sessionKey ?? "another doc"}.`, { task: task.task }))
+        notes.push(change("dependency", "skipped", `Left ${task.task} blocked by ${edge.id}. ${edge.id} is still ${elsewhere.status} on session ${elsewhere.sessionKey ?? "another session"}.`, { task: task.task }))
         continue
       }
       if (edge.state === "missing") {
@@ -327,7 +327,7 @@ async function rebuildChecklists(store: Store, findings: ReconciliationFinding[]
         changes.push(change("checklist", "unchanged", `Checklist for ${session} already matches the task records.`, { session }))
         continue
       }
-      changes.push(change("checklist", "applied", `Rebuilt the checklist for ${session} from the task records. Goal, scope, and decisions were left in place.`, { session }))
+      changes.push(change("checklist", "applied", `Rebuilt the checklist for ${session} from the task records. Problem, solution, and decisions were left in place.`, { session }))
     } catch (error) {
       changes.push(change("checklist", "skipped", `Left the checklist for ${session}. ${message(error)}`, { session }))
     }
@@ -475,9 +475,9 @@ function completedElsewhere(task: TaskFile, edgeId: string, files: readonly Task
   const same = (doc?: string) => (doc ?? "") === (task.sessionKey ?? "")
   if (files.some((item) => item.task === edgeId && same(item.sessionKey))) return undefined
   const live = files.find((item) => item.task === edgeId && !same(item.sessionKey))
-  if (live) return live.status === "done" ? (live.sessionKey ?? "another doc") : undefined
+  if (live) return live.status === "done" ? (live.sessionKey ?? "another session") : undefined
   const archived = history.find((item) => item.task === edgeId && !same(item.sessionKey))
-  if (archived?.terminal === "completed") return archived.sessionKey ?? "another doc"
+  if (archived?.terminal === "completed") return archived.sessionKey ?? "another session"
   return undefined
 }
 

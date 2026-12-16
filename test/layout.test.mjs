@@ -20,7 +20,7 @@ test("a bound task and its files live in the doc folder, and the index names tha
   })
   assert.equal(await readFile(h.state("index", "layout-task"), "utf8"), "sessions/ses_layout\n")
   assert.equal(await exists(h.state("sessions", "ses_layout", "tasks", "layout-task.md")), true)
-  assert.equal(await exists(h.state("sessions", "ses_layout", "doc.md")), true)
+  assert.equal(await exists(h.state("sessions", "ses_layout", "spec.md")), true)
 })
 
 test("task_open without a session writes the unbound folder", async () => {
@@ -51,8 +51,8 @@ test("session_close moves the doc folder to archive and keeps the closed doc", a
   await h.close({ task: "archive-task", outcome: "Done" })
   const closed = await h.sessionClose({ session: "ses_archive", retroNone: "layout test" })
   assert.match(closed, /Archived session ses_archive/)
-  assert.equal(await exists(h.state("sessions", "ses_archive", "doc.md")), false)
-  assert.match(await readFile(h.state("archive", "ses_archive", "doc.md"), "utf8"), /^status: closed$/m)
+  assert.equal(await exists(h.state("sessions", "ses_archive", "spec.md")), false)
+  assert.match(await readFile(h.state("archive", "ses_archive", "spec.md"), "utf8"), /^status: closed$/m)
 })
 
 test("moving task foo leaves the reports of foo-2 alone", async () => {

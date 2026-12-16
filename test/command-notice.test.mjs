@@ -88,7 +88,7 @@ function notice(reply) {
 test("packed /chief-init writes the home and posts a TUI-visible report", async () => {
   const packed = await packedRoot()
   await access(path.join(packed, "templates", "init", "wiki-index.md"))
-  await access(path.join(packed, "templates", "init", "session-doc.md"))
+  await access(path.join(packed, "templates", "init", "session-spec.md"))
   await access(path.join(packed, "agents", "chief.md"))
   const { home, commands, synthetics } = await boot(path.join(packed, "src", "index.ts"))
   assert.equal(typeof commands["chief-init"]?.execute, "function")
@@ -105,7 +105,7 @@ test("packed /chief-init writes the home and posts a TUI-visible report", async 
   const wikiTemplate = await readFile(path.join(packed, "templates", "init", "wiki-index.md"), "utf8")
   assert.equal(wiki.trim(), wikiTemplate.trim())
   const doc = await readFile(path.join(home, ".chief", "sessions", "_template.md"), "utf8")
-  const docTemplate = await readFile(path.join(packed, "templates", "init", "session-doc.md"), "utf8")
+  const docTemplate = await readFile(path.join(packed, "templates", "init", "session-spec.md"), "utf8")
   assert.equal(doc.trim(), docTemplate.trim())
   await access(path.join(home, ".opencode", "agents", "chief.md"))
   await access(path.join(home, "AGENTS.md"))

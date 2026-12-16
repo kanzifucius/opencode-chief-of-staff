@@ -1,1 +1,1 @@
-Optional PR title. Defaults to the task title or Goal.
+Optional PR title. Defaults to the task title or Problem.

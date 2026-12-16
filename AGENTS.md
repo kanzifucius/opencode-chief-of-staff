@@ -29,7 +29,7 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 
 Profile routing is the only router. The old tier, `models.routing`, `models.tiers`, `features.chiefSelfImpl`, `features.tasks`, and `agents.map` `tier` options are not read and do not warn.
 
-Working state defaults to `.chief/` (set `paths.stateDir` to change it). The old flat layout and the `state/` folder fallback are not supported. Each session lives in `sessions/<key>/` with `doc.md`, `spec.md`, and that session's `tasks/`, `reports/`, `worktrees/`. Tasks with no session sit in `sessions/_unbound/`. `session_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. Machine records (profiles, events, runs, run-sessions, closures, history, and locks) live in `chief.sqlite`. Loose JSON under those folder names is not imported.
+Working state defaults to `.chief/` (set `paths.stateDir` to change it). The old flat layout and the `state/` folder fallback are not supported. Each session lives in `sessions/<key>/` with `spec.md` (the session document: a small front-matter record plus Problem, Solution, Decisions and the generated checklist), and that session's `tasks/`, `reports/`, `worktrees/`. Tasks with no session sit in `sessions/_unbound/`. `session_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. Machine records (profiles, events, runs, run-sessions, closures, history, and locks) live in `chief.sqlite`. Loose JSON under those folder names is not imported.
 
 A session moved into a sub-repo worktree gets a second plugin instance. Both instances register guards and tools. The instance whose directory is the home repo routes `subagent` calls and runs the chief write gate.
 
@@ -75,7 +75,7 @@ Config options are grouped only. A flat top-level key is ignored and warns once,
 
 Every placeholder under `templates/` must be listed in `TEMPLATE_VARS` in `src/templates.ts`. `renderTemplate` throws on a missing or unexpected placeholder.
 
-The session checklist between `<!-- chief:tasks:begin -->` and `<!-- chief:tasks:end -->` is regenerated from task records. Edit Goal, Scope, Decisions, and other hand-written sections outside those markers.
+The session checklist between `<!-- chief:tasks:begin -->` and `<!-- chief:tasks:end -->` is regenerated from task records. Edit Problem, Solution, Decisions, and other hand-written sections outside those markers.
 
 ## Gotchas
 

@@ -403,7 +403,7 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
     if (ready.length) notes.push(`Ready now: ${ready.join(", ")}. Do not start them until you send the next step.`)
   }
   notes.push(
-    "Reopen needs a new task id (or a fresh doc and worktree). Closed state is not resurrected.",
+    "Reopen needs a new task id (or a fresh session and worktree). Closed state is not resurrected.",
   )
   await checkpoint("cleanup")
   return result

@@ -105,11 +105,11 @@ function titleOf(task: TaskFile, docText: string, given?: string) {
 }
 
 function goalOf(docText: string) {
-  return /^Goal:[ \t]*(.+)$/im.exec(docText)?.[1]?.trim()
+  return /^Problem:[ \t]*(.+)$/im.exec(docText)?.[1]?.trim()
 }
 
 function scopeOf(docText: string) {
-  return /^Scope:[ \t]*(.+)$/im.exec(docText)?.[1]?.trim()
+  return /^Solution:[ \t]*(.+)$/im.exec(docText)?.[1]?.trim()
 }
 
 function acLines(docText: string) {
@@ -166,7 +166,7 @@ export function scaffoldPrBody(input: {
   const blast = blastFor(input.task, scope)
   const closes = input.closes && input.task.task.match(/^\d+$/) ? `\n\nCloses #${input.task.task}.` : ""
   const summaryBits = [
-    goal ? `Goal: ${goal}` : undefined,
+    goal ? `Problem: ${goal}` : undefined,
     `Task \`${input.task.task}\` on \`${input.task.branch ?? "branch"}\`.`,
     "",
     "```text",
@@ -188,7 +188,7 @@ export function scaffoldPrBody(input: {
     `**Door:** ${door}`,
     "",
     `**Blast Radius:** ${blast}`,
-    scope ? `\nScope note: ${scope}` : "",
+    scope ? `\nSolution note: ${scope}` : "",
     closes,
   ]
     .filter((line) => line !== undefined)

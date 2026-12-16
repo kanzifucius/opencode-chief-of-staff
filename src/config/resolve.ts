@@ -21,7 +21,7 @@ export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number]
 // Defaults. Override any of them with plugin options in opencode.jsonc.
 export const DEFAULTS = {
   // Parts. Routing by label is always on; switch the others off to use less.
-  // An [impl/*] or [review] needs Goal/Scope/Done when from the session task entry.
+  // An [impl/*] or [review] needs Problem/Solution/Done when from the session task entry.
   sessions: true,
   // features.workflow: "full" turns on the grill gate and the spec and ticket gates; "light" turns them off.
   // grill and spec are derived from it in resolveConfig.

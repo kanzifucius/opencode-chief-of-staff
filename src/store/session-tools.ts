@@ -48,13 +48,13 @@ async function attachOpenCodeSession(
   }
   if (doc.status === "closed") {
     throw new Error(
-      `Session ${doc.session} is closed. Create a new doc (or reopen) before attaching ${sessionID}.`,
+      `Session ${doc.session} is closed. Create a new session (or reopen) before attaching ${sessionID}.`,
     )
   }
   const other = await findSessionDoc(store, sessionID)
   if (other && other.session !== doc.session) {
     throw new Error(
-      `OpenCode session ${sessionID} is already attached to session ${other.session}. One chief chat maps to one doc.`,
+      `OpenCode session ${sessionID} is already attached to session ${other.session}. One chief chat maps to one session.`,
     )
   }
   const next = await saveSessionDoc(store, {
@@ -82,19 +82,42 @@ function toEnsureResult(
   }
 }
 
-// Create or load a doc for this chief OpenCode session. Optional slug makes the doc durable
+// Create or load a session for this chief OpenCode session. Optional slug makes the session durable
 // across chats: a later chief session calls session_start with the same slug to attach.
 export async function ensureSessionDoc(
   store: Store,
   sessionID: string,
-  input: { title?: string; slug?: string } = {},
+  input: { title?: string; slug?: string; problem?: string; solution?: string } = {},
+): Promise<EnsureResult> {
+  const result = await ensureSessionDocBase(store, sessionID, input)
+  const problem = input.problem?.trim()
+  const solution = input.solution?.trim()
+  if (!problem && !solution) return result
+  // Only fill empty sections: an existing Problem or Solution is never overwritten from here.
+  return withDocLock(store, result.session, async () => {
+    const doc = await findSessionDoc(store, result.session)
+    if (!doc || doc.status === "closed") return result
+    const next = {
+      ...doc,
+      problem: doc.problem || problem || undefined,
+      solution: doc.solution || solution || undefined,
+    }
+    if (next.problem !== doc.problem || next.solution !== doc.solution) await saveSessionDoc(store, next)
+    return result
+  })
+}
+
+async function ensureSessionDocBase(
+  store: Store,
+  sessionID: string,
+  input: { title?: string; slug?: string },
 ): Promise<EnsureResult> {
   if (!isSessionId(sessionID)) throw new Error(`"${sessionID}" is not a usable OpenCode session id.`)
   const slug = (input.slug ?? "").trim()
   if (slug) {
     if (!isDocSlug(slug)) {
       throw new Error(
-        `"${slug}" is not a usable doc slug. Use lowercase letters, digits and hyphens (e.g. ope-sprint-14).`,
+        `"${slug}" is not a usable session slug. Use lowercase letters, digits and hyphens (e.g. ope-sprint-14).`,
       )
     }
   }
@@ -105,7 +128,7 @@ export async function ensureSessionDoc(
     if (bySlug) {
       if (mine && mine.session !== bySlug.session) {
         throw new Error(
-          `OpenCode session ${sessionID} is already on doc ${mine.session}; cannot also attach slug ${slug} (${bySlug.session}).`,
+          `OpenCode session ${sessionID} is already on session ${mine.session}; cannot also attach slug ${slug} (${bySlug.session}).`,
         )
       }
       const { doc, attached } = await attachOpenCodeSession(store, bySlug, sessionID)
@@ -138,10 +161,8 @@ export async function ensureSessionDoc(
       title,
       status: "open",
       updated: new Date().toISOString(),
-      goal: "",
-      pointers: "",
-      ruledOut: "",
-      scope: "",
+      problem: "",
+      solution: "",
       decisions: [],
       tasks: [],
       body: "",
@@ -164,10 +185,8 @@ export async function ensureSessionDoc(
     title,
     status: "open",
     updated: new Date().toISOString(),
-    goal: "",
-    pointers: "",
-    ruledOut: "",
-    scope: "",
+    problem: "",
+    solution: "",
     decisions: [],
     tasks: [],
     body: "",
@@ -177,7 +196,7 @@ export async function ensureSessionDoc(
   return toEnsureResult(saved, await sessionDocFile(store, saved.session), true, true)
 }
 
-// Attach this OpenCode session to an existing open doc (by slug, or the latest open doc).
+// Attach this OpenCode session to an existing open session (by slug, or the latest open session).
 export async function resumeSessionDoc(
   store: Store,
   sessionID: string,
@@ -189,7 +208,7 @@ export async function resumeSessionDoc(
     const existing = await findSessionDoc(store, slug)
     if (!existing) {
       throw new Error(
-        `No session for slug ${slug}. Call session_start with that slug to create one, or omit slug to resume the latest open doc.`,
+        `No session for slug ${slug}. Call session_start with that slug to create one, or omit slug to resume the latest open session.`,
       )
     }
     return ensureSessionDoc(store, sessionID, { slug, title: existing.title })
@@ -220,18 +239,18 @@ export async function resumeSessionDoc(
 }
 
 export function formatEnsure(result: EnsureResult, stateDir = ".chief") {
-  const rel = `${stateDir}/sessions/${result.session}/doc.md`
+  const rel = `${stateDir}/sessions/${result.session}/spec.md`
   const slugBit = result.slug ? ` Slug: ${result.slug}.` : ""
   const attachedBit = result.sessions.length
     ? ` Attached OpenCode sessions: ${result.sessions.join(", ")}.`
     : ""
   if (result.created) {
-    return `Created session ${result.session} at ${rel}.${slugBit}${attachedBit} Title: ${result.title}. Fill Goal / Scope, then call task_open to append checklist tasks. Pass the same slug to session_start from a later chief chat to keep this checklist.`
+    return `Created session ${result.session} at ${rel}.${slugBit}${attachedBit} Title: ${result.title}. Fill Problem / Solution, then call task_open to append checklist tasks. Pass the same slug to session_start from a later chief chat to keep this checklist.`
   }
   if (result.attached) {
-    return `Attached this chief session to doc ${result.session} at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse the checklist; do not create a second doc.`
+    return `Attached this chief session to session ${result.session} at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse the checklist; do not create a second session.`
   }
-  return `Session ${result.session} already available at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse it; do not create a second doc for this session.`
+  return `Session ${result.session} already available at ${rel} (status: ${result.status}).${slugBit}${attachedBit} Title: ${result.title}. Reuse it; do not create a second one for this chat.`
 }
 
 export function formatResume(result: EnsureResult, stateDir = ".chief") {
@@ -265,6 +284,14 @@ export function sessionStartTool(store: Store) {
           type: "string",
           description: renderTemplate("tools/session-start-session.md"),
         },
+        problem: {
+          type: "string",
+          description: renderTemplate("tools/session-start-problem.md"),
+        },
+        solution: {
+          type: "string",
+          description: renderTemplate("tools/session-start-solution.md"),
+        },
         resume: {
           type: "boolean",
           description: renderTemplate("tools/session-start-resume.md"),
@@ -274,7 +301,7 @@ export function sessionStartTool(store: Store) {
     },
     options: { codemode: false },
     execute: async (raw: unknown, context?: DocEnsureContext) => {
-      const input = (raw ?? {}) as { title?: unknown; slug?: unknown; session?: unknown; resume?: unknown }
+      const input = (raw ?? {}) as { title?: unknown; slug?: unknown; session?: unknown; resume?: unknown; problem?: unknown; solution?: unknown }
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
       const sessionID = fromInput || fromContext
@@ -292,6 +319,8 @@ export function sessionStartTool(store: Store) {
       const result = await ensureSessionDoc(store, sessionID, {
         title: input.title !== undefined ? String(input.title) : undefined,
         slug: input.slug !== undefined ? String(input.slug) : undefined,
+        problem: input.problem !== undefined ? String(input.problem) : undefined,
+        solution: input.solution !== undefined ? String(input.solution) : undefined,
       })
       return { content: formatEnsure(result, store.stateDir) }
     },
@@ -306,7 +335,7 @@ export async function openDocForWrite(store: Store, sessionID: string) {
     )
   }
   if (doc.status === "closed") {
-    throw new Error(`Session ${doc.session} is closed. Decisions stay on the archived doc.`)
+    throw new Error(`Session ${doc.session} is closed. Decisions stay on the archived session.`)
   }
   return doc
 }

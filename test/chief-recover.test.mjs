@@ -49,7 +49,7 @@ test("checklist rebuild keeps the doc and is idempotent", async () => {
     title: "Invoice",
     status: "open",
     updated: "2026-01-01T00:00:00.000Z",
-    goal: "Ship the invoice.",
+    problem: "Ship the invoice.",
     decisions: [{ n: 1, question: "Keep the ledger", answer: "Yes", date: "2026-01-01" }],
     tasks: [drifted, { id: "ghost", title: "Ghost", open: true }, { id: "old-task", title: "Old", open: false, status: "done" }],
     body: "",
@@ -57,9 +57,9 @@ test("checklist rebuild keeps the doc and is idempotent", async () => {
   await plantDocFile(store, session, `${rendered}\n## Notes\n\nHand-written note.\n`, ["invoice"])
   const taskBefore = await readFile(await taskPath(store, "invoice"))
   const text = await chiefRecover(cfg, store, "rebuild-checklist")
-  const doc = await readFile(store.file("sessions", session, "doc.md"), "utf8")
-  assert.match(text, /Rebuilt the checklist for ses_invoice from the task records\. Goal, scope, and decisions were left in place\./)
-  assert.match(doc, /Goal: Ship the invoice\./)
+  const doc = await readFile(store.file("sessions", session, "spec.md"), "utf8")
+  assert.match(text, /Rebuilt the checklist for ses_invoice from the task records\. Problem, solution, and decisions were left in place\./)
+  assert.match(doc, /^## Problem\nShip the invoice\.$/m)
   assert.match(doc, new RegExp(renderDecisionLine({ n: 1, question: "Keep the ledger", answer: "Yes", date: "2026-01-01" })))
   assert.match(doc, /Hand-written note\./)
   assert.match(doc, /Real title/)
@@ -96,16 +96,16 @@ test("closure resume finishes the journal, keeps a refusal, and keeps other file
   const stuckBefore = await readFile(await taskPath(store, "stuck"))
   const journalBefore = await store.load("closures", "stuck")
   const reportBefore = await readFile(unboundReport(store, "stray.md"))
-  const notesBefore = await readFile(store.file("sessions", session, "doc.md"), "utf8")
-  assert.match(notesBefore, /Goal: Finish the close\./)
+  const notesBefore = await readFile(store.file("sessions", session, "spec.md"), "utf8")
+  assert.match(notesBefore, /^## Problem\nFinish the close\.$/m)
   const text = await chiefRecover(cfg, store)
-  const doc = await readFile(store.file("sessions", session, "doc.md"), "utf8")
+  const doc = await readFile(store.file("sessions", session, "spec.md"), "utf8")
   assert.match(text, /Resumed the close for halted\./)
   assert.match(text, /Left the close for stuck\./)
   assert.match(text, /not done/)
   assert.match(text, /Resumed the close for cleanup-me\./)
   assert.match(text, /Left the report/)
-  assert.match(doc, /Goal: Finish the close\./)
+  assert.match(doc, /^## Problem\nFinish the close\.$/m)
   assert.match(doc, /Hand-written note\./)
   assert.match(doc, /- \[x\] `halted`/)
   assert.match(doc, /- \[ \] `stuck`/)
@@ -272,8 +272,8 @@ test("dependency reconciliation drops a completed cross-doc edge and keeps the r
   const waiter = await loadTask(store, "waiter")
   assert.deepEqual(waiter.blockedBy, ["missing-one"])
   assert.match(await readFile(await taskPath(store, "waiter"), "utf8"), /Keep this note\./)
-  const doc = await readFile(store.file("sessions", docA, "doc.md"), "utf8")
-  assert.match(doc, /Goal: Ship the invoice\./)
+  const doc = await readFile(store.file("sessions", docA, "spec.md"), "utf8")
+  assert.match(doc, /^## Problem\nShip the invoice\.$/m)
   assert.match(doc, /Hand-written note\./)
   assert.deepEqual(await readFile(await taskPath(store, "left")), leftBefore)
   assert.deepEqual(await readFile(await taskPath(store, "right")), rightBefore)
@@ -402,8 +402,8 @@ test("/chief-recover replies, refuses flags, and leaves doctor and resume read-o
   assert.equal(synthetics.at(-1).description, synthetics.at(-1).text)
   assert.match(synthetics.at(-1).text, /Resumed the close for halted\./)
   await assert.rejects(readFile(await taskPath(store, "halted")), { code: "ENOENT" })
-  const doc = await readFile(store.file("sessions", session, "doc.md"), "utf8")
-  assert.match(doc, /Goal: Ship the invoice\./)
+  const doc = await readFile(store.file("sessions", session, "spec.md"), "utf8")
+  assert.match(doc, /^## Problem\nShip the invoice\.$/m)
   assert.match(doc, /Hand-written note\./)
   const settled = await snapshot(home)
   await commands.chief.execute({ sessionID: "chief", prompt: { text: "recover" }, delivery: "steer" })
@@ -440,7 +440,7 @@ async function writeDoc(store, session, tasks, goal = "Ship the invoice.") {
     title: session,
     status: "open",
     updated: "2026-01-01T00:00:00.000Z",
-    goal,
+    problem: goal,
     decisions: [{ n: 1, question: "Keep the ledger", answer: "Yes", date: "2026-01-01" }],
     tasks: tasks.map((task) => task.id ? task : entryFromTask(task, true)),
     body: "",

@@ -15,7 +15,7 @@ export type ContextHost = {
   jobOf: (sessionID: string) => Promise<Job | undefined>
 }
 
-// Outgoing model requests for bound children: inject the doc excerpt, strip write tools,
+// Outgoing model requests for bound children: inject the session excerpt, strip write tools,
 // leave `write` for an axis reviewer, and trim oversized assistant text and tool results.
 export async function registerContextHook(host: ContextHost) {
   const { ctx, cfg, store, jobOf } = host

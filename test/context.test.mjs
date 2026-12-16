@@ -32,26 +32,26 @@ function contextEvent(overrides = {}) {
   }
 }
 
-test("docHeadings reads Goal, Scope and Done when", () => {
+test("docHeadings reads Problem, Solution and Done when", () => {
   const text = `# T-1 Fix rounding
-Goal: invoices round half-up.
+Problem: invoices round half-up.
 Pointers: src/tax.ts
-Scope: tax helpers only; do not touch UI.
+Solution: tax helpers only; do not touch UI.
 Done when: npm test
 Stop and report if: schema changes.
 `
   assert.deepEqual(docHeadings(text), {
-    goal: "invoices round half-up.",
-    scope: "tax helpers only; do not touch UI.",
+    problem: "invoices round half-up.",
+    solution: "tax helpers only; do not touch UI.",
     doneWhen: "npm test",
   })
 })
 
 test("handoffNote names the doc path and excerpts", () => {
-  const note = handoffNote("/home/.chief/docs/T-1.md", "Goal: ship it\nScope: one file\nDone when: npm test\n", 8)
+  const note = handoffNote("/home/.chief/docs/T-1.md", "Problem: ship it\nSolution: one file\nDone when: npm test\n", 8)
   assert.match(note, /Doc: \/home\/\.chief\/docs\/T-1\.md/)
-  assert.match(note, /^Goal: ship it$/m)
-  assert.match(note, /^Scope: one file$/m)
+  assert.match(note, /^Problem: ship it$/m)
+  assert.match(note, /^Solution: one file$/m)
   assert.match(note, /^Done when: npm test$/m)
   assert.match(note, /at most 8 lines/)
 })
@@ -59,14 +59,14 @@ test("handoffNote names the doc path and excerpts", () => {
 test("handoffNote names a session task slice", () => {
   const note = handoffNote({
     docPath: "/home/.chief/sessions/ses_1.md",
-    text: "Goal: ship it\nScope: one file\nDone when: npm test\n",
+    text: "Problem: ship it\nSolution: one file\nDone when: npm test\n",
     replyLines: 8,
     source: "session",
     taskId: "billing-fix",
     ac: "WHEN decimals, SHALL round.",
   })
   assert.match(note, /Session: \/home\/\.chief\/sessions\/ses_1\.md; Task: `billing-fix`/)
-  assert.match(note, /^Goal: ship it$/m)
+  assert.match(note, /^Problem: ship it$/m)
   assert.match(note, /^AC: WHEN decimals, SHALL round\.$/m)
   assert.doesNotMatch(note, /^Doc:/m)
 })
@@ -131,14 +131,14 @@ test("applyContextHandoff injects the doc, strips writers for review, and trims 
     bound: true,
     label: "review",
     docPath: "/tmp/docs/T-9.md",
-    docText: "Goal: check the diff\nScope: app only\nDone when: npm test\n",
+    docText: "Problem: check the diff\nSolution: app only\nDone when: npm test\n",
   })
   assert.equal("write" in event.tools, false)
   assert.equal("edit" in event.tools, false)
   assert.ok(event.tools.read)
   const note = event.system.at(-1).text
   assert.match(note, /Doc: \/tmp\/docs\/T-9\.md/)
-  assert.match(note, /Goal: check the diff/)
+  assert.match(note, /Problem: check the diff/)
   assert.match(note, /Done when: npm test/)
   assert.match(event.messages[0].content[0].text, /trimmed to 3 lines/)
   assert.match(event.messages[1].content[0].result.value, /trimmed to 120 lines/)
@@ -159,14 +159,14 @@ test("an unbound chief session is left alone aside from scout write stripping", 
 test("the stub host registers a context hook that injects the doc for a bound child", async () => {
   const h = await fullHost({ worktrees: false, areas: false, cloneMissing: false })
   assert.equal(typeof h.at.hooks.context, "function")
-  await h.doc("T-1", `# T-1\nGoal: fix tax\nScope: tax.ts\nDone when: npm test\n`)
+  await h.doc("T-1", `# T-1\nProblem: fix tax\nSolution: tax.ts\nDone when: npm test\n`)
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   const child = await h.start(sent)
   const event = contextEvent({ sessionID: child, agent: "worker" })
   await h.at.hooks.context(event)
   const note = event.system.at(-1)?.text ?? ""
-  assert.match(note, /Session: .*doc\.md; Task: `T-1`/)
-  assert.match(note, /Goal: fix tax/)
+  assert.match(note, /Session: .*spec\.md; Task: `T-1`/)
+  assert.match(note, /Problem: fix tax/)
   assert.match(note, /Done when: npm test/)
   assert.ok(event.tools.write)
 })
@@ -201,7 +201,7 @@ test("a report path does not keep write for a scout", () => {
 
 test("a bound review child keeps write only for its report on the context request", async () => {
   const h = await fullHost()
-  await h.doc("T-2", `# T-2\nGoal: review\nScope: app\nDone when: npm test\n`)
+  await h.doc("T-2", `# T-2\nProblem: review\nSolution: app\nDone when: npm test\n`)
   await h.worktree({ task: "T-2", repo: "app" })
   const sent = await h.delegate("reviewer", "[review/spec] T-2")
   const child = await h.start(sent)

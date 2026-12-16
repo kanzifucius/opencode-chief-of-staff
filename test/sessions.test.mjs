@@ -42,11 +42,12 @@ updated: 2026-01-01T00:00:00.000Z
 ---
 
 # Invoice sprint
-Goal: fix rounding.
-Pointers: wiki/billing.md
-Ruled out: float maths
-Scope: tax helpers only
-Done when: all checklist tasks closed
+
+## Problem
+fix rounding.
+
+## Solution
+tax helpers only
 
 ## Tasks
 - [ ] \`billing-fix-invoice\` — Fix invoice rounding
@@ -62,9 +63,8 @@ Done when: all checklist tasks closed
   assert.equal(doc.slug, undefined)
   assert.equal(doc.title, "Invoice sprint")
   assert.equal(doc.status, "open")
-  assert.equal(doc.goal, "fix rounding.")
-  assert.equal(doc.scope, "tax helpers only")
-  assert.equal(doc.doneWhen, "all checklist tasks closed")
+  assert.equal(doc.problem, "fix rounding.")
+  assert.equal(doc.solution, "tax helpers only")
   assert.equal(doc.tasks.length, 2)
   assert.equal(doc.tasks[0].id, "billing-fix-invoice")
   assert.equal(doc.tasks[0].open, true)
@@ -75,7 +75,7 @@ Done when: all checklist tasks closed
 })
 
 test("tasksOf returns [] when ## Tasks is absent", () => {
-  assert.deepEqual(tasksOf("# Only\nGoal: x\n"), [])
+  assert.deepEqual(tasksOf("# Only\nProblem: x\n"), [])
 })
 
 test("parseSessionDoc reads ## Decisions and an optional grill mark", () => {
@@ -89,8 +89,12 @@ updated: 2026-01-01T00:00:00.000Z
 ---
 
 # Grill sprint
-Goal: settle the store
-Scope: billing only
+
+## Problem
+settle the store
+
+## Solution
+billing only
 
 ## Decisions
 D1: Which store holds invoices. SQLite. 2026-12-12.
@@ -109,7 +113,7 @@ D2: Who owns retries. The worker. 2026-12-12.
   assert.equal(doc.decisions[0].answer, "SQLite")
   assert.equal(doc.decisions[0].date, "2026-12-12")
   assert.equal(doc.tasks[0].id, "billing-fix-invoice")
-  assert.deepEqual(decisionsOf("# Only\nGoal: x\n"), [])
+  assert.deepEqual(decisionsOf("# Only\nProblem: x\n"), [])
 })
 
 test("session_decide appends a decision and session_decide grill writes the mark", async () => {
@@ -179,13 +183,12 @@ test("ensureSessionDoc creates once and reloads the same file", async () => {
   assert.match(text, /^session: ses_test1$/m)
   assert.match(text, /^status: open$/m)
   assert.match(text, /^## Tasks$/m)
-  assert.match(text, /^Goal:$/m)
-  assert.match(text, /^Scope:$/m)
+  assert.match(text, /^## Problem$/m)
+  assert.match(text, /^## Solution$/m)
   assert.match(text, /<!-- chief:tasks:begin -->/)
   assert.match(text, /<!-- chief:tasks:end -->/)
-  // Empty headings must not capture the next line (mangled docs).
-  assert.doesNotMatch(text, /^Goal: Pointers:/m)
-  assert.doesNotMatch(text, /^Scope: ## Tasks/m)
+  // Empty sections must not capture the next heading.
+  assert.doesNotMatch(text, /^## Problem\n## Solution/m)
 
   const second = await ensureSessionDoc(store, "ses_test1", { title: "Other" })
   assert.equal(second.created, false)
@@ -193,12 +196,11 @@ test("ensureSessionDoc creates once and reloads the same file", async () => {
   const loaded = await loadSessionDoc(store, "ses_test1")
   assert.equal(loaded?.title, "Sprint A")
   assert.equal(loaded?.status, "open")
-  assert.equal(loaded?.goal, undefined)
-  assert.equal(loaded?.scope, undefined)
+  assert.equal(loaded?.problem, undefined)
+  assert.equal(loaded?.solution, undefined)
   const again = await readFile(first.path, "utf8")
-  assert.match(again, /^Goal:$/m)
-  assert.match(again, /^Scope:$/m)
-  assert.doesNotMatch(again, /^Goal: Pointers:/m)
+  assert.match(again, /^## Problem$/m)
+  assert.match(again, /^## Solution$/m)
 })
 
 test("session_start tool writes a valid doc that survives reload", async () => {
@@ -207,16 +209,16 @@ test("session_start tool writes a valid doc that survives reload", async () => {
   assert.match(created, /Created session ses_fresh/)
   const text = await readFile(await h.located("sessions/ses_fresh.md"), "utf8")
   assert.match(text, /^# Fresh setup$/m)
-  assert.match(text, /^Goal:$/m)
-  assert.match(text, /^Pointers:$/m)
-  assert.match(text, /^Ruled out:$/m)
-  assert.match(text, /^Scope:$/m)
+  assert.match(text, /^## Problem$/m)
+  assert.match(text, /^## Solution$/m)
+  assert.doesNotMatch(text, /^Pointers:/m)
   assert.match(text, /<!-- chief:tasks:begin -->[\s\S]*<!-- chief:tasks:end -->/)
-  assert.doesNotMatch(text, /^Goal: Pointers:/m)
-  await h.sessionStart({ session: "ses_fresh" })
+  await h.sessionStart({ session: "ses_fresh", problem: "Fill me", solution: "Only here" })
   const reloaded = await readFile(await h.located("sessions/ses_fresh.md"), "utf8")
-  assert.match(reloaded, /^Goal:$/m)
-  assert.doesNotMatch(reloaded, /^Scope: ## Tasks/m)
+  assert.match(reloaded, /^## Problem\nFill me$/m)
+  assert.match(reloaded, /^## Solution\nOnly here$/m)
+  await h.sessionStart({ session: "ses_fresh", problem: "Never overwritten" })
+  assert.doesNotMatch(await readFile(await h.located("sessions/ses_fresh.md"), "utf8"), /Never overwritten/)
 })
 
 test("session_start tool is idempotent and uses session from input or context", async () => {
@@ -245,15 +247,15 @@ test("session_start with slug creates a durable doc; a second OpenCode session a
   assert.match(created, /Slug: ope-sprint-14/)
 
   const store = openStore(h.home, h.stateDir)
-  const text = await readFile(store.file("sessions", "ope-sprint-14", "doc.md"), "utf8")
+  const text = await readFile(store.file("sessions", "ope-sprint-14", "spec.md"), "utf8")
   assert.match(text, /^session: ope-sprint-14$/m)
   assert.match(text, /^slug: ope-sprint-14$/m)
   assert.match(text, /^sessions: ses_a$/m)
 
   const attached = await h.sessionStart({ slug: "ope-sprint-14", session: "ses_b" })
-  assert.match(attached, /Attached this chief session to doc ope-sprint-14/)
+  assert.match(attached, /Attached this chief session to session ope-sprint-14/)
   assert.match(attached, /ses_a, ses_b/)
-  const again = await readFile(store.file("sessions", "ope-sprint-14", "doc.md"), "utf8")
+  const again = await readFile(store.file("sessions", "ope-sprint-14", "spec.md"), "utf8")
   assert.match(again, /^sessions: ses_a, ses_b$/m)
 })
 

@@ -1,0 +1,1 @@
+Optional Solution section for the spec: what may change across this session and what must not. Only fills an empty section.

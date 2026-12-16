@@ -1,9 +1,9 @@
 // Doc readiness shared by the board, task_open, routing, and the chief prompt.
 // This module imports nothing from the board or from init.
 
-// The lines a doc must show. A missing one is named at the top of the doc screen
+// The lines a session must show. A missing one is named at the top of the session screen
 // and refuses [impl/*] / [review] in the router.
-export const DOC_HEADINGS = ["Goal", "Scope", "Done when"] as const
+export const DOC_HEADINGS = ["Problem", "Solution", "Done when"] as const
 
 // A Done when: line must name something runnable — not a bare claim like "true" or "done".
 const RUNNABLE =
@@ -22,7 +22,7 @@ export function stripDoneWhenPrefix(value: string) {
   return value.replace(/^(?:done when:\s*)+/i, "").trim()
 }
 
-// Missing or blank Goal / Scope / Done when, or a Done when that names no runnable check.
+// Missing or blank Problem / Solution / Done when, or a Done when that names no runnable check.
 export function docGaps(text: string | undefined): string[] {
   const gaps: string[] = []
   for (const heading of DOC_HEADINGS) {
@@ -30,8 +30,8 @@ export function docGaps(text: string | undefined): string[] {
       gaps.push(heading)
       continue
     }
-    // A bare `Goal:` / `Scope:` line (fresh session_start) is not filled in.
-    if (heading === "Goal" || heading === "Scope") {
+    // A bare `Problem:` / `Solution:` line (fresh session_start) is not filled in.
+    if (heading === "Problem" || heading === "Solution") {
       const body = new RegExp(`^${heading}:[ \\t]*(.*)$`, "im").exec(text)?.[1]?.trim() ?? ""
       if (!body) gaps.push(heading)
     }

@@ -72,7 +72,7 @@ test("buildSidebarModel shows session title, goal and checklist", () => {
       title: "Invoice rounding sprint",
       status: "open",
       updated: "2026-01-01T00:00:00.000Z",
-      goal: "fix half-up cents in the billing service",
+      problem: "fix half-up cents in the billing service",
       tasks: [
         { id: "ope-10", title: "readable names", open: false, status: "done" },
         { id: "billing-fix", title: "Fix rounding", open: true },
@@ -114,7 +114,7 @@ test("buildSidebarModel shows session title, goal and checklist", () => {
   })
   assert.equal(model.kind, "chief")
   assert.equal(model.doc?.title, "Invoice rounding sprint")
-  assert.match(model.doc?.goal ?? "", /half-up/)
+  assert.match(model.doc?.problem ?? "", /half-up/)
   assert.equal(model.tasks.length, 2)
   assert.equal(model.tasks[1].glyph, "[!]")
   assert.equal(model.agents[0]?.agent, "worker")
@@ -260,7 +260,7 @@ test("sidebar projection reads a real session from disk", async () => {
   const store = openStore(home)
   await ensureSessionDoc(store, "ses_chief", { title: "Sprint" })
   let doc = await loadSessionDoc(store, "ses_chief")
-  doc = await saveSessionDoc(store, { ...doc, goal: "Ship the sidebar", scope: "TUI only" })
+  doc = await saveSessionDoc(store, { ...doc, problem: "Ship the sidebar", solution: "TUI only" })
   await appendSessionTask(store, "ses_chief", {
     id: "sidebar-ui",
     title: "Sidebar UI",
@@ -278,7 +278,7 @@ test("sidebar projection reads a real session from disk", async () => {
   doc = await loadSessionDoc(store, "ses_chief")
   const model = buildSidebarModel({ rows, sessionID: "ses_chief", doc })
   assert.equal(model.doc?.title, "Sprint")
-  assert.match(model.doc?.goal ?? "", /Ship the sidebar/)
+  assert.match(model.doc?.problem ?? "", /Ship the sidebar/)
   assert.equal(model.tasks[0]?.id, "sidebar-ui")
 })
 
@@ -327,7 +327,7 @@ test("a closed doc is marked closed and the strip says so", () => {
       title: "Invoice rounding sprint",
       status: "closed",
       updated: "2026-01-01T00:00:00.000Z",
-      goal: "fix half-up cents",
+      problem: "fix half-up cents",
       tasks: [{ id: "billing-fix", title: "Fix rounding", open: false, status: "done" }],
       body: "",
     },
@@ -336,8 +336,8 @@ test("a closed doc is marked closed and the strip says so", () => {
   assert.equal(model.kind, "chief")
   assert.equal(model.doc?.closed, true)
   assert.equal(model.doc?.title, "Invoice rounding sprint")
-  assert.equal(model.strip, "Chief: doc closed")
-  assert.equal(model.footer, "Chief: doc closed")
+  assert.equal(model.strip, "Chief: session closed")
+  assert.equal(model.footer, "Chief: session closed")
   assert.equal(model.tasks[0]?.status, "done")
 })
 

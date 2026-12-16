@@ -26,8 +26,8 @@ test("task_verify runs Done when from the session checklist entry", async () => 
   await h.putState(
     "sessions/ses_verify.md",
     raw
-      .replace(/^Goal:.*$/m, "Goal: verify slice")
-      .replace(/^Scope:.*$/m, "Scope: tests"),
+      .replace(/^## Problem$/m, "## Problem\nverify slice")
+      .replace(/^## Solution$/m, "## Solution\ntests"),
   )
   await h.worktree({ task: "check-pass", repo: "app" })
   assert.match(await h.verify({ task: "check-pass" }), /^Verify: pass/)

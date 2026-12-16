@@ -4,8 +4,8 @@ import { exists, isTaskId, type Store } from "./paths.ts"
 import { listOptional } from "./optional.ts"
 
 // Folder layout for the state directory. Each session owns one folder:
-//   sessions/<key>/doc.md, spec.md, tasks/<id>.md, reports/<id>*.md, worktrees/<id>.json
-// A closed doc's folder moves whole to archive/<key>/. Tasks with no doc live in sessions/_unbound/.
+//   sessions/<key>/spec.md (the sessionument), tasks/<id>.md, reports/<id>*.md, worktrees/<id>.json
+// A closed session's folder moves whole to archive/<key>/. Tasks with no doc live in sessions/_unbound/.
 // index/<id> holds the folder of that task, so one task is found by id with one index read and no scan.
 
 export const UNBOUND_FOLDER = "sessions/_unbound"
@@ -26,10 +26,6 @@ export function indexPath(store: Store, task: string) {
 // Folder names are relative to the state directory and always use "/".
 export function folderPath(store: Store, folder: string, ...parts: string[]) {
   return store.file(...folder.split("/"), ...parts)
-}
-
-export function docFile(store: Store, folder: string) {
-  return folderPath(store, folder, "doc.md")
 }
 
 export function specFile(store: Store, folder: string) {
@@ -84,7 +80,7 @@ export async function listDocFolders(store: Store): Promise<string[]> {
     for (const name of names.sort()) {
       if (name.startsWith("_") || name.startsWith(".")) continue
       const folder = `${root}/${name}`
-      if (await exists(docFile(store, folder))) folders.push(folder)
+      if (await exists(specFile(store, folder))) folders.push(folder)
     }
   }
   return folders
@@ -121,7 +117,7 @@ export const worktreePath = (store: Store, task: string) => taskFilePath(store, 
 async function docMatches(store: Store, folder: string, ref: string) {
   const key = folder.split("/")[1] ?? ""
   if (key === ref) return true
-  const text = await readFile(docFile(store, folder), "utf8").catch(() => "")
+  const text = await readFile(specFile(store, folder), "utf8").catch(() => "")
   const head = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? ""
   for (const line of head.split("\n")) {
     const slug = /^slug:\s*(.+)$/.exec(line)?.[1]?.trim()
@@ -132,11 +128,11 @@ async function docMatches(store: Store, folder: string, ref: string) {
   return false
 }
 
-/** Where a new or rebound task belongs: the doc's folder, or the unbound folder. */
+/** Where a new or rebound task belongs: the session's folder, or the unbound folder. */
 export async function folderForDoc(store: Store, docRef: string | undefined) {
   if (!docRef || !isSafeDocRef(docRef)) return UNBOUND_FOLDER
   for (const folder of [`sessions/${docRef}`, `archive/${docRef}`]) {
-    if (await exists(docFile(store, folder))) return folder
+    if (await exists(specFile(store, folder))) return folder
   }
   for (const folder of await listDocFolders(store)) {
     if (await docMatches(store, folder, docRef)) return folder

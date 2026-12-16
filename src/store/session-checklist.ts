@@ -108,7 +108,7 @@ async function regenerate(
 }
 
 // Append is now a sync from task records. Prefer task_open (writes the task, then syncs).
-// Kept for callers that already wrote the task file. Refuses a closed doc or duplicate id.
+// Kept for callers that already wrote the task file. Refuses a closed session or duplicate id.
 export async function appendSessionTask(
   store: Store,
   sessionID: string,
@@ -122,7 +122,7 @@ export async function appendSessionTask(
   }
   if (doc.status === "closed") {
     throw new Error(
-      `Session ${doc.session} is closed. Open a new chief session (or reopen the doc) before adding tasks.`,
+      `Session ${doc.session} is closed. Open a new chief session (or reopen the session) before adding tasks.`,
     )
   }
   if (doc.tasks.some((task) => task.id === entry.id)) {

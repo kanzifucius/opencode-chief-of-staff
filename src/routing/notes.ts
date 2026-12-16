@@ -55,15 +55,15 @@ export async function handoffNotes(
       const resolved = await resolveTaskDoc(store, task, recorded?.sessionKey)
       if (!resolved) {
         const hint = recorded?.sessionKey
-          ? `Bind ${task} with task_open from that chief session (doneWhen / ac on the task; the ## Tasks checklist is generated), and ensure Goal:, Scope:, and a per-task Done when: are filled. See ${sessionTemplate}.`
-          : `Call session_start + task_open. The task needs Goal:, Scope:, and a Done when: line that names the commands that must pass (see ${sessionTemplate}).`
-        throw reject(`No doc for ${task}. ${hint}`)
+          ? `Bind ${task} with task_open from that chief session (doneWhen / ac on the task; the ## Tasks checklist is generated), and fill the session spec Problem and Solution plus a per-task Done when:. See ${sessionTemplate}.`
+          : `Call session_start + task_open. The session spec needs Problem and Solution, and the task a Done when: line that names the commands that must pass (see ${sessionTemplate}).`
+        throw reject(`No session for ${task}. ${hint}`)
       }
       const gaps = docGaps(resolved.text)
       if (gaps.length) {
         const where = `session ${resolved.path} (task \`${task}\` entry)`
         throw reject(
-          `The ${where} is incomplete (${gaps.join("; ")}). Add Goal:, Scope:, and a Done when: line in the accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}. See ${sessionTemplate}.`,
+          `The ${where} is incomplete (${gaps.join("; ")}). Fill Problem and Solution in the session spec, and give the task a Done when: line in the accepted form: ${DONE_WHEN_ACCEPTED_FORMAT}. See ${sessionTemplate}.`,
         )
       }
       mine.push(renderTemplate("handoff/session.md", { path: resolved.path, task }))
@@ -106,8 +106,8 @@ export async function handoffNotes(
         const headings = resolved ? docHeadings(resolved.text) : {}
         mine.push(
           specPrompt({
-            goal: headings.goal,
-            scope: headings.scope,
+            problem: headings.problem,
+            solution: headings.solution,
             doneWhen: recorded?.doneWhen ?? headings.doneWhen,
             ac: recorded?.ac ?? resolved?.entry?.ac,
             seams: formatSeams(recorded?.seams),

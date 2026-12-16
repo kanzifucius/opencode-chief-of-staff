@@ -49,7 +49,7 @@ test("flag on refuses session_close until a retro is passed, then archives", asy
     }),
     /Archived session ses_retro_on/,
   )
-  const text = await readFile(path.join(h.home, h.stateDir, "archive", "ses_retro_on", "doc.md"), "utf8")
+  const text = await readFile(path.join(h.home, h.stateDir, "archive", "ses_retro_on", "spec.md"), "utf8")
   const marker = text.indexOf("<!-- chief:tasks:end -->")
   assert.ok(marker >= 0)
   assert.ok(text.indexOf("Retro: Add a check") > marker)

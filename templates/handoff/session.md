@@ -1,1 +1,1 @@
-Session: {{path}}; Task: `{{task}}`. Read the session Goal/Scope and this task's Done when / AC; do not assume sibling tasks.
+Session: {{path}}; Task: `{{task}}`. Read the session Problem/Solution and this task's Done when / AC; do not assume sibling tasks.

@@ -7,7 +7,7 @@ import { listSessionDocs, loadSessionDoc } from "../src/store/session-codec.ts"
 
 const recordPath = {
   tasks: store => store.file("sessions", "_unbound", "tasks", "ses_a.md"),
-  sessions: store => store.file("sessions", "ses_a", "doc.md"),
+  sessions: store => store.file("sessions", "ses_a", "spec.md"),
   reports: store => store.file("sessions", "_unbound", "reports", "ses_a.md"),
 }
 

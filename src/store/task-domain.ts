@@ -74,7 +74,7 @@ type Dependency = Pick<TaskFile, "task" | "sessionKey" | "title"> & {
 
 export const missingAdvice = "A legacy close may have no history. Verify the outcome before correcting the edge or restoring the record."
 
-// Edges belong to a doc. Active IDs shadow earlier generations on that doc;
+// Edges belong to a session. Active IDs shadow earlier generations on that session;
 // history is newest first. Never infer completion from absence.
 export function resolveDependencies(files: readonly TaskFile[], history: readonly (Pick<TaskFile, "task" | "sessionKey" | "title"> & { terminal: TerminalState })[]) {
   const entries = new Map<string, Dependency>()

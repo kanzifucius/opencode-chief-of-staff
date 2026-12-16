@@ -27,7 +27,7 @@ Without the plugin, the pattern lives in prompts. Prompts get skipped. With the 
 | `chief` | Triage, delegate, track status, report. Has broad rights on the home repo; favours sub-agents for implementation. |
 | `scout` | Finds and reads. Replies to the chief. Does not change product code. |
 | `worker` | Implements one task in one worktree. |
-| `reviewer` | Reviews the change against the doc. Writes only its axis report. |
+| `reviewer` | Reviews the change against the session spec. Writes only its axis report. |
 
 `pr-creator` is registered by default. It writes a pull request body and calls `task_pr` by name. `task_pr` opens the request ready for review unless `pr.draft` is `true`.
 

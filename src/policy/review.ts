@@ -154,8 +154,8 @@ export function standardsPrompt(input: {
 }
 
 export function specPrompt(input: {
-  goal?: string
-  scope?: string
+  problem?: string
+  solution?: string
   doneWhen?: string
   ac?: string
   seams?: string
@@ -164,8 +164,8 @@ export function specPrompt(input: {
 }) {
   const lines = [
     renderTemplate("prompts/review/spec.md", { baseCommit: input.baseCommit }),
-    input.goal ? renderTemplate("prompts/review/spec-goal.md", { goal: input.goal }) : undefined,
-    input.scope ? renderTemplate("prompts/review/spec-scope.md", { scope: input.scope }) : undefined,
+    input.problem ? renderTemplate("prompts/review/spec-problem.md", { problem: input.problem }) : undefined,
+    input.solution ? renderTemplate("prompts/review/spec-solution.md", { solution: input.solution }) : undefined,
     input.doneWhen ? renderTemplate("prompts/review/spec-done.md", { doneWhen: input.doneWhen }) : undefined,
     input.ac ? renderTemplate("prompts/review/spec-ac.md", { ac: input.ac }) : undefined,
     input.seams ? renderTemplate("prompts/review/spec-seams.md", { seams: input.seams }) : undefined,

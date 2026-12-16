@@ -45,14 +45,14 @@ test("rebuilding after interrupted checklist sync and replaying completion keeps
   const store = openStore(h.home, h.stateDir)
   const peer = openStore(h.home, h.stateDir)
   await upsertTask(store, "change", { title: "Ship", sessionKey: session, status: "running" })
-  const doc = () => readFile(store.file("sessions", session, "doc.md"), "utf8")
+  const doc = () => readFile(store.file("sessions", session, "spec.md"), "utf8")
   assert.match(await doc(), /- \[ \] `change`/)
   // Folder lookup touches the doc path before the task write; the checklist sync touches it again.
   let docReads = 0
   const interrupted = {
     ...store,
     file(...parts) {
-      if (parts.join("/") === `sessions/${session}/doc.md` && ++docReads > 1)
+      if (parts.join("/") === `sessions/${session}/spec.md` && ++docReads > 1)
         throw new Error(`Interrupted at ${parts.join("/")}`)
       return store.file(...parts)
     },

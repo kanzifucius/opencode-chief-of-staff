@@ -212,7 +212,7 @@ async function writeTicketDraftLocked(
       }
       if (titles.has(blocker) || openIds.has(blocker) || openTitles.has(blocker)) continue
       throw new Error(
-        `ticket_draft "${ticket.title}" is blocked by "${blocker}", which is not another ticket in this draft and is not an open task on this doc.`,
+        `ticket_draft "${ticket.title}" is blocked by "${blocker}", which is not another ticket in this draft and is not an open task on this session.`,
       )
     }
   }
@@ -255,7 +255,7 @@ function resolveBlocker(blocker: string, tasks: Blocker[]) {
   if (byId) return byId.task
   const matches = tasks.filter((task) => task.title === blocker)
   if (matches.length > 1) {
-    throw new Error(`Approved ticket blocker "${blocker}" matches more than one task on this doc. Name the task id.`)
+    throw new Error(`Approved ticket blocker "${blocker}" matches more than one task on this session. Name the task id.`)
   }
   return matches[0]?.task
 }
@@ -282,7 +282,7 @@ export async function ticketGateRefusal(
   for (const blocker of ticket.blockedBy) {
     const id = resolveBlocker(blocker, tasks)
     if (!id) {
-      return `Approved ticket "${title}" is blocked by "${blocker}", which is not open on this doc yet. Open that ticket first.`
+      return `Approved ticket "${title}" is blocked by "${blocker}", which is not open on this session yet. Open that ticket first.`
     }
     if (!expected.includes(id)) expected.push(id)
   }

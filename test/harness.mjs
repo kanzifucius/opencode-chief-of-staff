@@ -380,7 +380,7 @@ async function host(fx, options, models) {
     const rel = parts.join("/").replace(/\\/g, "/")
     const doc = /^sessions\/([^/]+)\.md$/.exec(rel)
     if (doc && !doc[1].startsWith("_") && !doc[1].endsWith(".spec")) {
-      const name = "doc.md"
+      const name = "spec.md"
       const open = state("sessions", doc[1], name)
       const closed = state("archive", doc[1], name)
       if (await there(closed) && !(await there(open))) return closed
@@ -477,14 +477,14 @@ async function host(fx, options, models) {
         await self.idle(instance, child)
       }
     },
-    // Binds a task to a session carrying Goal, Scope, Done when and optional AC from the text.
-    doc: async (task, text = `# ${task}\nGoal: x\nScope: x\nDone when: npm test\n`) => {
+    // Binds a task to a session carrying Problem, Solution, Done when and optional AC from the text.
+    doc: async (task, text = `# ${task}\nProblem: x\nSolution: x\nDone when: npm test\n`) => {
       const store = openStore(fx.home, stateDir)
       const key = "h-doc"
       const ensured = await ensureSessionDoc(store, "ses_hdoc", { slug: key })
       const line = (name) => new RegExp(`^${name}:\\s*(.*)$`, "im").exec(text)?.[1]?.trim()
       const current = await findSessionDoc(store, key)
-      await saveSessionDoc(store, { ...current, goal: line("Goal") ?? current.goal, scope: line("Scope") ?? current.scope })
+      await saveSessionDoc(store, { ...current, problem: line("Problem") ?? current.problem, solution: line("Solution") ?? current.solution })
       const title = /^#\s+(.+)$/m.exec(text)?.[1]?.trim()
       await upsertTask(store, task, {
         sessionKey: ensured.session,

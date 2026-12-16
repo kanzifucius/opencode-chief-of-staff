@@ -20,6 +20,7 @@ Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or
 | --- | --- | --- |
 | `features.workflow` | `"full"` | `"full"` turns on the grill gate (chief-session `task_open` refuses until the grill is confirmed or skipped) and the spec and ticket gates (`spec_write`, `ticket_draft`, `ticket_approve`; a second `task_open` needs a spec seam and an approved ticket draft). `"light"` turns all three off. A one-line skip is enough for a single known fix. |
 | `features.sessions`, `features.worktrees`, `features.areas`, `features.continuation` | `true` | Switch a part off with `false`. `features.areas` also lets `task_worktree` clone a missing repo from its recorded area pointer. |
+| `features.briefs` (renamed) | | Now `features.sessions`. The old key is ignored silently. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
 | `features.historyDays` | `0` | Days to keep workflow events. `0` keeps them. A positive whole number removes older events on the next append. Run records and terminal archives stay. |
 | `features.installDeps` | `false` | After `task_worktree`, install dependencies. A failed install refuses implement and review until you call `task_worktree` again. |

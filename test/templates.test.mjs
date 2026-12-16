@@ -53,7 +53,7 @@ test("every template file is declared, referenced, and filled without a leftover
 
 test("review prompts leave no template placeholder", () => {
   const standards = standardsPrompt({ files: ["CODING_STANDARDS.md"], baseCommit: "abc", report: "reports/T-1-standards.md" })
-  const spec = specPrompt({ goal: "G", scope: "S", doneWhen: "npm test", ac: "WHEN", seams: "api", baseCommit: "abc", report: "r.md" })
+  const spec = specPrompt({ problem: "G", solution: "S", doneWhen: "npm test", ac: "WHEN", seams: "api", baseCommit: "abc", report: "r.md" })
   assert.equal(standards.includes("{{"), false)
   assert.equal(spec.includes("{{"), false)
 })

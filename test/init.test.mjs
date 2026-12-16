@@ -89,10 +89,10 @@ test("a rerun leaves chief.sqlite and doc files alone", async () => {
   const db = path.join(dir, ".chief/chief.sqlite")
   await writeFile(db, "keep")
   await mkdir(path.join(dir, ".chief/sessions/s1"), { recursive: true })
-  await writeFile(path.join(dir, ".chief/sessions/s1/doc.md"), "mine\n")
+  await writeFile(path.join(dir, ".chief/sessions/s1/spec.md"), "mine\n")
   await run(dir)
   assert.equal(await read(db), "keep")
-  assert.equal(await read(path.join(dir, ".chief/sessions/s1/doc.md")), "mine\n")
+  assert.equal(await read(path.join(dir, ".chief/sessions/s1/spec.md")), "mine\n")
 })
 
 test("/chief-init takes no arguments", async () => {

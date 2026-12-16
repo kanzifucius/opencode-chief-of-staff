@@ -61,20 +61,20 @@ test("statusStrip summarises open tasks and decisions", () => {
   assert.equal(needsDecision([{ status: "needs-decision" }]), true)
 })
 
-test("a missing Goal, Scope or Done when line is named on the doc screen", () => {
-  const text = docScreen("T-1", "# T-1\nScope: billing\n")
-  assert.match(text, /Missing: Goal/)
+test("a missing Problem, Solution or Done when line is named on the doc screen", () => {
+  const text = docScreen("T-1", "# T-1\nSolution: billing\n")
+  assert.match(text, /Missing: Problem/)
   assert.match(text, /Missing: Done when/)
   assert.doesNotMatch(text, /Missing: Scope/)
-  assert.match(docScreen("T-1", "Goal: a\nScope: b\nDone when: npm test\n"), /are present/)
-  assert.match(docScreen("T-1", "Goal: a\nScope: b\nDone when: true\n"), /accepted form: Done when: `npm test`/)
-  assert.match(docScreen("T-1", undefined), /Missing: Goal[\s\S]*\(no doc\)/)
+  assert.match(docScreen("T-1", "Problem: a\nSolution: b\nDone when: npm test\n"), /are present/)
+  assert.match(docScreen("T-1", "Problem: a\nSolution: b\nDone when: true\n"), /accepted form: Done when: `npm test`/)
+  assert.match(docScreen("T-1", undefined), /Missing: Problem[\s\S]*\(no session\)/)
 })
 
 test("taskSliceScreen links the session title and filterRowsBySession filters", () => {
   const slice = taskSliceScreen({
     task: "t-1",
-    text: "Goal: g\nScope: s\nDone when: `npm test`\n",
+    text: "Problem: g\nSolution: s\nDone when: `npm test`\n",
     source: "session",
     sessionTitle: "Invoice sprint",
     sessionPath: ".chief/sessions/ses_1.md",
@@ -173,7 +173,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
     },
   }, store, async () => {})
   assert.equal(alerts[0].title, "T-1 — Fix rounding")
-  assert.match(alerts[0].message, /Missing: Goal/)
+  assert.match(alerts[0].message, /Missing: Problem/)
   assert.match(alerts[0].message, /Missing: Done when/)
   assert.equal(await readFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), "utf8"), before)
   assert.equal(await exists(store.file("routing.jsonl")), false)
@@ -320,5 +320,5 @@ test("presentBoard uses dialog.show when a board render is supplied", async () =
   )
   assert.deepEqual(sizes[0], { size: "xlarge", centered: true })
   assert.equal(alerts[0].title, "T-1 — Ship board")
-  assert.match(alerts[0].message, /\(no doc\)/)
+  assert.match(alerts[0].message, /\(no session\)/)
 })

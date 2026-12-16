@@ -72,7 +72,7 @@ export async function runVerify(
   const record = await loadTask(store, task)
   const resolved = await resolveTaskDoc(store, task, record?.sessionKey)
   if (!resolved) {
-    throw new Error(`No doc for ${task}. Set doneWhen on the task (task_open / task record).`)
+    throw new Error(`No session for ${task}. Set doneWhen on the task (task_open / task record).`)
   }
   const commands = commandsFromDoneWhen(resolved.text)
   if (commands.length === 0)

@@ -27,4 +27,4 @@ Four commands are registered. `/profile` is a routing control; the chief command
 
 ## Removed in 0.6.0
 
-`/chief-check`, `/chief-explain`, `/chief-doctor`, `/chief-recover` and `/chief-close-session` are now `/chief` subcommands. `/chief-history` and `/chief-resume` are gone: use `/chief explain` for a task and `session_start` with `resume: true` to continue a doc.
+`/chief-check`, `/chief-explain`, `/chief-doctor`, `/chief-recover` and `/chief-close-session` are now `/chief` subcommands. `/chief-history` and `/chief-resume` are gone: use `/chief explain` for a task and `session_start` with `resume: true` to continue a session.

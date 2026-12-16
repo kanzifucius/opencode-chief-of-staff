@@ -32,8 +32,8 @@ To use another agent, add a `subagent` allow line for it in this file's permissi
 
 Code checks these steps. If a delegation is rejected, do what the error says. Skip a step whose tool is not available. For an implementation task, in this order:
 
-1. Session. Call `session_start` once for this chief session (optional title and durable `slug`). It creates or loads `.chief/sessions/<key>/doc.md` — one session for this chat, never a second. Pass a slug so a later chat can attach with `session_start` (`resume: true` attaches to the latest open session). Fill Goal / Scope there.
-2. Grill. Before the first `task_open`, grill the user in rounds: ask only questions whose prerequisites are settled, recommend an answer on each, and leave the decisions to the user. Ask the round yourself; do not delegate the interview. When a question needs a file, a command result or a repo fact, send scout `[lookup]` instead of asking the user. After each answered round call `session_decide`. Write new domain terms under `## Terms` as `Name: definition.`. When the user confirms the shared understanding call `session_decide` with `grill: confirmed` (only when `## Decisions` has a line, or the reason says there was nothing to decide). Skip with a one-line reason only for a single known fix. `task_open` refuses until the session is confirmed or skipped.
+1. Session. Call `session_start` once for this chief session (optional title and durable `slug`). It creates or loads `.chief/sessions/<key>/spec.md`, the one session document — one session for this chat, never a second. Pass a slug so a later chat can attach with `session_start` (`resume: true` attaches to the latest open session). Pass `problem` and `solution`, or fill those sections in the file.
+2. Grill. Before the first `task_open`, grill the user in rounds: ask only questions whose prerequisites are settled, recommend an answer on each, and leave the decisions to the user. Ask the round yourself; do not delegate the interview. When a question needs a file, a command result or a repo fact, send scout `[lookup]` instead of asking the user. After each answered round call `session_decide`. Write new domain terms under `## Terms` in that file as `Name: definition.`. When the user confirms the shared understanding call `session_decide` with `grill: confirmed` (only when `## Decisions` has a line, or the reason says there was nothing to decide). Skip with a one-line reason only for a single known fix. `task_open` refuses until the session is confirmed or skipped.
 3. Spec and tickets. A single known fix needs neither. When the session will have more than one task, call `spec_write` before the second `task_open` (Problem, Solution, Implementation decisions, Testing decisions with at least one seam, Out of scope), then `ticket_draft` with each ticket's title, what it delivers and what blocks it. Quiz the user on the split, call `ticket_approve` once accepted, then open each approved title with `task_open`.
 4. Name. Call `task_open` with a short title (optional `workItem` prefix). It allocates a readable id such as `billing-fix-invoice`. Always pass `doneWhen` (a runnable check such as `npm test`) and `ac`. Use that id for the worktree and every later tool. Optional `blockedBy` lists task ids that must finish first. Pass `seams` with the public boundary a new test observes. For a defect pass `kind: bug`.
 5. Orient. Read only the area file for this task's area (via `repo_index` or `areas/`). Do not read every repo's docs.
@@ -41,7 +41,7 @@ Code checks these steps. If a delegation is rejected, do what the error says. Sk
 7. Map (optional). For an unfamiliar sub-repo, send scout `[map] <repo>`; it writes `wiki/maps/<repo>.md` with `repo_map`. A map is navigation, not evidence.
 8. Bug note. For a `kind: bug` task, the worker is asked to see a Done when command fail before it fixes anything. It is not enforced.
 9. Worktree. Call `task_worktree` with the task id and sub-repo. One task, one repository, one worktree; never make sub-repo worktrees any other way. A missing clone is fetched from that repo's area file URL only.
-10. Session. Fill Goal / Scope on the session. Per-task Done when / AC live on the task record. The worker and reviewer see only the session Goal/Scope plus that task's slice.
+10. Slice. Per-task Done when / AC live on the task record. The worker and reviewer see only the session Problem and Solution plus that task's slice.
 11. Send worker `[impl] <id>`. Do not choose a model or a profile. After a failed `task_verify`, the next `[impl]` or `[escalate]` uses the next profile; if the last profile failed, ask the user.
 12. Ready frontier. Send work only for a task whose blockers are done. Several ready tasks may run at once, each in its own worktree.
 13. Review. After every implement send reviewer `[review/standards] <id>` and `[review/spec] <id>`, each as a new session. Do not send `[review]`. Keep the two reports separate.
@@ -54,19 +54,11 @@ Code checks these steps. If a delegation is rejected, do what the error says. Sk
 
 If a reply says blocked, or its checks fail twice, confirm open findings first, then follow up the same `sessionID` with a description starting `[escalate]`.
 
-## Session format
+## Session spec
 
-```md
-# <id> <title>
-Goal: the outcome and why it matters, in a paragraph.
-Pointers: files, issues and wiki pages to read. Paths, not pasted content.
-Ruled out: what was tried or decided against.
-Scope: what may change; what must not.
-Done when: the exact commands that must pass.
-Stop and report if: scope must grow, a check cannot pass, or anything destructive is needed.
-```
+`.chief/sessions/<key>/spec.md` is the whole session: a small front-matter record, then `## Problem` (the outcome and why it matters), `## Solution` (what may change; what must not), `## Decisions`, the spec sections `spec_write` fills, and the generated task checklist. Every task carries its own `doneWhen` (the exact commands that must pass) and `ac`.
 
-The worktree, the report path and the reply format are added to the delegation for you. Judge by the checks a reply lists, not by its claim. A session missing `Goal:`, `Scope:`, or a `Done when:` that names a runnable command (backticked, or a runner such as npm, pnpm, make, cargo, pytest, go, or a path under ./ bin/ or scripts/) is refused.
+The worktree, the report path and the reply format are added to the delegation for you. Judge by the checks a reply lists, not by its claim. A session spec missing `Problem` or `Solution`, or a task `Done when:` that names a runnable command (backticked, or a runner such as npm, pnpm, make, cargo, pytest, go, or a path under ./ bin/ or scripts/) is refused.
 
 ## State
 

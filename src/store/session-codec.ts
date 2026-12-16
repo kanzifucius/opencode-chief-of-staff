@@ -5,14 +5,16 @@ import { writeAtomic } from "./atomic.ts"
 import { exists, type Store } from "./paths.ts"
 import { isSafeDocRef } from "./layout.ts"
 import {
-  docFile,
+  specFile,
   listDocFolders,
 } from "./layout.ts"
 import { formatSeams, loadTask, type Seams, type TaskFile } from "./tasks.ts"
 import { stripDoneWhenPrefix } from "../policy/doc.ts"
 import { readTemplate } from "../templates.ts"
 
-// One durable session, stored under sessions/<key>/doc.md.
+// One durable sessionument, stored under sessions/<key>/spec.md. Front matter holds the small
+// session record (key, slug, chat ids, grill state, status); the body is the spec (Problem, Solution,
+// Decisions, Implementation/Testing/Out of scope) plus the derived task checklist.
 // The file key (`session`) is either a human slug (preferred for multi-chat work) or the first
 // OpenCode session id. Several OpenCode chief chats may attach via `sessions:`; task files still
 // point at the file key through session_key. Tasks are the checklist source of truth: the
@@ -46,22 +48,16 @@ export type SessionDoc = {
   session: string
   // Optional durable human id. When set on create, the file is named after the slug.
   slug?: string
-  // OpenCode chief session ids attached to this doc (may span multiple chats).
+  // OpenCode chief session ids attached to this session (may span multiple chats).
   sessions: string[]
   title: string
   status: SessionDocStatus
   updated: string
-  goal?: string
-  pointers?: string
-  ruledOut?: string
-  scope?: string
-  // Session-level Done when (advisory for the chief). Per-task Done when lives on checklist entries.
-  doneWhen?: string
+  problem?: string
+  solution?: string
   // Grill mark written by session_decide. Absent on docs written before this field existed.
   grill?: GrillMark
   grillReason?: string
-  // Spec path written by spec_write. Absent until a spec is written.
-  spec?: string
   decisions: DocDecision[]
   tasks: SessionTaskEntry[]
   body: string
@@ -93,7 +89,7 @@ function parseSessionsField(raw: string | undefined, fallback: string): string[]
   return parts.length ? [...new Set(parts)] : fallback ? [fallback] : []
 }
 
-export const SESSION_DOC_TEMPLATE = readTemplate("init/session-doc.md")
+export const SESSION_DOC_TEMPLATE = readTemplate("init/session-spec.md")
 
 /** Delimiters for the generated checklist. Hand-written doc content outside this block is preserved. */
 export const TASKS_BEGIN = "<!-- chief:tasks:begin -->"
@@ -110,11 +106,31 @@ export function parseFrontMatter(text: string): { meta: Record<string, string>; 
   return { meta, body: match[2] }
 }
 
-// Same-line whitespace only after the colon. `\s*` would eat the newline on an empty
-// `Goal: ` line and capture the next heading (mangling docs on parse → save).
-function headingValue(body: string, name: string): string | undefined {
-  const match = new RegExp(`^${name}:[ \\t]*(.*)$`, "im").exec(body)
-  return match?.[1]?.trim() || undefined
+/** Text under `## name`, stopping at the next `## ` heading. Empty when the section is missing. */
+export function sectionOf(body: string, name: string): string {
+  const start = new RegExp(`^##\\s+${name}\\s*$`, "im").exec(body)
+  if (!start || start.index === undefined) return ""
+  const after = body.slice(start.index + start[0].length)
+  const next = /^##\s+/m.exec(after)
+  return (next ? after.slice(0, next.index) : after).trim()
+}
+
+/** Replace the text under `## name`, or insert the section before ## Tasks (else at the end). */
+export function applySection(body: string, name: string, text: string): string {
+  const block = `## ${name}\n${text.trim()}\n\n`
+  const start = new RegExp(`^##\\s+${name}\\s*$`, "im").exec(body)
+  if (start && start.index !== undefined) {
+    const after = body.slice(start.index + start[0].length)
+    const next = /^##\s+/m.exec(after)
+    const rest = next ? after.slice(next.index) : ""
+    return `${body.slice(0, start.index)}${block}${rest}`.replace(/\n{3,}/g, "\n\n")
+  }
+  const tasks = /^##\s+Tasks\s*$/im.exec(body)
+  if (tasks && tasks.index !== undefined) {
+    return `${body.slice(0, tasks.index).trimEnd()}\n\n${block}${body.slice(tasks.index)}`
+  }
+  const trimmed = body.trimEnd()
+  return `${trimmed}${trimmed ? "\n\n" : ""}${block}`
 }
 
 const TASK_ITEM = /^[-*+]\s+\[([ xX])\]\s+`([^`]+)`\s*(?:—|-)?\s*(.*)$/
@@ -176,11 +192,7 @@ const DECISION_LINE = /^D(\d+):\s*(.+)\.\s+(.+)\.\s+(\d{4}-\d{2}-\d{2})\.\s*$/
 
 /** Slice of the body under ## Decisions, stopping at the next heading. */
 export function decisionsSectionOf(body: string): string {
-  const start = /^##\s+Decisions\s*$/im.exec(body)
-  if (!start || start.index === undefined) return ""
-  const after = body.slice(start.index + start[0].length)
-  const next = /^##\s+/m.exec(after)
-  return (next ? after.slice(0, next.index) : after).trimEnd()
+  return sectionOf(body, "Decisions")
 }
 
 export function decisionsOf(body: string): DocDecision[] {
@@ -312,14 +324,10 @@ export function parseSessionDoc(session: string, text: string): SessionDoc {
     title,
     status,
     updated: meta.updated || new Date().toISOString(),
-    goal: headingValue(body, "Goal"),
-    pointers: headingValue(body, "Pointers"),
-    ruledOut: headingValue(body, "Ruled out"),
-    scope: headingValue(body, "Scope"),
-    doneWhen: headingValue(body, "Done when"),
+    problem: sectionOf(body, "Problem") || undefined,
+    solution: sectionOf(body, "Solution") || undefined,
     grill,
     grillReason,
-    spec: headingValue(body, "Spec"),
     decisions: decisionsOf(parsedBody),
     tasks: tasksOf(body),
     body: parsedBody,
@@ -329,14 +337,12 @@ export function parseSessionDoc(session: string, text: string): SessionDoc {
 function renderBody(doc: SessionDoc) {
   const lines = [
     `# ${doc.title}`,
-    headingLine("Goal", doc.goal ?? ""),
-    headingLine("Pointers", doc.pointers ?? ""),
-    headingLine("Ruled out", doc.ruledOut ?? ""),
-    headingLine("Scope", doc.scope ?? ""),
-    ...(doc.doneWhen !== undefined && doc.doneWhen !== ""
-      ? [headingLine("Done when", doc.doneWhen)]
-      : []),
-    ...(doc.spec ? [headingLine("Spec", doc.spec)] : []),
+    "",
+    "## Problem",
+    doc.problem ?? "",
+    "",
+    "## Solution",
+    doc.solution ?? "",
     "",
     "## Decisions",
     ...doc.decisions.map(renderDecisionLine),
@@ -372,20 +378,20 @@ export function renderSessionDoc(doc: SessionDoc) {
   return `${renderFrontMatter(doc)}${body.trimEnd()}\n`
 }
 
-// The doc lives at sessions/<key>/doc.md while open, and at archive/<key>/doc.md once session_close moved it.
-// A doc that does not exist yet resolves to its sessions folder, where session_start will write it.
+// The sessionument is sessions/<key>/spec.md while open, and archive/<key>/spec.md once session_close moved it.
+// A session that does not exist yet resolves to its sessions folder, where session_start will write it.
 export function sessionDocPath(store: Store, sessionID: string) {
-  return store.file("sessions", sessionID, "doc.md")
+  return store.file("sessions", sessionID, "spec.md")
 }
 
 export async function docFolderOf(store: Store, sessionID: string) {
-  if (await exists(store.file("sessions", sessionID, "doc.md"))) return `sessions/${sessionID}`
-  if (await exists(store.file("archive", sessionID, "doc.md"))) return `archive/${sessionID}`
+  if (await exists(store.file("sessions", sessionID, "spec.md"))) return `sessions/${sessionID}`
+  if (await exists(store.file("archive", sessionID, "spec.md"))) return `archive/${sessionID}`
   return `sessions/${sessionID}`
 }
 
 export async function sessionDocFile(store: Store, sessionID: string) {
-  return docFile(store, await docFolderOf(store, sessionID))
+  return specFile(store, await docFolderOf(store, sessionID))
 }
 
 export async function loadSessionDoc(store: Store, sessionID: string) {
@@ -398,7 +404,7 @@ export async function listSessionDocs(store: Store): Promise<SessionDoc[]> {
   const docs: SessionDoc[] = []
   for (const folder of await listDocFolders(store)) {
     const key = folder.split("/")[1] ?? ""
-    const text = await readOptional(docFile(store, folder))
+    const text = await readOptional(specFile(store, folder))
     if (text !== undefined && isSessionId(key)) docs.push(parseSessionDoc(key, text))
   }
   return docs
@@ -412,7 +418,7 @@ function docMatchesRef(doc: SessionDoc, ref: string) {
   )
 }
 
-// Resolve a file key, slug, or attached OpenCode session id to the doc.
+// Resolve a file key, slug, or attached OpenCode session id to the session.
 export async function findSessionDoc(store: Store, ref: string) {
   const trimmed = ref.trim()
   if (!isSessionId(trimmed)) return undefined
@@ -426,7 +432,7 @@ export async function findSessionDoc(store: Store, ref: string) {
 
 export type DocRest<F> = F extends (store: Store, sessionID: string, ...rest: infer R) => unknown ? R : never
 
-// Serialise read-modify-write of one doc (and its archive move). The lock is keyed on the doc's
+// Serialise read-modify-write of one session (and its archive move). The lock is keyed on the session's
 // file key, not the ref passed in, and is separate from the checklist sync lock, so never nest it.
 export async function withDocLock<T>(store: Store, ref: string, write: () => Promise<T>) {
   const doc = await findSessionDoc(store, ref)
@@ -445,36 +451,10 @@ export async function docKeysForSession(store: Store, sessionID: string) {
   return keys
 }
 
-export function headingLine(name: string, value: string) {
-  return value ? `${name}: ${value}` : `${name}:`
-}
-
-/** Update or insert a `Name: value` line without rewriting the rest of the body. */
-export function applyHeadingLine(body: string, name: string, value: string | undefined) {
-  if (value === undefined) return body
-  const line = headingLine(name, value)
-  // Same-line whitespace only — see headingValue.
-  const re = new RegExp(`^${name}:[ \\t]*.*$`, "im")
-  if (re.test(body)) return body.replace(re, line)
-  const title = /^#\s+.+$/m.exec(body)
-  if (title && title.index !== undefined) {
-    const at = title.index + title[0].length
-    const rest = body.slice(at).replace(/^\r?\n/, "")
-    return `${body.slice(0, at)}\n${line}\n${rest}`
-  }
-  return `${line}\n${body}`
-}
-
-function applyDocHeadings(body: string, doc: SessionDoc) {
+function applyDocSections(body: string, doc: SessionDoc) {
   let next = body
-  next = applyHeadingLine(next, "Goal", doc.goal ?? "")
-  next = applyHeadingLine(next, "Pointers", doc.pointers ?? "")
-  next = applyHeadingLine(next, "Ruled out", doc.ruledOut ?? "")
-  next = applyHeadingLine(next, "Scope", doc.scope ?? "")
-  if (doc.doneWhen !== undefined && doc.doneWhen !== "") {
-    next = applyHeadingLine(next, "Done when", doc.doneWhen)
-  }
-  if (doc.spec) next = applyHeadingLine(next, "Spec", doc.spec)
+  if (doc.problem !== undefined) next = applySection(next, "Problem", doc.problem)
+  if (doc.solution !== undefined) next = applySection(next, "Solution", doc.solution)
   // Keep the # title heading in sync with front matter title.
   if (doc.title && /^#\s+/m.test(next)) {
     next = next.replace(/^#\s+.+$/m, `# ${doc.title}`)
@@ -502,7 +482,7 @@ export async function saveSessionDoc(
   if (!bodySource.trim()) {
     bodySource = renderBody({ ...next, tasks: [] })
   } else if (!options.checklistOnly) {
-    bodySource = applyDocHeadings(bodySource, next)
+    bodySource = applyDocSections(bodySource, next)
   }
   const applied = applyTasksBlock(bodySource, next.tasks)
   const toWrite = {
@@ -527,20 +507,18 @@ export function taskBoundToDoc(task: TaskFile, doc: SessionDoc) {
 
 export type ResolvedDoc = {
   path: string
-  // Goal/Scope/Done when text for gates, verify and hand-off.
+  // Problem/Solution/Done when text for gates, verify and hand-off.
   text: string
   entry: SessionTaskEntry
   sessionDoc: SessionDoc
 }
 
-// Build a child-facing slice: session Goal/Scope plus this task's Done when and AC (not sibling tasks).
+// Build a child-facing slice: session Problem/Solution plus this task's Done when and AC (not sibling tasks).
 export function taskSliceText(doc: SessionDoc, entry: SessionTaskEntry) {
   const lines = [
     `# ${entry.id} ${entry.title}`,
-    `Goal: ${doc.goal ?? ""}`,
-    ...(doc.pointers ? [`Pointers: ${doc.pointers}`] : []),
-    ...(doc.ruledOut ? [`Ruled out: ${doc.ruledOut}`] : []),
-    `Scope: ${doc.scope ?? ""}`,
+    `Problem: ${oneLine(doc.problem ?? "")}`,
+    `Solution: ${oneLine(doc.solution ?? "")}`,
     ...(entry.doneWhen ? [`Done when: ${stripDoneWhenPrefix(entry.doneWhen)}`] : []),
     ...(entry.ac ? [`AC: ${entry.ac}`] : []),
     ...(formatSeams(entry.seams) ? [`Seams: ${formatSeams(entry.seams)}`] : []),

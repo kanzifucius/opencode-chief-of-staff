@@ -18,12 +18,12 @@ test("session-bound task gates and prompts from the checklist slice", async () =
   await h.putState(
     "sessions/ses_route.md",
     raw
-      .replace(/^Goal:.*$/m, "Goal: correct tax rounding")
-      .replace(/^Scope:.*$/m, "Scope: tax helpers only"),
+      .replace(/^## Problem$/m, "## Problem\ncorrect tax rounding")
+      .replace(/^## Solution$/m, "## Solution\ntax helpers only"),
   )
 
   const sent = await h.delegate("worker", "[impl/low] fix-tax x")
-  assert.match(sent.prompt, /Session: .*sessions\/ses_route\/doc\.md; Task: `fix-tax`/)
+  assert.match(sent.prompt, /Session: .*sessions\/ses_route\/spec\.md; Task: `fix-tax`/)
   assert.match(sent.prompt, /AC: WHEN tax is computed/)
 
   const child = await h.start(sent)
@@ -37,8 +37,8 @@ test("session-bound task gates and prompts from the checklist slice", async () =
   }
   await h.at.hooks.context(event)
   const note = event.system.at(-1)?.text ?? ""
-  assert.match(note, /Session: .*sessions\/ses_route\/doc\.md; Task: `fix-tax`/)
-  assert.match(note, /Goal: correct tax rounding/)
+  assert.match(note, /Session: .*sessions\/ses_route\/spec\.md; Task: `fix-tax`/)
+  assert.match(note, /Problem: correct tax rounding/)
   assert.match(note, /Done when: `npm test`/)
   assert.match(note, /AC: WHEN tax is computed/)
 })
@@ -53,10 +53,10 @@ test("incomplete session entry is refused with a clear gap message", async () =>
     doneWhen: "`npm test`",
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
-  // Fresh ensure leaves Goal/Scope empty — gate must name the gaps.
+  // Fresh ensure leaves Problem/Solution empty — gate must name the gaps.
   await assert.rejects(
     h.delegate("worker", "[impl/low] thin-task x"),
-    /incomplete \(Goal; Scope\)/,
+    /incomplete \(Problem; Solution\)/,
   )
 })
 
@@ -74,8 +74,8 @@ test("non-runnable Done when names the accepted form", async () => {
   await h.putState(
     "sessions/ses_fmt.md",
     raw
-      .replace(/^Goal:.*$/m, "Goal: format gate")
-      .replace(/^Scope:.*$/m, "Scope: one task"),
+      .replace(/^## Problem$/m, "## Problem\nformat gate")
+      .replace(/^## Solution$/m, "## Solution\none task"),
   )
   // Corrupt the task record so the slice Done when is a bare claim.
   const task = await h.taskFile("format-task")

@@ -1,22 +1,26 @@
-import { readFile, mkdir, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import {
   docFolderOf,
   findSessionDoc,
-  renderDecisionLine,
+  applySection,
+  replaceDocBody,
   saveSessionDoc,
+  sectionOf,
+  sessionDocFile,
   withDocLock,
   type DocRest,
   type SessionDoc,
 } from "../store/sessions.ts"
-import { specFile } from "../store/layout.ts"
 import type { Store } from "../store/paths.ts"
 import { formatSeams, parseSeamsInput, type Seams, type TaskFile } from "../store/tasks.ts"
 import { markdownTasks, type TaskRepository } from "../store/task-repository.ts"
 
-// Session spec at sessions/<key>.spec.md. spec_write synthesises it from the caller and the doc.
-// It does not read the repo and does not run git. The second task_open gate reads this one file.
+// The session spec is the session document, sessions/<key>/spec.md. spec_write fills Problem, Solution,
+// Implementation decisions, Testing decisions and Out of scope in place and leaves Decisions, the task
+// checklist and the front-matter session record alone. It does not read the repo and does not run git.
+// The second task_open gate reads this one file.
 
 export type SpecWriteInput = {
   problem: string
@@ -32,9 +36,8 @@ type SpecContext = { sessionID?: string }
 
 const SEAM_LINE = /^\s*(?:Seam|Seams):\s+\S/
 
-// The spec sits in the doc's folder: sessions/<key>/spec.md, or archive/<key>/spec.md once closed.
 export async function sessionSpecPath(store: Store, session: string) {
-  return specFile(store, await docFolderOf(store, session))
+  return sessionDocFile(store, session)
 }
 
 export async function sessionSpecRef(store: Store, session: string) {
@@ -42,11 +45,7 @@ export async function sessionSpecRef(store: Store, session: string) {
 }
 
 function testingSection(text: string) {
-  const start = /^##\s+Testing decisions\s*$/im.exec(text)
-  if (!start || start.index === undefined) return ""
-  const after = text.slice(start.index + start[0].length)
-  const next = /^##\s+/m.exec(after)
-  return next ? after.slice(0, next.index) : after
+  return sectionOf(text, "Testing decisions")
 }
 
 export function specHasSeam(text: string) {
@@ -69,10 +68,10 @@ export async function specGateRefusal(store: Store, doc: SessionDoc, repository:
   const bound = tasks.filter((task) => boundToDoc(task, doc))
   if (bound.length === 0) return undefined
   const path = await sessionSpecPath(store, doc.session)
-  const text = await readFile(path, "utf8").catch(() => undefined)
+  const text = await readFile(path, "utf8").catch(() => "")
   const ref = await sessionSpecRef(store, doc.session)
-  if (text === undefined) {
-    return `Session ${doc.session} already has a task. Missing spec ${ref}. Call spec_write before opening another task on this doc.`
+  if (!testingSection(text)) {
+    return `Session ${doc.session} already has a task, but ${ref} has no spec yet. Call spec_write before opening another task on this session.`
   }
   if (!specHasSeam(text)) {
     return `Spec ${ref} has no seam in Testing decisions. Call spec_write again and list at least one seam.`
@@ -98,35 +97,6 @@ function collectSeams(input: Seams | undefined, tasks: TaskFile[]) {
   add(input)
   for (const task of tasks) add(task.seams)
   return lines
-}
-
-function renderSpec(doc: SessionDoc, input: SpecWriteInput, seamLines: string[]) {
-  const decisions = doc.decisions.length
-    ? doc.decisions.map(renderDecisionLine)
-    : ["No decisions recorded on the doc."]
-  return [
-    `# Spec for ${doc.title}`,
-    "",
-    "## Problem",
-    input.problem,
-    "",
-    "## Solution",
-    input.solution,
-    "",
-    "## Implementation decisions",
-    ...decisions,
-    "",
-    input.implementation,
-    "",
-    "## Testing decisions",
-    ...seamLines,
-    "",
-    input.testing,
-    "",
-    "## Out of scope",
-    input.outOfScope,
-    "",
-  ].join("\n")
 }
 
 export function writeSessionSpec(store: Store, sessionID: string, ...rest: DocRest<typeof writeSessionSpecLocked>) {
@@ -160,16 +130,19 @@ async function writeSessionSpecLocked(store: Store, sessionID: string, input: Sp
       "spec_write needs at least one seam. Record seams on a task with task_open, or pass seams.",
     )
   }
-  const text = renderSpec(doc, { ...input, problem, solution, implementation, testing, outOfScope }, seamLines)
-  await mkdir(store.file("sessions", doc.session), { recursive: true })
-  await writeFile(await sessionSpecPath(store, doc.session), text)
-  const spec = await sessionSpecRef(store, doc.session)
-  await saveSessionDoc(store, { ...doc, spec })
-  return { session: doc.session, spec }
+  let body = doc.body
+  body = applySection(body, "Problem", problem)
+  body = applySection(body, "Solution", solution)
+  body = applySection(body, "Implementation decisions", implementation)
+  body = applySection(body, "Testing decisions", [...seamLines, "", testing].join("\n"))
+  body = applySection(body, "Out of scope", outOfScope)
+  await replaceDocBody(store, doc.session, body)
+  await saveSessionDoc(store, { ...doc, body, problem, solution })
+  return { session: doc.session, spec: await sessionSpecRef(store, doc.session) }
 }
 
 export function formatSpecWrite(result: { session: string; spec: string }) {
-  return `Wrote spec ${result.spec} for session ${result.session}. Doc now has Spec: ${result.spec}.`
+  return `Wrote spec ${result.spec} for session ${result.session}.`
 }
 
 export function specWriteTool(store: Store, cfg?: Pick<Config, "grill">) {

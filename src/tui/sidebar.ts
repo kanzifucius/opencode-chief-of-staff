@@ -123,7 +123,7 @@ export type SidebarModel = {
   strip: string
   footer: string
   sessionID?: string
-  doc?: { title: string; goal?: string; closed?: boolean }
+  doc?: { title: string; problem?: string; closed?: boolean }
   tasks: SidebarTaskLine[]
   agents: SidebarAgentLine[]
   trees: SidebarTreeLine[]
@@ -244,8 +244,8 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
 
   const sessionClosed = input.doc?.status === "closed"
   const open = scoped.filter((row) => row.status !== "done")
-  const strip = sessionClosed && open.length === 0 ? "Chief: doc closed" : statusStrip(scoped)
-  const footer = sessionClosed && open.length === 0 ? "Chief: doc closed" : footerStatusLine(scoped)
+  const strip = sessionClosed && open.length === 0 ? "Chief: session closed" : statusStrip(scoped)
+  const footer = sessionClosed && open.length === 0 ? "Chief: session closed" : footerStatusLine(scoped)
 
   if (scoped.length === 0 && !input.doc) {
     return {
@@ -338,7 +338,7 @@ export function buildSidebarModel(input: BuildSidebarInput): SidebarModel {
 
   const doc =
     sectionOn(sections, "doc") && input.doc
-      ? { title: input.doc.title, goal: clipGoal(input.doc.goal), closed: input.doc.status === "closed" }
+      ? { title: input.doc.title, problem: clipGoal(input.doc.problem), closed: input.doc.status === "closed" }
       : sectionOn(sections, "doc") && !input.doc
         ? { title: "No session" }
         : undefined

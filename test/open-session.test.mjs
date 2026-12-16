@@ -83,7 +83,7 @@ test("checklist and task slice keep one Done when prefix for an already prefixed
   assert.match(rendered, /^  Done when: `npm test`$/m)
   assert.doesNotMatch(rendered, /Done when: Done when:/)
   const slice = taskSliceText(
-    { title: "Sprint", goal: "g", scope: "s", decisions: [], tasks: [entry], body: "", session: "ses", sessions: ["ses"], status: "open", updated: "" },
+    { title: "Sprint", problem: "g", solution: "s", decisions: [], tasks: [entry], body: "", session: "ses", sessions: ["ses"], status: "open", updated: "" },
     entry,
   )
   assert.match(slice, /^Done when: `npm test`$/m)
@@ -134,18 +134,18 @@ test("resolveTaskDoc reads the session slice", async () => {
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
   const store = openStore(h.home, h.stateDir)
-  // Fill session Goal/Scope so the slice has them.
+  // Fill session Problem/Solution so the slice has them.
   const raw = await readFile(await h.located("sessions/ses_dual.md"), "utf8")
   await h.putState(
     "sessions/ses_dual.md",
     raw
-      .replace(/^Goal:.*$/m, "Goal: shared outcome")
-      .replace(/^Scope:.*$/m, "Scope: one package"),
+      .replace(/^## Problem$/m, "## Problem\nshared outcome")
+      .replace(/^## Solution$/m, "## Solution\none package"),
   )
   const task = await loadTask(store, "slice-task")
   const resolved = await resolveTaskDoc(store, "slice-task", task?.sessionKey)
-  assert.match(resolved?.text ?? "", /Goal: shared outcome/)
-  assert.match(resolved?.text ?? "", /Scope: one package/)
+  assert.match(resolved?.text ?? "", /Problem: shared outcome/)
+  assert.match(resolved?.text ?? "", /Solution: one package/)
   assert.match(resolved?.text ?? "", /Done when: `npm test`/)
   assert.doesNotMatch(resolved?.text ?? "", /## Tasks/)
 

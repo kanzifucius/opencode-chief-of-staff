@@ -13,7 +13,7 @@ async function readyDoc(h, title) {
   const raw = await readFile(await h.located(`sessions/${SESSION}.md`), "utf8")
   await h.putState(
     `sessions/${SESSION}.md`,
-    raw.replace(/^Goal:.*$/m, "Goal: ship the frontier").replace(/^Scope:.*$/m, "Scope: task records"),
+    raw.replace(/^## Problem$/m, "## Problem\nship the frontier").replace(/^## Solution$/m, "## Solution\ntask records"),
   )
 }
 

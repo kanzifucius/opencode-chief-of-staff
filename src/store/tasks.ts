@@ -96,7 +96,7 @@ export async function saveTask(store: Store, file: TaskFile) {
   return withTaskLock(store, file.task, async () => persistTask(store, file, await loadTask(store, file.task)))
 }
 
-// Writes the task into its doc's folder (or the unbound folder). A new task gets its index entry
+// Writes the task into its session's folder (or the unbound folder). A new task gets its index entry
 // first, so a crash between the two leaves an entry that points at nothing, which readers treat as missing.
 // A task whose doc binding moved is moved to the new folder before the write.
 async function persistTask(store: Store, file: TaskFile, before?: TaskFile, event?: EventContext) {

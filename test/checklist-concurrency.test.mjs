@@ -11,7 +11,7 @@ test('peer checklist writers retain completions, latest tasks and manual spacing
   const session = 'ses_peer'
   await h.sessionStart({ title: 'Peer', session })
   const stores = [0, 1].map(() => openStore(h.home, h.stateDir))
-  const path = stores[0].file('sessions', session, 'doc.md')
+  const path = stores[0].file('sessions', session, "spec.md")
   const notes = '## Notes\nFirst\n\n\nLast\n'
   await appendFile(path, `\n${notes}`)
   await Promise.all(stores.flatMap((store, i) => [

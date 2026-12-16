@@ -12,7 +12,7 @@ test('concurrent session_decide calls from separate stores keep every decision',
   const stores = [0, 1, 2, 3].map(() => openStore(h.home, h.stateDir))
   await Promise.all(stores.map((store, i) =>
     decideSessionDoc(store, session, { question: `Q${i}`, answer: `A${i}`, date: '2026-12-15' })))
-  const text = await readFile(stores[0].file('sessions', session, 'doc.md'), 'utf8')
+  const text = await readFile(stores[0].file('sessions', session, "spec.md"), 'utf8')
   for (let i = 0; i < 4; i++) assert.match(text, new RegExp(`Q${i}\\. A${i}\\.`))
   const numbers = [...text.matchAll(/^D(\d+):/gm)].map(m => m[1]).sort()
   assert.deepEqual(numbers, ['1', '2', '3', '4'])

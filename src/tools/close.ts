@@ -261,7 +261,7 @@ export function closeCommand(
   return {
     name: "chief-close",
     description:
-      `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the doc, reports, task record and worktree state. `
+      `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the session, reports, task record and worktree state. `
       + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a multi-select form of open tasks asks. "
       + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. A merged recorded pull request counts as landed. Retry by task id after an interruption.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.

@@ -745,7 +745,7 @@ function compareDependencies(
           remedy: "reconcile-dependency",
           task: task.task,
           summary: elsewhere
-            ? `${task.task} is blocked by ${edge.id}, which is on session ${elsewhere.sessionKey ?? "another doc"}, not ${task.sessionKey ?? "this task's doc"}. Open the task on that doc or drop the edge.`
+            ? `${task.task} is blocked by ${edge.id}, which is on session ${elsewhere.sessionKey ?? "another session"}, not ${task.sessionKey ?? "this task's session"}. Open the task on that session or drop the edge.`
             : `${task.task} is blocked by ${edge.id}, which has no task record. ${missingAdvice}`,
         })
         continue
@@ -851,7 +851,7 @@ function compareChecklists(
       category: "checklist",
       remedy: "resolve-orphan",
       task: task.task,
-      summary: `Task ${task.task} records session_key ${task.sessionKey}, and no session has that key. Restore the doc or clear the binding.`,
+      summary: `Task ${task.task} records session_key ${task.sessionKey}, and no session has that key. Restore the session or clear the binding.`,
     })
   }
 }

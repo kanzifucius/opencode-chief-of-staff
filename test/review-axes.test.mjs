@@ -85,7 +85,7 @@ test("refuses [review] and routes each axis to a fresh reviewer", async () => {
   assert.match(standards.prompt, /Smell list:/)
   assert.match(standards.prompt, /reports\/T-1-standards\.md/)
   assert.match(spec.prompt, /Review axis: Spec/)
-  assert.match(spec.prompt, /Goal:/)
+  assert.match(spec.prompt, /Problem:/)
   assert.match(spec.prompt, /reports\/T-1-spec\.md/)
   assert.doesNotMatch(spec.prompt, /Smell list:/)
   assert.match(standards.prompt, new RegExp(`Worktree: ${worktree}`))

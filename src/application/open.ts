@@ -84,7 +84,7 @@ export async function openTask(
     }
     if (doc.status === "closed") {
       throw new Error(
-        `Session ${doc.session} is closed. Use a new chief session (or reopen the doc) before opening tasks.`,
+        `Session ${doc.session} is closed. Use a new chief session (or reopen the session) before opening tasks.`,
       )
     }
     docKey = doc.session
@@ -145,12 +145,12 @@ export async function openTask(
       if (docKey) {
         if (blockerDoc !== docKey) {
           throw new Error(
-            `blockedBy names ${id}, which is not on session ${docKey}. A blocker must sit on the same doc.`,
+            `blockedBy names ${id}, which is not on session ${docKey}. A blocker must sit on the same session.`,
           )
         }
       } else if (blockerDoc) {
         throw new Error(
-          `blockedBy names ${id}, which is on session ${blockerDoc}. Open this task on that doc, or drop the edge.`,
+          `blockedBy names ${id}, which is on session ${blockerDoc}. Open this task on that session, or drop the edge.`,
         )
       }
     }

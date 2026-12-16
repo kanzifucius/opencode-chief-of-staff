@@ -3,10 +3,9 @@ import type { FormDef, FormStringField } from "../tools/forms.ts"
 import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
 import { listTasks } from "./tasks.ts"
-import { docFile, listIndex, writeIndex } from "./layout.ts"
+import { specFile, listIndex, writeIndex } from "./layout.ts"
 import { exists } from "./paths.ts"
 import {
-  applyHeadingLine,
   findSessionDoc,
   isSessionId,
   listSessionDocs,
@@ -61,28 +60,28 @@ function applyRetroLine(body: string, line: string) {
   return `${nextBefore}${block}${nextAfter.startsWith("\n") ? nextAfter : `\n${nextAfter}`}`
 }
 
-// Move a closed doc's whole folder to archive/<key>/ and point the index entries of any task still
-// in it (a force close leaves open tasks) at the new folder. Returns the doc path after the move.
+// Move a closed session's whole folder to archive/<key>/ and point the index entries of any task still
+// in it (a force close leaves open tasks) at the new folder. Returns the session path after the move.
 async function archiveDocFolder(store: Store, key: string) {
   const from = store.file("sessions", key)
   const to = store.file("archive", key)
-  if (!(await exists(from))) return docFile(store, `archive/${key}`)
+  if (!(await exists(from))) return specFile(store, `archive/${key}`)
   await mkdir(store.file("archive"), { recursive: true })
-  // A second close can recreate sessions/<key>/ for a leftover file. The archived doc stays the copy that is kept.
-  if (await exists(to) && (await exists(docFile(store, `archive/${key}`))) && !(await exists(docFile(store, `sessions/${key}`)))) {
+  // A second close can recreate sessions/<key>/ for a leftover file. The archived session stays the copy that is kept.
+  if (await exists(to) && (await exists(specFile(store, `archive/${key}`))) && !(await exists(specFile(store, `sessions/${key}`)))) {
     await rm(from, { recursive: true, force: true })
-    return docFile(store, `archive/${key}`)
+    return specFile(store, `archive/${key}`)
   }
   if (await exists(to)) throw new Error(`${store.stateDir}/archive/${key} already exists. Move or remove it by hand, then close again.`)
   await rename(from, to)
   for (const [id, folder] of await listIndex(store)) {
     if (folder === `sessions/${key}`) await writeIndex(store, id, `archive/${key}`)
   }
-  return docFile(store, `archive/${key}`)
+  return specFile(store, `archive/${key}`)
 }
 
 // Explicit session close only — never auto-fold when the last task closes.
-// Marks status closed, keeps the doc and moves the folder to archive/<key>/.
+// Marks status closed, keeps the session and moves the folder to archive/<key>/.
 // `sessionID` may be a file key, slug, or attached OpenCode session id.
 export function closeSession(store: Store, sessionID: string, ...rest: DocRest<typeof closeSessionLocked>) {
   return withDocLock(store, sessionID, () => closeSessionLocked(store, sessionID, ...rest))
@@ -138,8 +137,8 @@ async function closeSessionLocked(
 
 export function formatDocClose(result: CloseSessionResult, stateDir = ".chief") {
   const rel = result.path.includes("/archive/")
-    ? `${stateDir}/archive/${result.session}/doc.md`
-    : `${stateDir}/sessions/${result.session}/doc.md`
+    ? `${stateDir}/archive/${result.session}/spec.md`
+    : `${stateDir}/sessions/${result.session}/spec.md`
   if (result.alreadyClosed) {
     return `Session ${result.session} is already closed at ${rel} (kept on disk). session_start with resume will not offer it as open.`
   }
@@ -264,7 +263,7 @@ const DOC_FORCE_FIELD: FormStringField = {
   key: "force",
   type: "string",
   title: "Force archive?",
-  description: "Set to yes only when open checklist tasks remain and you still want to archive the doc.",
+  description: "Set to yes only when open checklist tasks remain and you still want to archive the session.",
   default: "no",
   options: [
     {
@@ -362,10 +361,10 @@ export function parseCloseSessionArgs(text: unknown): Exclude<CloseSessionChoice
 }
 
 export const CLOSE_SESSION_NO_REF_MESSAGE =
-  "No session was given, so nothing was archived. Pass one as `/chief close-session <slug>`, optionally with `force`, or pick a doc from the form."
+  "No session was given, so nothing was archived. Pass one as `/chief close-session <slug>`, optionally with `force`, or pick a session from the form."
 
 export const CLOSE_SESSION_NO_OPEN_MESSAGE =
-  "No open sessions to archive. Create one with `session_start`, or pass `/chief close-session <slug>` for a doc that still exists."
+  "No open sessions to archive. Create one with `session_start`, or pass `/chief close-session <slug>` for a session that still exists."
 
 export type CommandDelivery = "steer" | "queue"
 
@@ -381,10 +380,10 @@ export function closeSessionCommand(
     name: "chief-close-session",
     description:
       "Archive a session: mark status closed and keep the file on disk (never delete). "
-      + "Pass the slug or session key (`/chief close-session <slug>`); without an argument a pick list of open docs asks. "
+      + "Pass the slug or session key (`/chief close-session <slug>`); without an argument a pick list of open sessions asks. "
       + "Refuses while checklist tasks are still open unless force. "
       + (retro ? "When close.retro is on, also refuses until a Retro: line is recorded (retro or retroNone). force archives and reports that the retro was skipped. " : "")
-      + "session_start resume no longer offers a closed doc. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
+      + "session_start resume no longer offers a closed session. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
       try {

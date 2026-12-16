@@ -19,7 +19,7 @@ for (const adapter of [markdownTasks, memoryTasks]) {
     assert.deepEqual(files.map(file => file.task), ["a", "b"])
     files[0].blockedBy.push("other")
     assert.deepEqual((await repo.get("a")).blockedBy, ["b"])
-    assert.match(await specGateRefusal(left, { session: "doc", sessions: [] }, repo), /Missing spec/)
+    assert.match(await specGateRefusal(left, { session: "doc", sessions: [] }, repo), /has no spec yet/)
     await Promise.all(["x", "y"].map(id => repo.update("a", async current => {
       await new Promise(resolve => setImmediate(resolve))
       return { blockedBy: [...current.blockedBy, id] }
