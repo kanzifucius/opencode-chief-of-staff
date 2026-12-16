@@ -107,3 +107,43 @@ test("/chief-init takes no arguments", async () => {
   await command.execute({ sessionID: "s", delivery: "steer", prompt: { text: "" } })
   assert.match(said[1], /initialised/i)
 })
+
+async function withHome(fn) {
+  const fake = await mkdtemp(path.join(tmpdir(), "chief-init-user-"))
+  const before = process.env.HOME
+  process.env.HOME = fake
+  try {
+    return await fn(fake)
+  } finally {
+    process.env.HOME = before
+  }
+}
+
+test("init copies the glue skills when absent, never overwrites, and warns about missing ones", async () => {
+  await withHome(async () => {
+    const dir = await home()
+    const custom = path.join(dir, ".agents/skills/to-spec")
+    await mkdir(custom, { recursive: true })
+    await writeFile(path.join(custom, "SKILL.md"), "mine\n")
+    const { result } = await run(dir)
+    assert.equal(await read(path.join(custom, "SKILL.md")), "mine\n")
+    assert.match(await read(path.join(dir, ".agents/skills/to-tickets/SKILL.md")), /ticket_approve/)
+    assert.match(formatInit(result), /Skills not installed: grilling, tdd, code-review, pr, domain-modeling/)
+    const again = await run(dir)
+    assert.equal(again.result.steps.every((step) => step.action === "unchanged"), true)
+  })
+})
+
+test("init does not warn when the recommended skills are installed", async () => {
+  await withHome(async (fake) => {
+    for (const name of ["grilling", "tdd", "code-review", "pr"]) {
+      await mkdir(path.join(fake, ".agents/skills", name), { recursive: true })
+      await writeFile(path.join(fake, ".agents/skills", name, "SKILL.md"), "x\n")
+    }
+    const dir = await home()
+    await mkdir(path.join(dir, ".opencode/skills/domain-modeling"), { recursive: true })
+    await writeFile(path.join(dir, ".opencode/skills/domain-modeling/SKILL.md"), "x\n")
+    const { result } = await run(dir)
+    assert.doesNotMatch(formatInit(result), /Skills not installed/)
+  })
+})

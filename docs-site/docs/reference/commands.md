@@ -8,7 +8,7 @@ Four commands are registered. `/profile` is a routing control; the chief command
 
 | Command | What it does |
 | --- | --- |
-| `/chief-init` | Creates what is missing and updates what is out of date: the state folder, the wiki, `.gitignore`, `AGENTS.md`, `default_agent` and `.opencode/agents/`. Takes no arguments. Safe to re-run. |
+| `/chief-init` | Creates what is missing and updates what is out of date: the state folder, the wiki, `.gitignore`, `AGENTS.md`, `default_agent`, `.opencode/agents/`, and the glue skills `to-spec` and `to-tickets` under `.agents/skills/` when no skill of that name exists anywhere (an existing skill is never overwritten). It warns when `grilling`, `tdd`, `code-review`, `pr` or `domain-modeling` skills are not installed; the chief prompt names them as preferred and carries a short fallback. Takes no arguments. Safe to re-run. |
 | `/chief-close [task-id]` | Closes a finished task with the same gates as `task_close`. Without an argument a multi-select form lists open tasks. |
 | `/profile [name]` | With no argument shows the active profile for this session. With a name, switches this session. See [Model routing](../guides/model-routing.md). |
 | `/chief <subcommand>` | Shortcuts, below. |

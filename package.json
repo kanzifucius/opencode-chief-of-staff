@@ -22,6 +22,7 @@
   "files": [
     "src",
     "agents",
+    "skills",
     "templates",
     "examples",
     "README.md",

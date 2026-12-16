@@ -5,6 +5,7 @@ import { stateDirOf, type Config } from "../config/resolve.ts"
 import { exists, type Store } from "../store/paths.ts"
 import { SESSION_DOC_TEMPLATE } from "../store/sessions.ts"
 import { renderTemplate } from "../templates.ts"
+import { ensureSkills } from "./skills.ts"
 
 export type InitAction = "created" | "updated" | "unchanged"
 export type InitStep = { file: string; action: InitAction }
@@ -159,6 +160,7 @@ export async function ensureHome(here: string, store: Store | undefined, cfg?: I
     if (id === "pr-creator" && !cfg?.prCreator) continue
     await ensureFile(base, `.opencode/agents/${id}.md`, packagedAgentText(id), steps, true)
   }
+  await ensureSkills(base, steps, notes)
   return { steps, notes, stateDir }
 }
 
