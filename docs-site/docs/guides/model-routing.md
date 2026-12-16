@@ -41,36 +41,29 @@ Every task needs a finished review and a passing `task_verify` before `task_clos
 ```jsonc
 "models": {
   "profile": "balanced",
-  "profileOrder": ["economy", "balanced", "careful"],
+  "profileOrder": ["economy", "balanced"],
   "profiles": {
-    "economy": {
-      "chief": "github-copilot/tier-mid",
-      "scout": "github-copilot/tier-cheap",
-      "worker": "github-copilot/tier-mid",
-      "reviewer": "github-copilot/tier-strong",
-      "prCreator": "github-copilot/tier-mid"
-    },
     "balanced": {
-      "chief": "github-copilot/tier-strong",
-      "scout": "github-copilot/tier-cheap",
-      "worker": "github-copilot/tier-mid",
-      "reviewer": "github-copilot/tier-strong#high",
-      "prCreator": "github-copilot/tier-mid"
+      "chief": "github-copilot/claude-opus-5.5",
+      "scout": "github-copilot/claude-haiku-5.5",
+      "worker": "github-copilot/claude-sonnet-5.5",
+      "reviewer": "github-copilot/claude-opus-5.5",
+      "prCreator": "github-copilot/claude-haiku-5.5"
     },
-    "careful": {
-      "chief": "github-copilot/tier-strong#high",
-      "scout": "github-copilot/tier-mid",
-      "worker": "github-copilot/tier-strong#high",
-      "reviewer": "github-copilot/tier-strong",
-      "prCreator": "github-copilot/tier-strong#high"
+    "economy": {
+      "chief": "github-copilot/claude-opus-5.5",
+      "scout": "github-copilot/claude-haiku-5.5",
+      "worker": "github-copilot/claude-sonnet-5.5",
+      "reviewer": "github-copilot/claude-sonnet-5.5",
+      "prCreator": "github-copilot/claude-haiku-5.5"
     }
   }
 }
 ```
 
-That example is the built-in profile set. Point each alias at a model you have. With `models.strictTiers` at `"refuse"`, setup aborts when a role model of a profile in `profileOrder` is absent and a profile provider is already in the live list.
+That example sets two profiles explicitly. Use model ids that exist on your provider. With `models.strictTiers` at `"refuse"`, setup aborts when a role model of a profile in `profileOrder` is absent and a profile provider is already in the live list.
 
-If `models.profiles` is omitted, the built-in `economy`, `balanced`, and `careful` profiles are used. If you set `models.profiles`, `models.profile` and every name in `profileOrder` must be complete profiles. `models.profile`, `models.profileOrder`, and `models.profiles` are grouped only. A top-level `profile`, `profileOrder`, or `profiles` key is ignored.
+If `models.profiles` is omitted, the built-in `economy`, `balanced`, and `careful` profiles are used. Those defaults name `github-copilot/tier-*` aliases that you would have to define yourself, so setting `models.profiles` as above is the simpler route. If you set `models.profiles`, `models.profile` and every name in `profileOrder` must be complete profiles. `models.profile`, `models.profileOrder`, and `models.profiles` are grouped only. A top-level `profile`, `profileOrder`, or `profiles` key is ignored.
 
 Each child session contributes its latest cumulative cost and token counts to the task. Repeated idle notifications replace reported totals, even after a review finishes. Missing counters retain their previous values.
 
@@ -78,7 +71,7 @@ When `budget.taskUsd` is greater than 0, profile-mode `[impl]`, `[impl/*]`, and 
 
 `[escalate]` without `sessionID` is refused. `[review]` with a `sessionID` is refused. Review always starts a fresh session.
 
-The built-in profiles name `github-copilot/tier-cheap`, `tier-wide`, `tier-mid`, and `tier-strong`. Operators must point those aliases at models they actually have.
+The profile example above is the tested configuration. The code's built-in defaults are different: three profiles (`economy`, `balanced`, `careful`) that name `github-copilot/tier-cheap`, `tier-mid` and `tier-strong` aliases. Use them only if you define those aliases in your provider config.
 
 ## Pins and pass-through
 

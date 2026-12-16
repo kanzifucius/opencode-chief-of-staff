@@ -53,8 +53,8 @@ Set `features.workflow` to `"light"` to drop the grill and spec gates, or `close
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `models.profile` | `"balanced"` | Starting profile. `/profile` can override it for one session. A session with no override uses this name. |
-| `models.profileOrder` | `economy`, `balanced`, `careful` | Order used after a failed verify. |
-| `models.profiles` | built-in `economy`, `balanced`, `careful` | Map of profile name to required `chief`, `scout`, `worker`, and `reviewer`, plus optional `prCreator`. An omitted `prCreator` uses that profile's worker model. Omitted profiles use the built-in alias set. An explicit incomplete map refuses setup. |
+| `models.profileOrder` | `economy`, `balanced`, `careful` (built-in; the example sets `economy`, `balanced`) | Order used after a failed verify. |
+| `models.profiles` | built-in `economy`, `balanced`, `careful` | Map of profile name to required `chief`, `scout`, `worker`, and `reviewer`, plus optional `prCreator`. An omitted `prCreator` uses that profile's worker model. Omitted profiles use the code's built-in set, which names `github-copilot/tier-*` aliases you must define; the tested example in [Model routing](../guides/model-routing.md) sets two profiles explicitly. An explicit incomplete map refuses setup. |
 | `models.maxStrongPerSession` | `0` | Count of `[impl]` and `[escalate]` delegations per chief session while the task is on the last name in `models.profileOrder`. `0` means unlimited. |
 | `models.liveCapture` | `true` | Record the model from the resolve and request hooks. |
 | `models.strictActual` | `"refuse"` | Mismatch marks `needs-decision` and blocks further routed work. `"flag"` marks only. `"off"` records only. |

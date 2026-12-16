@@ -32,24 +32,35 @@ Or clone the repository and list the directory in the home repo `opencode.jsonc`
 
 ## Minimal config
 
-Define the four picker aliases and point each at a model you have. Profile routing is the default and uses the built-in `economy`, `balanced` and `careful` profiles. Start the chief session on `github-copilot/tier-strong`.
+Profile routing is the default. The config below sets the two profiles explicitly. Start the chief session on `github-copilot/claude-opus-5.5`. Without a `models` block the code falls back to built-in profiles that name `github-copilot/tier-*` aliases you would have to define yourself.
 
 ```jsonc
 {
   "default_agent": "chief",
-  "providers": {
-    "github-copilot": {
-      "models": {
-        "tier-cheap":  { "modelID": "<small, fast model>",     "name": "Tier: cheap" },
-        "tier-wide":   { "modelID": "<large-context model>",   "name": "Tier: wide" },
-        "tier-mid":    { "modelID": "<everyday coding model>", "name": "Tier: mid" },
-        "tier-strong": { "modelID": "<strongest model>",       "name": "Tier: strong" }
-      }
-    }
-  },
   "plugins": [{
     "package": "{{name}}",
-    "options": {}
+    "options": {
+      "models": {
+        "profile": "balanced",
+        "profileOrder": ["economy", "balanced"],
+        "profiles": {
+          "balanced": {
+            "chief": "github-copilot/claude-opus-5.5",
+            "scout": "github-copilot/claude-haiku-5.5",
+            "worker": "github-copilot/claude-sonnet-5.5",
+            "reviewer": "github-copilot/claude-opus-5.5",
+            "prCreator": "github-copilot/claude-haiku-5.5"
+          },
+          "economy": {
+            "chief": "github-copilot/claude-opus-5.5",
+            "scout": "github-copilot/claude-haiku-5.5",
+            "worker": "github-copilot/claude-sonnet-5.5",
+            "reviewer": "github-copilot/claude-sonnet-5.5",
+            "prCreator": "github-copilot/claude-haiku-5.5"
+          }
+        }
+      }
+    }
   }]
 }
 ```
@@ -72,7 +83,7 @@ Options are grouped. Flat top-level keys are not read.
 "agents": {
   "map": {
     "[azdo]": "azdo",
-    "pr": { "agent": "pr-creator", "work": true, "model": "github-copilot/tier-mid" }
+    "pr": { "agent": "pr-creator", "work": true, "model": "github-copilot/claude-sonnet-5.5" }
   },
   "allow": ["docs"],
   "discover": true

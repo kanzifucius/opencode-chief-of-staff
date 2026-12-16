@@ -5,8 +5,27 @@
     {
       "package": "/path/to/opencode-chief-of-staff",
       "options": {
-        // Profile routing uses the four aliases below.
-        // Start the chief session on github-copilot/tier-strong.
+        // Start the chief session on github-copilot/claude-opus-5.5.
+        "models": {
+          "profile": "balanced",
+          "profileOrder": ["economy", "balanced"],
+          "profiles": {
+            "balanced": {
+              "chief": "github-copilot/claude-opus-5.5",
+              "scout": "github-copilot/claude-haiku-5.5",
+              "worker": "github-copilot/claude-sonnet-5.5",
+              "reviewer": "github-copilot/claude-opus-5.5",
+              "prCreator": "github-copilot/claude-haiku-5.5"
+            },
+            "economy": {
+              "chief": "github-copilot/claude-opus-5.5",
+              "scout": "github-copilot/claude-haiku-5.5",
+              "worker": "github-copilot/claude-sonnet-5.5",
+              "reviewer": "github-copilot/claude-sonnet-5.5",
+              "prCreator": "github-copilot/claude-haiku-5.5"
+            }
+          }
+        },
         // Every part is on by default, including the full workflow (grill, spec, tickets)
         // and close.retro. Switch one off with false. Options are grouped only.
         // "features": { "workflow": "light", "sessions": false, "worktrees": false, "installDeps": true },
@@ -21,15 +40,5 @@
         // Area files use YAML front matter (repos:) under paths.areas.
       }
     }
-  ],
-  "providers": {
-    "github-copilot": {
-      "models": {
-        "tier-cheap":  { "modelID": "claude-haiku-5.5",  "name": "Tier: cheap" },
-        "tier-wide":   { "modelID": "gpt-6-luna",        "name": "Tier: wide" },
-        "tier-mid":    { "modelID": "claude-sonnet-5.5", "name": "Tier: mid" },
-        "tier-strong": { "modelID": "claude-opus-5.5",   "name": "Tier: strong" }
-      }
-    }
-  }
+  ]
 }

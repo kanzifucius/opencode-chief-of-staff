@@ -16,7 +16,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **The plugin does not load.** `models.strictTiers` is `"refuse"` by default. Setup aborts when any role model of a profile in `models.profileOrder` is missing, the live list is non-empty, and a profile provider is already present. An empty or still-loading list stays a warning. Fix the model names, or set `models.strictTiers` to `"off"`.
 
-**Profile routing refuses setup immediately.** An omitted `models.profiles` uses the built-in profiles. If you set `models.profiles`, `models.profile` and every name in `profileOrder` must be complete profiles with `chief`, `scout`, `worker`, and `reviewer`. `prCreator` is optional and falls back to the worker model. The built-in profiles need the four `github-copilot/tier-*` aliases.
+**Profile routing refuses setup immediately.** An omitted `models.profiles` uses the built-in profiles. If you set `models.profiles`, `models.profile` and every name in `profileOrder` must be complete profiles with `chief`, `scout`, `worker`, and `reviewer`. `prCreator` is optional and falls back to the worker model. The code's built-in profiles name `github-copilot/tier-*` aliases that you must define yourself, so set `models.profiles` to models you have (see the example in [Model routing](../guides/model-routing.md)).
 
 **Area files are flagged.** Old loose pointer-line files are not converted. Startup warns. Rewrite the file with YAML front matter (`repos:`) plus prose.
 

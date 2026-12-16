@@ -40,24 +40,35 @@ The package is not on npm. Install from git or from a local copy.
 
 ## Minimal config
 
-Profile routing is the default. A config with no `models` block uses the built-in `economy`, `balanced`, and `careful` profiles. Those profiles name the four Copilot aliases below. Point each alias at a model you have. Start the chief session on `github-copilot/tier-strong`, the balanced chief model. These aliases have not been exercised on GitHub Copilot.
+Profile routing is the default. The config below sets the two profiles explicitly, using models that were tested on GitHub Copilot. Start the chief session on `github-copilot/claude-opus-5.5`. A config with no `models` block falls back to the code's built-in `economy`, `balanced` and `careful` profiles, which name `github-copilot/tier-*` aliases you would have to define yourself.
 
 ```jsonc
 {
   "default_agent": "chief",
-  "providers": {
-    "github-copilot": {
-      "models": {
-        "tier-cheap":  { "modelID": "<small, fast model>",     "name": "Tier: cheap" },
-        "tier-wide":   { "modelID": "<large-context model>",   "name": "Tier: wide" },
-        "tier-mid":    { "modelID": "<everyday coding model>", "name": "Tier: mid" },
-        "tier-strong": { "modelID": "<strongest model>",       "name": "Tier: strong" }
-      }
-    }
-  },
   "plugins": [{
     "package": "opencode-chief-of-staff",
-    "options": {}
+    "options": {
+      "models": {
+        "profile": "balanced",
+        "profileOrder": ["economy", "balanced"],
+        "profiles": {
+          "balanced": {
+            "chief": "github-copilot/claude-opus-5.5",
+            "scout": "github-copilot/claude-haiku-5.5",
+            "worker": "github-copilot/claude-sonnet-5.5",
+            "reviewer": "github-copilot/claude-opus-5.5",
+            "prCreator": "github-copilot/claude-haiku-5.5"
+          },
+          "economy": {
+            "chief": "github-copilot/claude-opus-5.5",
+            "scout": "github-copilot/claude-haiku-5.5",
+            "worker": "github-copilot/claude-sonnet-5.5",
+            "reviewer": "github-copilot/claude-sonnet-5.5",
+            "prCreator": "github-copilot/claude-haiku-5.5"
+          }
+        }
+      }
+    }
   }]
 }
 ```
