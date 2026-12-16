@@ -1,0 +1,92 @@
+---
+title: "Changelog"
+description: "Breaking changes and additions from 0.6.0 to 0.8.0."
+keywords: ["changelog", "release notes", "breaking", "migration"]
+---
+
+## 0.8.0 (in progress)
+
+Not released until the integration branch lands.
+
+### Breaking
+
+- Task, worktree and session state lives in typed tables in `chief.sqlite` (`tasks`, `worktrees`, `sessions`). The change is additive and there is no importer. Old task markdown and session front matter are ignored, so a task or session with no row does not exist. Finish or close open work first.
+- State comes only from tool calls (`task_submit`, `task_findings`, `task_verify`). Report prose and reviewer `Verdict:` lines are ignored.
+- `spec_write` sets the spec gate. Typed `Seam:` lines in the spec are ignored.
+
+### Added
+
+- `/chief-init` copies the glue skills `to-spec` and `to-tickets` into the project even when a global copy exists.
+
+### Changed
+
+- `tasks/<id>.md` and `spec.md` are views regenerated from the database. Their front matter is never read back, and text you add below a task view is kept.
+- Review state is computed once per revision.
+- `task_pr` gives a different message when the task is `needs-decision`: settle the decision, call `task_status`, then call `task_pr` again.
+
+### Removed
+
+- Parsing of checks, claims and verdicts from report prose.
+
+## 0.7.0
+
+### Breaking
+
+- `brief_ensure`, `brief_decide` and `brief_close` are now `session_start` (new optional `problem` and `solution`), `session_decide` and `session_close`. The registered tool count is unchanged (16).
+- `sessions/<key>/brief.md` is gone. `sessions/<key>/spec.md` is the session document: Problem, Solution, Decisions, spec sections, Terms, Tickets and the generated checklist. It sits beside `tasks/`, `reports/` and `worktrees/`. A folder with only `brief.md` is no longer read.
+- The task field `brief_session` is now `session_key`. Tasks bound by the old field lose their session binding.
+- `features.briefs` is now `features.sessions` (off means routing-only mode). The old key is ignored silently.
+- `/chief close-brief` is now `/chief close-session`.
+- `ticket_draft` items are `title`, `whatToBuild` (was `delivers`), `ac`, `doneWhen` and `blockedBy`. `ac` and `doneWhen` are required. Old `- title:` drafts are not parsed.
+- The wiki `terms.md` is now `GLOSSARY.md`. An existing `terms.md` is not migrated.
+
+### Added
+
+- `session_decide` takes `term` and `definition`, which are written to `GLOSSARY.md` at once, and `adr: true`, which writes an ADR under the wiki `adr/` folder during the grill.
+- `ticket_approve` opens every ticket as a task in blocker order. Re-running is safe.
+- Packaged `to-spec` and `to-tickets` skills, copied by `/chief-init` when no skill of that name exists.
+- A shorter chief prompt with eight steps: grill, spec, tickets, prepare, implement, review, pull request, close. Each names a preferred skill with an inline fallback.
+- A workflow end-to-end test and a rebuilt "How a task flows" guide.
+
+### Changed
+
+- `spec_write` edits the session spec in place. The second-task gate reads its Testing decisions section.
+- Hand-off and slice lines `Goal:` and `Scope:` are now `Problem:` and `Solution:`. The review templates `spec-goal` and `spec-scope` are now `spec-problem` and `spec-solution`.
+- The title-match ticket gate on `task_open` is gone. Dispatch still refuses a task whose blocker is not done.
+
+### Removed
+
+- The brief codec lines `Goal:`, `Pointers:`, `Ruled out:`, `Scope:`, session-level `Done when:` and `Spec:`.
+
+## 0.6.0
+
+### Breaking
+
+- Every flat top-level option is gone. Use the group (`features.*`, `models.*`, `agents.*`, `git.*`, `pr.*`, `budget.*`, `paths.*`, `verify.*`, `close.*`, `context.*`, `sidebar.*`, `keys.*`). A flat key warns once and is ignored.
+- The flat state layout (`sessions/<key>.md` and top-level `tasks/`, `reports/`, `worktrees/`, `briefs/`) and the `state/` folder fallback are not supported. The default is `.chief`, or `paths.stateDir`.
+- Loose JSON is no longer imported into `chief.sqlite`.
+- `[review]` is always refused. Send `[review/standards]` and `[review/spec]`.
+- Review and a passing `task_verify` are always required to finish.
+- `features.grill` and `features.spec` are now `features.workflow`: `"full"` (default) or `"light"`.
+
+### Added
+
+- `task_close` takes `worktreeOnly: true` to remove a worktree and keep the task open.
+- `session_close` accepts `retro` or `retroNone`; `session_decide` accepts `grill` and `reason`.
+- `/chief` dispatcher with `check`, `explain`, `doctor`, `recover` and `close-brief` subcommands.
+
+### Changed
+
+- Registered tools went from 28 to 16: `task_open`, `brief_ensure`, `brief_close`, `brief_decide`, `spec_write`, `ticket_draft`, `ticket_approve`, `task_findings`, `task_submit`, `task_verify`, `task_pr`, `task_worktree`, `task_close`, `task_status`, `repo_map` and `repo_index`.
+- Commands went from 11 to 4: `/chief-init`, `/chief-close`, `/profile` and `/chief`. `/chief-check`, `/chief-explain`, `/chief-doctor` and `/chief-recover` are now `/chief` subcommands.
+- A bug task gets a hand-off note to see the check fail first. It is no longer a gate. High-stakes implement still gets the test-first note.
+- An implement task with no recorded worktree stays in the home repo. The worktree guard still blocks edits in primary checkouts.
+
+### Removed
+
+- Tools: `task_size`, `task_complexity`, `task_stakes` (use `stakes: high` on `task_open`), `task_seams`, `task_prototype`, `task_bug_loop`, `brief_migrate`, `state_migrate`, `brief_resume` (use `brief_ensure` with `resume: true`), `brief_grill` (use `brief_decide` with `grill`), `brief_retro` (pass `retro` or `retroNone` to `brief_close`) and `task_worktree_remove` (use `task_close` with `worktreeOnly: true`).
+- Labels: `[gather]`, `[gather/deep]` and `[size]`.
+- Commands: `/chief-history` and `/chief-resume`.
+- Config: `sizing.*`, `complexity.*`, `denyPush`, `askPush`, `features.tasks`, `features.reviewAxes`, `features.seams`, `features.prototype`, `features.bugLoop`, `features.frontier` (blocker gating is always on), `features.status`, `features.init`, `features.narrate`, and `features.cloneMissing` (folded into `features.areas`). Grouped keys that are removed are ignored silently. `models.routing`, `models.tiers`, `features.chiefSelfImpl` and the `agents.map` `tier` option are ignored without a warning.
+- Per-task legacy briefs, `## Phases` and `phase N` routing, and the task `phase` field.
+- The `brief.md.bak` checklist backup and the `Red:` line gate on close.
