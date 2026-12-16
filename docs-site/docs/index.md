@@ -4,12 +4,12 @@ description: "A short introduction to the chief of staff plugin for OpenCode V2.
 keywords: ["opencode", "chief of staff", "plugin", "subagents", "worktrees"]
 ---
 
-The chief of staff pattern puts one coordinating agent in a home repo. That agent sizes, rates, and routes each piece of work. Scouts look things up. Workers implement inside a worktree of a product repo. Reviewers read the change and write only their report.
+The chief of staff pattern puts one coordinating agent in a home repo. That agent labels and routes each piece of work. Scouts look things up. Workers implement inside a worktree of a product repo. Reviewers read the change and write only their report.
 
 This package is an [OpenCode](https://opencode.ai) V2 plugin for that pattern. The rules that matter sit in code. A delegation that skips a step is rejected, and the error says what to do next.
 
 !!! info
-    Version 0.1.3. It needs OpenCode V2. It was developed on 2.4.5 and does not work on V1. It has not been run on GitHub Copilot models.
+    It needs OpenCode V2. It was developed on 2.4.5 and does not work on V1. It has not been run on GitHub Copilot models.
 
 ## Why use it
 

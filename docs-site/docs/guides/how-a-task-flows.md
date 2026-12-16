@@ -46,7 +46,7 @@ The chief grills the user in rounds and records each answer with `session_decide
 
 **Session slice.** Problem and Solution stay on the session. Done when and AC live on the task.
 
-**Implement.** Send `[impl] <id>`. The older `[impl/low]`, `[impl/normal]`, and `[impl/high]` labels stay valid and are rewritten to `[impl]`. A `kind: bug` task gets a note in the handoff: run a Done when command and see it fail first. The plugin does not enforce it. By default implement and review also wait until each `blockedBy` task is done or archived as completed. Set `features.frontier` to `false` to send those steps anyway. Implement does not wait for seams. A high-stakes implement gets a test-first note asking for a `Red:` line, which close no longer checks. The worker session is moved into the worktree. The chief favours the worker for product work, even though it has broad rights on the home repo.
+**Implement.** Send `[impl] <id>`. The older `[impl/low]`, `[impl/normal]`, and `[impl/high]` labels stay valid and are rewritten to `[impl]`. A `kind: bug` task gets a note in the handoff: run a Done when command and see it fail first. The plugin does not enforce it. Implement and review also wait until each `blockedBy` task is done or archived as completed. Implement does not wait for seams. A high-stakes implement gets a test-first note asking for a `Red:` line, which close no longer checks. The worker session is moved into the worktree. The chief favours the worker for product work, even though it has broad rights on the home repo.
 
 ## 5. Review
 
