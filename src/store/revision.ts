@@ -35,7 +35,13 @@ export async function implementationRevision(store: Store, cwd: string) {
   return `${head.toString().trim()}:${hash.digest("hex")}`
 }
 
+/**
+ * Recompute review staleness against the worktree. This is the only place review state shells out to git.
+ * A stale review is recorded on the row and stays stale until a new review run stamps a new revision, so
+ * the stored value answers every later read (including the per-tool-call gates) with no git call.
+ */
 export async function checkReviews(store: Store, task: TaskFile) {
+  if (task.reviewStale) return task
   // Legacy verdicts without a snapshot retain their historical meaning.
   if (!task.worktree || (!task.reviewRevision && !task.standardsRevision && !task.specRevision)) return task
   const revision = await implementationRevision(store, task.worktree).catch(() => undefined)

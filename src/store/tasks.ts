@@ -77,7 +77,11 @@ export async function frontierRefusal(store: Store, task: string) {
 export async function loadTask(store: Store, task: string) {
   const db = store.peekDb();
   const row = db && dbGetTask(db, task);
-  return row ? checkReviews(store, row.file) : undefined;
+  if (!row) return undefined;
+  const checked = await checkReviews(store, structuredClone(row.file));
+  if (!checked.reviewStale || row.file.reviewStale) return checked;
+  // Record the stale result once so stored reads see it without another git call.
+  return upsertTask(store, task, () => ({}));
 }
 
 export async function taskForSession(store: Store, sessionID: string) {
@@ -85,11 +89,11 @@ export async function taskForSession(store: Store, sessionID: string) {
   return files.find((file) => file.session === sessionID);
 }
 
-// Every task row. The folders only hold the markdown views and reports.
+// Every task row as stored. Review staleness is recorded when a task is loaded or written, so this
+// never spawns git, however many tasks there are.
 export async function listTasks(store: Store) {
   const db = store.peekDb();
-  const files = db ? dbListTasks(db) : [];
-  return Promise.all(files.map((file) => checkReviews(store, file)));
+  return db ? dbListTasks(db) : [];
 }
 
 // A record that was never real work: no session, worktree, PR, report or brief fields.

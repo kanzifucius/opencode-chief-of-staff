@@ -4,7 +4,8 @@ import path from "node:path"
 import { test } from "node:test"
 import { submitTool } from "../src/tools/submit.ts"
 import { openStore } from "../src/store/paths.ts"
-import { loadTask, upsertTask } from "../src/store/tasks.ts"
+import { execStats } from "../src/store/exec.ts"
+import { listTasks, loadTask, upsertTask } from "../src/store/tasks.ts"
 import { fullHost, PROVIDER } from "./harness.mjs"
 
 const exists = (file) => access(file).then(() => true, () => false)
@@ -213,3 +214,40 @@ test("parallel reviews cannot combine different dirty revisions", async () => {
   await assert.rejects(h.findings({ task: "T-1", findings: "none" }), /stale/i)
 })
 
+
+test("review staleness is recorded once and later reads do not call git", async () => {
+  const h = await fullHost()
+  const { worktree } = await highReady(h)
+  const store = openStore(h.home, h.stateDir)
+  const start = async axis => {
+    const id = await h.start(await h.delegate("reviewer", `[review/${axis}] T-1`))
+    h.world.sessionMessages[id] = [{ role: "assistant", content: "Verdict: passed" }]
+    await h.idle(await h.boot(worktree), id)
+  }
+  await start("standards")
+  await start("spec")
+  const calls = async read => {
+    const before = execStats.calls
+    const value = await read()
+    return { value, spawned: execStats.calls - before }
+  }
+  // Bulk reads (the before-hook gate) never spawn git.
+  assert.equal((await calls(() => listTasks(store))).spawned, 0)
+  // An unchanged revision is verified live and stays fresh.
+  const fresh = await calls(() => loadTask(store, "T-1"))
+  assert.ok(fresh.spawned > 0)
+  assert.equal(fresh.value.review, "finished")
+  // A new revision invalidates, and the result is stored on the row.
+  await writeFile(path.join(worktree, "new file"), "changed")
+  const stale = await calls(() => loadTask(store, "T-1"))
+  assert.equal(stale.value.reviewStale, true)
+  // From here every read answers from the row.
+  assert.equal((await calls(() => loadTask(store, "T-1"))).spawned, 0)
+  const [listed] = (await listTasks(store)).filter(task => task.task === "T-1")
+  assert.equal(listed.reviewStale, true)
+  assert.equal(listed.review, undefined)
+  // A new review run stamps the new revision and clears the stale mark.
+  await start("standards")
+  await start("spec")
+  assert.equal((await listTasks(store)).find(task => task.task === "T-1").reviewStale, undefined)
+})
