@@ -2,17 +2,14 @@ import assert from "node:assert/strict"
 import { mkdir, writeFile } from "node:fs/promises"
 import { test } from "node:test"
 import { independentStores } from "./harness.mjs"
-import { statusFrom } from "../src/store/tasks.ts"
 import { listSessionDocs, loadSessionDoc } from "../src/store/session-codec.ts"
 
 const recordPath = {
   sessions: store => store.file("sessions", "ses_a", "spec.md"),
-  reports: store => store.file("sessions", "_unbound", "reports", "ses_a.md"),
 }
 
 for (const [kind, read, absent] of [
   ["sessions", store => loadSessionDoc(store, "ses_a"), undefined],
-  ["reports", store => statusFrom(store, { task: "ses_a", exists: true }), "queued"],
 ]) {
   test(`${kind}: only a missing record uses the fallback`, async () => {
     const { left } = await independentStores()

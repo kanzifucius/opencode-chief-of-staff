@@ -3,27 +3,8 @@ import { writeFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
-import { reportClaim, statusAfterRun, upsertTask } from "../src/store/tasks.ts"
+import { statusAfterRun, upsertTask } from "../src/store/tasks.ts"
 import { fullHost, git } from "./harness.mjs"
-
-test("the last report status line is the claim", () => {
-  assert.equal(reportClaim("status: needs-decision\nDecide: ship or not\n"), "needs-decision")
-  assert.equal(reportClaim("status: needs-decision\nstatus: done\n"), "done")
-  assert.equal(reportClaim("Status: BLOCKED\n"), "blocked")
-  assert.equal(reportClaim("no status line\n"), undefined)
-})
-
-test("examples neither supply nor override a report claim", () => {
-  for (const example of [
-    'Example: status: done', '"status: done"', '`status: done`', ' > status: done',
-    '    status: done', 'status: done-or-blocked', 'status:\ndone',
-    '```md\nstatus: done\n```', ' ~~~~\n~~~\n```\nstatus: done\n~~~~~', '```\nstatus: done',
-  ]) {
-    assert.equal(reportClaim(example), undefined, example)
-    assert.equal(reportClaim(`Status : BLOCKED\r\n${example}`), "blocked", example)
-  }
-  assert.equal(reportClaim("status: done\n~~~md\nstatus: blocked\n~~~~\nstatus: needs-decision"), "needs-decision")
-})
 
 test("a finished review does not restore needs-decision from the implement claim", () => {
   const open = { task: "T-1", status: "needs-decision", updated: "", body: "" }
@@ -51,7 +32,7 @@ test("review idle and task_status leave a finished review off needs-decision", a
   const tree = await readyTask(h, "T-1")
   const there = await h.boot(tree)
   const impl = await h.start(await h.delegate("worker", "[impl] T-1 check"))
-  await h.putState("reports/T-1.md", "status: needs-decision\nDecide: ship or not\n")
+  await h.submit(impl, "T-1", "needs-decision")
   await h.idle(there, impl)
   assert.match(await h.taskFile("T-1"), /^status: needs-decision$/m)
 
@@ -78,12 +59,12 @@ test("review idle and task_status leave a finished review off needs-decision", a
   assert.match(await h.taskFile("T-1"), /^status: in-review$/m)
 })
 
-test("a later done line clears an earlier needs-decision after review", async () => {
+test("a done submission after review leaves the task done", async () => {
   const h = await fullHost({ continuation: false })
   const tree = await readyTask(h, "T-2")
   const there = await h.boot(tree)
   const impl = await h.start(await h.delegate("worker", "[impl] T-2 check"))
-  await h.putState("reports/T-2.md", "status: needs-decision\nstatus: done\n")
+  await h.submit(impl, "T-2", "done")
   await h.idle(there, impl)
   assert.match(await h.taskFile("T-2"), /^status: in-review$/m)
   await h.reviewBoth(there, "T-2")

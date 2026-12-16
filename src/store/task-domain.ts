@@ -176,25 +176,6 @@ export function isPrLabel(label: string | undefined) {
   return label === "pr"
 }
 
-export function reportClaim(text: string) {
-  let claimed: string | undefined
-  let fence: string | undefined
-  for (const line of text.split(/\r?\n/)) {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-    if (fence) {
-      if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = undefined
-      continue
-    }
-    if (marker) {
-      fence = marker[1]
-      continue
-    }
-    const match = /^ {0,3}status\s*:\s*(done|blocked|needs-decision)\s*$/i.exec(line)
-    if (match) claimed = match[1]?.toLowerCase()
-  }
-  return claimed
-}
-
 // Status when a child finishes. `reviewNow` is a review that just finished in the task's worktree.
 export function statusAfterRun(
   current: TaskFile | undefined,
@@ -207,11 +188,14 @@ export function statusAfterRun(
   return transition(task, { type: "run-finished", claimed, label, reviewNow }, {}).state.status
 }
 
-export function statusFromReport(facts: GitFacts, report: string, current?: TaskFile, _requireReview = false): TaskStatus {
+// Status from git facts and the stored task. What the child claimed is read from the task's own columns
+// (execution and intervention), which task_submit wrote; no report text is consulted.
+export function statusFromFacts(facts: GitFacts, current?: TaskFile): TaskStatus {
   if (!facts.exists) return "queued"
-  const claimed = reportClaim(report)
   if (isPrLabel(current?.label) && (current?.status === "done" || current?.status === "in-review")) return current.status
   const reviewed = reviewComplete(current) && !mandatoryBlock(current)
+  const claimed = current?.intervention && current.intervention !== "none" ? current.intervention
+    : current?.execution === "done" ? "done" : undefined
   const paused = interruption(claimed, reviewed)
   if (paused) return paused
   // A task is not done until its review has finished. That fact is on the task, not in a log.

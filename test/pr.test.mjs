@@ -687,7 +687,7 @@ test("a blocked pr-creator report leaves a finished task done and task_pr procee
 
   const child = await h.start(await h.delegate("pr-creator", "[pr] T-6 open the pull request"))
   assert.match(await h.taskFile("T-6"), /^status: done$/m)
-  await h.putState("reports/T-6.md", "Status: blocked\nCould not call task_pr.\n")
+  await h.submit(child, "T-6", "blocked", { summary: "Could not call task_pr." })
   await h.idle(await h.boot(tree), child)
 
   const file = await h.taskFile("T-6")

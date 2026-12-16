@@ -44,49 +44,6 @@ export function parseCriteria(ac = "") {
   return { names }
 }
 
-function markAfter(text: string): Check["outcome"] | undefined {
-  if (/^\s*[^\w]*\[x\][^\w]*$/i.test(text)) return "passed"
-  const match = /^\s*[^\w]*?(not\s+passed|passed|failed|pass|fail)(?:\s*\([^)\n]*\))?[^\w]*$/i.exec(text)
-  if (!match) return undefined
-  const word = match[1].toLowerCase()
-  return word === "not passed" || word.startsWith("fail") ? "failed" : "passed"
-}
-
-function statusLine(line: string) {
-  const trimmed = line.trim()
-  if (!trimmed || trimmed.length > 80) return undefined
-  const labelled = /^(?:outcome|result|status)\s*:\s*(.+)$/i.exec(trimmed)
-  if (labelled) return markAfter(labelled[1])
-  if (/^[A-Za-z][\w-]*:/.test(trimmed)) return undefined
-  return markAfter(trimmed)
-}
-
-/** Criterion marks written in a review report. The name is the full trimmed `ID: text`. */
-export function checksFromReport(text: string, names: Iterable<string>): Check[] {
-  const lines = text.split(/\r?\n/)
-  const checks: Check[] = []
-  for (const name of names) {
-    if (!name) continue
-    for (let index = 0; index < lines.length; index += 1) {
-      const at = lines[index].indexOf(name)
-      if (at < 0) continue
-      const before = /\[x\]\s*$/i.test(lines[index].slice(0, at)) ? "passed" as const : undefined
-      const outcome = markAfter(lines[index].slice(at + name.length)) ?? before ?? statusLine(lines[index + 1] ?? "")
-      if (!outcome) continue
-      checks.push({ kind: "criterion", name, outcome })
-      break
-    }
-  }
-  return checks
-}
-
-export function mergeChecks(explicit: Check[] | undefined, parsed: Check[]) {
-  const byName = new Map<string, Check>()
-  for (const check of parsed) byName.set(`${check.kind}\0${check.name}`, check)
-  for (const check of explicit ?? []) byName.set(`${check.kind}\0${check.name}`, check)
-  return [...byName.values()]
-}
-
 export function acceptanceBlock(task: CompletionTask) {
   const { names, error } = parseCriteria(task.ac?.trim())
   if (!names) return error

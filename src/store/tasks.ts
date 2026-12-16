@@ -25,7 +25,6 @@ import {
   checklistFieldsChanged,
   refusalFor,
   resolveDependencies,
-  statusFromReport,
   type GitFacts,
   type TaskFile,
   type TaskPatch,
@@ -44,9 +43,9 @@ export {
   isStakes,
   missingAdvice,
   parseSeamsInput,
-  reportClaim,
   seamsEmpty,
   statusAfterRun,
+  statusFromFacts,
   statusLine,
   type Findings,
   type GitFacts,
@@ -294,15 +293,3 @@ export async function factsFor(
   };
 }
 
-// Maps git facts and the optional report into a status. The report's last status line wins when present.
-export async function statusFrom(
-  store: Store,
-  facts: GitFacts,
-  current?: TaskFile,
-  requireReview = false,
-): Promise<TaskStatus> {
-  if (!facts.exists) return "queued";
-  const report =
-    (await readOptional(await reportPath(store, facts.task))) ?? "";
-  return statusFromReport(facts, report, current, requireReview);
-}

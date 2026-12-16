@@ -17,7 +17,7 @@ async function highReady(h, task = "T-1") {
   const worktree = path.join(h.home, "repos/app.wt", task)
   const impl = await h.start(await h.delegate("worker", `[impl/high] ${task} x`))
   const there = await h.boot(worktree)
-  await h.putState(`reports/${task}.md`, "status: done\n")
+  await h.submit(impl, task)
   await h.idle(there, impl)
   return { worktree, there }
 }

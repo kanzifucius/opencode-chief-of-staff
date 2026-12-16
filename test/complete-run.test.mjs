@@ -106,17 +106,6 @@ test('concurrent retries preserve one result and idle applies review policy desp
   assert.equal((await runForSession(input.store, 'child')).result.status, 'done')
 })
 
-test('Markdown fallback completes a run and refuses late submission', async () => {
-  const input = await fixture('impl')
-  const { mkdir } = await import('node:fs/promises')
-  const path = await reportPath(input.store, 'demo')
-  await mkdir(input.store.file('sessions', '_unbound', 'reports'), { recursive: true })
-  await writeFile(path, 'status: blocked')
-  await completeRun(input)
-  assert.equal((await loadTask(input.store, 'demo')).status, 'blocked')
-  await assert.rejects(submitTool(input.store).execute(payload, input), /finished/)
-})
-
 test('strict certification stops continuation from the committed intervention', async () => {
   const input = await fixture('impl')
   const { decision } = await completeRun({ ...input, actual: 'b/two' })
@@ -160,22 +149,10 @@ test('category policies add high stakes checks and retain independent review evi
   }
 })
 
-test('a passing spec report fills criterion checks when task_submit omits them', async () => {
-  const input = await fixture('review/spec')
-  await upsertTask(input.store, 'demo', { ac: '@criteria: A: saves | B: loads', status: 'in-review' })
-  await completeRun({ ...input, output: 'Verdict: passed\n- A: saves — passed\n- B: loads — passed (saved the form)\n' })
-  const task = await loadTask(input.store, 'demo')
-  assert.deepEqual(task.completionRuns.spec.result.checks, [
-    { kind: 'criterion', name: 'A: saves', outcome: 'passed' },
-    { kind: 'criterion', name: 'B: loads', outcome: 'passed' },
-  ])
-  assert.equal(completionBlock(task), undefined)
-})
-
-test('a non-passing spec report does not copy criterion marks', async () => {
+test('criterion marks written in report prose are never read as checks', async () => {
   const input = await fixture('review/spec')
   await upsertTask(input.store, 'demo', { ac: '@criteria: A: saves', status: 'in-review' })
-  await completeRun({ ...input, output: 'Verdict: changes-requested\n- A: saves — passed\n' })
+  await completeRun({ ...input, output: 'Verdict: passed\n- A: saves — passed\n' })
   const task = await loadTask(input.store, 'demo')
   assert.equal(task.completionRuns.spec.result.checks, undefined)
   assert.match(completionBlock(task), /Pending criteria: A/)

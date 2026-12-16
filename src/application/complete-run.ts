@@ -1,4 +1,4 @@
-import { checksFromReport, completionBlock, mergeChecks, parseCriteria, recordCompletion } from "../policy/completion.ts"
+import { completionBlock, recordCompletion } from "../policy/completion.ts"
 import { mandatoryBlock } from "../policy/finish.ts"
 import { implementationRevision } from "../store/revision.ts"
 import { readOptional } from "../store/optional.ts"
@@ -18,7 +18,7 @@ import { collectFindings, axisVerdict, reviewAxisOf } from "../policy/review.ts"
 import type { Job } from "../routing/router.ts"
 import { type Store } from "../store/paths.ts"
 import { readIndex, reportPath } from "../store/layout.ts"
-import { isPrLabel, loadTask, reportClaim, statusAfterRun, upsertTask, type PrStatus } from "../store/tasks.ts"
+import { isPrLabel, loadTask, statusAfterRun, upsertTask, type PrStatus } from "../store/tasks.ts"
 import type { ContinuationDecision, IdleBackground } from "../policy/continuation.ts"
 
 type Completion = {
@@ -43,7 +43,7 @@ export async function completeRun(input: Completion) {
   let decision: ContinuationDecision = { action: "skip", reason: "duplicate" }
   async function commit(duplicate: boolean, submission?: RunResult) {
     if (duplicate && !(await loadTask(store, job.task))) return
-    const claimed = submission?.status ?? reportClaim(await readOptional(await reportPath(store, job.task)) ?? "")
+    const claimed = submission?.status
     const prStatus: PrStatus | undefined =
       isPrLabel(job.label) && (claimed === "done" || claimed === "blocked" || claimed === "needs-decision")
         ? claimed
@@ -78,13 +78,8 @@ export async function completeRun(input: Completion) {
       const additions = (axis || job.label === "review") && !stale && !mismatch && !job.moveError
         ? collectFindings(job.runId ?? sessionID, axis ?? "review", submission?.issues ?? []) : []
       const reviewFindings = [...(task?.reviewFindings ?? []), ...additions]
-      // A passing report can mark every criterion without task_submit checks. Copy those marks
-      // onto the snapshot task_pr reads. A stale, mismatched, or non-passing review stays empty.
       const reviewLedger = Boolean(axis || job.label === "review")
-      const reportText = [input.output, input.reply].filter(Boolean).join("\n")
-      const named = parseCriteria(task?.ac?.trim()).names
-      const fromReport = reviewLedger && named ? checksFromReport(reportText, named.values()) : []
-      const recovered = mergeChecks(submission?.checks, fromReport)
+      const recovered = submission?.checks ?? []
       const approved = axis
         ? verdict === "passed"
         : submission?.status === "done" || claimed === "done"
@@ -171,7 +166,7 @@ export async function completeRun(input: Completion) {
       if (await readIndex(store, job.task)) {
         const report = await reportPath(store, job.task)
         const existing = await readOptional(report) ?? ""
-        if (!reportClaim(existing)) {
+        if (!existing.trim()) {
           await mkdir(path.dirname(report), { recursive: true })
           await writeFile(report, exhaustReport(job.task, status!, cfg.continuationRetries))
         }
