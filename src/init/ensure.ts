@@ -138,7 +138,7 @@ export async function ensureHome(here: string, store: Store | undefined, cfg?: I
   const base = store?.home ?? here
 
   if (store) {
-    for (const dir of [stateDir, `${stateDir}/sessions`, `${stateDir}/sessions/_unbound`, `${stateDir}/archive`, `${stateDir}/index`, "repos", wikiPath])
+    for (const dir of [stateDir, `${stateDir}/sessions`, `${stateDir}/sessions/_unbound`, `${stateDir}/archive`, "repos", wikiPath])
       await ensureDir(base, dir, steps)
     await ensureFile(base, `${stateDir}/sessions/_template.md`, SESSION_DOC_TEMPLATE, steps, true)
     await ensureFile(base, `${wikiPath}/index.md`, renderTemplate("init/wiki-index.md"), steps)

@@ -206,7 +206,7 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
   }
 }
 
-// Ids already used in the store: the index, every session and archive folder, and any flat folder still present.
+// Ids already used in the store: every session and archive folder, and any flat folder still present.
 export async function takenTaskIds(store: Store) {
   const taken = new Set<string>()
   const add = (names: string[]) => {

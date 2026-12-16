@@ -26,9 +26,10 @@ test("a fresh home is initialised with state folders, wiki, agents and default_a
   const dir = await home()
   const { result } = await run(dir)
   assert.match(formatInit(result), /initialised/i)
-  for (const rel of [".chief/sessions/_unbound", ".chief/archive", ".chief/index", "repos", "wiki"]) {
+  for (const rel of [".chief/sessions/_unbound", ".chief/archive", "repos", "wiki"]) {
     assert.equal((await stat(path.join(dir, rel))).isDirectory(), true, rel)
   }
+  assert.equal(await exists(path.join(dir, ".chief/index")), false)
   assert.equal(await exists(path.join(dir, "wiki/index.md")), true)
   assert.equal(await exists(path.join(dir, ".chief/sessions/_template.md")), true)
   assert.equal(await exists(path.join(dir, "areas/billing.md")), true)
