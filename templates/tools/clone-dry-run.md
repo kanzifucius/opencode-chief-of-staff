@@ -1,0 +1,1 @@
+Optional. True to report what would be cloned without running git clone.

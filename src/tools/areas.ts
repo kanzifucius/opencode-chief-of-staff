@@ -18,6 +18,8 @@ export type RepoPointer = {
   clone?: string
   // Default branch of the remote (informational; clone/fetch still follow origin).
   branch?: string
+  // One line on what the repo is for, so the chief can pick the right one. notes says how to work in it.
+  purpose?: string
   notes?: string
   settings?: RepoSettings
   area: string
@@ -28,6 +30,8 @@ export type AreaInfo = {
   name: string
   file: string
   title?: string
+  // Front matter summary, or the first sentence of the prose when there is none.
+  summary?: string
   body: string
   repos: RepoPointer[]
 }
@@ -45,7 +49,8 @@ export type LoadedAreas = {
 }
 
 const NAME = /^[\w][\w.-]*$/
-const KNOWN_REPO_KEYS = new Set(["name", "path", "clone", "branch", "notes", "settings"])
+const KNOWN_REPO_KEYS = new Set(["name", "path", "clone", "branch", "purpose", "notes", "settings"])
+const SUMMARY_MAX = 200
 
 function primaryRoot(cfg: Config) {
   return (repoRoots(cfg)[0] ?? "repos").replace(/\\/g, "/")
@@ -61,11 +66,13 @@ async function readText(file: string) {
 
 // Exact target schema shown wherever an area file needs reformatting.
 export const AREA_FRONT_MATTER_SCHEMA = `---
+summary: optional one line on what this area covers
 repos:
   - name: payments-api
     path: repos/payments-api
     clone: https://github.com/example/payments-api.git
     branch: main
+    purpose: optional one line on what the repo is for
     notes: optional notes for agents
     settings:
       branchTemplate: feat/{wi}-{task}
@@ -272,12 +279,14 @@ function pointerFromEntry(
   const clone = typeof entry.clone === "string" && entry.clone.trim() ? entry.clone.trim() : undefined
   const branch = typeof entry.branch === "string" && entry.branch.trim() ? entry.branch.trim() : undefined
   const notes = typeof entry.notes === "string" && entry.notes.trim() ? entry.notes.trim() : undefined
+  const purpose = typeof entry.purpose === "string" && entry.purpose.trim() ? entry.purpose.trim() : undefined
   return {
     pointer: {
       name,
       path: local,
       clone,
       branch,
+      purpose,
       notes,
       settings: settingsOf(entry.settings),
       area,
@@ -287,7 +296,7 @@ function pointerFromEntry(
 }
 
 export type ParsedAreaFile =
-  | { ok: true; repos: RepoPointer[]; body: string; title?: string }
+  | { ok: true; repos: RepoPointer[]; body: string; title?: string; summary?: string }
   | { ok: false; kind: AreaIssue["kind"]; detail: string }
 
 // Parse one area markdown file. Idempotent: a valid file returns ok with no issue.
@@ -338,7 +347,26 @@ export function parseAreaFile(text: string, area: string, source: string, cfg: C
     }
   }
   const title = /^#\s+(.+)$/m.exec(split.body)?.[1]?.trim()
-  return { ok: true, repos, body: split.body, title }
+  const declared = typeof parsed.value.summary === "string" ? parsed.value.summary : ""
+  const summary = clip(declared) ?? firstSentence(split.body)
+  return { ok: true, repos, body: split.body, title, summary }
+}
+
+function clip(text: string) {
+  const flat = text.replace(/\s+/g, " ").trim()
+  if (!flat) return undefined
+  return flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1).trimEnd()}…` : flat
+}
+
+// First sentence of the first prose paragraph. Headings, lists, quotes, tables, code and comments are skipped.
+export function firstSentence(body: string) {
+  const text = body.replace(/<!--[\s\S]*?-->/g, "").replace(/```[\s\S]*?```/g, "")
+  for (const paragraph of text.split(/\r?\n\s*\r?\n/)) {
+    const trimmed = paragraph.trim()
+    if (!trimmed || /^(#|[-*+]\s|\d+\.\s|>|\||<)/.test(trimmed)) continue
+    return clip(/^[\s\S]*?[.!?](?=\s|$)/.exec(trimmed)?.[0] ?? trimmed)
+  }
+  return undefined
 }
 
 // Area names listed from AGENTS.md (and similar): "- billing — see areas/billing.md" or "[billing](areas/billing.md)".
@@ -388,7 +416,14 @@ export async function loadAreas(cfg: Config, home: string): Promise<LoadedAreas>
       areas.push({ name: link.name, file: link.file, body: text, repos: [] })
       continue
     }
-    areas.push({ name: link.name, file: link.file, title: parsed.title, body: parsed.body, repos: parsed.repos })
+    areas.push({
+      name: link.name,
+      file: link.file,
+      title: parsed.title,
+      summary: parsed.summary,
+      body: parsed.body,
+      repos: parsed.repos,
+    })
     for (const repo of parsed.repos) if (!byName.has(repo.name)) byName.set(repo.name, repo)
   }
 
@@ -413,7 +448,9 @@ export function formatAreasList(areas: AreaInfo[], issues: AreaIssue[] = []) {
   if (areas.length) {
     lines.push("Areas:")
     for (const area of areas)
-      lines.push(`- ${area.name}\t${area.file}\t${area.repos.length} repo(s)${area.title ? `\t${area.title}` : ""}`)
+      lines.push(
+        `- ${area.name}\t${area.file}\t${area.repos.length} repo(s)${area.title ? `\t${area.title}` : ""}${area.summary ? `\t${area.summary}` : ""}`,
+      )
   }
   if (!areas.length) lines.push("No areas found. Add areas/<name>.md with YAML front matter (and list them in AGENTS.md).")
   const migration = formatAreaIssues(issues)
@@ -424,10 +461,11 @@ export function formatAreasList(areas: AreaInfo[], issues: AreaIssue[] = []) {
 export function formatAreaRepos(area: AreaInfo) {
   if (!area.repos.length) return `${area.name}: no repos in ${area.file}.`
   return [
-    `${area.name} (${area.file}):`,
+    `${area.name} (${area.file}):${area.summary ? ` ${area.summary}` : ""}`,
     ...area.repos.map((r) => {
       const bits = [r.name, r.path, r.clone ?? "(no clone URL)"]
       if (r.branch) bits.push(`branch=${r.branch}`)
+      if (r.purpose) bits.push(`purpose: ${r.purpose}`)
       if (r.notes) bits.push(r.notes)
       return `- ${bits.join("\t")}`
     }),
@@ -441,6 +479,7 @@ export function formatPointer(pointer: RepoPointer) {
     `path: ${pointer.path}`,
     `clone: ${pointer.clone ?? "(none)"}`,
     pointer.branch ? `branch: ${pointer.branch}` : undefined,
+    pointer.purpose ? `purpose: ${pointer.purpose}` : undefined,
     pointer.notes ? `notes: ${pointer.notes}` : undefined,
     pointer.settings?.branchTemplate ? `settings.branchTemplate: ${pointer.settings.branchTemplate}` : undefined,
     pointer.settings?.install ? `settings.install: ${pointer.settings.install}` : undefined,

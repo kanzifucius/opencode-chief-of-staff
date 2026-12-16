@@ -1,1 +1,1 @@
-Progressive disclosure over the home repo's area files. With no arguments, lists areas. With `area`, lists that area's repos. With `repo`, resolves one repo by name (path, clone URL, notes). Does not clone. Warns when an area file still uses the old loose pointer-line format.
+Progressive disclosure over the home repo's area files. With no arguments, lists areas. With `area`, lists that area's repos. With `repo`, resolves one repo by name (path, clone URL, notes). Does not clone (`repo_clone` does). Warns when an area file still uses the old loose pointer-line format.

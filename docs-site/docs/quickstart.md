@@ -45,31 +45,33 @@ Profile routing is the default. The config below sets the two profiles explicitl
 ```jsonc
 {
   "default_agent": "chief",
-  "plugins": [{
-    "package": "opencode-chief-of-staff",
-    "options": {
-      "models": {
-        "profile": "balanced",
-        "profileOrder": ["economy", "balanced"],
-        "profiles": {
-          "balanced": {
-            "chief": "github-copilot/claude-opus-5.5",
-            "scout": "github-copilot/claude-haiku-5.5",
-            "worker": "github-copilot/claude-sonnet-5.5",
-            "reviewer": "github-copilot/claude-opus-5.5",
-            "prCreator": "github-copilot/claude-haiku-5.5"
+  "plugins": [
+    {
+      "package": "opencode-chief-of-staff",
+      "options": {
+        "models": {
+          "profile": "balanced",
+          "profileOrder": ["economy", "balanced"],
+          "profiles": {
+            "balanced": {
+              "chief": "github-copilot/claude-opus-5.5",
+              "scout": "github-copilot/claude-haiku-5.5",
+              "worker": "github-copilot/claude-sonnet-5.5",
+              "reviewer": "github-copilot/claude-opus-5.5",
+              "prCreator": "github-copilot/claude-haiku-5.5",
+            },
+            "economy": {
+              "chief": "github-copilot/claude-opus-5.5",
+              "scout": "github-copilot/claude-haiku-5.5",
+              "worker": "github-copilot/claude-sonnet-5.5",
+              "reviewer": "github-copilot/claude-sonnet-5.5",
+              "prCreator": "github-copilot/claude-haiku-5.5",
+            },
           },
-          "economy": {
-            "chief": "github-copilot/claude-opus-5.5",
-            "scout": "github-copilot/claude-haiku-5.5",
-            "worker": "github-copilot/claude-sonnet-5.5",
-            "reviewer": "github-copilot/claude-sonnet-5.5",
-            "prCreator": "github-copilot/claude-haiku-5.5"
-          }
-        }
-      }
-    }
-  }]
+        },
+      },
+    },
+  ],
 }
 ```
 
@@ -81,7 +83,7 @@ At startup the plugin checks those names against the live model list. With `mode
 
 1. **Open the home repo.** Start OpenCode in the home repo. Pick the `chief` agent.
 2. **Initialise.** Run `/chief-init`. It takes no arguments and writes straight away: `.chief/` (or `paths.stateDir`), the wiki at `paths.wiki` (default `wiki/`), `repos/`, gitignore entries, an `AGENTS.md` section, `default_agent` when your config has none, the agent files in `.opencode/agents/`, and the starter skills `to-spec` and `to-tickets` in `.agents/skills/` (existing skills are never overwritten; it warns when `grilling`, `tdd`, `code-review`, `pr` or `domain-modeling` are not installed). Run it again after upgrading the plugin to bring those files up to date. It lists what it created, updated, and left unchanged.
-3. **Fill area files.** Put YAML front matter under `areas/*.md` with `repos:` entries (`name`, `path`, optional `clone`, `branch`, `notes`, `settings`). Clone product repos under `repos/`, or leave `features.areas` on (default) so `task_worktree` clones from the recorded URL only.
+3. **Fill area files.** Put YAML front matter under `areas/*.md` with an optional `summary:` (one line on what the area covers; it goes into the `## Areas` list in `AGENTS.md`) and `repos:` entries (`name`, `path`, optional `clone`, `branch`, `purpose`, `notes`, `settings`). `purpose` is one line on what the repo is for, shown by `repo_index`; `notes` says how to work in it. Clone product repos under `repos/`, or leave `features.areas` on (default) so `task_worktree` clones from the recorded URL only.
 4. **Start a session.** Ask the chief for the work. It calls `session_start`, grills or skips with `session_decide`, opens tasks with `task_open`, and delegates with labelled `subagent` calls. The default path is in [How a task flows](guides/how-a-task-flows.md).
 
 ## Preview these docs

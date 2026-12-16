@@ -5,12 +5,17 @@ import { stateDirOf, type Config } from "../config/resolve.ts"
 import { exists, type Store } from "../store/paths.ts"
 import { SESSION_DOC_TEMPLATE } from "../store/sessions.ts"
 import { renderTemplate } from "../templates.ts"
+import { loadAreas, type AreaInfo } from "../tools/areas.ts"
+import { pointerSummary } from "../tools/clone.ts"
 import { ensureSkills } from "./skills.ts"
 
 export type InitAction = "created" | "updated" | "unchanged"
 export type InitStep = { file: string; action: InitAction }
 export type InitResult = { steps: InitStep[]; notes: string[]; stateDir: string }
-export type InitOptions = Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir" | "prCreator">
+export type InitOptions = Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir" | "prCreator"> & Partial<Pick<Config, "subRepoRoot">>
+
+export const AREAS_BEGIN = "<!-- chief:areas:begin -->"
+export const AREAS_END = "<!-- chief:areas:end -->"
 
 const CONFIG_FILES = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"]
 const DEFAULT_CONFIG = `{
@@ -100,6 +105,42 @@ async function ensureAgentsMd(base: string, pointers: string, steps: InitStep[])
   steps.push({ file: "AGENTS.md", action: "updated" })
 }
 
+export function areasBlock(areas: AreaInfo[]) {
+  const lines = areas.map((area) => {
+    const count = `${area.repos.length} repo${area.repos.length === 1 ? "" : "s"}`
+    const what = area.summary ?? area.title
+    return `- ${area.name} — ${what ? `${what} ` : ""}(${count}) — see \`${area.file}\``
+  })
+  return [AREAS_BEGIN, ...(lines.length ? lines : ["- (no area files yet)"]), AREAS_END].join("\n")
+}
+
+// Rewrites the generated list between the area markers. A hand-written ## Areas section without markers is left alone.
+export function mergeAreasBlock(text: string, block: string, section: string): { text: string; changed: boolean; handWritten: boolean } {
+  const begin = text.indexOf(AREAS_BEGIN)
+  const end = text.indexOf(AREAS_END)
+  if (begin >= 0 && end > begin) {
+    const next = `${text.slice(0, begin)}${block}${text.slice(end + AREAS_END.length)}`
+    return { text: next, changed: next !== text, handWritten: false }
+  }
+  if (/^## Areas\s*$/m.test(text)) return { text, changed: false, handWritten: true }
+  return { text: `${withTrailingNewline(text)}\n${section}\n\n${block}\n`, changed: true, handWritten: false }
+}
+
+async function ensureAreasBlock(base: string, cfg: Config, steps: InitStep[], notes: string[]) {
+  const file = path.join(base, "AGENTS.md")
+  const current = await readFile(file, "utf8").catch(() => "")
+  const { areas } = await loadAreas(cfg, base)
+  const merged = mergeAreasBlock(current, areasBlock(areas), renderTemplate("init/areas-pointers.md", { areaRoot: cfg.areaRoot }))
+  if (merged.handWritten) {
+    notes.push(`AGENTS.md has a hand-written ## Areas section, so it was left as it is. Put ${AREAS_BEGIN} and ${AREAS_END} inside it to let /chief-init keep the list current.`)
+    return
+  }
+  if (!merged.changed) return
+  await writeFile(file, withTrailingNewline(merged.text))
+  const step = steps.find((item) => item.file === "AGENTS.md")
+  if (step && step.action === "unchanged") step.action = "updated"
+}
+
 async function ensureDefaultAgent(base: string, steps: InitStep[], notes: string[]) {
   let chosen = "opencode.jsonc"
   let present = false
@@ -144,17 +185,28 @@ export async function ensureHome(here: string, store: Store | undefined, cfg?: I
     await ensureFile(base, `${wikiPath}/index.md`, renderTemplate("init/wiki-index.md"), steps)
   } else notes.push("No home repo was found, so only this directory was set up.")
 
-  let pointers = renderTemplate("init/agents-layout.md", { stateDir, wikiPath })
+  const pointers = renderTemplate("init/agents-layout.md", { stateDir, wikiPath })
   if (withAreas) {
     const names = await readdir(path.join(base, areaRoot)).catch(() => [] as string[])
     const found = names.some((name) => name.endsWith(".md") && !name.startsWith("_"))
-    if (!found) {
-      await ensureFile(base, `${areaRoot}/billing.md`, renderTemplate("init/area.md"), steps)
-      pointers = `${pointers}\n${renderTemplate("init/areas-pointers.md", { areaRoot })}`
-    }
+    if (!found) await ensureFile(base, `${areaRoot}/billing.md`, renderTemplate("init/area.md"), steps)
   }
   await ensureGitignore(base, stateDir, steps)
   await ensureAgentsMd(base, pointers, steps)
+  if (withAreas) {
+    const areaCfg = { ...cfg, areaRoot, subRepoRoot: cfg?.subRepoRoot ?? "repos" } as Config
+    await ensureAreasBlock(base, areaCfg, steps, notes)
+    const summary = await pointerSummary(areaCfg, base)
+    if (summary.pointers) {
+      const missing = summary.missing
+        ? `${summary.missing} not cloned yet. Run \`/chief clone\` (or \`/chief clone <area>\`) to clone them.`
+        : "all on disk."
+      notes.push(`Area pointers: ${summary.pointers} repo${summary.pointers === 1 ? "" : "s"} in ${summary.areas} area${summary.areas === 1 ? "" : "s"}, ${missing}`)
+    }
+    const bare = summary.loaded.areas.filter((area) => !area.summary && area.repos.length).map((area) => area.name)
+    if (bare.length) notes.push(`No summary yet for area${bare.length === 1 ? "" : "s"} ${bare.join(", ")}. Add \`summary:\` to the front matter (one line on what the area covers) so the chief can pick an area from AGENTS.md.`)
+    if (summary.placeholders) notes.push(`${summary.placeholders} pointer${summary.placeholders === 1 ? " still uses" : "s still use"} the example clone URL. Replace it with the real repo.`)
+  }
   await ensureDefaultAgent(base, steps, notes)
   for (const id of AGENT_IDS) {
     if (id === "pr-creator" && !cfg?.prCreator) continue

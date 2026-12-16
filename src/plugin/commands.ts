@@ -4,6 +4,7 @@ import { taskExplain } from "../tools/explain.ts"
 import { chiefRecover } from "../tools/recover.ts"
 import { awaitFormAnswer, QUESTION_METADATA, type FormDef } from "../tools/forms.ts"
 import { initCommand } from "../init/command.ts"
+import { cloneRepos, formatCloneReport } from "../tools/clone.ts"
 import { closeSessionCommand, closeSessionOf, type CloseSessionChoice } from "../store/sessions.ts"
 import { profileCommand } from "../routing/profile-command.ts"
 import { docWikiOf } from "../store/session-wiki.ts"
@@ -93,6 +94,19 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
           summary: "Create or update the state folder, wiki, AGENTS.md, agents and glue skills. Safe to re-run.",
           args: [],
           run: async ({ sessionID, delivery }) => { await init.execute({ sessionID, delivery }) },
+        },
+        clone: {
+          summary: "Clone sub-repos from their area pointers: every missing one, or one area or repo. Add `dry-run` to only list them.",
+          args: [
+            { name: "dry-run", kind: "flag" },
+            { name: "target", kind: "text" },
+          ],
+          run: needsHome(async ({ sessionID, delivery, args }) => {
+            if (!cfg.areas) return "Cloning reads area files, and features.areas is off. Turn it on, or clone under repos/ yourself."
+            if (args["dry-run"] !== true) await note(sessionID, "Cloning missing sub-repos from their area pointers…", delivery)
+            const report = await cloneRepos(cfg, store!, { target: args.target as string | undefined, dryRun: args["dry-run"] === true })
+            return formatCloneReport(report, cfg)
+          }, "Clone"),
         },
         close: {
           summary: "Close a finished task with the same gates as `task_close`. Add an outcome line, or `force` to abandon.",
