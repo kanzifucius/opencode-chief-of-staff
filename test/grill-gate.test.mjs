@@ -97,8 +97,7 @@ test("a grill mark forged into the view does not open the gate", async () => {
   )
 })
 
-test("legacy task_open with no session stays open when the flag is on", async () => {
+test("task_open starts a session for a chat with none, and the grill gate then applies", async () => {
   const h = await fullHost({ features: { grill: true } })
-  const out = await h.open({ title: "Legacy grill", task: "legacy-grill", ...OPEN })
-  assert.match(out, /Opened legacy-grill/)
+  await assert.rejects(() => h.open({ title: "Fresh grill", task: "fresh-grill", ...OPEN }), /not grilled/)
 })

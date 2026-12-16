@@ -8,16 +8,23 @@ import { renderTaskEntry, taskSliceText } from "../src/store/session-codec.ts"
 import { loadTask } from "../src/store/tasks.ts"
 import { fullHost } from "./harness.mjs"
 
-test("task_open without a session writes only the task file", async () => {
+test("task_open starts a session for a chat with none and binds the task to it", async () => {
   const h = await fullHost()
   const out = await h.open({
-    title: "Legacy open",
+    title: "Fresh open",
     doneWhen: "`npm test`",
     ac: "WHEN the task is done, the system SHALL pass its checks.",
   })
-  assert.match(out, /Opened legacy-open/)
-  const task = await h.taskFile("legacy-open")
-  assert.doesNotMatch(task, /session_key:/)
+  assert.match(out, /Opened fresh-open on session ses_hopen/)
+  const task = await h.taskFile("fresh-open")
+  assert.match(task, /session_key: ses_hopen/)
+  assert.match(await readFile(h.state("sessions", "ses_hopen", "spec.md"), "utf8"), /Fresh open/)
+  const again = await h.open({
+    title: "Second open",
+    doneWhen: "`npm test`",
+    ac: "WHEN the task is done, the system SHALL pass its checks.",
+  })
+  assert.match(again, /Opened second-open on session ses_hopen/)
 })
 
 test("task_open requires doneWhen and ac", async () => {
@@ -90,12 +97,8 @@ test("checklist and task slice keep one Done when prefix for an already prefixed
   assert.doesNotMatch(slice, /Done when: Done when:/)
 })
 
-test("task_open with a session requires session_start then appends the checklist", async () => {
+test("task_open with a session appends the checklist", async () => {
   const h = await fullHost()
-  await assert.rejects(
-    () => h.open({ title: "Needs doc", session: "ses_bind", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."}),
-    /No session for ses_bind/,
-  )
   await h.sessionStart({ title: "Bind sprint", session: "ses_bind" })
   const out = await h.open({
     title: "Fix rounding",
@@ -113,14 +116,6 @@ test("task_open with a session requires session_start then appends the checklist
   assert.equal(doc?.tasks[0].id, "billing-fix-rounding")
   assert.equal(doc?.tasks[0].doneWhen, "`npm test -- invoice`")
   assert.match(doc?.tasks[0].ac ?? "", /half-up/)
-
-  await assert.rejects(
-    () => h.tools.task_open.execute(
-      { title: "Closed", session: "ses_closed" },
-      { sessionID: "ses_closed" },
-    ),
-    /No session/,
-  )
 })
 
 test("resolveTaskDoc reads the session slice", async () => {

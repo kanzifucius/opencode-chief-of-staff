@@ -6,7 +6,7 @@ import { openStore } from "../src/store/paths.ts"
 import { findSessionDoc, syncSessionChecklist } from "../src/store/sessions.ts"
 import { closeTask } from "../src/tools/close.ts"
 import { listTaskHistory } from "../src/store/history.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { taskPath } from "../src/store/layout.ts"
 import { saveWorktree } from "../src/store/worktrees.ts"
 

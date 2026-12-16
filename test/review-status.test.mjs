@@ -3,7 +3,8 @@ import { writeFile } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
-import { statusAfterRun, upsertTask } from "../src/store/tasks.ts"
+import { statusAfterRun } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost, git } from "./harness.mjs"
 
 test("a finished review does not restore needs-decision from the implement claim", () => {

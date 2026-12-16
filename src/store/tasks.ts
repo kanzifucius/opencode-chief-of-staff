@@ -153,15 +153,17 @@ export async function saveTask(store: Store, file: TaskFile) {
   return upsertTask(store, file.task, () => file as TaskPatch);
 }
 
-// Writes the markdown view of the stored row into the task's session folder (or the unbound folder).
+// Writes the markdown view of the stored row into the task's session folder .
 // A task whose doc binding moved is moved to the new folder first. The view is never read back for state.
 async function writeView(store: Store, task: string, previousSession?: string) {
   const db = store.openDb();
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = dbGetTask(db, task);
     if (!row) return;
-    const folder = await folderForDoc(store, row.file.sessionKey);
-    if (previousSession !== row.file.sessionKey) {
+    const key = row.file.sessionKey;
+    if (!key) return; // a row from before sessions were required has no folder, so no view
+    const folder = await folderForDoc(store, key);
+    if (previousSession && previousSession !== key) {
       await moveTaskFiles(store, task, await folderForDoc(store, previousSession), folder);
     }
     await mkdir(folderPath(store, folder, "tasks"), { recursive: true });
@@ -189,6 +191,10 @@ export async function upsertTask(
     const patch =
       typeof change === "function" ? await change(existing) : change;
     const next = normalizeTask(applyTaskPatch(task, existing, patch));
+    if (!existing && !next.sessionKey) {
+      throw new Error(`${task} is not a task. Open it with task_open first; every task belongs to a session.`);
+    }
+    if (next.sessionKey) await folderForDoc(store, next.sessionKey);
     const saved = row ? dbUpdateTask(db, next, row.rev) : dbInsertTask(db, next);
     if (!saved) continue;
     await writeView(store, task, row ? row.file.sessionKey : undefined);

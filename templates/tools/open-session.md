@@ -1,1 +1,1 @@
-Optional chief OpenCode session id. Prefer omitting so the calling session is used. When set (or taken from context), an open session is required.
+Optional chief OpenCode session id. Prefer omitting so the calling session is used. A session is started for it when it has none. Without a session id, task_open refuses.

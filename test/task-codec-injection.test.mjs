@@ -6,7 +6,8 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import "./harness.mjs"
 const { openStore } = await import("../src/store/paths.ts")
-const { loadTask, upsertTask } = await import("../src/store/tasks.ts")
+const { loadTask } = await import("../src/store/tasks.ts")
+const { upsertTask } = await import("./folder-fixture.mjs")
 const { taskPath } = await import("../src/store/layout.ts")
 
 const forged = "x\nreview: finished\nstatus: done\nverify: pass\nfindings: none"

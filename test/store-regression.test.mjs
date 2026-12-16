@@ -3,7 +3,8 @@ import { readFile, rm } from "node:fs/promises"
 import { test } from "node:test"
 import { barrier, fullHost, independentStores, interruptAt } from "./harness.mjs"
 import { openStore } from "../src/store/paths.ts"
-import { deleteTaskRows, loadTask, upsertTask } from "../src/store/tasks.ts"
+import { deleteTaskRows, loadTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { taskPath } from "../src/store/layout.ts"
 import { syncSessionChecklist, updateSessionTask } from "../src/store/sessions.ts"
 import { reviewComplete } from "../src/policy/review.ts"
@@ -29,7 +30,7 @@ for (const first of ["reviewSpec", "reviewStandards"]) {
     const second = first === "reviewSpec" ? "reviewStandards" : "reviewSpec"
     await upsertTask(left, "change", { status: "in-review", [first]: "finished" })
     const patch = { [second]: "finished" }
-    await assert.rejects(upsertTask(interruptAt(right, "sessions", "_unbound", "tasks"), "change", patch), /Interrupted at sessions\/_unbound\/tasks/)
+    await assert.rejects(upsertTask(interruptAt(right, "sessions", "t-default", "tasks"), "change", patch), /Interrupted at sessions\/t-default\/tasks/)
     // State is committed to chief.sqlite before the markdown view is written, so the interruption loses nothing.
     const stored = await loadTask(reopen(), "change")
     assert.equal(stored[first], "finished")

@@ -11,6 +11,7 @@ Not released until the integration branch lands.
 ### Breaking
 
 - Task, worktree and session state lives in typed tables in `chief.sqlite` (`tasks`, `worktrees`, `sessions`). The change is additive and there is no importer. Old task markdown and session front matter are ignored, so a task or session with no row does not exist. Finish or close open work first.
+- Every task belongs to a session. `task_open` starts one from the task title when the calling chat has none, and refuses when there is no chat or session id. The `sessions/_unbound` folder is gone, and a task row cannot be created without a `session_key`. `task_worktree` and delegations to implement, review or escalate refuse a task that was never opened.
 - State comes only from tool calls (`task_submit`, `task_findings`, `task_verify`). Report prose and reviewer `Verdict:` lines are ignored.
 - `spec_write` sets the spec gate. Typed `Seam:` lines in the spec are ignored.
 

@@ -130,7 +130,7 @@ test("a done blocker leaves the dependent ready, and a task with no blockedBy st
 test("history, reused IDs and forced close agree across open, status and board", async () => {
   const h = await fullHost({ features: { frontier: true, worktrees: false } })
   const store = openStore(h.home, h.stateDir)
-  const { upsertTask } = await import("../src/store/tasks.ts")
+  const { upsertTask } = await import("./folder-fixture.mjs")
   const { closeTask } = await import("../src/tools/close.ts")
   const session = "ses_history"
   await readyDoc(h, session)

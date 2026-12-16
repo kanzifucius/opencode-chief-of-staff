@@ -1,6 +1,7 @@
 import { parseCriteria } from "../policy/completion.ts"
 import { openingStatus } from "../policy/task-lifecycle.ts"
 import { doneWhenRunnable, DONE_WHEN_ACCEPTED_FORMAT, stripDoneWhenPrefix } from "../policy/doc.ts"
+import { ensureSessionDoc } from "../store/session-tools.ts"
 import { findSessionDoc, syncSessionChecklist, type SessionDoc } from "../store/sessions.ts"
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "../store/paths.ts"
 import { specGateRefusal } from "../tools/spec.ts"
@@ -59,12 +60,12 @@ export type OpenResult = {
   task: string
   title: string
   created: boolean
-  sessionKey?: string
+  sessionKey: string
 }
 
-// Opens a task with a stable readable id. When a chief session id is known, require an open
-// session, record session_key + Done when / AC on the task file, and regenerate the checklist.
-// Without a session id, only the task file is written.
+// Opens a task with a stable readable id. Every task belongs to a session: the chat's session is
+// started from the task title when it has none, then session_key + Done when / AC are recorded and
+// the checklist is regenerated. Without a session id the open is refused.
 export async function openTask(
   store: Store,
   input: OpenInput,
@@ -72,42 +73,6 @@ export async function openTask(
 ): Promise<OpenResult> {
   const title = input.title.trim()
   if (!title) throw new Error("A title is required to open a task.")
-  const sessionID = input.session?.trim() || ""
-  let docKey = ""
-  if (sessionID) {
-    const doc = await findSessionDoc(store, sessionID)
-    if (!doc) {
-      throw new Error(
-        `No session for ${sessionID}. Call session_start first, then task_open.`,
-      )
-    }
-    if (doc.status === "closed") {
-      throw new Error(
-        `Session ${doc.session} is closed. Use a new chief session (or reopen the session) before opening tasks.`,
-      )
-    }
-    docKey = doc.session
-    if (options.grill) {
-      const refusal = grillRefusal(doc)
-      if (refusal) throw new Error(refusal)
-    }
-    if (options.spec) {
-      const refusal = await specGateRefusal(store, doc)
-      if (refusal) throw new Error(refusal)
-    }
-  }
-  const taken = await takenTaskIds(store)
-  let task = input.task?.trim() || ""
-  if (task) {
-    if (!isTaskId(task)) throw new Error(`"${task}" is not a task id.`)
-    if (taken.has(task)) {
-      const existing = await loadTask(store, task)
-      if (existing) throw new Error(`${task} already exists. Reuse that id, or pick another.`)
-      throw new Error(`${task} is already used under ${store.stateDir}/. Pick another id.`)
-    }
-  } else {
-    task = deriveTaskId({ title, workItem: input.workItem, taken })
-  }
   const doneWhen = stripDoneWhenPrefix(input.doneWhen ?? "")
   const ac = input.ac?.trim() || ""
   const criteria = parseCriteria(ac)
@@ -127,6 +92,42 @@ export async function openTask(
       "task_open requires ac (acceptance criteria), for example: WHEN … the system SHALL …",
     )
   }
+  const sessionID = input.session?.trim() || ""
+  if (!sessionID) {
+    throw new Error("task_open needs a session: every task belongs to one. Call it from a chief chat (a session starts on the first task), or pass session.")
+  }
+  let doc = await findSessionDoc(store, sessionID)
+  if (!doc) {
+    await ensureSessionDoc(store, sessionID, { title })
+    doc = await findSessionDoc(store, sessionID)
+  }
+  if (!doc) throw new Error(`Could not start a session for ${sessionID}. Call session_start first, then task_open.`)
+  if (doc.status === "closed") {
+    throw new Error(
+      `Session ${doc.session} is closed. Use a new chief session (or reopen the session) before opening tasks.`,
+    )
+  }
+  const docKey = doc.session
+  if (options.grill) {
+    const refusal = grillRefusal(doc)
+    if (refusal) throw new Error(refusal)
+  }
+  if (options.spec) {
+    const refusal = await specGateRefusal(store, doc)
+    if (refusal) throw new Error(refusal)
+  }
+  const taken = await takenTaskIds(store)
+  let task = input.task?.trim() || ""
+  if (task) {
+    if (!isTaskId(task)) throw new Error(`"${task}" is not a task id.`)
+    if (taken.has(task)) {
+      const existing = await loadTask(store, task)
+      if (existing) throw new Error(`${task} already exists. Reuse that id, or pick another.`)
+      throw new Error(`${task} is already used under ${store.stateDir}/. Pick another id.`)
+    }
+  } else {
+    task = deriveTaskId({ title, workItem: input.workItem, taken })
+  }
   const blockedBy = readBlockedBy(input.blockedBy)
   const files = blockedBy ? await listTasks(store) : []
   if (blockedBy) {
@@ -140,16 +141,9 @@ export async function openTask(
       if ("state" in blocker && blocker.state !== "pending" && blocker.state !== "completed") {
         throw new Error(`blockedBy names ${id}, which was ${blocker.state}. Choose a replacement or correct the edge.`)
       }
-      const blockerDoc = blocker.sessionKey ?? ""
-      if (docKey) {
-        if (blockerDoc !== docKey) {
-          throw new Error(
-            `blockedBy names ${id}, which is not on session ${docKey}. A blocker must sit on the same session.`,
-          )
-        }
-      } else if (blockerDoc) {
+      if ((blocker.sessionKey ?? "") !== docKey) {
         throw new Error(
-          `blockedBy names ${id}, which is on session ${blockerDoc}. Open this task on that session, or drop the edge.`,
+          `blockedBy names ${id}, which is not on session ${docKey}. A blocker must sit on the same session.`,
         )
       }
     }
@@ -165,7 +159,7 @@ export async function openTask(
         return {
           title,
           status: openingStatus,
-          ...(docKey ? { sessionKey: docKey } : {}),
+          sessionKey: docKey,
           doneWhen,
           ac,
           ...(blockedBy ? { blockedBy } : {}),
@@ -182,8 +176,6 @@ export async function openTask(
       task = deriveTaskId({ title, workItem: input.workItem, taken })
     }
   }
-  if (docKey) {
-    await syncSessionChecklist(store, docKey)
-  }
-  return { task, title, created: true, sessionKey: docKey || undefined }
+  await syncSessionChecklist(store, docKey)
+  return { task, title, created: true, sessionKey: docKey }
 }

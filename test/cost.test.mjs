@@ -104,7 +104,7 @@ test("a second child session adds to the cumulative spend", async () => {
 test("soft budget blocks implement and [escalate] unless budget-ok", async () => {
   const h = await host({ chiefSelfImpl: false, taskBudgetUsd: 0.05 })
   await h.stakes({ task: "T-1", stakes: "low" })
-  const { upsertTask } = await import("../src/store/tasks.ts")
+  const { upsertTask } = await import("./folder-fixture.mjs")
   const { openStore } = await import("../src/store/paths.ts")
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", {

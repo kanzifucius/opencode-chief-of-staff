@@ -1,1 +1,1 @@
- When called from a chief session that has a session (or with session set), sets session_key and regenerates that session's ## Tasks checklist from task records.
+ Every task belongs to a session: when the calling chat has no session yet, one is started from the task title (idempotent per chat), then sets session_key and regenerates that session's ## Tasks checklist from task records.

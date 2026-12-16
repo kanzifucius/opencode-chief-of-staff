@@ -11,7 +11,7 @@ for (const adapter of [markdownTasks, memoryTasks]) {
     assert.equal(await repo.get("b"), undefined)
     await assert.rejects(repo.update("b", {}), /does not exist/)
     await assert.rejects(repo.archive("b", "completed"), /does not exist/)
-    const race = await Promise.allSettled([repo.create("b", {}), repo.create("b", {})])
+    const race = await Promise.allSettled([repo.create("b", { sessionKey: "doc" }), repo.create("b", { sessionKey: "doc" })])
     assert.equal(race.filter(result => result.status === "fulfilled").length, 1)
     assert.match(race.find(result => result.status === "rejected").reason.message, /already exists/)
     await repo.create("a", { title: "First", sessionKey: "doc", blockedBy: ["b"] })
@@ -30,7 +30,7 @@ for (const adapter of [markdownTasks, memoryTasks]) {
   test(`${adapter.name}: archive is immutable per generation and leaves cleanup to close`, async () => {
     const { left } = await independentStores()
     const repo = adapter(left)
-    await repo.create("a", { title: "First", status: "done", verify: "pass" })
+    await repo.create("a", { title: "First", sessionKey: "doc", status: "done", verify: "pass" })
     const first = await repo.archive("a", "completed", "original", "abc")
     const retry = await repo.archive("a", "completed", "replacement")
     assert.equal(retry.closedAt, first.closedAt)

@@ -422,6 +422,10 @@ export function worktreeTool(cfg: Config, store: Store) {
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
+      const wanted = String((raw as Request).task ?? "").trim()
+      if (wanted && !(await loadTask(store, wanted))) {
+        throw new Error(`${wanted} is not a task. Open it with task_open first; every task belongs to a session.`)
+      }
       const { worktree, same, cloned, pointer, copyIgnored } = await bind(cfg, store, raw as Request)
       let install: InstallResult | undefined
       if (cfg.installDeps) {

@@ -6,7 +6,7 @@ import { appendEvent, workflowEvents } from '../src/store/events.ts'
 import { resolveConfig } from '../src/config/resolve.ts'
 import { openStore } from '../src/store/paths.ts'
 import { archiveTask } from '../src/store/history.ts'
-import { upsertTask } from '../src/store/tasks.ts'
+import { upsertTask } from './folder-fixture.mjs'
 import { routeRun, bindRun, observeRun, submitRun } from '../src/store/runs.ts'
 
 const entry = { actor: 'chief', task: 'demo', kind: 'lifecycle', action: 'created', reasons: ['queued'] }

@@ -12,13 +12,13 @@ import { reconcileProject } from "../src/store/reconcile.ts"
 import { runSessionKey } from "../src/store/runs.ts"
 import { taskGeneration, listTaskHistory } from "../src/store/history.ts"
 import { entryFromTask, renderDecisionLine, renderSessionDoc } from "../src/store/session-codec.ts"
-import { moveTaskFiles } from "../src/store/layout.ts"
 import { loadTask } from "../src/store/tasks.ts"
 import { taskSnapshot } from "../src/store/task-db.ts"
 import { chiefRecover, RECOVER_USAGE } from "../src/tools/recover.ts"
 import { loadWorktree } from "../src/store/worktrees.ts"
 import { plantDocFile, plantTaskFile, plantWorktreeFile, reportPath, taskPath, unboundReport } from "./folder-fixture.mjs"
 
+const STRAY = "ses_close"
 const when = "`npm test`"
 const ac = "The task ships."
 const cfg = { closeWikiLine: false, reviewAxes: false, frontier: false }
@@ -93,11 +93,11 @@ test("closure resume finishes the journal, keeps a refusal, and keeps other file
     key: stuckKey.key, stage: "archive", terminal: "completed", force: false,
   })
   await store.save("closures", "cleanup-me", { key: "gone", stage: "checklist", terminal: "completed", force: false })
-  await mkdir(path.dirname(unboundReport(store, "stray.md")), { recursive: true })
-  await writeFile(unboundReport(store, "stray.md"), "keep this report\n")
+  await mkdir(path.dirname(unboundReport(store, "stray.md", STRAY)), { recursive: true })
+  await writeFile(unboundReport(store, "stray.md", STRAY), "keep this report\n")
   const stuckBefore = await readFile(await taskPath(store, "stuck"))
   const journalBefore = await store.load("closures", "stuck")
-  const reportBefore = await readFile(unboundReport(store, "stray.md"))
+  const reportBefore = await readFile(unboundReport(store, "stray.md", STRAY))
   const notesBefore = await readFile(store.file("sessions", session, "spec.md"), "utf8")
   assert.match(notesBefore, /^## Problem\nFinish the close\.$/m)
   const text = await chiefRecover(cfg, store)
@@ -114,14 +114,14 @@ test("closure resume finishes the journal, keeps a refusal, and keeps other file
   await assert.rejects(readFile(await taskPath(store, "halted")), { code: "ENOENT" })
   assert.deepEqual(await readFile(await taskPath(store, "stuck")), stuckBefore)
   assert.deepEqual(await store.load("closures", "stuck"), journalBefore)
-  assert.deepEqual(await readFile(unboundReport(store, "stray.md")), reportBefore)
+  assert.deepEqual(await readFile(unboundReport(store, "stray.md", STRAY)), reportBefore)
   assert.deepEqual((await listTaskHistory(store, "halted")).map((record) => [record.terminal, record.outcome]), [["cancelled", "Stopped"]])
   const cleanup = await store.load("closures", "cleanup-me")
   assert.equal(cleanup.stage, "cleanup")
   const settled = await snapshot(store.home)
   await assertIdempotent(store)
   assert.deepEqual(await snapshot(store.home), settled)
-  assert.deepEqual(await readFile(unboundReport(store, "stray.md")), reportBefore)
+  assert.deepEqual(await readFile(unboundReport(store, "stray.md", STRAY)), reportBefore)
 })
 
 test("a held task lock is not resumed", async () => {
@@ -237,7 +237,6 @@ test("dependency reconciliation drops a completed cross-doc edge and keeps the r
     closedAt: "2026-01-02T00:00:00.000Z", revision: "abc",
   })
   await writeDoc(store, docA, [left, right], "Ship the invoice.")
-  for (const id of ["waiter", "holds", "legacy", "stuck-edge"]) await moveTaskFiles(store, id, "sessions/_unbound", `sessions/${docA}`)
   const leftBefore = await readFile(await taskPath(store, "left"))
   const rightBefore = await readFile(await taskPath(store, "right"))
   const doneBefore = await readFile(await taskPath(store, "done-there"))

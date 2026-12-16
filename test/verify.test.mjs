@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { commandsFromDoneWhen, ranNoChecks } from "../src/tools/verify.ts"
 import { fullHost } from "./harness.mjs"
 

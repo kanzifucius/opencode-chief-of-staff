@@ -24,16 +24,29 @@ test("a bound task and its files live in the doc folder, and no index folder is 
   assert.equal(await exists(h.state("sessions", "ses_layout", "spec.md")), true)
 })
 
-test("task_open without a session writes the unbound folder", async () => {
+test("task_open starts a session for a chat with none and puts the task in its folder", async () => {
   const h = await fullHost()
-  await h.open({
-    title: "Unbound task",
-    task: "unbound-task",
+  const result = await h.tools.task_open.execute({
+    title: "Fresh task",
+    task: "fresh-task",
     doneWhen: "`npm test`",
-    ac: "WHEN no doc is named, the system SHALL keep the task unbound.",
-  })
-  assert.equal(await exists(h.state("index")), false)
-  assert.equal(await exists(h.state("sessions", "_unbound", "tasks", "unbound-task.md")), true)
+    ac: "WHEN a chat has no session, the system SHALL start one.",
+  }, { sessionID: "ses_fresh" })
+  assert.match(result.content, /Opened fresh-task on session ses_fresh/)
+  assert.equal(await exists(h.state("sessions", "ses_fresh", "tasks", "fresh-task.md")), true)
+  assert.equal(await exists(h.state("sessions", "ses_fresh", "spec.md")), true)
+  assert.equal(await exists(h.state("sessions", "_unbound")), false)
+})
+
+test("task_open with no chat and no session id is refused", async () => {
+  const h = await fullHost()
+  await assert.rejects(
+    () => h.tools.task_open.execute({
+      title: "Nowhere", task: "nowhere", doneWhen: "`npm test`", ac: "WHEN x, the system SHALL y.",
+    }),
+    /needs a session/,
+  )
+  assert.equal(await exists(h.state("sessions", "_unbound")), false)
 })
 
 test("session_close moves the doc folder to archive and keeps the closed doc", async () => {
@@ -47,7 +60,7 @@ test("session_close moves the doc folder to archive and keeps the closed doc", a
     ac: "WHEN the doc closes, the system SHALL archive its folder.",
   })
   const store = openStore(h.home, h.stateDir)
-  const { upsertTask } = await import("../src/store/tasks.ts")
+  const { upsertTask } = await import("./folder-fixture.mjs")
   await upsertTask(store, "archive-task", { status: "done", findings: "none", review: "finished", verify: "pass" })
   await h.close({ task: "archive-task", outcome: "Done" })
   const closed = await h.sessionClose({ session: "ses_archive", retroNone: "layout test" })
@@ -61,11 +74,11 @@ test("moving task foo leaves the reports of foo-2 alone", async () => {
   const { folderPath, moveTaskFiles } = await import("../src/store/layout.ts")
   const h = await fullHost()
   const store = openStore(h.home, h.stateDir)
-  await mkdir(folderPath(store, "sessions/_unbound", "reports"), { recursive: true })
+  await mkdir(folderPath(store, "sessions/source", "reports"), { recursive: true })
   for (const name of ["foo.md", "foo-standards.md", "foo-2.md", "foo-2-spec.md"]) {
-    await writeFile(folderPath(store, "sessions/_unbound", "reports", name), "x")
+    await writeFile(folderPath(store, "sessions/source", "reports", name), "x")
   }
-  await moveTaskFiles(store, "foo", "sessions/_unbound", "sessions/other")
+  await moveTaskFiles(store, "foo", "sessions/source", "sessions/other")
   const there = (name) => exists(folderPath(store, "sessions/other", "reports", name))
   assert.equal(await there("foo.md"), true)
   assert.equal(await there("foo-standards.md"), true)
@@ -74,10 +87,10 @@ test("moving task foo leaves the reports of foo-2 alone", async () => {
 })
 
 test("folderForDoc refuses unsafe refs", async () => {
-  const { folderForDoc, UNBOUND_FOLDER } = await import("../src/store/layout.ts")
+  const { folderForDoc } = await import("../src/store/layout.ts")
   const h = await fullHost()
   const store = openStore(h.home, h.stateDir)
   for (const ref of ["../x", "a/b", "a\\b", ".hidden", ".."]) {
-    assert.equal(await folderForDoc(store, ref), UNBOUND_FOLDER)
+    await assert.rejects(() => folderForDoc(store, ref), /not a usable session key/)
   }
 })

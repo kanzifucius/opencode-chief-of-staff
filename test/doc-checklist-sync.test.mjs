@@ -11,7 +11,8 @@ import {
   TASKS_END,
 } from "../src/store/sessions.ts"
 import { openStore } from "../src/store/paths.ts"
-import { loadTask, upsertTask } from "../src/store/tasks.ts"
+import { loadTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost } from "./harness.mjs"
 
 test("task_open stores doneWhen on the task and regenerates a marked checklist", async () => {

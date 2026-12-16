@@ -4,7 +4,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { resolveConfig } from "../src/config/resolve.ts"
 import { openStore } from "../src/store/paths.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { closeTask, formatClose } from "../src/tools/close.ts"
 import {
   lookupPrMerge,

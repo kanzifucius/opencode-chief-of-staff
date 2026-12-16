@@ -4,7 +4,8 @@ import { writeFile, rm } from "node:fs/promises"
 import { independentStores } from "./harness.mjs"
 import { listTaskHistory } from "../src/store/history.ts"
 import { EMPTY_TOKENS } from "../src/store/cost.ts"
-import { listTasks, upsertTask } from "../src/store/tasks.ts"
+import { listTasks } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { closeTask } from "../src/tools/close.ts"
 
 test("history survives cleanup and reused IDs without adding board rows", async () => {

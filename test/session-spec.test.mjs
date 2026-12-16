@@ -108,10 +108,9 @@ test("a Testing decisions seam typed into the view does not unlock the second ta
   )
 })
 
-test("legacy task_open with no session stays open when features.spec is on", async () => {
+test("task_open starts a session for a chat with none when features.spec is on", async () => {
   const h = await fullHost({ features: { spec: true } })
-  const out = await h.open({ title: "Legacy spec", task: "legacy-spec", ...OPEN })
-  assert.match(out, /Opened legacy-spec/)
+  await assert.rejects(() => h.open({ title: "Fresh spec", task: "fresh-spec", ...OPEN }), /not grilled/)
 })
 
 test("spec_write does not shell out", async () => {

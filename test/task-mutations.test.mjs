@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { independentStores } from "./harness.mjs"
-import { loadTask, onTaskWrite, upsertTask } from "../src/store/tasks.ts"
+import { loadTask, onTaskWrite } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 
 test("a paused derive does not block other writers and a lost race re-derives from the fresh row", async () => {
   const { left, right } = await independentStores()

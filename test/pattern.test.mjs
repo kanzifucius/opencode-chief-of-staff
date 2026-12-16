@@ -15,7 +15,7 @@ import {
   worktreeLockRules,
 } from "../src/agents/lockdown.ts"
 import { openStore } from "../src/store/paths.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
 
 const exists = (p) => access(p).then(() => true, () => false)
@@ -173,7 +173,7 @@ test("task_close worktreeOnly removes what was created and leaves what was adopt
 test("an implementation needs a doc and, if it touches a sub-repo, a worktree", async () => {
   const h = await fullHost()
   await h.stakes({ task: "T-1", stakes: "low" })
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No session for T-1\./)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Problem; Solution; Done when\)/)
   await h.doc("T-1", "# T-1\nProblem: x\n")
   await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Solution; Done when\)/)
   await h.doc("T-1", "# T-1\nProblem: x\nSolution: x\nDone when: true\n")
@@ -849,7 +849,7 @@ test("per-repo settings.branchTemplate overrides the plugin option", async () =>
 test("with worktrees off nothing is moved, and docs still apply", async () => {
   const h = await fullHost({ worktrees: false })
   await h.stakes({ task: "T-1", stakes: "high" })
-  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /No session for T-1/)
+  await assert.rejects(h.delegate("worker", "[impl/low] T-1 x"), /incomplete \(Problem; Solution; Done when\)/)
   await h.doc("T-1")
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   assert.doesNotMatch(sent.prompt, /Worktree:/)

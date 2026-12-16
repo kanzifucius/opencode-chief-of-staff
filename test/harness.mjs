@@ -20,7 +20,8 @@ const { resolveConfig } = await import("../src/config/resolve.ts")
 const { FLAT_TO_GROUPED } = await import("../src/config/schema.ts")
 const { openStore } = await import("../src/store/paths.ts")
 const { stateDirOf } = await import("../src/config/resolve.ts")
-const { upsertTask, loadTask, deleteTaskRows } = await import("../src/store/tasks.ts")
+const { loadTask, deleteTaskRows } = await import("../src/store/tasks.ts")
+const { upsertTask, DEFAULT_SESSION } = await import("./folder-fixture.mjs")
 const { loadWorktree, removeWorktree } = await import("../src/store/worktrees.ts")
 const { ensureSessionDoc } = await import("../src/store/session-tools.ts")
 const { findSessionDoc, saveSessionDoc } = await import("../src/store/session-codec.ts")
@@ -400,7 +401,7 @@ async function host(fx, options, models) {
       const kind = flat[1]
       const name = flat[2]
       const id = kind === "worktrees" ? name.replace(/\.json$/, "") : name.replace(/\.md$/, "").replace(/-(?:standards|spec|pr)$/, "")
-      let folder = "sessions/_unbound"
+      let folder = `sessions/${DEFAULT_SESSION}`
       if (kind !== "worktrees") folder = await taskFolder(openStore(fx.home, stateDir), id)
       const candidate = state(folder, kind, name)
       if (await there(candidate)) return candidate
@@ -430,7 +431,7 @@ async function host(fx, options, models) {
   const self = {
     ...fx, world, at, state, located, stateDir, putState,
     tools: at.tools, toolNames: registeredToolNames(resolveConfig(routed)), agents: at.agents, commands: at.commands, messages: at.messages,
-    open: call("task_open"),
+    open: (input) => call("task_open")({ session: "ses_hopen", ...input }),
     // A test that asks only for features.spec gets the full workflow; skip the grill so it can open tasks.
     sessionStart: async (input) => {
       const text = await call("session_start")(input)
@@ -455,7 +456,11 @@ async function host(fx, options, models) {
     findings: call("task_findings"),
     verify: call("task_verify"),
     map: call("repo_map"),
-    worktree: call("task_worktree"), removeWorktree: (input, ...r) => call("task_close")({ ...input, worktreeOnly: true }, ...r), close: call("task_close"),
+    worktree: async (input, ...r) => {
+      const store = openStore(fx.home, stateDir)
+      if (input?.task && !(await loadTask(store, input.task))) await upsertTask(store, input.task, {})
+      return call("task_worktree")(input, ...r)
+    }, removeWorktree: (input, ...r) => call("task_close")({ ...input, worktreeOnly: true }, ...r), close: call("task_close"),
     status: call("task_status"), index: call("repo_index"),
     boot: (directory) => boot(directory, routed, world),
     use,
@@ -465,8 +470,12 @@ async function host(fx, options, models) {
       await command.execute({ sessionID, prompt: { text: promptText }, delivery: "steer" })
       return at.messages.at(-1)
     },
-    delegate: (agent, description, extra = {}) =>
-      use(at, extra.parent ?? "chief", "subagent", { agent, description, prompt: "P", model: "x/y", sessionID: extra.child }),
+    delegate: async (agent, description, extra = {}) => {
+      const named = /^\[(?!lookup|map)[^\]]*\]\s+([A-Za-z0-9][\w.-]*)/.exec(description)?.[1]
+      const store = openStore(fx.home, stateDir)
+      if (named && !(await loadTask(store, named))) await upsertTask(store, named, {})
+      return use(at, extra.parent ?? "chief", "subagent", { agent, description, prompt: "P", model: "x/y", sessionID: extra.child })
+    },
     // The child session's first prompt reaching the server, as it does when the subagent tool runs.
     start: async (sent) => {
       const sessionID = `child-${++children}`

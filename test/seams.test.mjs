@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { loadSessionDoc } from "../src/store/sessions.ts"
-import { loadTask, upsertTask } from "../src/store/tasks.ts"
+import { loadTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost, PROVIDER, routingHost } from "./harness.mjs"
 
 const seam = {

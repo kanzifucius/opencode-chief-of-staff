@@ -5,7 +5,8 @@ import path from "node:path"
 import { test } from "node:test"
 import { openStore } from "../src/store/paths.ts"
 import { taskPath } from "../src/store/layout.ts"
-import { loadTask, upsertTask } from "../src/store/tasks.ts"
+import { loadTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 
 test("task records round-trip pr_url, pr_number, pr_draft, branch_pushed and pr_status", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "chief-pr-fields-"))

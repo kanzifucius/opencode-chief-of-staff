@@ -15,7 +15,7 @@ import {
   scaffoldPrBody,
 } from "../src/tools/pr.ts"
 import { git as realGit, openStore } from "../src/store/paths.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost } from "./harness.mjs"
 
 function git(cwd, ...args) {

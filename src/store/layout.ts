@@ -7,10 +7,8 @@ import { dbGetTask } from "./task-db.ts"
 
 // Folder layout for the state directory. Each session owns one folder:
 //   sessions/<key>/spec.md (the sessionument), tasks/<id>.md, reports/<id>*.md
-// A closed session's folder moves whole to archive/<key>/. Tasks with no doc live in sessions/_unbound/.
+// A closed session's folder moves whole to archive/<key>/.
 // A task's folder follows from its row: its session_key and that session's row (sessions/<key>, or archive/<key> once closed).
-
-export const UNBOUND_FOLDER = "sessions/_unbound"
 
 const REPORT_SUFFIXES = ["", "-standards", "-spec", "-pr"] as const
 
@@ -44,17 +42,15 @@ export async function listDocFolders(store: Store): Promise<string[]> {
   return folders
 }
 
-/** Every folder that can hold task files, the unbound folder included. */
-export async function listTaskFolders(store: Store): Promise<string[]> {
-  const folders = await listDocFolders(store)
-  if (await exists(folderPath(store, UNBOUND_FOLDER))) folders.push(UNBOUND_FOLDER)
-  return folders
-}
+/** Every folder that can hold task files. */
+export const listTaskFolders = listDocFolders
 
 /** The folder holding a task's files, derived from its row and its session. */
 export async function taskFolder(store: Store, task: string) {
   const db = isTaskId(task) ? store.peekDb() : undefined
-  return folderForDoc(store, db ? dbGetTask(db, task)?.file.sessionKey : undefined)
+  const key = db ? dbGetTask(db, task)?.file.sessionKey : undefined
+  // A task with no row has no folder: its paths point at sessions/<task>/, which holds nothing.
+  return key ? folderForDoc(store, key) : `sessions/${task}`
 }
 
 /** Path of one per-task file. */
@@ -66,18 +62,18 @@ export const taskPath = (store: Store, task: string) => taskFilePath(store, task
 export const reportPath = (store: Store, task: string, suffix = "") =>
   taskFilePath(store, task, "reports", `${task}${suffix}.md`)
 
-/** Where a task bound to this session belongs: its folder, archive/<key> once closed, or the unbound folder. */
-export async function folderForDoc(store: Store, docRef: string | undefined) {
-  if (!docRef || !isSafeDocRef(docRef)) return UNBOUND_FOLDER
+/** Where a task bound to this session belongs: its folder, or archive/<key> once closed. A key whose folder does not exist yet resolves to sessions/<key>. Refuses an unsafe key. */
+export async function folderForDoc(store: Store, docRef: string) {
+  if (!docRef || !isSafeDocRef(docRef)) throw new Error(`"${docRef}" is not a usable session key.`)
   const db = store.peekDb()
   const row = db && dbListSessions(db).find((item) => sessionMatches(item, docRef))
   const key = row?.session ?? docRef
-  if (!isSafeDocRef(key)) return UNBOUND_FOLDER
+  if (!isSafeDocRef(key)) throw new Error(`"${key}" is not a usable session key.`)
   const folders = row?.status === "closed" ? [`archive/${key}`, `sessions/${key}`] : [`sessions/${key}`, `archive/${key}`]
   for (const folder of folders) {
     if (await exists(specFile(store, folder))) return folder
   }
-  return UNBOUND_FOLDER
+  return folders[0]
 }
 
 /** Move every per-task file of one task from folder `from` to `to`. */

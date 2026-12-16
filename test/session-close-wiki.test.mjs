@@ -6,7 +6,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { git } from "./harness.mjs"
 import { openStore } from "../src/store/paths.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost } from "./harness.mjs"
 
 const done = {

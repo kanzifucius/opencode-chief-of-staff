@@ -3,7 +3,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { resolveConfig } from "../src/config/resolve.ts"
 import { openStore } from "../src/store/paths.ts"
-import { loadTask, upsertTask } from "../src/store/tasks.ts"
+import { loadTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { PROVIDER, fullHost, routingHost as host } from "./harness.mjs"
 
 const profiles = {

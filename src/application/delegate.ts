@@ -126,6 +126,9 @@ export function makeDelegateTask(
           label === "escalate" ||
           Boolean(await loadTask(store, task)));
       if (task && records) {
+        if (!(await loadTask(store, task))) {
+          throw reject(`${task} is not a task. Open it with task_open first; every task belongs to a session.`);
+        }
         await upsertTask(store, task, {
           ...(choice.tier ? { tier: choice.tier } : {}),
           ...(choice.pickedModel ? { model: choice.pickedModel } : {}),

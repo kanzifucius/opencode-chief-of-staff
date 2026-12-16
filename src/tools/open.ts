@@ -26,10 +26,7 @@ export type OpenContext = {
 }
 
 export function formatOpen(result: OpenResult, stateDir = ".chief") {
-  if (result.sessionKey) {
-    return `Opened ${result.task} on session ${result.sessionKey}. Title: ${result.title}. Checklist regenerated in ${stateDir}/sessions/${result.sessionKey}/spec.md from task records. Use this id for the worktree and every later tool. Do not rename it.`
-  }
-  return `Opened ${result.task}. Title: ${result.title}. Call session_start for this chief session, then task_open again with the session so the checklist is regenerated. Use this id for the worktree and every later tool. Do not rename it.`
+  return `Opened ${result.task} on session ${result.sessionKey}. Title: ${result.title}. Checklist regenerated in ${stateDir}/sessions/${result.sessionKey}/spec.md from task records. Use this id for the worktree and every later tool. Do not rename it.`
 }
 
 export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" | "spec">) {

@@ -16,7 +16,7 @@ import {
   worktrunkCommandOf,
 } from "../src/store/worktrunk.ts"
 import { openStore } from "../src/store/paths.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { loadWorktree } from "../src/store/worktrees.ts"
 import { fullHost, git } from "./harness.mjs"
 

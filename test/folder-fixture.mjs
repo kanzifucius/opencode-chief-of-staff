@@ -1,23 +1,44 @@
 import { dbSaveSession } from "../src/store/session-db.ts"
 import { renderSessionDoc } from "../src/store/session-codec.ts"
 import { mkdir, writeFile } from "node:fs/promises"
+import { exists } from "../src/store/paths.ts"
 import {
-  UNBOUND_FOLDER,
   folderPath,
   moveTaskFiles,
   reportPath,
   taskFolder,
   taskPath,
 } from "../src/store/layout.ts"
+import { dbInsertTask, normalizeTask } from "../src/store/task-db.ts"
 import { renderTask } from "../src/store/task-codec.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { loadTask, upsertTask as rawUpsertTask } from "../src/store/tasks.ts"
 import { saveWorktree } from "../src/store/worktrees.ts"
 
 export { reportPath, taskPath }
 
-// Task state goes through the database. A task written before its doc exists stays unbound until the doc file is written.
+export const DEFAULT_SESSION = "t-default"
+
+// Every task belongs to a session. A fixture task with none lands on this one, created on first use.
+export async function ensureDefaultSession(store) {
+  if (await exists(store.file("sessions", DEFAULT_SESSION, "spec.md"))) return DEFAULT_SESSION
+  await plantDocFile(store, DEFAULT_SESSION, { title: "Default fixture session", tasks: [], decisions: [], problem: "", solution: "" })
+  return DEFAULT_SESSION
+}
+
+// Task state goes through the database; a task with no session is put on the default fixture session.
+export async function sessionedPatch(store, task, patch) {
+  if (patch.sessionKey || (await loadTask(store, task))?.sessionKey) return patch
+  return { ...patch, sessionKey: await ensureDefaultSession(store) }
+}
+
+// upsertTask for tests: a task with no session goes onto the default fixture session.
+export async function upsertTask(store, task, patch, options) {
+  return rawUpsertTask(store, task, typeof patch === "function" ? patch : await sessionedPatch(store, task, patch), options)
+}
+
 export async function plantTaskFile(store, file, body) {
-  const { task, updated, ...patch } = file
+  const { task, updated, ...raw } = file
+  const patch = await sessionedPatch(store, task, raw)
   const saved = await upsertTask(store, task, patch)
   if (body) await writeFile(await taskPath(store, task), renderTask(saved, body))
   return taskFolder(store, task)
@@ -39,7 +60,9 @@ export async function plantDocFile(store, session, bodyOrDoc, taskIds = [], extr
   }
   await writeFile(store.file("sessions", session, "spec.md"), `${body}${extraBody}`)
   for (const id of taskIds) {
-    await moveTaskFiles(store, id, UNBOUND_FOLDER, folder)
+    const row = await loadTask(store, id)
+    if (!row) continue
+    await rawUpsertTask(store, id, { sessionKey: session })
   }
 }
 
@@ -47,6 +70,12 @@ export async function plantWorktreeFile(store, fileId, record) {
   await saveWorktree(store, record.task ?? fileId, record)
 }
 
-export function unboundReport(store, name) {
-  return store.file("sessions", "_unbound", "reports", name)
+// A report no task claims, in a session folder. Reconcile finds it there.
+export function unboundReport(store, name, session = DEFAULT_SESSION) {
+  return store.file("sessions", session, "reports", name)
+}
+
+// A row from before sessions were required: no session key. Only a database written long ago holds one.
+export function plantLegacyRow(store, task) {
+  dbInsertTask(store.openDb(), normalizeTask({ task, status: "queued" }))
 }

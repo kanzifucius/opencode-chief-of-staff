@@ -1,7 +1,7 @@
 // Regression: /chief-close and /chief-close-session must always reply (delivery forwarded),
 // accept prompt args that skip the pick list, and /chief <sub> must dispatch.
 import { openStore } from "../src/store/paths.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask, plantLegacyRow, ensureDefaultSession } from "./folder-fixture.mjs"
 import { dbSaveSession } from "../src/store/session-db.ts"
 import assert from "node:assert/strict"
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises"
@@ -139,7 +139,7 @@ async function seedTask(home, id, { title = `Task ${id}`, status = "queued", ac 
 }
 
 async function seedReport(home, id, outcome) {
-  const dir = path.join(home, ".chief", "sessions", "_unbound", "reports")
+  const dir = path.join(home, ".chief", "sessions", "t-default", "reports")
   await mkdir(dir, { recursive: true })
   await writeFile(path.join(dir, `${id}.md`), `${outcome}\n`)
 }
@@ -312,7 +312,7 @@ test("chief-close multi-select closes each ticked task and reports a refusal", a
   assert.match(summary, /still-open: refused/)
   assert.match(summary, /still-open is queued, not done/)
   assert.match(summary, /ready-b: closed/)
-  await access(path.join(home, ".chief", "sessions", "_unbound", "tasks", "still-open.md"))
+  await access(path.join(home, ".chief", "sessions", "t-default", "tasks", "still-open.md"))
   await assert.rejects(() => access(path.join(home, ".chief", "tasks", "ready-a.md")))
   await assert.rejects(() => access(path.join(home, ".chief", "tasks", "ready-b.md")))
   const wiki = await readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8")
@@ -472,7 +472,7 @@ test("/chief without a subcommand reports usage with delivery", async () => {
 })
 
 async function seedOrphan(home, id) {
-  await upsertTask(openStore(home), id, {})
+  plantLegacyRow(openStore(home), id)
 }
 
 test("chief-close leaves orphaned records out and clears one without a wiki line", async () => {

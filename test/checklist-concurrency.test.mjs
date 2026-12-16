@@ -3,7 +3,7 @@ import { appendFile, readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { fullHost } from './harness.mjs'
 import { openStore } from '../src/store/paths.ts'
-import { upsertTask } from '../src/store/tasks.ts'
+import { upsertTask } from './folder-fixture.mjs'
 import { syncSessionChecklist } from '../src/store/sessions.ts'
 
 test('peer checklist writers retain completions, latest tasks and manual spacing', async () => {

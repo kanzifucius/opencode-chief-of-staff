@@ -190,8 +190,8 @@ async function plantMixed(store) {
   await treeFor(store, split, { path: recorded })
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "archive", terminal: "completed", force: false })
-  await mkdir(path.dirname(unboundReport(store, "stray.md")), { recursive: true })
-  await writeFile(unboundReport(store, "stray.md"), "orphan\n")
+  await mkdir(path.dirname(unboundReport(store, "stray.md", doc)), { recursive: true })
+  await writeFile(unboundReport(store, "stray.md", doc), "orphan\n")
   await store.save("runs", "cos-orphan", { runId: "cos-orphan", label: "impl", agent: "worker" })
 }
 

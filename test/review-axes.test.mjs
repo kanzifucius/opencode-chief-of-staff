@@ -5,7 +5,8 @@ import { test } from "node:test"
 import { submitTool } from "../src/tools/submit.ts"
 import { openStore } from "../src/store/paths.ts"
 import { execStats } from "../src/store/exec.ts"
-import { listTasks, loadTask, upsertTask } from "../src/store/tasks.ts"
+import { listTasks, loadTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost, PROVIDER } from "./harness.mjs"
 
 const exists = (file) => access(file).then(() => true, () => false)

@@ -224,7 +224,7 @@ export async function takenTaskIds(store: Store) {
   for (const root of ["sessions", "archive"] as const) {
     const folders = await listOptional(store.file(root)).catch(() => [] as string[])
     for (const folder of folders) {
-      if (folder.startsWith(".") || (root === "sessions" && folder.startsWith("_") && folder !== "_unbound")) continue
+      if (folder.startsWith(".") || (root === "sessions" && folder.startsWith("_"))) continue
       for (const kind of ["tasks", "reports"] as const) {
         add(await listOptional(store.file(root, folder, kind)).catch(() => [] as string[]))
       }

@@ -135,7 +135,7 @@ test("pending findings block escalate and repair until confirmed", async () => {
   const h = await host()
   await h.stakes({ task: "T-1", stakes: "low" })
   await h.delegate("worker", "[impl/low] T-1 x")
-  const { upsertTask } = await import("../src/store/tasks.ts")
+  const { upsertTask } = await import("./folder-fixture.mjs")
   const { openStore } = await import("../src/store/paths.ts")
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", { findings: "pending", review: "finished" })

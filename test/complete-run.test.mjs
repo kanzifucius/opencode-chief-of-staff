@@ -10,7 +10,8 @@ import assert from 'node:assert/strict'
 import { independentStores } from './harness.mjs'
 import { completeRun } from '../src/application/complete-run.ts'
 import { routeRun, bindRun, runForSession } from '../src/store/runs.ts'
-import { loadTask, upsertTask } from '../src/store/tasks.ts'
+import { loadTask } from '../src/store/tasks.ts'
+import { upsertTask } from './folder-fixture.mjs'
 import { reportPath } from '../src/store/layout.ts'
 
 async function fixture(label) {

@@ -22,8 +22,8 @@ const STATUS_HEADER =
 
 async function docAndPr(store: Store, task: { sessionKey?: string; prUrl?: string } | undefined) {
   const key = task?.sessionKey?.trim()
-  const folder = key ? await folderForDoc(store, key) : undefined
-  return [key || "-", folder && folder !== "sessions/_unbound" ? `${folder}/spec.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
+  const folder = key ? await folderForDoc(store, key).catch(() => undefined) : undefined
+  return [key || "-", folder ? `${folder}/spec.md` : "-", task?.prUrl?.trim() || "-"].join("\t")
 }
 
 export function statusTool(cfg: Config, store: Store) {

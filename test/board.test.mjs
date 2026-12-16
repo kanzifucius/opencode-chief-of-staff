@@ -25,7 +25,7 @@ import {
   visibleColumns,
 } from "../src/tui/board.ts"
 import { openStore } from "../src/store/paths.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { resolveConfig } from "../src/config/resolve.ts"
 import plugin, { TASK_PANEL_KEY } from "../src/tui.ts"
 
@@ -110,9 +110,9 @@ test("taskSliceScreen links the session title and filterRowsBySession filters", 
 test("worktree-only orphans do not appear as queued board cards", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "chief-board-orphan-"))
   const store = openStore(home)
-  await mkdir(store.file("sessions", "_unbound", "worktrees"), { recursive: true })
+  await mkdir(store.file("sessions", "t-default", "worktrees"), { recursive: true })
   await writeFile(
-    store.file("sessions", "_unbound", "worktrees", "ghost-scout.json"),
+    store.file("sessions", "t-default", "worktrees", "ghost-scout.json"),
     JSON.stringify({
       task: "ghost-scout",
       path: path.join(home, "trees", "ghost"),
@@ -129,7 +129,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   const task = { status: "running", title: "Fix rounding", worktree: "repos/app.wt/T-1", branch: "task/T-1",
     base: "origin/main", stakes: "low", agent: "senior-worker", review: "finished", findings: "pending" }
   const { store } = await homeWith(task)
-  const before = await readFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), "utf8")
+  const before = await readFile(store.file("sessions", "t-default", "tasks", "T-1.md"), "utf8")
   const rows = await taskRows(store)
   assert.equal(rows[0].status, "running")
   assert.equal(rows[0].title, "Fix rounding")
@@ -159,7 +159,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
   assert.equal(alerts[0].title, "T-1 — Fix rounding")
   assert.match(alerts[0].message, /Missing: Problem/)
   assert.match(alerts[0].message, /Missing: Done when/)
-  assert.equal(await readFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), "utf8"), before)
+  assert.equal(await readFile(store.file("sessions", "t-default", "tasks", "T-1.md"), "utf8"), before)
   assert.equal(await exists(store.file("routing.jsonl")), false)
   assert.equal(await exists(store.file("context", "T-1.md")), false)
 })
@@ -177,7 +177,7 @@ test("an empty task list says so and writes nothing", async () => {
     },
   }, store, async () => {})
   assert.match(alerts[0].message, /No tasks/)
-  assert.equal(await exists(store.file("sessions", "_unbound", "tasks")), false)
+  assert.equal(await exists(store.file("sessions", "t-default", "tasks")), false)
 })
 
 test("ctrl+shift+b and /chief-board open the task panel", () => {
@@ -298,5 +298,5 @@ test("presentBoard uses dialog.show when a board render is supplied", async () =
   )
   assert.deepEqual(sizes[0], { size: "xlarge", centered: true })
   assert.equal(alerts[0].title, "T-1 — Ship board")
-  assert.match(alerts[0].message, /\(no session\)/)
+  assert.match(alerts[0].message, /Session: Default fixture session/)
 })

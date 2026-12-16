@@ -8,7 +8,7 @@ import { test } from "node:test"
 import { foldLine, formatClose } from "../src/tools/close.ts"
 import { openStore } from "../src/store/paths.ts"
 import { loadSessionDoc } from "../src/store/sessions.ts"
-import { upsertTask } from "../src/store/tasks.ts"
+import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost } from "./harness.mjs"
 
 
