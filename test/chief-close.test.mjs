@@ -126,7 +126,7 @@ test("chief-close and task_close agree on refusal and forced abandonment", async
   }
 })
 
-async function seedTask(home, id, { title = id, status = "queued" } = {}) {
+async function seedTask(home, id, { title = `Task ${id}`, status = "queued" } = {}) {
   const dir = path.join(home, ".chief", "sessions", "_unbound", "tasks")
   await mkdir(dir, { recursive: true })
   await mkdir(path.join(home, ".chief", "index"), { recursive: true })
@@ -490,4 +490,26 @@ test("/chief without a subcommand reports usage with delivery", async () => {
   assert.equal(synthetics[0].delivery, "queue")
   assert.match(synthetics[0].text, /Unknown \/chief subcommand/)
   assert.match(synthetics[0].text, /chief close-session/)
+})
+
+async function seedOrphan(home, id) {
+  const dir = path.join(home, ".chief", "sessions", "_unbound", "tasks")
+  await mkdir(dir, { recursive: true })
+  await mkdir(path.join(home, ".chief", "index"), { recursive: true })
+  await writeFile(path.join(home, ".chief", "index", id), "sessions/_unbound\n")
+  await writeFile(path.join(dir, `${id}.md`), `---\ntask: ${id}\nstatus: queued\nupdated: 2026-01-01T00:00:00.000Z\n---\n`)
+}
+
+test("chief-close leaves orphaned records out and clears one without a wiki line", async () => {
+  const { home, commands, synthetics, forms, tools } = await boot()
+  await seedOrphan(home, "alerts")
+  await commands["chief-close"].execute({ sessionID: "ses_o", prompt: { text: "" } })
+  assert.equal(forms.length, 0)
+  assert.equal(synthetics.at(-1).text, CLOSE_NO_OPEN_TASKS_MESSAGE)
+  const status = (await tools.task_status.execute({})).content
+  assert.match(status, /orphaned: .*\/chief-close alerts/)
+  await commands["chief-close"].execute({ sessionID: "ses_o", prompt: { text: "alerts" } })
+  assert.match(synthetics.at(-1).text, /^Closed alerts/)
+  assert.match(synthetics.at(-1).text, /skipped the wiki line/)
+  await assert.rejects(readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8"), { code: "ENOENT" })
 })

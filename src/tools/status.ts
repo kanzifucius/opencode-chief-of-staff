@@ -4,7 +4,7 @@ import { areaForRepo, formatAreaIssues, loadAreas } from "./areas.ts"
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import type { Store } from "../store/paths.ts"
-import { displayModel, factsFor, listTasks, loadTask, dependencyIndex, missingAdvice, statusFrom, statusLine, upsertTask } from "../store/tasks.ts"
+import { displayModel, factsFor, listTasks, loadTask, dependencyIndex, isOrphanTask, missingAdvice, statusFrom, statusLine, upsertTask } from "../store/tasks.ts"
 import { listWorktrees, type Worktree } from "../store/worktrees.ts"
 import { folderForDoc } from "../store/layout.ts"
 
@@ -120,6 +120,8 @@ export function statusTool(cfg: Config, store: Store) {
       const byId = new Map(refreshed.map(file => [file.task, file]))
       for (const row of rows) {
         const file = byId.get(row.task)
+        if (file && await isOrphanTask(store, file))
+          row.line += `\torphaned: no session, worktree, PR or report; clear with /chief-close ${row.task}`
         const pending = file && acceptanceBlock(file)
         if (pending) row.line += `\t${pending}`
         if (file?.reviewStale) row.line += "\tstale review: implementation changed or cannot be checked; repeat the stale review"

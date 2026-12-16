@@ -3,7 +3,7 @@ import { renderTemplate } from "../templates.ts"
 import type { FormDef, FormMultiselectField, FormStringField } from "./forms.ts"
 import { terminalStates } from "../store/history.ts"
 import { isTaskId, type Store } from "../store/paths.ts"
-import { listTasks } from "../store/tasks.ts"
+import { isOrphanTask, listTasks } from "../store/tasks.ts"
 import { removeTaskWorktree } from "../store/worktrees.ts"
 import { closeTask, type CloseInput, type CloseResult, type CloseOptions } from "../application/close.ts"
 export * from "../application/close.ts"
@@ -12,6 +12,7 @@ function isWikiNote(note: string) {
   return (
     note.startsWith("folded into") ||
     note.startsWith("nothing useful") ||
+    note.startsWith("orphaned record") ||
     note.startsWith("closeWikiLine is off")
   )
 }
@@ -106,16 +107,35 @@ export type CloseTaskOption = {
   id: string
   title: string
   status: string
+  reason: string
 }
 
-/** Tasks still on disk (task_close deletes the record). Shown in the /chief-close pick list. */
+/**
+ * Real open tasks (task_close deletes the record). Orphaned records (no session,
+ * worktree, PR, report or title) are left out; task_status flags them instead.
+ */
 export async function listCloseableTasks(store: Store): Promise<CloseTaskOption[]> {
   const tasks = await listTasks(store)
-  return tasks.map((task) => ({
-    id: task.task,
-    title: (task.title ?? task.task).trim() || task.task,
-    status: task.status,
-  }))
+  const orphans = await Promise.all(tasks.map((task) => isOrphanTask(store, task)))
+  return tasks
+    .filter((_, index) => !orphans[index])
+    .map((task) => ({
+      id: task.task,
+      title: (task.title ?? task.task).trim() || task.task,
+      status: task.status,
+      reason: [
+        task.sessionKey ? `session ${task.sessionKey}` : undefined,
+        task.worktree ? "has a worktree" : undefined,
+        task.prUrl ? "has a pull request" : undefined,
+        `status ${task.status}`,
+      ]
+        .filter(Boolean)
+        .join(", "),
+    }))
+}
+
+function candidateLines(tasks: CloseTaskOption[]) {
+  return tasks.map((task) => `- ${task.id} (${task.title}): open because ${task.reason}. Run \`/chief-close ${task.id}\`.`)
 }
 
 const OUTCOME_FIELD: FormStringField = {
@@ -152,12 +172,13 @@ function taskOptions(tasks: CloseTaskOption[]) {
 }
 
 function taskField(tasks: CloseTaskOption[]): FormMultiselectField {
+  // A lone candidate is pre-ticked, so confirming the form is a plain yes.
   return {
     key: "task",
     type: "multiselect",
     title: "Tasks",
     description: "Tick every open task to close (id, title, status). Each task is closed on its own.",
-    default: [],
+    default: tasks.length === 1 ? [tasks[0].id] : [],
     options: taskOptions(tasks),
   }
 }
@@ -241,7 +262,7 @@ export const CLOSE_NO_TASK_MESSAGE =
   "No task id was given, so nothing was closed. Pass one as `/chief-close <task-id>` (or `/chief close <task-id>`), optionally with an outcome and `force`, or pick a task from the form."
 
 export const CLOSE_NO_OPEN_TASKS_MESSAGE =
-  "No open tasks to close. Open one with `task_open`, or pass `/chief-close <task-id>` when a task record exists."
+  "Nothing to close: no open task belongs to a session or has a worktree, pull request or report. Pass `/chief-close <task-id>` to clear a specific record."
 
 export type CommandDelivery = "steer" | "queue"
 
@@ -301,7 +322,11 @@ export function closeCommand(
         } catch (error) {
           await say(
             sessionID,
-            `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}). Pass a task id as /chief-close <task-id>.`,
+            [
+              `Could not ask which task to close (${error instanceof Error ? error.message : String(error)}). Nothing was closed.`,
+              "Open tasks:",
+              ...candidateLines(open),
+            ].join("\n"),
             delivery,
           )
           return

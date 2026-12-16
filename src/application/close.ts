@@ -14,7 +14,7 @@ import {
   syncSessionChecklist,
 } from "../store/sessions.ts"
 import { escapeRegExp, exists, git, isTaskId, type Store } from "../store/paths.ts"
-import { listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
+import { isOrphanTask, listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
 import { readIndex, removeIndex, reportPath, taskPath, worktreePath } from "../store/layout.ts"
 import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "../tools/pr-state.ts"
@@ -288,8 +288,10 @@ async function closeLocked(cfg: Parameters<typeof closeTask>[0], store: Store, i
   }
   if (journal) input = { task: id, force: journal.force, terminal: journal.terminal, outcome: journal.outcome }
   if (!task) throw new Error(`No task record for ${id}. Nothing to close.`)
+  const orphan = !journal && (await isOrphanTask(store, task))
+  if (orphan) input = { ...input, force: true, terminal: "abandoned" }
   const terminal = await validateClose(cfg, store, task, input, journal)
-  return finishClose(cfg, store, task, input, options, journal, terminal, generation!.key)
+  return finishClose(cfg, store, task, input, options, journal, terminal, generation!.key, orphan)
 }
 
 async function validateClose(cfg: Parameters<typeof closeTask>[0], store: Store, task: TaskFile, input: CloseInput, journal?: Closure) {
@@ -335,7 +337,7 @@ export async function checkTask(cfg: Config, store: Store, id: string) {
   return lines.join("\n")
 }
 
-async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, task: TaskFile, input: CloseInput, options: CloseOptions, journal: Closure | undefined, terminal: TerminalState, key: string) {
+async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, task: TaskFile, input: CloseInput, options: CloseOptions, journal: Closure | undefined, terminal: TerminalState, key: string, orphan = false) {
   const id = input.task
   const result: CloseResult = journal?.result ?? { task: id, notes: [], deleted: [], wikiFile: undefined, wikiLine: undefined }
   const { notes } = result
@@ -354,7 +356,8 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
     const removed = await removeWorktreeIfSafe(cfg, store, task!, id, options.lookupPr ?? lookupPrMerge, async commit => {
       if (!journal) {
         state.commit = commit
-        if (cfg.closeWikiLine !== false) {
+        if (orphan) notes.push("orphaned record (no session, worktree, PR or report); skipped the wiki line")
+        else if (cfg.closeWikiLine !== false) {
           const resolved = await resolveTaskDoc(store, id, task?.sessionKey)
           const doc = resolved?.text ?? ""
           const report = await readOptional(await reportPath(store, id)) ?? ""

@@ -36,7 +36,7 @@ test("history survives cleanup and reused IDs without adding board rows", async 
 test("refusal creates no history and wiki failure retries preserve the archive", async () => {
   const { left } = await independentStores()
   const task = "retry"
-  await upsertTask(left, task, { status: "queued", review: "finished" })
+  await upsertTask(left, task, { status: "queued", review: "finished", title: "Retry work" })
   await assert.rejects(closeTask({}, left, { task }), /not done/)
   assert.deepEqual(await listTaskHistory(left), [])
   const wiki = left.file("wiki")

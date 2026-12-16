@@ -22,6 +22,12 @@ test("rated implement labels rewrite to impl and keep the profile worker", async
   assert.equal(down.model, `${PROVIDER}/tier-mid`)
 })
 
+test("a [lookup] delegation leaves no task record behind", async () => {
+  const h = await host()
+  await h.delegate("scout", "[lookup] alerts where is the retry limit")
+  assert.equal(await exists(await h.located("tasks", "alerts.md")).catch(() => false), false)
+})
+
 test("labels that are not gated still route", async () => {
   const h = await fullHost()
   await h.doc("T-7")
