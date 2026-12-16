@@ -4,6 +4,7 @@ import type { Store } from "./paths.ts"
 import { renderTemplate } from "../templates.ts"
 import { specFile } from "./layout.ts"
 import { exists } from "./paths.ts"
+import { resolveSession } from "../commands/resolve.ts"
 import {
   findSessionDoc,
   isSessionId,
@@ -366,14 +367,23 @@ export function closeSessionCommand(
       + "Refuses while checklist tasks are still open unless force. "
       + (retro ? "When close.retro is on, also refuses until a Retro: line is recorded (retro or retroNone). force archives and reports that the retro was skipped. " : "")
       + "session_start resume no longer offers a closed session. Settled decisions, ## Terms and closed tasks are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
-    execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
+    // `args` comes from the /chief dispatcher, already validated and resolved.
+    execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string }; args?: { doc: string; force: boolean } }) => {
       const { sessionID, delivery } = input
       try {
         if (!store) {
           await say(sessionID, "No home repo was found, so nothing was archived.", delivery)
           return
         }
-        const fromPrompt = parseCloseSessionArgs(input.prompt?.text)
+        let fromPrompt = input.args ?? parseCloseSessionArgs(input.prompt?.text)
+        if (fromPrompt && !input.args) {
+          const found = await resolveSession(store, fromPrompt.doc)
+          if (!found.ok) {
+            await say(sessionID, `${found.message}\nUsage: /chief close-session <session> [force]\nNothing was archived.`, delivery)
+            return
+          }
+          fromPrompt = { ...fromPrompt, doc: found.id }
+        }
         let choice: CloseSessionChoice
         if (fromPrompt) {
           choice = fromPrompt

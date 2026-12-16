@@ -22,6 +22,9 @@ Not released until the integration branch lands.
 
 ### Changed
 
+- `/chief` subcommand arguments are validated before anything runs. Each subcommand is declared once (usage, summary, arguments), and the dispatcher, the unknown-subcommand reply and the `/chief` description are generated from it. A bad argument gets the usage line, the valid choices and a note that nothing ran. A missing task id offers a pick list, and falls back to the usage line when no form can be shown. Arguments are tokenised once with quotes honoured, so `/chief close billing-fix "Merged the PR"` keeps the outcome whole.
+- Task and session arguments match exactly, then by unique prefix. An unknown id suggests the closest ones, and an ambiguous prefix lists the candidates. `/chief close T-x` for an id that is not a live task is now refused with that reply instead of trying the close.
+- `/chief doctor --fix` and `/chief recover --fix` report the generic unknown-option reply. `/chief init` with an extra argument is refused.
 - Closed tasks are logged at session close. `task_close` records the task's title, Done when, outcome and pull request URL on its history record, and `session_close` writes one block per session to `paths.wiki/closed-tasks.md`, headed by the session title and date. A second close does not repeat the block, and a session with no closed tasks writes nothing.
 - `tasks/<id>.md` and `spec.md` are views regenerated from the database. Their front matter is never read back, and text you add below a task view is kept.
 - Review state is computed once per revision.

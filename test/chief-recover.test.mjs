@@ -366,7 +366,8 @@ test("/chief-recover replies, refuses flags, and leaves doctor and resume read-o
   await store.save("closures", "halted", { key, stage: "validated", terminal: "cancelled", force: true, outcome: "Stopped" })
   const before = await snapshot(home)
   await commands.chief.execute({ sessionID: "chief", prompt: { text: "recover --fix" }, delivery: "queue" })
-  assert.equal(synthetics.at(-1).text, REFUSED)
+  assert.match(synthetics.at(-1).text, /^Usage: \/chief recover \[checklist\|closure\|worktree\|orphan\|dependency\] \[task-id\]\nUnknown option `--fix`\./)
+  assert.match(synthetics.at(-1).text, /Nothing ran/)
   await commands.chief.execute({ sessionID: "chief", prompt: { text: "doctor --fix" }, delivery: "steer" })
   await commands.chief.execute({ sessionID: "chief", prompt: { text: "resume --fix" }, delivery: "steer" })
   assert.match(synthetics.at(-1).text, /Unknown \/chief subcommand/)
@@ -386,7 +387,7 @@ test("/chief-recover replies, refuses flags, and leaves doctor and resume read-o
   assert.equal((await reconcileProject(store)).findings.some((finding) => finding.remedy === "resume-closure"), false)
   assert.deepEqual(await snapshot(home), settled)
   await commands.chief.execute({ sessionID: "chief", prompt: { text: "doctor --fix" }, delivery: "steer" })
-  assert.match(synthetics.at(-1).text, /does not change files/)
+  assert.match(synthetics.at(-1).text, /Nothing ran/)
   assert.deepEqual(await snapshot(home), settled)
 })
 

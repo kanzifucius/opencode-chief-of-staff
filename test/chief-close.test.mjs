@@ -252,9 +252,10 @@ test("chief-close with prompt task id skips the form and reports why close faile
     delivery: "queue",
   })
   assert.equal(forms.length, 0)
-  assert.match(synthetics[0].text, /Closing T-missing/)
+  assert.equal(synthetics.length, 1)
   assert.equal(synthetics.at(-1).delivery, "queue")
-  assert.match(synthetics.at(-1).text, /No task record for T-missing|nothing to close/i)
+  assert.match(synthetics.at(-1).text, /No task `T-missing`/)
+  assert.match(synthetics.at(-1).text, /Nothing was closed/)
   assert.doesNotMatch(synthetics.map((item) => item.text).join("\n"), /Asking which task/)
 })
 
@@ -347,9 +348,9 @@ test("/chief close forwards to chief-close with delivery", async () => {
     prompt: { text: "close T-gone" },
     delivery: "steer",
   })
-  assert.match(synthetics[0].text, /Closing T-gone/)
   assert.equal(synthetics.at(-1).delivery, "steer")
-  assert.match(synthetics.at(-1).text, /No task record for T-gone|nothing to close/i)
+  assert.match(synthetics.at(-1).text, /No task `T-gone`/)
+  assert.match(synthetics.at(-1).text, /Nothing ran/)
 })
 
 test("chief-close-session with no open docs says so", async () => {

@@ -134,7 +134,8 @@ test("/chief-doctor replies, refuses repair arguments, and does not write", asyn
 
   await commands.chief.execute({ sessionID: "chief", prompt: { text: "doctor --fix" }, delivery: "queue" })
   assert.equal(synthetics.at(-1).delivery, "queue")
-  assert.equal(synthetics.at(-1).text, REFUSED)
+  assert.match(synthetics.at(-1).text, /^Usage: \/chief doctor\nUnknown option `--fix`\./)
+  assert.match(synthetics.at(-1).text, /Nothing ran/)
   assert.deepEqual(await snapshot(home), before)
 
   await commands["chief"].execute({ sessionID: "chief", prompt: { text: "doctor" }, delivery: "steer" })

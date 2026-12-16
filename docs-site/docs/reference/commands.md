@@ -15,15 +15,25 @@ Four commands are registered. `/profile` is a routing control; the chief command
 
 ## /chief subcommands
 
+Each subcommand is declared once, with its arguments, and the dispatcher, the unknown-subcommand reply and the `/chief` description are all generated from that declaration.
+
 | Subcommand | What it does |
 | --- | --- |
-| `/chief init` | Same as `/chief-init`. |
-| `/chief close <task-id>` | Same as `/chief-close <task-id>`. |
-| `/chief close-session [slug]` | Archives a session, like `session_close`. Without a slug a pick list asks. Add `force` to archive with open checklist tasks. |
-| `/chief check <task-id>` | Shows criteria, reported checks, review verdicts, findings and the next action. Applies the same completion and worktree checks as close without changing files. |
-| `/chief explain <task-id>` | Explains blockers, the review and verify rules, and the routing profile facts for one active or archived task, then recommends one next action. Does not write state. |
-| `/chief doctor` | Read-only report of recovery actions grouped by urgency. Takes no arguments. |
-| `/chief recover [checklist\|closure\|worktree\|orphan\|dependency] [task-id]` | Applies the recovery actions the doctor names. |
+| `/chief init` | Same as `/chief-init`. Takes no arguments. |
+| `/chief close <task-id> [outcome…] [force]` | Same as `/chief-close`. Quote a multi-word outcome: `/chief close billing-fix "Merged the PR"`. Without a task id the open-task form asks. |
+| `/chief close-session <session> [force]` | Archives a session, like `session_close`. Takes a slug or session key. Without one a pick list of open sessions asks. Add `force` to archive with open checklist tasks. |
+| `/chief check <task-id>` | Close readiness: criteria, reported checks, review verdicts, findings and the next action. Applies the same completion and worktree checks as close without changing files. |
+| `/chief explain <task-id>` | Blockers, the review and verify rules, and the routing profile facts for one active or archived task, then one next action. Does not write state. |
+| `/chief doctor` | Read-only recovery report grouped by urgency. Takes no arguments. |
+| `/chief recover [checklist\|closure\|worktree\|orphan\|dependency] [task-id]` | Applies the recovery actions the doctor names, limited to one action or task when given. The long names `rebuild-checklist`, `resume-closure`, `reassociate-worktree`, `resolve-orphan` and `reconcile-dependency` also work. |
+
+### How arguments are handled
+
+- Arguments are split once, with quotes kept together, and checked against the subcommand's declaration before anything runs. A missing required value, an unknown option, an extra argument or a value outside an enum is refused with the usage line, the valid choices and a note that nothing ran.
+- A task or session id is matched exactly first, then by unique prefix. An unknown id replies ``No task `x`; did you mean `y`?`` with the closest ids. An ambiguous prefix lists the candidates. This applies to `/chief close`, `/chief-close`, `/chief close-session`, `check`, `explain` and the optional task of `recover`.
+- `/chief close` looks only at live tasks. `check`, `explain` and `recover` also match archived tasks.
+- When a required id is missing, `check` and `explain` offer a pick list of open tasks, `close` offers its multi-select form, and `close-session` offers its session list. If no form can be shown, or none is answered, the reply is the usage line.
+- Flags are the word `force`, `--force`, `force=yes` or `force=true`.
 
 ## Removed in 0.6.0
 

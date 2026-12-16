@@ -8,6 +8,9 @@ import { closeSessionCommand, closeSessionOf, type CloseSessionChoice } from "..
 import { profileCommand } from "../routing/profile-command.ts"
 import { docWikiOf } from "../store/session-wiki.ts"
 
+import { recoverActions, recoverAliases } from "../tools/recover.ts"
+import type { RecoveryAction } from "../store/recover.ts"
+import { chiefDescription, dispatchSubcommand, type Subcommand, type SubcommandInput } from "./subcommands.ts"
 import type { Services } from "./services.ts"
 
 export async function registerCommands({ ctx, cfg, here, store }: Services) {
@@ -82,41 +85,75 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         if (result.kind === "cancelled") return "cancel"
         return closeSessionOf(result.answer as { doc?: unknown; force?: unknown })
       }, cfg.closeRetro, note, docWikiOf(cfg))
-      const read = (run: (text: string, sessionID: string) => Promise<string>, label: string) =>
-        async ({ sessionID, prompt, delivery }: { sessionID: string; prompt?: { text?: string }; delivery?: "steer" | "queue" }) => {
-          const text = store ? await run(prompt?.text?.trim() ?? "", sessionID).catch(error => `${label} failed: ${error}`) : "No home repo was found."
-          await say(sessionID, text, delivery)
-        }
-      // One dispatcher serves the spaced forms: /chief <sub> [args].
-      const subcommands: Record<string, (input: { sessionID: string; delivery?: "steer" | "queue"; prompt?: { text?: string } }) => Promise<void> | void> = {
-        close: (input) => close.execute(input),
-        "close-session": (input) => closeSession.execute(input),
-        init: (input) => init.execute(input),
-        check: read((text) => checkTask(cfg, store!, text), "Check"),
-        explain: read((text, sessionID) => taskExplain(cfg, store!, text, sessionID), "Explain"),
-        doctor: read((text) => projectDoctor(store!, text), "Doctor"),
-        recover: read((text) => chiefRecover(cfg, store!, text), "Recover"),
+      const needsHome = (run: (input: SubcommandInput) => Promise<string>, label: string) =>
+        async (input: SubcommandInput) => (store ? run(input).catch((error) => `${label} failed: ${error}`) : "No home repo was found.")
+      // One spec per subcommand drives the dispatcher, the unknown-subcommand reply and the /chief description.
+      const specs: Record<string, Subcommand> = {
+        init: {
+          summary: "Create or update the state folder, wiki, AGENTS.md, agents and glue skills. Safe to re-run.",
+          args: [],
+          run: async ({ sessionID, delivery }) => { await init.execute({ sessionID, delivery }) },
+        },
+        close: {
+          summary: "Close a finished task with the same gates as `task_close`. Add an outcome line, or `force` to abandon.",
+          args: [
+            { name: "task", kind: "task", required: true, source: "live" },
+            { name: "outcome", kind: "text" },
+            { name: "force", kind: "flag" },
+          ],
+          pick: "self",
+          run: async ({ sessionID, delivery, args }) => {
+            await close.execute({ sessionID, delivery, args: args.task ? { task: String(args.task), outcome: args.outcome as string | undefined, force: args.force === true } : undefined })
+          },
+        },
+        "close-session": {
+          summary: "Archive a session, like `session_close`. Add `force` to archive with open checklist tasks.",
+          args: [
+            { name: "session", kind: "session", required: true },
+            { name: "force", kind: "flag" },
+          ],
+          pick: "self",
+          run: async ({ sessionID, delivery, args }) => {
+            await closeSession.execute({ sessionID, delivery, args: args.session ? { doc: String(args.session), force: args.force === true } : undefined })
+          },
+        },
+        check: {
+          summary: "Close readiness: criteria, evidence, review, findings and the next action. Read-only.",
+          args: [{ name: "task", kind: "task", required: true }],
+          run: needsHome(async ({ args }) => checkTask(cfg, store!, String(args.task)), "Check"),
+        },
+        explain: {
+          summary: "Blockers, review rules and routing for one task, then one next action. Read-only.",
+          args: [{ name: "task", kind: "task", required: true }],
+          run: needsHome(async ({ sessionID, args }) => taskExplain(cfg, store!, String(args.task), sessionID), "Explain"),
+        },
+        doctor: {
+          summary: "Read-only recovery report grouped by urgency.",
+          args: [],
+          run: needsHome(async () => projectDoctor(store!), "Doctor"),
+        },
+        recover: {
+          summary: "Apply the recovery actions the doctor names, limited to one action or task when given.",
+          args: [
+            { name: "action", kind: "enum", values: recoverActions, aliases: recoverAliases },
+            { name: "task", kind: "task" },
+          ],
+          run: needsHome(async ({ args }) => chiefRecover(cfg, store!, {
+            action: args.action as RecoveryAction | undefined,
+            task: args.task as string | undefined,
+          }), "Recover"),
+        },
+      }
+      const ask = async (sessionID: string, form: FormDef) => {
+        const result = await askForm(sessionID, form)
+        return result.kind === "cancelled" ? undefined : (result.answer as Record<string, unknown>)
       }
       editor.add(init)
       editor.add(close)
       editor.add({
         name: "chief",
-        description:
-          "Chief of staff shortcuts: `/chief close <task-id>`, `/chief close-session <slug>`, `/chief init`, `/chief check <task-id>` (close readiness), `/chief explain <task-id>` (blockers and routing), `/chief doctor` (read-only recovery report) and `/chief recover [checklist|closure|worktree|orphan|dependency] [task-id]`. `/chief-init` and `/chief-close` also work on their own.",
-        execute: async (input) => {
-          const tokens = String(input.prompt?.text ?? "").trim().split(/\s+/).filter(Boolean)
-          const sub = (tokens[0] ?? "").toLowerCase()
-          const run = Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined
-          if (run) {
-            await run({ sessionID: input.sessionID, delivery: input.delivery, prompt: { text: tokens.slice(1).join(" ") } })
-            return
-          }
-          await say(
-            input.sessionID,
-            `Unknown /chief subcommand. Use /chief ${Object.keys(subcommands).join(", /chief ")}.`,
-            input.delivery,
-          )
-        },
+        description: chiefDescription(specs),
+        execute: (input) => dispatchSubcommand({ specs, store, say, ask }, input),
       })
     })
 }

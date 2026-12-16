@@ -2,6 +2,7 @@ import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import type { FormDef, FormMultiselectField, FormStringField } from "./forms.ts"
 import { terminalStates } from "../store/history.ts"
+import { resolveTask } from "../commands/resolve.ts"
 import { isTaskId, type Store } from "../store/paths.ts"
 import { isOrphanTask, listTasks } from "../store/tasks.ts"
 import { removeTaskWorktree } from "../store/worktrees.ts"
@@ -262,14 +263,24 @@ export function closeCommand(
       + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a multi-select form of open tasks asks. "
       + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. A merged recorded pull request counts as landed. Retry by task id after an interruption.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.
-    execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
+    // `args` comes from the /chief dispatcher, already validated and resolved. Direct /chief-close
+    // parses the prompt text and resolves the id here.
+    execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string }; args?: ClosePrompt }) => {
       const { sessionID, delivery } = input
       try {
         if (!store || !cfg) {
           await say(sessionID, "No home repo was found, so nothing was closed.", delivery)
           return
         }
-        const fromPrompt = parseCloseArgs(input.prompt?.text)
+        let fromPrompt = input.args ?? parseCloseArgs(input.prompt?.text)
+        if (fromPrompt && !input.args) {
+          const found = await resolveTask(store, fromPrompt.task, "live")
+          if (!found.ok) {
+            await say(sessionID, `${found.message}\nUsage: /chief close <task-id> [outcome…] [force]\nNothing was closed.`, delivery)
+            return
+          }
+          fromPrompt = { ...fromPrompt, task: found.id }
+        }
         if (fromPrompt) {
           try {
             await note(sessionID, `Closing ${fromPrompt.task}.`, delivery)

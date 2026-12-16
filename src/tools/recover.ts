@@ -14,6 +14,17 @@ export const RECOVER_USAGE = "Usage: /chief recover [checklist|closure|worktree|
 
 const REFUSED = `${RECOVER_USAGE}\nPass an action and an optional task id. Flags are refused, and this command has not changed files.`
 
+export const recoverActions = ["checklist", "closure", "worktree", "orphan", "dependency"] as const
+
+/** Longer spellings the old command accepted, mapped to the action they mean. */
+export const recoverAliases: Record<string, RecoveryAction> = {
+  "rebuild-checklist": "checklist",
+  "resume-closure": "closure",
+  "reassociate-worktree": "worktree",
+  "resolve-orphan": "orphan",
+  "reconcile-dependency": "dependency",
+}
+
 const actionNames: Record<string, RecoveryAction> = {
   checklist: "checklist",
   "rebuild-checklist": "checklist",
@@ -34,9 +45,9 @@ const actionNames: Record<string, RecoveryAction> = {
 export async function chiefRecover(
   cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand" | "completionRequirements">,
   store: Store,
-  text = "",
+  input: string | RecoveryRequest = "",
 ) {
-  const parsed = parseRecoverArgs(text)
+  const parsed = typeof input === "string" ? parseRecoverArgs(input) : { ok: true as const, request: input }
   if (!parsed.ok) return parsed.error
   const report = await recoverProject(store, parsed.request, (task) => closeTask(cfg, store, { task }))
   return renderRecovery(report)
