@@ -87,7 +87,7 @@ export async function completeRun(input: Completion) {
       const recovered = mergeChecks(submission?.checks, fromReport)
       const approved = axis
         ? verdict === "passed"
-        : submission?.status === "done" || claimed === "done" || /^verdict:[ \t]*(?:approve|passed)\b/im.test(reportText)
+        : submission?.status === "done" || claimed === "done"
       const dropChecks = reviewLedger &&
         (stale || mismatch || Boolean(job.moveError) || (submission != null && submission.status !== "done") || !approved)
       if (submission && !dropChecks && recovered.length) submission.checks = recovered
