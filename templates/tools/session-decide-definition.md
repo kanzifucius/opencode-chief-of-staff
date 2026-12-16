@@ -1,0 +1,1 @@
+Definition of term, one line. Required with term.

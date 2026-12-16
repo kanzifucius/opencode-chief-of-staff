@@ -137,7 +137,7 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       if (cfg.sessions) {
         add(sessionStartTool(store))
         add(sessionCloseTool(store, cfg.closeRetro, docWikiOf(cfg)))
-        add(sessionDecideTool(store))
+        add(sessionDecideTool(store, docWikiOf(cfg)))
         if (cfg.spec) {
           add(specWriteTool(store, cfg))
           add(ticketDraftTool(store, cfg))

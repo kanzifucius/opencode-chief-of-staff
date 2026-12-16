@@ -136,6 +136,46 @@ async function appendMissing(file: string, heading: string, items: WikiItem[]) {
   return missing.map((item) => item.line)
 }
 
+function termItem(session: string, term: { name: string; definition: string; date?: string }, cite = "") {
+  const key = `${session} ${term.name}:`
+  const date = term.date ?? new Date().toISOString().slice(0, 10)
+  return { key, line: `- ${date} — ${key} ${term.definition}.${cite}` }
+}
+
+/** Write one term to <wiki>/GLOSSARY.md during the grill. The close-time carry skips a line already there. */
+export async function writeGlossaryTerm(store: Store, wiki: DocWiki, session: string, term: { name: string; definition: string }) {
+  const file = path.join(wikiDir(wiki.wikiPath, store.home), "GLOSSARY.md")
+  const written = await appendMissing(file, "# Glossary", [termItem(session, term)])
+  return written.length ? path.relative(store.home, file).split(path.sep).join("/") : undefined
+}
+
+function adrSlug(text: string) {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50).replace(/-+$/, "") || "decision"
+}
+
+/** Write a durable decision as <wiki>/adr/NNNN-slug.md during the grill. One file per session decision. */
+export async function writeAdr(
+  store: Store,
+  wiki: DocWiki,
+  session: string,
+  decision: { n: number; question: string; answer: string; date: string },
+) {
+  const dir = path.join(wikiDir(wiki.wikiPath, store.home), "adr")
+  await mkdir(dir, { recursive: true })
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((name) => /^\d{4}-.*\.md$/.test(name)).sort()
+  const key = `Session: ${session} D${decision.n}`
+  for (const name of names) {
+    if ((await readFile(path.join(dir, name), "utf8").catch(() => "")).includes(key)) {
+      return path.relative(store.home, path.join(dir, name)).split(path.sep).join("/")
+    }
+  }
+  const next = names.reduce((max, name) => Math.max(max, Number(name.slice(0, 4))), 0) + 1
+  const file = path.join(dir, `${String(next).padStart(4, "0")}-${adrSlug(decision.question)}.md`)
+  const text = `# ${decision.question}\n\n- Status: accepted\n- Date: ${decision.date}\n- ${key}\n\n${decision.answer}\n`
+  await writeFile(file, text)
+  return path.relative(store.home, file).split(path.sep).join("/")
+}
+
 /** Copy settled decisions and ## Terms into the wiki. A second call writes nothing already present. */
 export async function carryDocIntoWiki(store: Store, wiki: DocWiki, doc: SessionDoc): Promise<WikiCarry> {
   const decisions = decisionsOf(doc.body)
@@ -168,7 +208,7 @@ export async function carryDocIntoWiki(store: Store, wiki: DocWiki, doc: Session
 
   if (terms.length) {
     const today = new Date().toISOString().slice(0, 10)
-    const file = path.join(dir, "terms.md")
+    const file = path.join(dir, "GLOSSARY.md")
     const items = terms.map((term) => {
       const claim = `${term.name}: ${term.definition}`
       const cite = aboutCode(claim) ? citeBit(citations) : ""
@@ -179,7 +219,7 @@ export async function carryDocIntoWiki(store: Store, wiki: DocWiki, doc: Session
         line: `- ${date} — ${key} ${term.definition}.${cite}`,
       }
     })
-    const written = await appendMissing(file, "# Terms", items)
+    const written = await appendMissing(file, "# Glossary", items)
     if (written.length) {
       files.push(path.relative(store.home, file).split(path.sep).join("/"))
       lines.push(...written)

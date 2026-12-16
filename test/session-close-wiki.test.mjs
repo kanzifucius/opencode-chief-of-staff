@@ -58,7 +58,7 @@ test("session_close skips the wiki when the doc has no decisions or terms", asyn
   assert.match(out, /Archived session ses_empty_wiki/)
   assert.doesNotMatch(out, /Wiki:/)
   assert.equal(existsSync(path.join(h.home, "wiki/decisions.md")), false)
-  assert.equal(existsSync(path.join(h.home, "wiki/terms.md")), false)
+  assert.equal(existsSync(path.join(h.home, "wiki/GLOSSARY.md")), false)
 })
 
 test("session_close copies ## Terms and leaves the rest of the doc out of the wiki", async () => {
@@ -80,8 +80,8 @@ test("session_close copies ## Terms and leaves the rest of the doc out of the wi
   )
   await closedTask(h, "ses_terms", "terms-item")
   await h.sessionClose({ session: "ses_terms" })
-  const terms = await readFile(path.join(h.home, "wiki/terms.md"), "utf8")
-  assert.match(terms, /^# Terms/m)
+  const terms = await readFile(path.join(h.home, "wiki/GLOSSARY.md"), "utf8")
+  assert.match(terms, /^# Glossary/m)
   assert.match(terms, /^- 2026-12-11 — ses_terms Invoice: a bill issued to a customer\.$/m)
   const wiki = `${terms}\n${await readFile(path.join(h.home, "wiki/decisions.md"), "utf8")}`
   assert.doesNotMatch(wiki, /never copy this transcript/)
@@ -148,4 +148,35 @@ test("session_close writes decisions under a custom wiki path", async () => {
     /ses_custom_wiki D1: Which store holds invoices\. SQLite\./,
   )
   assert.equal(existsSync(path.join(h.home, "wiki/decisions.md")), false)
+})
+
+test("session_decide writes a term to GLOSSARY.md and an ADR during the grill, and close does not repeat them", async () => {
+  const h = await fullHost()
+  await h.sessionStart({ title: "Grill writes", session: "ses_grill_wiki" })
+  const out = await h.sessionDecide({
+    session: "ses_grill_wiki",
+    question: "Which store holds invoices",
+    answer: "SQLite, because one file keeps backups simple",
+    date: "2026-12-14",
+    term: "Invoice",
+    definition: "A bill issued to a customer.",
+    adr: true,
+  })
+  assert.match(out, /wiki\/GLOSSARY\.md/)
+  assert.match(out, /wiki\/adr\/0001-which-store-holds-invoices\.md/)
+  const glossary = await readFile(path.join(h.home, "wiki/GLOSSARY.md"), "utf8")
+  assert.match(glossary, /^# Glossary/m)
+  assert.match(glossary, /ses_grill_wiki Invoice: A bill issued to a customer\./)
+  const adr = await readFile(path.join(h.home, "wiki/adr/0001-which-store-holds-invoices.md"), "utf8")
+  assert.match(adr, /^# Which store holds invoices$/m)
+  assert.match(adr, /Session: ses_grill_wiki D1/)
+  const spec = await readFile(await h.located("sessions/ses_grill_wiki.md"), "utf8")
+  assert.match(spec, /^## Terms\nInvoice: A bill issued to a customer\.$/m)
+  await h.sessionDecide({ session: "ses_grill_wiki", question: "Another", answer: "Yes", adr: true })
+  assert.ok(existsSync(path.join(h.home, "wiki/adr/0002-another.md")))
+  await assert.rejects(() => h.sessionDecide({ session: "ses_grill_wiki", question: "q", answer: "a", term: "Only" }), /term and definition together/)
+  await closedTask(h, "ses_grill_wiki", "grill-wiki-item")
+  await h.sessionClose({ session: "ses_grill_wiki" })
+  const after = await readFile(path.join(h.home, "wiki/GLOSSARY.md"), "utf8")
+  assert.equal(after.match(/Invoice:/g).length, 1)
 })

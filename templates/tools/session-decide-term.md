@@ -1,0 +1,1 @@
+Optional. A domain term settled in this round. Added under ## Terms and written to GLOSSARY.md in the wiki at once. Needs definition.

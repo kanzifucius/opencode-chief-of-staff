@@ -7,6 +7,8 @@ import { renderTemplate } from "../templates.ts"
 import { listTasks, upsertTask } from "./tasks.ts"
 import {
   applyDecisionLine,
+  applySection,
+  sectionOf,
   findSessionDoc,
   isDocSlug,
   isGrillMark,
@@ -26,6 +28,7 @@ import {
   type SessionDocStatus,
 } from "./session-codec.ts"
 import { syncSessionChecklist } from "./session-checklist.ts"
+import { writeAdr, writeGlossaryTerm, type DocWiki } from "./session-wiki.ts"
 
 export type EnsureResult = {
   session: string
@@ -351,6 +354,7 @@ export async function replaceDocBody(store: Store, session: string, body: string
 export type DecideResult = {
   session: string
   decision: DocDecision
+  files: string[]
 }
 
 export function decideSessionDoc(store: Store, sessionID: string, ...rest: DocRest<typeof decideSessionDocLocked>) {
@@ -360,7 +364,8 @@ export function decideSessionDoc(store: Store, sessionID: string, ...rest: DocRe
 async function decideSessionDocLocked(
   store: Store,
   sessionID: string,
-  input: { question?: string; answer?: string; date?: string },
+  input: { question?: string; answer?: string; date?: string; term?: string; definition?: string; adr?: boolean },
+  wiki?: DocWiki,
 ): Promise<DecideResult> {
   const doc = await openDocForWrite(store, sessionID)
   const question = oneLine(input.question ?? "")
@@ -373,17 +378,31 @@ async function decideSessionDocLocked(
   }
   const n = doc.decisions.reduce((max, decision) => Math.max(max, decision.n), 0) + 1
   const decision = { n, question, answer, date }
-  const body = applyDecisionLine(doc.body, renderDecisionLine(decision))
+  const termName = oneLine(input.term ?? "")
+  const termText = oneLine(input.definition ?? "").replace(/\.+$/, "")
+  if (Boolean(termName) !== Boolean(termText)) throw new Error("session_decide needs term and definition together.")
+  let body = applyDecisionLine(doc.body, renderDecisionLine(decision))
+  if (termName) {
+    const terms = sectionOf(body, "Terms")
+    body = applySection(body, "Terms", [terms, `${termName}: ${termText}.`].filter(Boolean).join("\n"))
+  }
   await replaceDocBody(store, doc.session, body)
   await saveSessionDoc(store, { ...doc, body, decisions: [...doc.decisions, decision] })
-  return { session: doc.session, decision }
+  const files: string[] = []
+  if (wiki && termName) {
+    const file = await writeGlossaryTerm(store, wiki, doc.session, { name: termName, definition: termText })
+    if (file) files.push(file)
+  }
+  if (wiki && input.adr) files.push(await writeAdr(store, wiki, doc.session, decision))
+  return { session: doc.session, decision, files }
 }
 
 export function formatDecide(result: DecideResult) {
-  return `Recorded ${renderDecisionLine(result.decision)} on session ${result.session}.`
+  const wiki = result.files.length ? ` Wrote ${result.files.join(", ")}.` : ""
+  return `Recorded ${renderDecisionLine(result.decision)} on session ${result.session}.${wiki}`
 }
 
-export function sessionDecideTool(store: Store) {
+export function sessionDecideTool(store: Store, wiki?: DocWiki) {
   return {
     name: "session_decide",
     description: renderTemplate("tools/session-decide.md"),
@@ -401,6 +420,18 @@ export function sessionDecideTool(store: Store) {
         date: {
           type: "string",
           description: renderTemplate("tools/session-decide-date.md"),
+        },
+        term: {
+          type: "string",
+          description: renderTemplate("tools/session-decide-term.md"),
+        },
+        definition: {
+          type: "string",
+          description: renderTemplate("tools/session-decide-definition.md"),
+        },
+        adr: {
+          type: "boolean",
+          description: renderTemplate("tools/session-decide-adr.md"),
         },
         grill: {
           type: "string",
@@ -426,6 +457,9 @@ export function sessionDecideTool(store: Store) {
         grill?: unknown
         reason?: unknown
         session?: unknown
+        term?: unknown
+        definition?: unknown
+        adr?: unknown
       }
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
@@ -447,7 +481,10 @@ export function sessionDecideTool(store: Store) {
           question: input.question !== undefined ? String(input.question) : undefined,
           answer: input.answer !== undefined ? String(input.answer) : undefined,
           date: input.date !== undefined ? String(input.date) : undefined,
-        })
+          term: input.term !== undefined ? String(input.term) : undefined,
+          definition: input.definition !== undefined ? String(input.definition) : undefined,
+          adr: input.adr === true,
+        }, wiki)
         lines.push(formatDecide(result))
       }
       if (grill) {
