@@ -193,10 +193,6 @@ export function parseStrictActual(raw: unknown, fallback: StrictActual = "refuse
   return fallback
 }
 
-export function isStrictActual(value: string): value is StrictActual {
-  return value === "off" || value === "flag" || value === "refuse"
-}
-
 /** Startup check when a profile role model is missing: warn only (`off`) or abort setup (`refuse`). */
 export type StrictTiers = "off" | "refuse"
 
@@ -207,8 +203,4 @@ export function parseStrictTiers(raw: unknown, fallback: StrictTiers = "refuse")
   // "flag" is accepted as refuse so models.strict* stays consistent for callers who copy the other flag.
   if (raw === "flag") return "refuse"
   return fallback
-}
-
-export function isStrictTiers(value: string): value is StrictTiers {
-  return value === "off" || value === "refuse"
 }
