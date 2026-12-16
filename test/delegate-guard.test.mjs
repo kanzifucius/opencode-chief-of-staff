@@ -15,3 +15,14 @@ test("delegates keep the tools they need, and the chief is never refused", () =>
   assert.equal(delegateRefusal("task_close", "chief"), undefined)
   assert.equal(delegateRefusal("task_close", undefined), undefined)
 })
+
+test("the tools reference names every chief-only tool", async () => {
+  const { readFileSync } = await import("node:fs")
+  const { registeredToolNames } = await import("../src/plugin/tools.ts")
+  const doc = readFileSync(new URL("../docs-site/docs/reference/tools.md", import.meta.url), "utf8")
+  const section = doc.slice(doc.indexOf("## Chief-only tools"), doc.indexOf("**Safety limits.**"))
+  const all = registeredToolNames({ sessions: true, spec: true, worktrees: true, areas: true })
+  const chiefOnly = all.filter((name) => delegateRefusal(name, "worker") !== undefined)
+  for (const name of chiefOnly) assert.ok(section.includes(`\`${name}\``), `${name} missing from the chief-only list`)
+  for (const name of all.filter((n) => !chiefOnly.includes(n))) assert.ok(section.includes(`\`${name}\``), `${name} missing from the delegate list`)
+})
