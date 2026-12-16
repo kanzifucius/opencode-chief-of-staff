@@ -1,1 +1,1 @@
-Ticket titles or open task ids that block this ticket. Omit when nothing blocks it.
+Ticket ids (NN-slug) or titles in this draft, or task ids already open on this session, that must be done first. Omit when nothing blocks it.

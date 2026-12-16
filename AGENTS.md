@@ -11,7 +11,7 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 | `src/index.ts` | Server plugin. Registers agents, tools, slash commands, and hooks. |
 | `src/tui.ts` | TUI plugin. Board, sidebar, footer strip, and keybinds. It reads the store. It does not route. |
 | `src/routing/` | Profile routing. `router.ts` is the home-repo router. Labels, gates, models, and `/profile` live beside it. |
-| `src/tools/` | Plugin tools. Session and session tools also live in `src/store/`. |
+| `src/tools/` | Plugin tools. Session tools also live in `src/store/`. |
 | `src/hooks/` | `before.ts`, `prompt.ts`, `idle.ts`, and `context.ts`. |
 | `src/store/` | Task, session, worktree, and path helpers. Working files sit under `<home>/<stateDir>`. |
 | `src/config/` | Grouped option schema and `resolveConfig`. Defaults live in `resolve.ts`. |

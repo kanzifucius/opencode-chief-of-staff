@@ -5,7 +5,6 @@ import { findSessionDoc, syncSessionChecklist, type SessionDoc } from "../store/
 import { deriveTaskId, isTaskId, takenTaskIds, type Store } from "../store/paths.ts"
 import { specGateRefusal } from "../tools/spec.ts"
 import { blockedByCycle, dependencyIndex, missingAdvice, listTasks, loadTask, seamsEmpty, upsertTask, type Seams } from "../store/tasks.ts"
-import { ticketGateRefusal } from "../tools/tickets.ts"
 
 const NOTHING_TO_DECIDE = /nothing to decide/i
 
@@ -153,13 +152,6 @@ export async function openTask(
           `blockedBy names ${id}, which is on session ${blockerDoc}. Open this task on that session, or drop the edge.`,
         )
       }
-    }
-  }
-  if (options.spec && docKey) {
-    const doc = await findSessionDoc(store, docKey)
-    if (doc) {
-      const refusal = await ticketGateRefusal(store, doc, title, blockedBy)
-      if (refusal) throw new Error(refusal)
     }
   }
   const collision = new Error("Task id claimed during allocation")

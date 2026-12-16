@@ -51,7 +51,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 ## Open, review, close
 
-**`task_open` refused for grill or spec.** Call `session_decide` with `grill`. A single known fix can skip with a one-line reason. For a second task, call `spec_write` and `ticket_approve`. Those gates are on by default. A first task on a session is not spec-gated. Set `features.workflow` to `"light"` to turn them off.
+**`task_open` refused for grill or spec.** Call `session_decide` with `grill`. A single known fix can skip with a one-line reason. For a second task, call `spec_write`; for a breakdown, `ticket_draft` then `ticket_approve`. Those gates are on by default. A first task on a session is not spec-gated. Set `features.workflow` to `"light"` to turn them off.
 
 **Checklist shows `Done when: Done when:`.** `task_open` strips a leading `Done when:` from `doneWhen`. Re-open is not required for a stored prefix: the checklist renderer also drops it. Pass the check itself, for example `` `npm test` ``.
 

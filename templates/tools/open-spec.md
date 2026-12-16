@@ -1,1 +1,1 @@
- With features.workflow full, a second task on that session refuses until spec_write has written a spec with at least one seam, and until ticket_approve has accepted a draft whose title and blockedBy match this open. The first task of a session may open without a draft.
+ With features.workflow full, a second task on that session refuses until spec_write has written a spec with at least one seam. A session with a breakdown opens its tasks with ticket_approve instead; use task_open for a single-task session.

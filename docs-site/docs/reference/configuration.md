@@ -18,7 +18,7 @@ Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `features.workflow` | `"full"` | `"full"` turns on the grill gate (chief-session `task_open` refuses until the grill is confirmed or skipped) and the spec and ticket gates (`spec_write`, `ticket_draft`, `ticket_approve`; a second `task_open` needs a spec seam and an approved ticket draft). `"light"` turns all three off. A one-line skip is enough for a single known fix. |
+| `features.workflow` | `"full"` | `"full"` turns on the grill gate (chief-session `task_open` refuses until the grill is confirmed or skipped) and the spec and ticket tools (`spec_write`, `ticket_draft`, `ticket_approve`; a second `task_open` needs a spec seam, and `ticket_approve` needs the spec before it opens the tickets). `"light"` turns all three off. A one-line skip is enough for a single known fix. |
 | `features.sessions`, `features.worktrees`, `features.areas`, `features.continuation` | `true` | Switch a part off with `false`. `features.areas` also lets `task_worktree` clone a missing repo from its recorded area pointer. |
 | `features.briefs` (renamed) | | Now `features.sessions`. The old key is ignored silently. |
 | `features.continuationRetries` | `2` | Idle steers before `needs-decision`. `0` marks on the first idle. |
@@ -37,7 +37,7 @@ Parts are on when the key is omitted. An explicit `false` (or `"light"` for the 
 The default session uses this path. `/chief-init` does not write these flags. Omitting them leaves them on.
 
 1. `session_start`, then grill. Confirm with `session_decide` and `grill: confirmed`, or skip with a one-line reason for a single known fix.
-2. First `task_open`. A second task needs `spec_write` with a Testing decisions seam, then `ticket_draft` and `ticket_approve`.
+2. First `task_open`. A second task needs `spec_write` with a Testing decisions seam. A breakdown goes through `ticket_draft` and `ticket_approve`, which opens the tasks.
 3. Optional map.
 4. Worktree. A `kind: bug` task must fail Done when once before implement.
 5. Implement a ready task. An unsatisfied dependency waits. Implement does not wait for seams.
@@ -46,7 +46,7 @@ The default session uses this path. `/chief-init` does not write these flags. Om
 8. `task_close`.
 10. `session_close` with `retro` (one proposal) or `retroNone` (a reason). Close copies settled decisions and `## Terms` into the wiki.
 
-Set `features.workflow` to `"light"` to drop the grill, spec and ticket gates, or `close.retro` to `false` to drop the retro. Dependency waiting (`blockedBy`) is always on.
+Set `features.workflow` to `"light"` to drop the grill and spec gates, or `close.retro` to `false` to drop the retro. Dependency waiting (`blockedBy`) is always on.
 
 ## Models
 

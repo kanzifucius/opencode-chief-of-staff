@@ -1,1 +1,0 @@
-What this ticket delivers, in one line.

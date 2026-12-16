@@ -1,1 +1,1 @@
-Proposed tickets. Each item has title, delivers, and optional blockedBy (other ticket titles in this draft, or a task id already open on this session).
+Proposed tickets. Each item has title, whatToBuild, ac, doneWhen and optional blockedBy (other ticket ids or titles in this draft, or a task id already open on this session).

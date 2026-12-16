@@ -67,11 +67,16 @@ export async function specGateRefusal(store: Store, doc: SessionDoc, repository:
   const tasks = await repository.list()
   const bound = tasks.filter((task) => boundToDoc(task, doc))
   if (bound.length === 0) return undefined
+  return specRefusal(store, doc)
+}
+
+// The spec must exist with a seam under Testing decisions. ticket_approve needs it before opening tickets.
+export async function specRefusal(store: Store, doc: SessionDoc): Promise<string | undefined> {
   const path = await sessionSpecPath(store, doc.session)
   const text = await readFile(path, "utf8").catch(() => "")
   const ref = await sessionSpecRef(store, doc.session)
   if (!testingSection(text)) {
-    return `Session ${doc.session} already has a task, but ${ref} has no spec yet. Call spec_write before opening another task on this session.`
+    return `Session ${doc.session} ${ref} has no spec yet. Call spec_write before opening a second task or approving tickets on this session.`
   }
   if (!specHasSeam(text)) {
     return `Spec ${ref} has no seam in Testing decisions. Call spec_write again and list at least one seam.`

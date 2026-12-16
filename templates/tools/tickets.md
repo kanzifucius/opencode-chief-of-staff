@@ -1,1 +1,1 @@
-Store a proposed ticket list on the session: title, what it delivers, and blocked by. Does not open tasks. A new draft is unapproved until ticket_approve. Registered when features.workflow is full.
+Store a proposed ticket list on the session, one NN-slug block each: what to build, blocked by, acceptance criteria and a runnable done-when. Does not open tasks. A new draft is unapproved until ticket_approve, which opens every ticket as a task. Registered when features.workflow is full.

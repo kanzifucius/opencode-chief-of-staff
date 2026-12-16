@@ -1,1 +1,1 @@
-Mark the last ticket draft on the session approved, after the user accepts the split. Does not open tasks. Call this after the quiz. Registered when features.workflow is full.
+Mark the last ticket draft approved, after the user accepts the split, and open every ticket as a task with its blockers wired. A task will not start while a blocker is not done. Needs the spec when features.workflow is full. Re-running opens only tickets that have no task yet. Call this after the quiz.

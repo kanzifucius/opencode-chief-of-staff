@@ -82,18 +82,6 @@ test("spec_write keeps decisions and writes task seams into the session spec, th
   assert.match(spec, /^status: open$/m)
   assert.match(spec, /^## Tasks$/m)
   assert.match(spec, /`spec-write-one`/)
-  await assert.rejects(
-    () => h.open({ title: "Second", task: "spec-write-two", session: "ses_write", ...OPEN }),
-    /no approved ticket draft/,
-  )
-  await h.ticketDraft({
-    session: "ses_write",
-    tickets: [
-      { title: "First", delivers: "the first slice" },
-      { title: "Second", delivers: "the second slice" },
-    ],
-  })
-  await h.ticketApprove({ session: "ses_write" })
   const second = await h.open({ title: "Second", task: "spec-write-two", session: "ses_write", ...OPEN })
   assert.match(second, /Opened spec-write-two/)
   const resumed = await h.docResume({ session: "ses_resume" })

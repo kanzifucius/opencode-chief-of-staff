@@ -1,1 +1,1 @@
-Ticket title. task_open must use this title.
+Ticket title. It becomes the task title.
