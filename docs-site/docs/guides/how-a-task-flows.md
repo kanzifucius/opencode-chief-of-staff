@@ -22,7 +22,7 @@ flowchart TD
 
 ## Skills
 
-The chief prefers `grilling` and `domain-modeling` (grill), `to-spec`, `to-tickets`, `tdd` (implement), `code-review` and `pr`. The plugin ships only the thin glue skills `to-spec` and `to-tickets`, which call `spec_write`, `ticket_draft` and `ticket_approve`. `/chief-init` copies them to `.agents/skills/` when no skill of that name exists, never overwrites one you have, and warns when `grilling`, `tdd`, `code-review`, `pr` or `domain-modeling` are not installed.
+The chief prefers `grilling` and `domain-modeling` (grill), `to-spec`, `to-tickets`, `tdd` (implement), `code-review` and `pr`. The plugin ships only the thin glue skills `to-spec` and `to-tickets`, which call `spec_write`, `ticket_draft` and `ticket_approve`. `/chief-init` copies them to `.agents/skills/` when the project has none of that name (a global copy does not count), never overwrites one in the project, and warns when `grilling`, `tdd`, `code-review`, `pr` or `domain-modeling` are not installed.
 
 ## 1. Grill
 

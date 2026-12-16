@@ -134,6 +134,16 @@ test("init copies the glue skills when absent, never overwrites, and warns about
   })
 })
 
+test("init copies the glue skills into the project even when a global copy exists", async () => {
+  await withHome(async (fake) => {
+    await mkdir(path.join(fake, ".agents/skills/to-spec"), { recursive: true })
+    await writeFile(path.join(fake, ".agents/skills/to-spec/SKILL.md"), "global\n")
+    const dir = await home()
+    await run(dir)
+    assert.match(await read(path.join(dir, ".agents/skills/to-spec/SKILL.md")), /spec_write/)
+  })
+})
+
 test("init does not warn when the recommended skills are installed", async () => {
   await withHome(async (fake) => {
     for (const name of ["grilling", "tdd", "code-review", "pr"]) {

@@ -18,10 +18,10 @@ export async function packagedSkillIds() {
   return names.filter((name) => !name.startsWith(".")).sort()
 }
 
-async function skillExists(base: string, name: string) {
+async function skillExists(base: string, name: string, global = true) {
   const roots = [
     ...PROJECT_ROOTS.map((root) => path.join(base, root)),
-    ...GLOBAL_ROOTS.map((root) => path.join(homedir(), root)),
+    ...(global ? GLOBAL_ROOTS.map((root) => path.join(homedir(), root)) : []),
   ]
   for (const root of roots) {
     if (await exists(path.join(root, name, "SKILL.md"))) return true
@@ -29,11 +29,11 @@ async function skillExists(base: string, name: string) {
   return false
 }
 
-// Copies each packaged glue skill when no skill of that name exists anywhere. An existing skill is never touched.
+// Copies each packaged glue skill into the project when the project has none of that name, even if a global copy exists. An existing project skill is never touched.
 export async function ensureSkills(base: string, steps: InitStep[], notes: string[]) {
   for (const id of await packagedSkillIds()) {
     const rel = `.agents/skills/${id}/SKILL.md`
-    if (await skillExists(base, id)) {
+    if (await skillExists(base, id, false)) {
       steps.push({ file: rel, action: "unchanged" })
       continue
     }
