@@ -13,7 +13,7 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 | `src/routing/` | Profile routing. `router.ts` is the home-repo router. Labels, gates, models, and `/profile` live beside it. |
 | `src/tools/` | Plugin tools. Session tools also live in `src/store/`. |
 | `src/hooks/` | `before.ts`, `prompt.ts`, `idle.ts`, and `context.ts`. |
-| `src/store/` | Task, session, worktree, and path helpers. Working files sit under `<home>/<stateDir>`. |
+| `src/store/` | Task, session, worktree, and path helpers. `task-db.ts` owns the typed `tasks` and `worktrees` tables. Working files sit under `<home>/<stateDir>`. |
 | `src/config/` | Grouped option schema and `resolveConfig`. Defaults live in `resolve.ts`. |
 | `src/agents/` | Agent ids, the packaged-file reader, and worktree lockdown. |
 | `agents/` | The five agent files as plain markdown. `/chief-init` copies them to `.opencode/agents/`. The plugin does not register agents at runtime. |
@@ -29,7 +29,7 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 
 Profile routing is the only router. The old tier, `models.routing`, `models.tiers`, `features.chiefSelfImpl`, `features.tasks`, and `agents.map` `tier` options are not read and do not warn.
 
-Working state defaults to `.chief/` (set `paths.stateDir` to change it). The old flat layout and the `state/` folder fallback are not supported. Each session lives in `sessions/<key>/` with `spec.md` (the session document: a small front-matter record plus Problem, Solution, Decisions and the generated checklist), and that session's `tasks/`, `reports/`, `worktrees/`. Tasks with no session sit in `sessions/_unbound/`. `session_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. Machine records (profiles, events, runs, run-sessions, closures, history, and locks) live in `chief.sqlite`. Loose JSON under those folder names is not imported.
+Working state defaults to `.chief/` (set `paths.stateDir` to change it). The old flat layout and the `state/` folder fallback are not supported. Each session lives in `sessions/<key>/` with `spec.md` (the session document: a small front-matter record plus Problem, Solution, Decisions and the generated checklist), and that session's `tasks/` (a readable view of each task) and `reports/`. Tasks with no session sit in `sessions/_unbound/`. `session_close` moves the folder to `archive/<key>/`. `index/<id>` names the folder for one task. Machine records and all task state live in `chief.sqlite`: the `tasks` table (status, review, findings, verify, worktree binding, `pr_url`, `session_key`, `blocked_by`, seams, Done when, AC and the rest, as typed columns) and the `worktrees` table, beside profiles, events, runs, run-sessions, closures, history, and locks. `tasks/<id>.md` is a view regenerated from the row; its front matter is never parsed back, and text a person adds below it is kept. Writes go through `upsertTask` in `src/store/tasks.ts`, which uses an optimistic revision, not a file lock. Old task markdown and loose JSON are not imported: a task with no row does not exist.
 
 A session moved into a sub-repo worktree gets a second plugin instance. Both instances register guards and tools. The instance whose directory is the home repo routes `subagent` calls and runs the chief write gate.
 

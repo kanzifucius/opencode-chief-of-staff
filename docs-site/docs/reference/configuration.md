@@ -10,7 +10,7 @@ Defaults live in `src/config/resolve.ts`. Options are grouped only. A flat top-l
 
 Set `features.historyDays` to a positive whole number to remove workflow events older than that many days on the next append. The default (`0`) keeps events indefinitely. Expiry leaves run records and terminal task archives intact.
 
-Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or session), task, run ID when applicable, action and reasons. Events cover lifecycle changes, routing choices and review outcomes. Concurrent writers insert by event id and ignore duplicates. State and event writes are separate, so an interruption between them can leave a gap. A later retry of the same route, start, or submit republishes a missing event without adding a second one. Task field changes are not backfilled once the task file already matches. Task and run records remain authoritative. `/chief explain <task-id>` reads the task record, the review rules, and the profile routing facts, including the latest routing event when one exists.  `/chief recover` applies the `reconcileProject` remedies and summarises each write or each record it left in place. See [Commands](commands.md).
+Each event in `<stateDir>/chief.sqlite` records a UTC timestamp, actor (chief or session), task, run ID when applicable, action and reasons. Events cover lifecycle changes, routing choices and review outcomes. Concurrent writers insert by event id and ignore duplicates. State and event writes are separate, so an interruption between them can leave a gap. A later retry of the same route, start, or submit republishes a missing event without adding a second one. Task field changes are not backfilled once the stored row already matches. Task and run records remain authoritative. `/chief explain <task-id>` reads the task record, the review rules, and the profile routing facts, including the latest routing event when one exists.  `/chief recover` applies the `reconcileProject` remedies and summarises each write or each record it left in place. See [Commands](commands.md).
 
 `sidebar` is both a group and a former flat flag. Only the object form is read.
 
@@ -126,7 +126,7 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | --- | --- | --- |
 | `budget.taskUsd` | `0` | Soft per-task USD budget. `0` means off. `[impl]`, the rated implement aliases, and `[escalate]` refuse after the limit unless the description includes `budget-ok`. |
 | `paths.home` | detected | The home repo. |
-| `paths.stateDir` | `""` (auto) | Working-state folder. Empty means `.chief`. A store in the old flat layout (`sessions/<key>.md`, top-level `tasks/`, `reports/`, `worktrees/`) or an old `state/` folder is not read; move it by hand or start fresh. |
+| `paths.stateDir` | `""` (auto) | Working-state folder. Empty means `.chief`. A store in the old flat layout (`sessions/<key>.md`, top-level `tasks/`, `reports/`, `worktrees/`) or an old `state/` folder is not read. Task markdown written before task state moved into `chief.sqlite` is ignored (there is no importer); re-open the task or start fresh. |
 | `paths.wiki` | `"wiki"` | Wiki directory. |
 | `paths.areas` | `"areas"` | Area files. |
 | `paths.repos` | `"repos"` | Clone folders. A list is allowed. |
