@@ -66,4 +66,5 @@ nav:
       - Tools: reference/tools.md
       - Commands: reference/commands.md
       - Troubleshooting: reference/troubleshooting.md
+      - Releasing: reference/releasing.md
       - Changelog: reference/changelog.md

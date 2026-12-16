@@ -18,6 +18,7 @@ Not released until the integration branch lands.
 
 ### Added
 
+- The release workflow supports release candidates such as `v0.8.0-rc.1`. New bump kinds `prepatch`, `preminor`, `premajor`, `prerelease` and `release`; rc releases are GitHub prereleases and publish to the npm `rc` dist-tag. See [Releasing](releasing.md).
 - `/chief-init` copies the glue skills `to-spec` and `to-tickets` into the project even when a global copy exists.
 
 ### Changed

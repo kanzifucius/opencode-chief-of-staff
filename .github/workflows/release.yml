@@ -4,12 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Semver bump to apply on the default branch
+        description: Semver bump to apply on the default branch (pre* and prerelease cut an rc, release promotes an rc)
         type: choice
         options:
           - patch
           - minor
           - major
+          - prepatch
+          - preminor
+          - premajor
+          - prerelease
+          - release
         default: patch
       dry_run:
         description: Print the next version and notes without committing, tagging, pushing or publishing
@@ -20,6 +25,7 @@ on:
         type: boolean
         default: false
   push:
+    # Filter globs let * match any character except /, so v0.8.0-rc.1 matches too.
     tags:
       - "v*.*.*"
 
@@ -66,18 +72,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Capture previous tag
-        id: prev
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "push" ]; then
-            PREV="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
-          else
-            PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
-          fi
-          echo "tag=$PREV" >> "$GITHUB_OUTPUT"
-          echo "Previous tag: ${PREV:-none}"
-
       - name: Resolve release version
         id: version
         env:
@@ -110,6 +104,25 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
           echo "Bump result: $RESULT"
+
+      - name: Capture previous tag
+        id: prev
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A final release covers everything since the last stable tag; an rc since the last tag of any kind.
+          ARGS=()
+          if [ "$(node scripts/release.mjs is-prerelease "$VERSION")" = "false" ]; then
+            ARGS+=(--stable)
+          fi
+          if [ "$EVENT_NAME" = "push" ]; then
+            ARGS+=(--ref HEAD^)
+          fi
+          PREV="$(node scripts/release.mjs prev-tag "${ARGS[@]}")"
+          echo "tag=$PREV" >> "$GITHUB_OUTPUT"
+          echo "Previous tag: ${PREV:-none}"
 
       - name: Build release notes
         id: notes
@@ -165,10 +178,15 @@ jobs:
             echo "GitHub Release v$VERSION already exists"
             exit 0
           fi
+          FLAGS=()
+          if [ "$(node scripts/release.mjs is-prerelease "$VERSION")" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
           gh release create "v$VERSION" \
             --title "v$VERSION" \
             --notes-file /tmp/release-notes.md \
-            --verify-tag
+            --verify-tag \
+            "${FLAGS[@]}"
 
       - name: Publish to npm
         if: >-
@@ -177,10 +195,16 @@ jobs:
           && inputs.publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
             echo "publish was enabled but the NPM_TOKEN secret is not set" >&2
             exit 1
           fi
-          npm publish --access public --provenance
+          # Release candidates go to the rc dist-tag so they never become latest.
+          if [ "$(node scripts/release.mjs is-prerelease "$VERSION")" = "true" ]; then
+            npm publish --access public --provenance --tag rc
+          else
+            npm publish --access public --provenance
+          fi
