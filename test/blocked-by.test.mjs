@@ -92,14 +92,8 @@ test("an unknown blocker, another doc, and a cycle are refused; implement still 
     /blockedBy must be a list/,
   )
 
-  await h.putState(
-    "tasks/cycle-a.md",
-    "---\nstatus: queued\nsession_key: ses_one\nblocked_by: [\"cycle-b\"]\ntitle: Cycle A\n---\n# Cycle A\n",
-  )
-  await h.putState(
-    "tasks/cycle-b.md",
-    "---\nstatus: queued\nsession_key: ses_one\nblocked_by: [\"cycle-a\"]\ntitle: Cycle B\n---\n# Cycle B\n",
-  )
+  await h.setTask("cycle-a", { sessionKey: "ses_one", blockedBy: ["cycle-b"], title: "Cycle A" })
+  await h.setTask("cycle-b", { sessionKey: "ses_one", blockedBy: ["cycle-a"], title: "Cycle B" })
   await assert.rejects(
     () => h.open({ title: "Into cycle", task: "cycle-c", session: "ses_one", doneWhen, ac, blockedBy: ["cycle-a"] }),
     /would cycle/,
@@ -108,8 +102,7 @@ test("an unknown blocker, another doc, and a cycle are refused; implement still 
   await h.open({ title: "Wait", task: "one-wait", session: "ses_one", doneWhen, ac, blockedBy: ["one-a"] })
   await assert.rejects(() => h.delegate("worker", "[impl/low] one-wait x"), /waiting on one-a/)
 
-  const text = await h.taskFile("one-wait")
-  await h.putState("tasks/one-wait.md", text.replace(/^status: .+$/m, "status: blocked"))
+  await h.setTask("one-wait", { status: "blocked" })
   const rows = await taskRows(openStore(h.home, h.stateDir))
   const columns = groupColumns(rows)
   assert.equal(columns.find((column) => column.id === "blocked").rows.some((item) => item.task === "one-wait"), true)
@@ -125,8 +118,7 @@ test("a done blocker leaves the dependent ready, and a task with no blockedBy st
   assert.match(before, /Ready: done-a/)
   assert.doesNotMatch(before, /Ready:.*done-b/)
 
-  const text = await h.taskFile("done-a")
-  await h.putState("tasks/done-a.md", text.replace(/^status: .+$/m, "status: done"))
+  await h.setTask("done-a", { status: "done" })
   const after = await h.status({})
   assert.match(after, /Ready: .*done-b/)
   const rows = await taskRows(openStore(h.home, h.stateDir))

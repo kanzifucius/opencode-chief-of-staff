@@ -6,8 +6,6 @@ import { listTaskHistory } from "../src/store/history.ts"
 import { EMPTY_TOKENS } from "../src/store/cost.ts"
 import { listTasks, upsertTask } from "../src/store/tasks.ts"
 import { closeTask } from "../src/tools/close.ts"
-import { taskPath, writeIndex } from "../src/store/layout.ts"
-import { mkdir } from "node:fs/promises"
 
 test("history survives cleanup and reused IDs without adding board rows", async () => {
   const { left, right } = await independentStores()
@@ -23,10 +21,7 @@ test("history survives cleanup and reused IDs without adding board rows", async 
   assert.match(record.revision, /^[a-f0-9]{64}$/)
   assert.ok(Date.parse(record.closedAt))
   for (const terminal of [undefined, "cancelled", "superseded"]) {
-    const file = left.file("sessions", "_unbound", "tasks", `${task}.md`)
-    await mkdir(left.file("sessions", "_unbound", "tasks"), { recursive: true })
-    await writeFile(file, "---\ntask: T-1\nstatus: queued\nreview: finished\n---\n# Legacy\n")
-    await writeIndex(left, task, "sessions/_unbound")
+    await upsertTask(left, task, { title: "Legacy", status: "queued", review: "finished" })
     await closeTask({ closeWikiLine: false }, left, { task, force: true, terminal })
   }
   assert.deepEqual((await listTaskHistory(right)).map(r => r.terminal).sort(), ["abandoned", "cancelled", "completed", "superseded"])

@@ -6,8 +6,9 @@ import path from "node:path"
 import { test } from "node:test"
 import { independentStores } from "./harness.mjs"
 import { recoverProject } from "../src/store/recover.ts"
-import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
-import { plantTaskFile, worktreePath } from "./folder-fixture.mjs"
+import { taskSnapshot } from "../src/store/task-db.ts"
+import { plantTaskFile } from "./folder-fixture.mjs"
+import { loadWorktree } from "../src/store/worktrees.ts"
 import { readFile } from "node:fs/promises"
 
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim()
@@ -23,9 +24,9 @@ test("adopting a git worktree records the main checkout as the clone", async () 
     task: "adopt-me", title: "Adopt", status: "queued", updated: "2026-01-01T00:00:00.000Z",
     body: "# adopt\n", doneWhen: "`npm test`", ac: "Ships.", worktree: await realpath(tree), branch: "cos/adopt", repo: "demo",
   })
-  await plantTaskFile(store, file, renderTask(file))
+  await plantTaskFile(store, file)
   await recoverProject(store, { action: "worktree" }, async () => undefined)
-  const saved = JSON.parse(await readFile(await worktreePath(store, "adopt-me"), "utf8"))
+  const saved = await loadWorktree(store, "adopt-me")
   assert.equal(saved.clone, clone)
   assert.equal(saved.repo, "demo")
 })

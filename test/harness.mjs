@@ -19,7 +19,8 @@ const { resolveConfig } = await import("../src/config/resolve.ts")
 const { FLAT_TO_GROUPED } = await import("../src/config/schema.ts")
 const { openStore } = await import("../src/store/paths.ts")
 const { stateDirOf } = await import("../src/config/resolve.ts")
-const { upsertTask } = await import("../src/store/tasks.ts")
+const { upsertTask, loadTask, deleteTaskRows } = await import("../src/store/tasks.ts")
+const { loadWorktree, removeWorktree } = await import("../src/store/worktrees.ts")
 const { ensureSessionDoc } = await import("../src/store/session-tools.ts")
 const { findSessionDoc, saveSessionDoc } = await import("../src/store/session-codec.ts")
 
@@ -492,6 +493,15 @@ async function host(fx, options, models) {
         ...(line("Done when") ? { doneWhen: line("Done when") } : {}),
         ...(line("AC") ? { ac: line("AC") } : {}),
       })
+    },
+    // Task state lives in chief.sqlite. These read and write it the way the tools do.
+    getWorktree: (task) => loadWorktree(openStore(fx.home, stateDir), task),
+    dropWorktree: (task) => removeWorktree(openStore(fx.home, stateDir), task),
+    getTask: (task) => loadTask(openStore(fx.home, stateDir), task),
+    setTask: (task, patch) => upsertTask(openStore(fx.home, stateDir), task, patch),
+    dropTask: async (task) => {
+      deleteTaskRows(openStore(fx.home, stateDir), task)
+      await rm(await located("tasks", `${task}.md`), { force: true })
     },
     taskFile: async (task) => {
       let folder = "sessions/_unbound"

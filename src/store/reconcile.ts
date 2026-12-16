@@ -1,16 +1,11 @@
 import path from "node:path"
 import { stripDoneWhenPrefix } from "../policy/doc.ts"
 import { taskGeneration } from "./history.ts"
-import {
-  folderPath,
-  listTaskFolders,
-  reportPath,
-  worktreePath,
-} from "./layout.ts"
+import { folderPath, listTaskFolders, reportPath } from "./layout.ts"
 import { listOptional, readOptional } from "./optional.ts"
 import { exists, type Store } from "./paths.ts"
 import { listTasks } from "./tasks.ts"
-import { listWorktrees } from "./worktrees.ts"
+import { listWorktrees, type Worktree } from "./worktrees.ts"
 import { runSessionKey } from "./runs.ts"
 import {
   entryFromTask,
@@ -19,7 +14,6 @@ import {
   type SessionDoc,
   type SessionTaskEntry,
 } from "./session-codec.ts"
-import { parseTask } from "./task-codec.ts"
 import {
   blockedByCycle,
   formatSeams,
@@ -165,7 +159,7 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
     findings.push(finding)
   }
 
-  const tasks = await readTasks(store, push)
+  const tasks = await readTasks(store)
   const archives = await readArchives(store, push)
   const runs = await readJsonMap(store, "runs")
   const sessions = await readJsonMap(store, "run-sessions")
@@ -188,9 +182,6 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
     return journal.stage === "cleanup" ? tasks.has(id) : true
   }
 
-  await noteBadJson(store, "runs", "run", push)
-  await noteBadWorktrees(store, push)
-  await noteBadJson(store, "run-sessions", "run", push)
   const deletesReports = (id: string) => journalFor(id)?.stage === "cleanup" && tasks.has(id)
   await compareRuns(runs, sessions, tasks, known, deletesReports, push)
   await compareWorktrees(store, worktrees, tasks, archives, ownsWorktree, locks, push)
@@ -203,82 +194,21 @@ export async function reconcileProject(store: Store): Promise<Reconciliation> {
   return { consistent: findings.length === 0, findings }
 }
 
-function stateRel(store: Store, file: string) {
-  return path.relative(store.file(), file).split(path.sep).join("/")
+async function readTasks(store: Store) {
+  return new Map((await listTasks(store)).map((file) => [file.task, file]))
+}
+
+async function readWorktrees(store: Store) {
+  return new Map((await listWorktrees(store)).map((record) => [record.task, record]))
 }
 
 async function lockedTasks(store: Store) {
   const locked = new Set<string>()
-  // Legacy directory locks from builds before chief.sqlite.
-  for (const name of await listOptional(store.file("locks"))) {
-    if (!name.startsWith(".")) locked.add(name)
-  }
   for (const name of await store.listLocks()) {
     if (name.startsWith("task:")) locked.add(name.slice("task:".length))
     else if (!name.includes(":")) locked.add(name)
   }
   return locked
-}
-
-async function readTasks(store: Store, push: (finding: ReconciliationFinding) => void) {
-  const tasks = new Map<string, TaskFile>()
-  let unreadable = false
-  for (const folder of await listTaskFolders(store)) {
-    for (const name of await listOptional(folderPath(store, folder, "tasks"))) {
-      if (!name.endsWith(".md") || name.startsWith(".")) continue
-      const id = name.slice(0, -3)
-      const file = folderPath(store, folder, "tasks", name)
-      const body = await readOptional(file)
-      if (body === undefined) continue
-      try {
-        tasks.set(id, parseTask(id, body))
-      } catch {
-        unreadable = true
-        push({
-          category: "task",
-          remedy: "resolve-orphan",
-          task: id,
-          summary: `Task file ${store.stateDir}/${stateRel(store, file)} could not be read. Restore the file or remove it.`,
-        })
-      }
-    }
-  }
-  if (!unreadable) {
-    const listed = await listTasks(store)
-    tasks.clear()
-    for (const file of listed) tasks.set(file.task, file)
-  }
-  return tasks
-}
-
-type WorktreeScan = { records: Map<string, Json>; where: Map<string, string> }
-
-async function readWorktrees(store: Store): Promise<WorktreeScan> {
-  const records = new Map<string, Json>()
-  const where = new Map<string, string>()
-  let unreadable = false
-  for (const folder of await listTaskFolders(store)) {
-    for (const name of await listOptional(folderPath(store, folder, "worktrees"))) {
-      if (!name.endsWith(".json") || name.startsWith(".")) continue
-      const file = folderPath(store, folder, "worktrees", name)
-      const body = await readOptional(file)
-      if (body === undefined) continue
-      try {
-        const value = JSON.parse(body) as unknown
-        if (!value || typeof value !== "object" || Array.isArray(value)) {
-          unreadable = true
-          continue
-        }
-        const id = name.slice(0, -5)
-        records.set(id, value as Json)
-        where.set(id, `${store.stateDir}/${stateRel(store, file)}`)
-      } catch {
-        unreadable = true
-      }
-    }
-  }
-  if (!unreadable) await listWorktrees(store)
-  return { records, where }
 }
 
 async function readArchives(store: Store, push: (finding: ReconciliationFinding) => void) {
@@ -302,11 +232,6 @@ async function readArchives(store: Store, push: (finding: ReconciliationFinding)
       terminal: terminal as TerminalState,
       closedAt: text(value.closedAt),
     })
-  }
-  // Leftover unreadable JSON files from before the SQLite migrate.
-  for (const name of await listOptional(store.file("history"))) {
-    if (!name.endsWith(".json") || name.startsWith(".")) continue
-    await readJson(store, "history", name, "task", push)
   }
   archives.sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? ""))
   return archives
@@ -334,10 +259,6 @@ async function readClosures(store: Store, push: (finding: ReconciliationFinding)
     }
     found.set(id, { key: text(raw.key), stage: text(raw.stage), binding: raw.binding, raw })
   }
-  for (const name of await listOptional(store.file("closures"))) {
-    if (!name.endsWith(".json") || name.startsWith(".")) continue
-    await readJson(store, "closures", name, "closure", push)
-  }
   return found
 }
 
@@ -355,103 +276,6 @@ function applicableJournal(journal: ClosureJournal | undefined, taskPresent: boo
   if (!journal?.stage || !isClosureStage(journal.stage)) return undefined
   if (taskPresent && journal.key !== key) return undefined
   return journal
-}
-
-async function noteBadWorktrees(store: Store, push: (finding: ReconciliationFinding) => void) {
-  for (const folder of await listTaskFolders(store)) {
-    for (const name of await listOptional(folderPath(store, folder, "worktrees"))) {
-      if (!name.endsWith(".json") || name.startsWith(".")) continue
-      const file = folderPath(store, folder, "worktrees", name)
-      const body = await readOptional(file)
-      if (body === undefined) continue
-      const shown = `${store.stateDir}/${stateRel(store, file)}`
-      try {
-        const value = JSON.parse(body) as unknown
-        if (!value || typeof value !== "object" || Array.isArray(value)) {
-          push({
-            category: "worktree",
-            remedy: "resolve-orphan",
-            summary: `${shown} is not a record. Restore the file or remove it.`,
-          })
-        }
-      } catch {
-        push({
-          category: "worktree",
-          remedy: "resolve-orphan",
-          summary: `${shown} is not valid JSON. Restore the file or remove it.`,
-        })
-      }
-    }
-  }
-}
-
-async function noteBadJson(
-  store: Store,
-  kind: string,
-  category: ReconciliationCategory,
-  push: (finding: ReconciliationFinding) => void,
-) {
-  for (const name of await listOptional(store.file(kind))) {
-    if (!name.endsWith(".json") || name.startsWith(".")) continue
-    const body = await readOptional(store.file(kind, name))
-    if (body === undefined) continue
-    try {
-      const value = JSON.parse(body) as unknown
-      if (!value || typeof value !== "object" || Array.isArray(value)) {
-        push({
-          category,
-          remedy: "resolve-orphan",
-          summary: `${store.stateDir}/${kind}/${name} is not a record. Restore the file or remove it.`,
-        })
-      }
-    } catch {
-      push({
-        category,
-        remedy: "resolve-orphan",
-        summary: `${store.stateDir}/${kind}/${name} is not valid JSON. Restore the file or remove it.`,
-      })
-    }
-  }
-}
-
-async function parseJsonFile(store: Store, kind: string, name: string) {
-  const body = await readOptional(store.file(kind, name))
-  if (body === undefined) return undefined
-  try {
-    return JSON.parse(body) as unknown
-  } catch {
-    return undefined
-  }
-}
-
-async function readJson(
-  store: Store,
-  kind: string,
-  name: string,
-  category: ReconciliationCategory,
-  push: (finding: ReconciliationFinding) => void,
-) {
-  const body = await readOptional(store.file(kind, name))
-  if (body === undefined) return undefined
-  try {
-    const value = JSON.parse(body) as unknown
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      push({
-        category,
-        remedy: "resolve-orphan",
-        summary: `${store.stateDir}/${kind}/${name} is not a record. Restore the file or remove it.`,
-      })
-      return undefined
-    }
-    return value as Json
-  } catch {
-    push({
-      category,
-      remedy: "resolve-orphan",
-      summary: `${store.stateDir}/${kind}/${name} is not valid JSON. Restore the file or remove it.`,
-    })
-    return undefined
-  }
 }
 
 async function compareRuns(
@@ -540,7 +364,7 @@ async function compareRuns(
 
 async function compareWorktrees(
   store: Store,
-  worktrees: WorktreeScan,
+  worktrees: ReadonlyMap<string, Worktree>,
   tasks: ReadonlyMap<string, TaskFile>,
   archives: readonly Archive[],
   ownsWorktree: (id: string) => boolean,
@@ -549,19 +373,9 @@ async function compareWorktrees(
 ) {
   const archived = new Set(archives.map((archive) => archive.task))
   const paths = new Map<string, string[]>()
-  for (const [id, record] of worktrees.records) {
-    const named = text(record.task)
-    const taskId = named || id
+  for (const [id, record] of worktrees) {
+    const taskId = id
     const tree = text(record.path)
-    if (named && named !== id) {
-      const file = worktrees.where.get(id) ?? `${store.stateDir}/sessions/_unbound/worktrees/${id}.json`
-      push({
-        category: "worktree",
-        remedy: "reassociate-worktree",
-        task: named,
-        summary: `${file} says task ${named}, not ${id}. Reassociate the record with the task it names.`,
-      })
-    }
     if (tree) {
       const ids = paths.get(tree) ?? []
       ids.push(taskId)
@@ -630,10 +444,9 @@ async function compareWorktrees(
   }
 
   for (const task of tasks.values()) {
-    if (!task.worktree || ownsWorktree(task.task) || worktrees.records.has(task.task)) continue
-    if ([...worktrees.records.values()].some((record) => text(record.task) === task.task)) continue
+    if (!task.worktree || ownsWorktree(task.task) || worktrees.has(task.task)) continue
     const present = await exists(task.worktree)
-    const file = `${store.stateDir}/${stateRel(store, await worktreePath(store, task.task))}`
+    const file = "the worktree record"
     push({
       category: "worktree",
       remedy: "reassociate-worktree",
@@ -671,7 +484,7 @@ async function compareReports(
       const suffix = name.startsWith(`${id}-`) ? name.slice(id.length, -3) : ""
       const expected = id ? await reportPath(store, id, suffix) : walked
       const file = expected === walked ? expected : walked
-      const shown = `${store.stateDir}/${stateRel(store, file)}`
+      const shown = `${store.stateDir}/${path.relative(store.file(), file).split(path.sep).join("/")}`
       if (!known.has(id)) {
         push({
           category: "report",
@@ -693,7 +506,7 @@ async function compareReports(
 async function compareClosures(
   closures: ReadonlyMap<string, ClosureJournal>,
   tasks: ReadonlyMap<string, TaskFile>,
-  worktrees: WorktreeScan,
+  worktrees: ReadonlyMap<string, Worktree>,
   keys: ReadonlyMap<string, string>,
   push: (finding: ReconciliationFinding) => void,
 ) {
@@ -710,7 +523,7 @@ async function compareClosures(
     const task = tasks.get(id)
     if (task && journal.key !== keys.get(id)) continue
     if (!task && journal.stage === "cleanup") continue
-    const record = worktrees.records.get(id)
+    const record = worktrees.get(id)
     const drift = task && record && journal.binding !== undefined && canonical(record) !== canonical(journal.binding)
       ? " The worktree record no longer matches the closure binding, so task_close will refuse until they match."
       : ""

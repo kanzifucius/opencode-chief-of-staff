@@ -153,7 +153,7 @@ export function checklistFieldsChanged(before: TaskFile | undefined, next: TaskF
 export type TaskPatch = Partial<Omit<TaskFile, "task" | "updated">>
 
 export function applyTaskPatch(task: string, existing: TaskFile | undefined, patch: TaskPatch): TaskFile {
-  const before: TaskFile = existing ?? { task, status: openingStatus, updated: "", body: `# ${task}\n` }
+  const before: TaskFile = existing ?? { task, status: openingStatus, updated: "" }
   const result = transition(before, { type: "patch", patch }, {})
   return { ...result.state, task, updated: new Date().toISOString() }
 }
@@ -203,7 +203,7 @@ export function statusAfterRun(
   reviewNow: boolean,
   _requireReview = false, // Compatibility only: finish policy owns the requirement.
 ): TaskStatus {
-  const task = current ?? { task: "", status: openingStatus, updated: "", body: "" }
+  const task = current ?? { task: "", status: openingStatus, updated: "" }
   return transition(task, { type: "run-finished", claimed, label, reviewNow }, {}).state.status
 }
 

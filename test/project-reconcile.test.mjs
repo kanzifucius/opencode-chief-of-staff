@@ -7,7 +7,7 @@ import { taskGeneration } from "../src/store/history.ts"
 import { reconcileProject } from "../src/store/reconcile.ts"
 import { runSessionKey } from "../src/store/runs.ts"
 import { entryFromTask, renderSessionDoc } from "../src/store/session-codec.ts"
-import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
+import { taskSnapshot } from "../src/store/task-db.ts"
 import { plantDocFile, plantTaskFile, plantWorktreeFile, reportPath, unboundReport } from "./folder-fixture.mjs"
 
 const when = "`npm test`"
@@ -22,7 +22,7 @@ async function putTask(store, fields) {
     ac,
     ...fields,
   })
-  await plantTaskFile(store, file, renderTask(file))
+  await plantTaskFile(store, file)
   return taskSnapshot(file)
 }
 
@@ -150,8 +150,7 @@ test("an interrupted closure is resumable, a held lock and a stale generation ar
   assert.deepEqual(open.findings.map((finding) => finding.remedy), ["resume-closure"])
   assert.match(open.findings[0].summary, /stopped at wiki/)
 
-  await mkdir(store.file("locks"), { recursive: true })
-  await mkdir(store.file("locks", "demo"))
+  store.openDb().prepare("INSERT INTO locks (name, since) VALUES (?, ?)").run("task:demo", new Date().toISOString())
   const held = await reconcileProject(store)
   assert.deepEqual(held.findings, [])
   await store.remove("closures", "demo")
@@ -289,9 +288,6 @@ test("runs and reports: unfinished work is kept, claimed and orphaned files are 
   await store.save("run-sessions", "abcd", { ref: "cos-99999999" })
   await mkdir(path.dirname(unboundReport(store, "ghost.md")), { recursive: true })
   await writeFile(unboundReport(store, "ghost.md"), "orphan\n")
-  // Leftover unreadable JSON beside the SQLite store still surfaces as a reconcile finding.
-  await mkdir(store.file("runs"), { recursive: true })
-  await writeFile(store.file("runs", "cos-55555555.json"), "{")
   await store.save("history", "kept", {
     task: "kept", title: "Kept", terminal: "completed", closedAt: "2026-01-03T00:00:00.000Z", revision: "abc",
   })
@@ -313,7 +309,6 @@ test("runs and reports: unfinished work is kept, claimed and orphaned files are 
   assert.match(result.findings.find((finding) => finding.runId === "cos-66666666").summary, /session index is missing/)
   assert.match(result.findings.find((finding) => finding.summary.includes("ghost.md")).summary, /no active task, terminal archive, or closure/)
   assert.match(result.findings.find((finding) => finding.task === "kept").summary, /remains after kept was archived/)
-  assert.match(result.findings.find((finding) => finding.summary.includes("cos-55555555")).summary, /not valid JSON/)
   assert.equal(result.consistent, false)
 })
 

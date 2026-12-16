@@ -89,7 +89,7 @@ test("task_worktree creates a worktree of the sub-repo with git", async () => {
   assert.equal(git(expected, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1")
   assert.match(git(h.app, "worktree", "list"), /app\.wt\/T-1/)
   assert.match(await h.worktree({ task: "T-1", repo: "app" }), /Already recorded\./)
-  const record = JSON.parse(await readFile(await h.located("worktrees/T-1.json"), "utf8"))
+  const record = (await h.getWorktree("T-1"))
   assert.deepEqual([record.repo, record.clone, record.path, record.branch, record.created], ["app", h.app, expected, "task/T-1", true])
   assert.equal(record.base, "origin/main")
   assert.equal(record.baseCommit, git(h.app, "rev-parse", "origin/main"))
@@ -100,7 +100,7 @@ test("task_worktree creates a worktree of the sub-repo with git", async () => {
   assert.equal(await exists(h.state("routing.jsonl")), false)
   await h.worktree({ task: "T-2", repo: "app", branch: "feat/two", base: "main" })
   assert.equal(git(path.join(h.home, "repos/app.wt/T-2"), "rev-parse", "--abbrev-ref", "HEAD"), "feat/two")
-  const second = JSON.parse(await readFile(await h.located("worktrees/T-2.json"), "utf8"))
+  const second = (await h.getWorktree("T-2"))
   assert.equal(second.base, "origin/main")
   await assert.rejects(
     h.worktree({ task: "T-3", repo: "app", branch: "feat/three", base: "feat/other" }),
@@ -118,7 +118,7 @@ test("task_worktree always starts from origin/statusBase, not a drifted local ma
   await h.worktree({ task: "T-1", repo: "app", base: "origin/main" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")
   assert.equal(git(worktree, "rev-parse", "HEAD"), tip)
-  const record = JSON.parse(await readFile(await h.located("worktrees/T-1.json"), "utf8"))
+  const record = (await h.getWorktree("T-1"))
   assert.equal(record.base, "origin/main")
   assert.equal(record.baseCommit, tip)
 })
@@ -601,7 +601,7 @@ test("task_status refreshes from git and orders decisions first", async () => {
   git(two, "add", "-A")
   git(two, "commit", "-q", "-m", "work")
   await h.putState("reports/T-2.md", "status: needs-decision\nDecide: ship or not\n")
-  await h.putState("tasks/T-3.md", "---\nstatus: blocked\n---\n# Stuck\n")
+  await h.setTask("T-3", { status: "blocked", title: "Stuck" })
   const out = await h.status({})
   assert.match(out, /Updated \.chief\/sessions\//)
   assert.match(out, /^task\ttitle\tstatus\tagent\tmodel\tmatch\t/)
@@ -863,9 +863,7 @@ test("with worktrees off nothing is moved, and docs still apply", async () => {
 })
 
 async function markDone(h, task = "T-1") {
-  const text = await h.taskFile(task)
-  const next = text.replace(/^status: .+$/m, "status: done")
-  await writeFile(await h.located("tasks", `${task}.md`), next)
+  await h.setTask(task, { status: "done" })
 }
 
 async function finishReady(h, task = "T-1") {
@@ -894,7 +892,7 @@ test("task_close folds into the wiki, deletes artefacts, and drops the task from
   assert.match(wiki, /- T-1 — Shipped the rounding fix\. Done when: npm test/)
   assert.equal(await exists(await h.located("reports/T-1.md")), false)
   assert.equal(await exists(await h.located("tasks/T-1.md")), false)
-  assert.equal(await exists(await h.located("worktrees/T-1.json")), false)
+  assert.equal(await (await h.getWorktree("T-1")) !== undefined, false)
   assert.match(await h.status({}), /No tasks recorded/)
   assert.deepEqual(await taskRows(openStore(h.home, h.stateDir)), [])
 })
@@ -1003,8 +1001,7 @@ test("task_close force-abandons a non-done task and respects wikiPath for custom
   // task_worktree_remove marks the task done; put it back to blocked to exercise force-abandon.
   // Force still needs a finished review and settled findings under profile routing.
   await finishReady(h)
-  const blocked = (await h.taskFile("T-1")).replace(/^status: .+$/m, "status: blocked")
-  await writeFile(await h.located("tasks/T-1.md"), blocked)
+  await h.setTask("T-1", { status: "blocked" })
   await assert.rejects(h.close({ task: "T-1" }), /is blocked, not done/)
   assert.match(await h.taskFile("T-1"), /stakes: high/)
   assert.match(
@@ -1068,6 +1065,6 @@ test("task_close with closeWikiLine false skips the wiki and still deletes artef
   assert.equal(await exists(path.join(h.home, "wiki/closed-tasks.md")), false)
   assert.equal(await exists(await h.located("reports/T-1.md")), false)
   assert.equal(await exists(await h.located("tasks/T-1.md")), false)
-  assert.equal(await exists(await h.located("worktrees/T-1.json")), false)
+  assert.equal(await (await h.getWorktree("T-1")) !== undefined, false)
   assert.match(h.tools.task_close.description, /skip the wiki line/)
 })

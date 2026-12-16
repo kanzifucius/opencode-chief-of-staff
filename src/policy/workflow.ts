@@ -6,9 +6,6 @@ import { canLeaveActiveTasks, closureOutcome, completionStatus, dimensions, disp
 
 function project(before: TaskFile, patch: TaskPatch): TaskFile {
   const title = patch.title ?? before.title
-  let body = patch.body ?? before.body
-  if (title && !/^#\s+/m.test(body)) body = `# ${title}\n\n${body}`
-  else if (title) body = body.replace(/^#\s+.+$/m, `# ${title}`)
   const state = dimensions(before)
   const status = patch.status
   if (status === "blocked" || status === "needs-decision") state.intervention = status
@@ -27,7 +24,7 @@ function project(before: TaskFile, patch: TaskPatch): TaskFile {
   state.execution = patch.execution ?? state.execution
   state.assurance = patch.assurance ?? state.assurance
   state.intervention = patch.intervention ?? state.intervention
-  return { ...next, ...state, title, body, status: displayStatus(state) }
+  return { ...next, ...state, title, status: displayStatus(state) }
 }
 
 type Patch = { type: "patch"; patch: TaskPatch }

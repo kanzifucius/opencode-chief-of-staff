@@ -25,9 +25,8 @@ async function readyClose(h) {
   git(worktree, "add", "-A")
   git(worktree, "commit", "-q", "-m", "work")
   await h.putState("reports/T-1.md", "status: done\nOpened the pull request.\n")
-  const text = await h.taskFile("T-1")
-  await writeFile(await h.located("tasks", "T-1.md"), text.replace(/^status: .+$/m, "status: done"))
   await upsertTask(openStore(h.home, h.stateDir), "T-1", {
+    status: "done",
     review: "finished",
     findings: "none",
     verify: "pass",

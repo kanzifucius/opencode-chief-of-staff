@@ -1,38 +1,25 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { parseTask, renderTask } from "../src/store/task-codec.ts"
+import { renderTask, viewBody } from "../src/store/task-codec.ts"
+import { normalizeTask } from "../src/store/task-db.ts"
 
-function roundTrip(text) {
-  const file = parseTask("legacy", text)
-  const markdown = renderTask(file)
-  assert.deepEqual(parseTask("legacy", markdown), file)
-  return file
-}
-
-test("body-only tasks retain their heading and Markdown", () => {
-  const body = "# Fix: retry\n\n---\n\nDetails"
-  const file = roundTrip(body)
-  assert.equal(file.title, "Fix: retry")
-  assert.equal(file.status, "queued")
-  assert.equal(file.body, body)
+test("the view keeps the human body between renders and follows the title", () => {
+  const file = normalizeTask({ task: "t", status: "queued", updated: "now", title: "Fix: retry" })
+  const first = renderTask(file)
+  assert.match(first, /^# Fix: retry$/m)
+  const edited = `${first.trimEnd()}\n\nMy own notes.\n`
+  const second = renderTask({ ...file, title: "Fix: retries" }, viewBody(edited))
+  assert.match(second, /^# Fix: retries$/m)
+  assert.match(second, /My own notes\./)
+  assert.doesNotMatch(second, /# Fix: retry$/m)
 })
 
-test("legacy flat spend, review and text seams survive canonicalisation", () => {
-  const file = roundTrip(`---
-status: done
-updated: 2024-01-01T00:00:00Z
-review: finished
-seams: CLI: smoke
-cost: 1.25
-tokens: {"input":42}
-blocked_by: [" a ","a",null,"b"]
-pr_draft: false
----
-# Old task`)
-  assert.equal(file.spend.cost, 1.25)
-  assert.equal(file.spend.tokens.input, 42)
-  assert.equal(file.review, "finished")
-  assert.equal(file.seams, "CLI: smoke")
+test("normalising drops blanks, bad enums and duplicate edges", () => {
+  const file = normalizeTask({ task: "t", status: "done", updated: "now", verify: "maybe", stakes: "extreme",
+    blockedBy: [" a ", "a", "b", ""], seams: " ", branch: "  " })
+  assert.equal(file.verify, undefined)
+  assert.equal(file.stakes, undefined)
   assert.deepEqual(file.blockedBy, ["a", "b"])
-  assert.equal(file.prDraft, false)
+  assert.equal(file.seams, undefined)
+  assert.equal(file.branch, undefined)
 })

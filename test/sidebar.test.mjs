@@ -1,3 +1,4 @@
+import { upsertTask } from "../src/store/tasks.ts"
 import assert from "node:assert/strict"
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -225,28 +226,11 @@ test("buildSidebarModel uses a compact child view for bound sessions", () => {
 test("taskRows expose model, spend and session fields for the sidebar", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "chief-sidebar-"))
   const store = openStore(home)
-  await mkdir(store.file("sessions", "_unbound", "tasks"), { recursive: true })
-  await mkdir(store.file("index"), { recursive: true })
-  await writeFile(store.file("index", "billing-fix"), "sessions/_unbound\n")
-  await writeFile(
-    store.file("sessions", "_unbound", "tasks", "billing-fix.md"),
-    [
-      "---",
-      "status: running",
-      "title: Fix rounding",
-      "session_key: ses_chief",
-      "session: ses_child",
-      "label: agent/pr",
-      "agent: pr",
-      "model: github-copilot/tier-mid",
-      "tier: mid",
-      "verify: fail",
-      "verify_detail: npm test",
-      `spend: ${JSON.stringify({ cost: 0.5, tokens: { input: 10, output: 2, reasoning: 0, cache: { read: 0, write: 0 } }, sessions: {} })}`,
-      "---",
-      "",
-    ].join("\n"),
-  )
+  await upsertTask(store, "billing-fix", {
+    status: "running", title: "Fix rounding", sessionKey: "ses_chief", session: "ses_child", label: "agent/pr",
+    agent: "pr", model: "github-copilot/tier-mid", tier: "mid", verify: "fail", verifyDetail: "npm test",
+    spend: { cost: 0.5, tokens: { input: 10, output: 2, reasoning: 0, cache: { read: 0, write: 0 } }, sessions: {} },
+  })
   const rows = await taskRows(store)
   assert.equal(rows[0].model, "github-copilot/tier-mid")
   assert.equal(rows[0].session, "ses_child")
@@ -267,13 +251,7 @@ test("sidebar projection reads a real session from disk", async () => {
     open: true,
     doneWhen: "`npm test`",
   })
-  await mkdir(store.file("sessions", "ses_chief", "tasks"), { recursive: true })
-  await mkdir(store.file("index"), { recursive: true })
-  await writeFile(store.file("index", "sidebar-ui"), "sessions/ses_chief\n")
-  await writeFile(
-    store.file("sessions", "ses_chief", "tasks", "sidebar-ui.md"),
-    ["---", "status: queued", "title: Sidebar UI", "session_key: ses_chief", "---", ""].join("\n"),
-  )
+  await upsertTask(store, "sidebar-ui", { status: "queued", title: "Sidebar UI", sessionKey: "ses_chief" })
   const rows = await taskRows(store)
   doc = await loadSessionDoc(store, "ses_chief")
   const model = buildSidebarModel({ rows, sessionID: "ses_chief", doc })
@@ -292,19 +270,8 @@ test("sidebar filters slug-keyed docs with docKeysForSession", async () => {
     open: true,
     doneWhen: "`npm test`",
   })
-  await mkdir(store.file("sessions", "ope-sprint-14", "tasks"), { recursive: true })
-  await mkdir(store.file("sessions", "_unbound", "tasks"), { recursive: true })
-  await mkdir(store.file("index"), { recursive: true })
-  await writeFile(store.file("index", "slug-task"), "sessions/ope-sprint-14\n")
-  await writeFile(store.file("index", "other-task"), "sessions/_unbound\n")
-  await writeFile(
-    store.file("sessions", "ope-sprint-14", "tasks", "slug-task.md"),
-    ["---", "status: queued", "title: Slug task", "session_key: ope-sprint-14", "---", ""].join("\n"),
-  )
-  await writeFile(
-    store.file("sessions", "_unbound", "tasks", "other-task.md"),
-    ["---", "status: queued", "title: Other", "session_key: other-doc", "---", ""].join("\n"),
-  )
+  await upsertTask(store, "slug-task", { status: "queued", title: "Slug task", sessionKey: "ope-sprint-14" })
+  await upsertTask(store, "other-task", { status: "queued", title: "Other", sessionKey: "other-doc" })
   const rows = await taskRows(store)
   const doc = await loadSessionDoc(store, "ope-sprint-14")
   const docKeys = await docKeysForSession(store, "ses_chief")

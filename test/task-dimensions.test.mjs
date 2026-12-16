@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { applyTaskPatch } from "../src/store/task-domain.ts"
-import { parseTask, taskSnapshot } from "../src/store/task-codec.ts"
+import { taskSnapshot } from "../src/store/task-db.ts"
 
 test("review, decisions and delivery retain execution across writes", () => {
   for (const execution of ["running", "done"]) {
@@ -22,11 +22,12 @@ test("review, decisions and delivery retain execution across writes", () => {
   }
 })
 
-test("legacy statuses round trip with independent PR outcomes", () => {
+test("every status keeps an independent PR outcome through normalisation", () => {
   for (const status of ["queued", "running", "done", "in-review", "blocked", "needs-decision"]) {
-    const file = parseTask("a", `---\nstatus: ${status}\npr_status: blocked\n---\n# A`)
+    const file = applyTaskPatch("a", undefined, { status, prStatus: "blocked" })
     assert.equal(file.status, status)
     assert.equal(file.prStatus, "blocked")
-    assert.deepEqual(taskSnapshot(file), file)
+    assert.deepEqual(taskSnapshot(file), taskSnapshot(taskSnapshot(file)))
+    assert.equal(taskSnapshot(file).status, status)
   }
 })

@@ -1,149 +1,22 @@
-import { verdicts } from "./task-types.ts"
-
-function verdict(value?: string) {
-  return value ? verdicts.find(item => item === value) ?? "inconclusive" : undefined
-}
-
-import { spendOf, type TaskSpend } from "./cost.ts"
 import { dimensions, displayStatus } from "../policy/task-lifecycle.ts"
-import { isStatus, isStakes, isFindings, isModelMatch, isPrStatus, isInstallStatus, namedSeam, seamsEmpty,
-  type NamedSeam, type Seams, type TaskFile, type TaskStatus } from "./task-domain.ts"
+import { seamsEmpty, type Seams, type TaskFile } from "./task-domain.ts"
 
-export function parseStoredSeams(raw: string | undefined): Seams | undefined {
-  const text = raw?.trim()
-  if (!text) return undefined
-  if (text.startsWith("[")) {
-    try {
-      const parsed = JSON.parse(text) as unknown
-      if (!Array.isArray(parsed)) return text
-      const seams = parsed.map(namedSeam).filter((seam): seam is NamedSeam => seam !== undefined)
-      return seams.length ? seams : undefined
-    } catch {
-      return text
-    }
-  }
-  return text
-}
+// Markdown task files are a human-readable view of the row in chief.sqlite. Nothing here is parsed back
+// for state. Only the part after the front matter is kept between renders, because people write there.
 
 export function renderSeams(seams: Seams): string {
   return typeof seams === "string" ? seams : JSON.stringify(seams)
 }
 
-export function parseTask(task: string, text: string): TaskFile {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
-  const meta: Record<string, string> = {}
-  if (match) {
-    for (const line of match[1].split(/\r?\n/)) {
-      const i = line.indexOf(":")
-      if (i > 0) {
-        const key = line.slice(0, i).trim()
-        if (!(key in meta)) meta[key] = line.slice(i + 1).trim()
-      }
-    }
-  }
-  const body = (match ? match[2] : text).trim()
-  const title = meta.title || /^#\s+(.+)$/m.exec(body)?.[1]?.trim()
-  const status: TaskStatus = meta.status && isStatus(meta.status) ? meta.status : "queued"
-  const paused = status === "blocked" || status === "needs-decision"
-  const execution = paused || status === "in-review" ? meta.execution : undefined
-  const assurance = meta.assurance
-  const state = dimensions({ status, review: meta.review === "finished" ? "finished" : undefined,
-    execution: execution === "queued" || execution === "running" || execution === "done" ? execution : undefined,
-    assurance: paused && assurance === "in-review" ? assurance :
-      status !== "in-review" && (assurance === "idle" || assurance === "finished") ? assurance : undefined,
-  })
-  return {
-    task,
-    ...state,
-    status: displayStatus(state),
-    repo: meta.repo || undefined,
-    worktree: meta.worktree || undefined,
-    branch: meta.branch || undefined,
-    base: meta.base || undefined,
-    baseCommit: meta.base_commit || undefined,
-    session: meta.session || undefined,
-    sessionKey: meta.session_key || undefined,
-    doneWhen: meta.done_when || undefined,
-    ac: meta.ac || undefined,
-    blockedBy: parseBlockedBy(meta.blocked_by),
-    label: meta.label || undefined,
-    review: meta.review === "finished" ? "finished" : undefined,
-    reviewRevision: meta.review_revision,
-    standardsRevision: meta.standards_revision,
-    specRevision: meta.spec_revision,
-    reviewStale: meta.review_stale === "true" || undefined,
-    reviewStandards: verdict(meta.review_standards),
-    reviewStandardsSession: meta.review_standards_session,
-    reviewSpecSession: meta.review_spec_session,
-    reviewSpec: verdict(meta.review_spec),
-    stakes: meta.stakes && isStakes(meta.stakes) ? meta.stakes : undefined,
-    tier: meta.tier || undefined,
-    model: meta.model || undefined,
-    modelActual: meta.model_actual || undefined,
-    modelResolved: meta.model_resolved || undefined,
-    modelMatch: meta.model_match && isModelMatch(meta.model_match) ? meta.model_match : undefined,
-    agent: meta.agent || undefined,
-    corrected: meta.corrected || undefined,
-    routeProfile: meta.route_profile || undefined,
-    profileAdvanced: meta.profile_advanced === "true" ? true : undefined,
-    completionRuns: readJson(meta.completionRuns),
-    reviewFindings: readJson(meta.reviewFindings),
-    findings: meta.findings && isFindings(meta.findings) ? meta.findings : undefined,
-    verify: meta.verify === "pass" || meta.verify === "fail" ? meta.verify : undefined,
-    verifyDetail: meta.verify_detail || undefined,
-    kind: meta.kind === "bug" ? "bug" : undefined,
-    seams: parseStoredSeams(meta.seams),
-    spend: readSpend(meta),
-    install: meta.install && isInstallStatus(meta.install) ? meta.install : undefined,
-    installCommand: meta.install_command || undefined,
-    installDetail: meta.install_detail || undefined,
-    prUrl: meta.pr_url || undefined,
-    prNumber: meta.pr_number && /^\d+$/.test(meta.pr_number) ? Number(meta.pr_number) : undefined,
-    prDraft: meta.pr_draft === "true" ? true : meta.pr_draft === "false" ? false : undefined,
-    prAt: meta.pr_at || undefined,
-    branchPushed: meta.branch_pushed === "true" ? true : undefined,
-    prStatus: meta.pr_status && isPrStatus(meta.pr_status) ? meta.pr_status : undefined,
-    title,
-    updated: meta.updated || new Date().toISOString(),
-    body: body || `# ${task}\n`,
-  }
+/** The human part of an existing view: everything after the front matter. */
+export function viewBody(text: string | undefined) {
+  if (text === undefined) return undefined
+  const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n?([\s\S]*)$/.exec(text)
+  const body = (match ? match[1] : text).trim()
+  return body || undefined
 }
 
-// Prefer the combined `spend` JSON; flat cost/tokens lines still load when present.
-function readSpend(meta: Record<string, string>): TaskSpend | undefined {
-  const fromJson = readJson<TaskSpend>(meta.spend)
-  if (fromJson) return spendOf(fromJson)
-  if (!meta.cost && !meta.tokens) return undefined
-  return spendOf({
-    cost: meta.cost ? Number(meta.cost) : 0,
-    tokens: readJson(meta.tokens),
-    sessions: {},
-  })
-}
-
-function readJson<T>(value: string | undefined): T | undefined {
-  if (!value) return undefined
-  try {
-    return JSON.parse(value) as T
-  } catch {
-    return undefined
-  }
-}
-
-/** Front-matter `blocked_by` is a JSON array of task ids. A bad value is treated as absent. */
-export function parseBlockedBy(raw: string | undefined): string[] | undefined {
-  const value = readJson<unknown>(raw)
-  if (!Array.isArray(value)) return undefined
-  const ids: string[] = []
-  for (const item of value) {
-    if (typeof item !== "string") continue
-    const id = item.trim()
-    if (id && !ids.includes(id)) ids.push(id)
-  }
-  return ids.length ? ids : undefined
-}
-
-export function renderTask(file: TaskFile) {
+export function renderTask(file: TaskFile, existingBody?: string) {
   const state = dimensions(file)
   const status = displayStatus(state)
   // Keep legacy status edits effective; only persist what the projection hides.
@@ -204,17 +77,18 @@ export function renderTask(file: TaskFile) {
     ...(state.assurance !== inferred.assurance ? [`assurance: ${state.assurance}`] : []),
     `updated: ${file.updated}`,
   ].map((line) => line.replace(/[\r\n]+/g, " "))
+  const heading = `# ${(file.title ?? file.task).replace(/[\r\n]+/g, " ")}`
+  const body = existingBody
+    ? /^#\s+.+$/m.test(existingBody) ? existingBody.replace(/^#\s+.+$/m, () => heading) : `${heading}\n\n${existingBody}`
+    : heading
   const lines = [
     "---",
     ...meta,
     "---",
     "",
-    file.body.trimEnd(),
+    body.trimEnd(),
     "",
   ]
   return lines.join("\n")
 }
 
-export function taskSnapshot(file: TaskFile) {
-  return parseTask(file.task, renderTask(file))
-}

@@ -111,7 +111,6 @@ export type TaskFile = {
   prStatus?: PrStatus // Delivery outcome, independent of execution.
   title?: string
   updated: string
-  body: string
 }
 
 export type NamedSeam = { name: string; catches: string; misses: string }

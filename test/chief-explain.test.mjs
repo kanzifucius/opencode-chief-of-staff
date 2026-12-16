@@ -8,7 +8,6 @@ import plugin from "../src/index.ts"
 import { blockerLines, recommendNext, reviewRuleLines } from "../src/policy/explain.ts"
 import { modelMismatchFact, routingLines } from "../src/routing/explain.ts"
 import { openStore } from "../src/store/paths.ts"
-import { renderTask } from "../src/store/task-codec.ts"
 import { EXPLAIN_USAGE, taskExplain } from "../src/tools/explain.ts"
 import { dirSnapshot, independentStores } from "./harness.mjs"
 import { plantTaskFile } from "./folder-fixture.mjs"
@@ -291,7 +290,7 @@ async function seed(store, file) {
     body: `# ${file.title || file.task}\n`,
     ...file,
   }
-  await plantTaskFile(store, task, renderTask(task))
+  await plantTaskFile(store, task)
 }
 
 async function boot() {

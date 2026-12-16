@@ -9,7 +9,7 @@ import { taskGeneration } from "../src/store/history.ts"
 import { openStore } from "../src/store/paths.ts"
 import { reconcileProject } from "../src/store/reconcile.ts"
 import { entryFromTask, renderSessionDoc } from "../src/store/session-codec.ts"
-import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
+import { taskSnapshot } from "../src/store/task-db.ts"
 import { DOCTOR_USAGE, projectDoctor, renderDoctor } from "../src/tools/doctor.ts"
 import { plantDocFile, plantTaskFile, plantWorktreeFile, reportPath, unboundReport } from "./folder-fixture.mjs"
 
@@ -114,8 +114,7 @@ test("a held task lock stays out of the report", async () => {
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "wiki", terminal: "completed", force: false })
   assert.match(await projectDoctor(store), /Now\n- Closure for halted stopped at wiki/)
-  await mkdir(store.file("locks"), { recursive: true })
-  await mkdir(store.file("locks", "halted"))
+  store.openDb().prepare("INSERT INTO locks (name, since) VALUES (?, ?)").run("task:halted", new Date().toISOString())
   const before = await snapshot(store.home)
   assert.equal(await projectDoctor(store), HEALTHY)
   assert.deepEqual(await snapshot(store.home), before)
@@ -205,7 +204,7 @@ async function putTask(store, fields) {
     ac,
     ...fields,
   })
-  await plantTaskFile(store, file, renderTask(file))
+  await plantTaskFile(store, file)
   return taskSnapshot(file)
 }
 

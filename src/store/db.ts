@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
+import { taskTablesSql } from "./task-db.ts";
 
 /** Machine JSON kinds that live in chief.sqlite. Markdown docs, tasks, and reports stay on disk. */
 export const SQLITE_KINDS = [
@@ -42,6 +43,7 @@ export function openChiefDb(dbPath: string): ChiefDb {
       since TEXT NOT NULL
     );
   `);
+  db.exec(taskTablesSql());
   const version = db
     .prepare("SELECT value FROM meta WHERE key = ?")
     .get("schema_version") as { value: string } | undefined;

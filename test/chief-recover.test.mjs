@@ -13,9 +13,10 @@ import { runSessionKey } from "../src/store/runs.ts"
 import { taskGeneration, listTaskHistory } from "../src/store/history.ts"
 import { entryFromTask, renderDecisionLine, renderSessionDoc } from "../src/store/session-codec.ts"
 import { loadTask } from "../src/store/tasks.ts"
-import { renderTask, taskSnapshot } from "../src/store/task-codec.ts"
+import { taskSnapshot } from "../src/store/task-db.ts"
 import { chiefRecover, RECOVER_USAGE } from "../src/tools/recover.ts"
-import { plantDocFile, plantTaskFile, plantWorktreeFile, reportPath, taskPath, unboundReport, worktreePath } from "./folder-fixture.mjs"
+import { loadWorktree } from "../src/store/worktrees.ts"
+import { plantDocFile, plantTaskFile, plantWorktreeFile, reportPath, taskPath, unboundReport } from "./folder-fixture.mjs"
 
 const when = "`npm test`"
 const ac = "The task ships."
@@ -127,8 +128,7 @@ test("a held task lock is not resumed", async () => {
   const task = await putTask(store, { task: "halted", title: "Halted", status: "running", review: "finished" })
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", { key, stage: "wiki", terminal: "cancelled", force: true })
-  await mkdir(store.file("locks"), { recursive: true })
-  await mkdir(store.file("locks", "halted"))
+  store.openDb().prepare("INSERT INTO locks (name, since) VALUES (?, ?)").run("task:halted", new Date().toISOString())
   const before = await snapshot(store.home)
   const text = await chiefRecover(cfg, store, "closure halted")
   assert.match(text, /No interrupted close to resume for halted\./)
@@ -136,31 +136,23 @@ test("a held task lock is not resumed", async () => {
   assert.equal(await exists(await taskPath(store, task.task)), true)
 })
 
-test("a misnamed worktree is not moved while an interrupted close owns the task", async () => {
+test("a worktree record is not realigned while an interrupted close owns the task", async () => {
   const { left: store } = await independentStores()
   const session = "ses_owned"
   const halted = await putTask(store, {
     task: "halted", title: "Halted", status: "queued", review: "finished", sessionKey: session,
+    worktree: path.join(store.home, "trees", "elsewhere"),
   })
   await writeDoc(store, session, [halted], "Finish the close.")
   const tree = await keep(store, "owned")
-  const named = record("halted", tree, "cos/owned")
-  await plantWorktreeFile(store, "other-owned", named)
+  await plantWorktreeFile(store, "halted", record("halted", tree, "cos/owned"))
   const { key } = await taskGeneration(store, "halted")
   await store.save("closures", "halted", {
     key, stage: "validated", terminal: "cancelled", force: true, outcome: "Stopped",
   })
-  const recordBefore = await readFile(await worktreePath(store, "other-owned"))
-  const text = await chiefRecover(cfg, store)
-  assert.match(text, /An interrupted close still owns it, so the record was not moved/)
-  assert.match(text, /Resumed the close for halted/)
-  assert.deepEqual(await readFile(await worktreePath(store, "other-owned")), recordBefore)
-  assert.equal(await exists(await worktreePath(store, "halted")), false)
-  assert.equal(await readFile(path.join(tree, "KEEP.txt"), "utf8"), "keep\n")
-  await assert.rejects(readFile(await taskPath(store, "halted")), { code: "ENOENT" })
-  const again = await chiefRecover(cfg, store)
-  assert.match(again, /has no task file, so the record was not moved/)
-  assert.deepEqual(await readFile(await worktreePath(store, "other-owned")), recordBefore)
+  const text = await chiefRecover(cfg, store, "worktree")
+  assert.match(text, /No worktree to reassociate/)
+  assert.deepEqual((await loadWorktree(store, "halted")).path, tree)
   assert.equal(await readFile(path.join(tree, "KEEP.txt"), "utf8"), "keep\n")
   await assertIdempotent(store)
 })
@@ -177,9 +169,6 @@ test("worktree reassociation keeps directories and is idempotent", async () => {
   const bothB = await keep(store, "both-b")
   await putTask(store, { task: "both-keep", title: "Both", worktree: bothA, branch: "cos/both", repo: "demo" })
   await plantWorktreeFile(store, "both-keep", record("both-keep", bothB, "cos/both"))
-  const renamed = await keep(store, "rename-me")
-  await putTask(store, { task: "rename-me", title: "Rename", worktree: renamed, branch: "cos/rename", repo: "demo" })
-  await plantWorktreeFile(store, "other-name", record("rename-me", renamed, "cos/rename"))
   const shared = await keep(store, "shared")
   await putTask(store, { task: "share-a", title: "Share A", worktree: shared, branch: "cos/share", repo: "demo" })
   await putTask(store, { task: "share-b", title: "Share B", worktree: shared, branch: "cos/share", repo: "demo" })
@@ -192,14 +181,13 @@ test("worktree reassociation keeps directories and is idempotent", async () => {
   await plantWorktreeFile(store, "branch-me", record("branch-me", branched, "cos/record-branch"))
   const bothBefore = await readFile(await taskPath(store, "both-keep"))
   const branchTask = await readFile(await taskPath(store, "branch-me"))
-  const branchRecord = await readFile(await worktreePath(store, "branch-me"))
-  const shareA = await readFile(await worktreePath(store, "share-a"))
-  const shareB = await readFile(await worktreePath(store, "share-b"))
+  const branchRecord = await loadWorktree(store, "branch-me")
+  const shareA = await loadWorktree(store, "share-a")
+  const shareB = await loadWorktree(store, "share-b")
   const text = await chiefRecover(cfg, store, "worktree")
   assert.match(text, new RegExp(`Pointed point-me at ${escapeReg(live)}`))
   assert.match(text, /Recorded the existing worktree .* for adopt-me as adopted/)
   assert.match(text, /Both directories were kept/)
-  assert.match(text, /Moved the worktree record from other-name to rename-me/)
   assert.match(text, /Left the shared worktree/)
   assert.match(text, /Cleared the missing worktree path/)
   assert.match(text, /The checkout was not changed/)
@@ -207,7 +195,6 @@ test("worktree reassociation keeps directories and is idempotent", async () => {
   assert.equal(await readFile(path.join(adopt, "KEEP.txt"), "utf8"), "keep\n")
   assert.equal(await readFile(path.join(bothA, "KEEP.txt"), "utf8"), "keep\n")
   assert.equal(await readFile(path.join(bothB, "KEEP.txt"), "utf8"), "keep\n")
-  assert.equal(await readFile(path.join(renamed, "KEEP.txt"), "utf8"), "keep\n")
   assert.equal(await readFile(path.join(shared, "KEEP.txt"), "utf8"), "keep\n")
   assert.equal(await readFile(path.join(branched, "KEEP.txt"), "utf8"), "keep\n")
   assert.equal(await exists(missing), false)
@@ -215,17 +202,14 @@ test("worktree reassociation keeps directories and is idempotent", async () => {
   const pointed = await loadTask(store, "point-me")
   assert.equal(pointed.worktree, live)
   assert.match(await readFile(await taskPath(store, "point-me"), "utf8"), /Keep this note\./)
-  const adopted = JSON.parse(await readFile(await worktreePath(store, "adopt-me"), "utf8"))
+  const adopted = await loadWorktree(store, "adopt-me")
   assert.equal(adopted.created, false)
   assert.equal(adopted.path, adopt)
   assert.deepEqual(await readFile(await taskPath(store, "both-keep")), bothBefore)
   assert.deepEqual(await readFile(await taskPath(store, "branch-me")), branchTask)
-  assert.deepEqual(await readFile(await worktreePath(store, "branch-me")), branchRecord)
-  assert.deepEqual(await readFile(await worktreePath(store, "share-a")), shareA)
-  assert.deepEqual(await readFile(await worktreePath(store, "share-b")), shareB)
-  await assert.rejects(readFile(await worktreePath(store, "other-name")), { code: "ENOENT" })
-  const renamedRecord = JSON.parse(await readFile(await worktreePath(store, "rename-me"), "utf8"))
-  assert.equal(renamedRecord.path, renamed)
+  assert.deepEqual(await loadWorktree(store, "branch-me"), branchRecord)
+  assert.deepEqual(await loadWorktree(store, "share-a"), shareA)
+  assert.deepEqual(await loadWorktree(store, "share-b"), shareB)
   const cleared = await readFile(await taskPath(store, "clear-me"), "utf8")
   assert.match(cleared, /Keep this note\./)
   assert.match(cleared, /branch: cos\/clear/)
@@ -293,10 +277,6 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   await putTask(store, { task: "live-task", title: "Live" })
   await putTask(store, { task: "reported", title: "Reported", status: "running" })
   await putTask(store, { task: "unbound", title: "Unbound", sessionKey: "ses_missing" })
-  await mkdir(store.file("history"), { recursive: true })
-  await writeFile(store.file("history", "broken.json"), "{")
-  await mkdir(store.file("runs"), { recursive: true })
-  await writeFile(store.file("runs", "cos-broken.json"), "{")
   await mkdir(path.dirname(unboundReport(store, "stray.md")), { recursive: true })
   await writeFile(unboundReport(store, "stray.md"), "keep this report\n")
   await store.save("runs", "cos-orphan", { runId: "cos-orphan", label: "impl", agent: "worker" })
@@ -317,17 +297,13 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   await store.save("closures", "old-close", { key: "k", stage: "validated", terminal: "completed", force: false })
   await store.save("closures", "odd-close", { key: "k", stage: "sideways" })
   const reportBefore = await readFile(unboundReport(store, "stray.md"))
-  const historyBefore = await readFile(store.file("history", "broken.json"))
-  const brokenRun = await readFile(store.file("runs", "cos-broken.json"))
   const linked = await store.load("runs", "cos-linked")
   const claimed = await store.load("runs", "cos-report")
-  const keptRecord = await readFile(await worktreePath(store, "kept-tree"))
+  const keptRecord = await loadWorktree(store, "kept-tree")
   const odd = await store.load("closures", "odd-close")
   const unbound = await readFile(await taskPath(store, "unbound"))
   const text = await chiefRecover(cfg, store, "orphan")
   assert.match(text, /Removed orphaned run cos-orphan/)
-  assert.match(text, /Left the run record\. The file could not be read, so it was not removed\./)
-  assert.match(text, /Left the task record\. The file could not be read, so it was not removed\./)
   assert.match(text, /Restored the session index for run cos-linked/)
   assert.match(text, /Left the report for reported/)
   assert.match(text, new RegExp(`Removed orphaned session index ${dangling}`))
@@ -337,18 +313,16 @@ test("orphan resolution removes pointers and keeps the work", async () => {
   assert.match(text, /stage was not recognised/)
   assert.match(text, /Left session_key on unbound/)
   assert.equal(await store.load("runs", "cos-orphan"), undefined)
-  assert.equal(await exists(await worktreePath(store, "ghost-tree")), false)
+  assert.equal(await loadWorktree(store, "ghost-tree"), undefined)
   assert.equal(await store.load("closures", "old-close"), undefined)
   assert.equal(await exists(missingTree), false)
   assert.equal(await exists(await reportPath(store, "reported")), false)
   const index = await store.load("run-sessions", runSessionKey("child-1"))
   assert.equal(index.ref, "cos-linked")
   assert.deepEqual(await readFile(unboundReport(store, "stray.md")), reportBefore)
-  assert.deepEqual(await readFile(store.file("history", "broken.json")), historyBefore)
-  assert.deepEqual(await readFile(store.file("runs", "cos-broken.json")), brokenRun)
   assert.deepEqual(await store.load("runs", "cos-linked"), linked)
   assert.deepEqual(await store.load("runs", "cos-report"), claimed)
-  assert.deepEqual(await readFile(await worktreePath(store, "kept-tree")), keptRecord)
+  assert.deepEqual(await loadWorktree(store, "kept-tree"), keptRecord)
   assert.equal(await readFile(path.join(kept, "KEEP.txt"), "utf8"), "keep\n")
   assert.deepEqual(await store.load("closures", "odd-close"), odd)
   assert.deepEqual(await readFile(await taskPath(store, "unbound")), unbound)
@@ -424,12 +398,11 @@ async function putTask(store, fields) {
   const file = taskSnapshot({
     status: "queued",
     updated: "2026-01-01T00:00:00.000Z",
-    body: `# ${fields.task}\n\nKeep this note.\n`,
     doneWhen: when,
     ac,
     ...fields,
   })
-  await plantTaskFile(store, file, renderTask(file))
+  await plantTaskFile(store, file, `# ${fields.task}\n\nKeep this note.\n`)
   return taskSnapshot(file)
 }
 

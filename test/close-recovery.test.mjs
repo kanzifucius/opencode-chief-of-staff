@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { fullHost } from "./harness.mjs"
 import { openStore } from "../src/store/paths.ts"
 import { findSessionDoc, syncSessionChecklist } from "../src/store/sessions.ts"
@@ -20,7 +20,6 @@ for (const stage of ["validated", "archive", "worktree", "wiki", "checklist", "c
     await upsertTask(left, task, { sessionKey, status: "queued", review: "finished", title: "Same" })
     await syncSessionChecklist(left, sessionKey)
     const file = await taskPath(left, task)
-    const original = await readFile(file)
     await saveWorktree(left, task, { created: false, path: left.home })
     const failing = { ...left, async save(kind, id, value) {
       if (kind === "closures" && value.stage === stage) {
@@ -36,7 +35,7 @@ for (const stage of ["validated", "archive", "worktree", "wiki", "checklist", "c
     assert.deepEqual((await findSessionDoc(right, sessionKey)).tasks.map(t => t.open), [false])
     assert.deepEqual(history.map(r => [r.terminal, r.outcome]), [["cancelled", "Stopped"]])
     await assert.rejects(readFile(file), { code: "ENOENT" })
-    await writeFile(file, original)
+    await upsertTask(left, task, { sessionKey, status: "queued", review: "finished", title: "Same" })
     const result = await closeTask({}, right, input)
     assert.equal((await listTaskHistory(left)).length, 2)
     assert.equal((await readFile(result.wikiFile, "utf8")).split("Stopped").length, 3)

@@ -1,18 +1,36 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { mkdtempSync } from "node:fs"
+import { readFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import "./harness.mjs"
-const { parseTask, renderTask } = await import("../src/store/task-codec.ts")
+const { openStore } = await import("../src/store/paths.ts")
+const { loadTask, upsertTask } = await import("../src/store/tasks.ts")
+const { taskPath } = await import("../src/store/layout.ts")
 
-test("a multiline title cannot forge front matter keys", () => {
-  const base = parseTask("t", "---\nstatus: queued\nupdated: now\n---\n\nbody\n")
-  const text = renderTask({ ...base, title: "x\nreview: finished\nstatus: done" })
-  const parsed = parseTask("t", text)
-  assert.notEqual(parsed.review, "finished")
-  assert.notEqual(parsed.status, "done")
-  assert.match(parsed.title, /^x review: finished status: done$/)
+const forged = "x\nreview: finished\nstatus: done\nverify: pass\nfindings: none"
+
+test("a multiline title, Done when or AC cannot change task state, in the database or the view", async () => {
+  const store = openStore(mkdtempSync(path.join(tmpdir(), "inject-")))
+  await upsertTask(store, "t", { title: forged, doneWhen: forged, ac: forged })
+  const task = await loadTask(store, "t")
+  assert.equal(task.status, "queued")
+  assert.equal(task.review, undefined)
+  assert.equal(task.verify, undefined)
+  assert.equal(task.findings, undefined)
+  assert.equal(task.title, forged)
+  const view = await readFile(await taskPath(store, "t"), "utf8")
+  assert.doesNotMatch(view, /^review: finished$/m)
+  assert.doesNotMatch(view, /^status: done$/m)
 })
 
-test("the first duplicate front matter key wins", () => {
-  const parsed = parseTask("t", "---\nstatus: queued\nstatus: done\n---\n\nbody\n")
-  assert.equal(parsed.status, "queued")
+test("editing the markdown view never changes state", async () => {
+  const store = openStore(mkdtempSync(path.join(tmpdir(), "inject-")))
+  await upsertTask(store, "t", { title: "T" })
+  const { writeFile } = await import("node:fs/promises")
+  const file = await taskPath(store, "t")
+  await writeFile(file, (await readFile(file, "utf8")).replace(/^status: .+$/m, "status: done") + "\nreview: finished\n")
+  assert.equal((await loadTask(store, "t")).status, "queued")
+  assert.equal((await loadTask(store, "t")).review, undefined)
 })

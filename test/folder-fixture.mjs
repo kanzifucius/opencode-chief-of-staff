@@ -6,23 +6,20 @@ import {
   readIndex,
   reportPath,
   taskPath,
-  worktreePath,
   writeIndex,
 } from "../src/store/layout.ts"
-import { exists } from "../src/store/paths.ts"
+import { renderTask } from "../src/store/task-codec.ts"
+import { upsertTask } from "../src/store/tasks.ts"
+import { saveWorktree } from "../src/store/worktrees.ts"
 
-export { reportPath, taskPath, worktreePath }
+export { reportPath, taskPath }
 
-// A task written before its doc exists stays unbound until the doc file is written.
+// Task state goes through the database. A task written before its doc exists stays unbound until the doc file is written.
 export async function plantTaskFile(store, file, body) {
-  const doc = file.sessionKey
-  const folder = doc && await exists(store.file("sessions", doc, "spec.md"))
-    ? `sessions/${doc}`
-    : UNBOUND_FOLDER
-  await mkdir(folderPath(store, folder, "tasks"), { recursive: true })
-  await writeFile(folderPath(store, folder, "tasks", `${file.task}.md`), body)
-  await writeIndex(store, file.task, folder)
-  return folder
+  const { task, updated, ...patch } = file
+  const saved = await upsertTask(store, task, patch)
+  if (body) await writeFile(await taskPath(store, task), renderTask(saved, body))
+  return readIndex(store, task)
 }
 
 export async function plantDocFile(store, session, body, taskIds = []) {
@@ -37,11 +34,7 @@ export async function plantDocFile(store, session, body, taskIds = []) {
 }
 
 export async function plantWorktreeFile(store, fileId, record) {
-  const owner = typeof record.task === "string" ? record.task : fileId
-  const folder = (await readIndex(store, owner)) ?? (await readIndex(store, fileId)) ?? UNBOUND_FOLDER
-  await mkdir(folderPath(store, folder, "worktrees"), { recursive: true })
-  await writeFile(folderPath(store, folder, "worktrees", `${fileId}.json`), `${JSON.stringify(record, null, 2)}\n`)
-  if (fileId === owner && !(await readIndex(store, owner))) await writeIndex(store, owner, folder)
+  await saveWorktree(store, record.task ?? fileId, record)
 }
 
 export function unboundReport(store, name) {

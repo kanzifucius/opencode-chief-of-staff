@@ -38,8 +38,7 @@ test("flag on refuses implement until the blocker is done", async () => {
     h.delegate("reviewer", "[review/spec] front-wait x"),
     /front-wait is waiting on front-base/,
   )
-  const file = await h.located("tasks", "front-base.md")
-  await writeFile(file, (await readFile(file, "utf8")).replace(/^status: .*/m, "status: done"))
+  await h.setTask("front-base", { status: "done" })
   const sent = await h.delegate("worker", "[impl/normal] front-wait x")
   assert.equal(sent.agent, "worker")
 })
@@ -53,7 +52,7 @@ test("flag on refuses a missing blocker and allows lookup while waiting", async 
   await h.worktree({ task: "front-wait", repo: "app" })
   const lookup = await h.delegate("scout", "[lookup] front-wait x")
   assert.equal(lookup.agent, "scout")
-  await rm(await h.located("tasks", "front-base.md"))
+  await h.dropTask("front-base")
   assert.match(await h.status({ task: "front-base" }), /missing.*legacy/i)
   assert.match(await h.status({}), /front-base:missing/)
   await assert.rejects(h.delegate("worker", "[impl/normal] front-wait x"), /missing.*legacy/i)

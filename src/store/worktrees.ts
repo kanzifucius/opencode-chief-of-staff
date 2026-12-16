@@ -9,7 +9,7 @@ import { installInWorktree, installLine, type InstallResult } from "./install.ts
 import { covers, exists, git, inside, real, type Store } from "./paths.ts"
 import { parseWorktreeId } from "./identifiers.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
-import { folderPath, listTaskFolders, readIndex, worktreePath, UNBOUND_FOLDER } from "./layout.ts"
+import { dbGetWorktree, dbListWorktrees, dbRemoveWorktree, dbSaveWorktree } from "./task-db.ts"
 import {
   branchNoteFromWt,
   ensureWorktrunkCopyIgnoredHook,
@@ -21,42 +21,24 @@ import {
   type WtCopyIgnoredResult,
 } from "./worktrunk.ts"
 
-// Worktree records live in the task's folder: <folder>/worktrees/<task>.json.
+// Worktree records are rows of chief.sqlite, one per task.
 export async function loadWorktree(store: Store, task: string): Promise<Worktree | undefined> {
-  const text = await readOptional(await worktreePath(store, task))
-  if (text === undefined) return undefined
-  try {
-    return JSON.parse(text) as Worktree
-  } catch {
-    return undefined
-  }
+  const db = store.peekDb()
+  return db ? dbGetWorktree(db, task) : undefined
 }
 
 export async function saveWorktree(store: Store, task: string, record: Worktree) {
-  const folder = (await readIndex(store, task)) ?? UNBOUND_FOLDER
-  await mkdir(folderPath(store, folder, "worktrees"), { recursive: true })
-  await writeAtomic(folderPath(store, folder, "worktrees", `${task}.json`), JSON.stringify(record, null, 2) + "\n")
+  dbSaveWorktree(store.openDb(), task, record)
 }
 
 export async function removeWorktree(store: Store, task: string) {
-  await rm(await worktreePath(store, task), { force: true })
+  const db = store.peekDb()
+  if (db) dbRemoveWorktree(db, task)
 }
 
 export async function listWorktrees(store: Store): Promise<Worktree[]> {
-  const found: Worktree[] = []
-  for (const folder of await listTaskFolders(store)) {
-    for (const name of await readdir(folderPath(store, folder, "worktrees")).catch(() => [] as string[])) {
-      if (!name.endsWith(".json")) continue
-      const text = await readOptional(folderPath(store, folder, "worktrees", name))
-      if (text === undefined) continue
-      try {
-        found.push(JSON.parse(text) as Worktree)
-      } catch (error) {
-        throw new Error(`${folder}/worktrees/${name} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
-      }
-    }
-  }
-  return found
+  const db = store.peekDb()
+  return db ? dbListWorktrees(db) : []
 }
 
 export type Worktree = {

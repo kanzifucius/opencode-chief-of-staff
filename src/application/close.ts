@@ -14,9 +14,9 @@ import {
   syncSessionChecklist,
 } from "../store/sessions.ts"
 import { escapeRegExp, exists, git, isTaskId, type Store } from "../store/paths.ts"
-import { isOrphanTask, listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
+import { deleteTaskRows, isOrphanTask, listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
-import { readIndex, removeIndex, reportPath, taskPath, worktreePath } from "../store/layout.ts"
+import { readIndex, removeIndex, reportPath, taskPath } from "../store/layout.ts"
 import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "../tools/pr-state.ts"
 
 export type CloseInput = {
@@ -188,7 +188,6 @@ async function deleteArtefacts(store: Store, task: string) {
     await reportPath(store, task, "-standards"),
     await reportPath(store, task, "-spec"),
     await reportPath(store, task, "-pr"),
-    await worktreePath(store, task),
     await taskPath(store, task),
   ]
   for (const file of files) {
@@ -197,6 +196,7 @@ async function deleteArtefacts(store: Store, task: string) {
       deleted.push(file.slice(store.home.length + 1))
     }
   }
+  deleteTaskRows(store, task)
   if (folder) {
     await removeIndex(store, task)
     deleted.push(`${store.stateDir}/index/${task}`)

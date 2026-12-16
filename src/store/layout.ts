@@ -4,7 +4,7 @@ import { exists, isTaskId, type Store } from "./paths.ts"
 import { listOptional } from "./optional.ts"
 
 // Folder layout for the state directory. Each session owns one folder:
-//   sessions/<key>/spec.md (the sessionument), tasks/<id>.md, reports/<id>*.md, worktrees/<id>.json
+//   sessions/<key>/spec.md (the sessionument), tasks/<id>.md, reports/<id>*.md
 // A closed session's folder moves whole to archive/<key>/. Tasks with no doc live in sessions/_unbound/.
 // index/<id> holds the folder of that task, so one task is found by id with one index read and no scan.
 
@@ -16,7 +16,7 @@ export function isSafeDocRef(ref: string) {
   return ref.length > 0 && !ref.startsWith(".") && !/[/\\\0]/.test(ref) && !ref.includes("..")
 }
 
-const SESSION_FOLDERS = ["tasks", "reports", "worktrees"] as const
+const SESSION_FOLDERS = ["tasks", "reports"] as const
 export type TaskFileKind = (typeof SESSION_FOLDERS)[number]
 
 export function indexPath(store: Store, task: string) {
@@ -111,7 +111,6 @@ export async function taskFilePath(store: Store, task: string, kind: TaskFileKin
 export const taskPath = (store: Store, task: string) => taskFilePath(store, task, "tasks", `${task}.md`)
 export const reportPath = (store: Store, task: string, suffix = "") =>
   taskFilePath(store, task, "reports", `${task}${suffix}.md`)
-export const worktreePath = (store: Store, task: string) => taskFilePath(store, task, "worktrees", `${task}.json`)
 
 // A doc ref is a folder key, a slug, or an attached OpenCode chat id, as taskBoundToDoc accepts.
 async function docMatches(store: Store, folder: string, ref: string) {
@@ -147,7 +146,7 @@ export async function moveTaskFiles(store: Store, task: string, to: string) {
     for (const kind of SESSION_FOLDERS) {
       const names = await readdir(folderPath(store, from, kind)).catch(() => [] as string[])
       for (const name of names) {
-        const owns = kind === "reports" ? REPORT_SUFFIXES.some((suffix) => name === `${task}${suffix}.md`) : name === `${task}.md` || name === `${task}.json`
+        const owns = kind === "reports" ? REPORT_SUFFIXES.some((suffix) => name === `${task}${suffix}.md`) : name === `${task}.md`
         if (!owns) continue
         await mkdir(folderPath(store, to, kind), { recursive: true })
         await rename(folderPath(store, from, kind, name), folderPath(store, to, kind, name))

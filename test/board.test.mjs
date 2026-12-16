@@ -25,18 +25,16 @@ import {
   visibleColumns,
 } from "../src/tui/board.ts"
 import { openStore } from "../src/store/paths.ts"
+import { upsertTask } from "../src/store/tasks.ts"
 import { resolveConfig } from "../src/config/resolve.ts"
 import plugin, { TASK_PANEL_KEY } from "../src/tui.ts"
 
 const exists = (p) => readFile(p).then(() => true, () => false)
 
-async function homeWith(task) {
+async function homeWith(fields) {
   const home = await mkdtemp(path.join(tmpdir(), "chief-board-"))
   const store = openStore(home)
-  await mkdir(store.file("sessions", "_unbound", "tasks"), { recursive: true })
-  await mkdir(store.file("index"), { recursive: true })
-  await writeFile(store.file("index", "T-1"), "sessions/_unbound\n")
-  await writeFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), task)
+  await upsertTask(store, "T-1", fields)
   return { home, store }
 }
 
@@ -128,22 +126,8 @@ test("worktree-only orphans do not appear as queued board cards", async () => {
 })
 
 test("the task list shows status, worktree, branch and ahead, and does not write", async () => {
-  const task = [
-    "---",
-    "status: running",
-    "title: Fix rounding",
-    "worktree: repos/app.wt/T-1",
-    "branch: task/T-1",
-    "base: origin/main",
-    "stakes: low",
-    "agent: senior-worker",
-    "review: finished",
-    "findings: pending",
-    "---",
-    "",
-    "# Fix rounding",
-    "",
-  ].join("\n")
+  const task = { status: "running", title: "Fix rounding", worktree: "repos/app.wt/T-1", branch: "task/T-1",
+    base: "origin/main", stakes: "low", agent: "senior-worker", review: "finished", findings: "pending" }
   const { store } = await homeWith(task)
   const before = await readFile(store.file("sessions", "_unbound", "tasks", "T-1.md"), "utf8")
   const rows = await taskRows(store)
@@ -273,13 +257,7 @@ test("needsPr flags done tasks with commits and no PR url", async () => {
 })
 
 test("presentBoard uses dialog.show when a board render is supplied", async () => {
-  const task = [
-    "---",
-    "status: queued",
-    "title: Ship board",
-    "---",
-    "",
-  ].join("\n")
+  const task = { status: "queued", title: "Ship board" }
   const { store } = await homeWith(task)
   const sizes = []
   const alerts = []

@@ -1,5 +1,7 @@
 // Regression: /chief-close and /chief-close-session must always reply (delivery forwarded),
 // accept prompt args that skip the pick list, and /chief <sub> must dispatch.
+import { openStore } from "../src/store/paths.ts"
+import { upsertTask } from "../src/store/tasks.ts"
 import assert from "node:assert/strict"
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
@@ -96,12 +98,12 @@ test("/chief check matches close refusals and leaves active and archived files i
     return synthetics.at(-1).text
   }
   for (const status of ["queued", "done"]) {
-    await seedTask(home, task, { status, title: "Billing\nac: @criteria: A: saves" })
+    await seedTask(home, task, { status, title: "Billing", ac: "@criteria: A: saves" })
     const text = await check()
     assert.match(text, /Pending criteria: A/)
     await assert.rejects(tools.task_close.execute({ task }), error => text.includes(`Blocked. Next: ${error.message}`))
   }
-  await seedTask(home, task, { status: "done", title: "Billing\nac: saves" })
+  await seedTask(home, task, { status: "done", title: "Billing", ac: "saves" })
   assert.match(await check(), /Ready \(completed\).*chief-close billing-fix/)
   await tools.task_close.execute({ task })
   assert.match(await check(), /archived \(completed\).*Criteria: saves.*verify pass.*Review: finished.*Findings: none.*no close needed/s)
@@ -126,15 +128,13 @@ test("chief-close and task_close agree on refusal and forced abandonment", async
   }
 })
 
-async function seedTask(home, id, { title = `Task ${id}`, status = "queued" } = {}) {
-  const dir = path.join(home, ".chief", "sessions", "_unbound", "tasks")
-  await mkdir(dir, { recursive: true })
-  await mkdir(path.join(home, ".chief", "index"), { recursive: true })
-  await writeFile(path.join(home, ".chief", "index", id), "sessions/_unbound\n")
-  await writeFile(
-    path.join(dir, `${id}.md`),
-    `---\ntask: ${id}\ntitle: ${title}\nstatus: ${status}\n${status === "done" ? "review: finished\nfindings: none\nverify: pass\n" : ""}updated: 2026-01-01T00:00:00.000Z\n---\n\n# ${title}\n`,
-  )
+async function seedTask(home, id, { title = `Task ${id}`, status = "queued", ac } = {}) {
+  await upsertTask(openStore(home), id, {
+    title,
+    status,
+    ...(ac ? { ac } : {}),
+    ...(status === "done" ? { review: "finished", findings: "none", verify: "pass" } : {}),
+  })
 }
 
 async function seedReport(home, id, outcome) {
@@ -493,11 +493,7 @@ test("/chief without a subcommand reports usage with delivery", async () => {
 })
 
 async function seedOrphan(home, id) {
-  const dir = path.join(home, ".chief", "sessions", "_unbound", "tasks")
-  await mkdir(dir, { recursive: true })
-  await mkdir(path.join(home, ".chief", "index"), { recursive: true })
-  await writeFile(path.join(home, ".chief", "index", id), "sessions/_unbound\n")
-  await writeFile(path.join(dir, `${id}.md`), `---\ntask: ${id}\nstatus: queued\nupdated: 2026-01-01T00:00:00.000Z\n---\n`)
+  await upsertTask(openStore(home), id, {})
 }
 
 test("chief-close leaves orphaned records out and clears one without a wiki line", async () => {

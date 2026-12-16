@@ -1,4 +1,5 @@
 // Generated ## Tasks checklist from task records (single source of truth).
+import { deleteTaskRows } from "../src/store/tasks.ts"
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
@@ -85,6 +86,7 @@ test("task closed without doc update is repaired by session_start / sync", async
     ),
   )
   const { rm } = await import("node:fs/promises")
+  deleteTaskRows(store, "will-close")
   await rm(store.file("sessions", "ses_drift", "tasks", "will-close.md"), { force: true })
 
   await h.sessionStart({ session: "ses_drift" })

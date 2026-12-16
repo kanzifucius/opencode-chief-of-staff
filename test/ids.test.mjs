@@ -57,7 +57,7 @@ test("task_status and the board show the title beside the id", async () => {
   assert.equal(row.title, "Readable names")
   assert.equal(boardLabel(row), "ope-10-readable-names — Readable names  queued")
   await h.worktree({ task: "ope-10-readable-names", repo: "app" })
-  const record = JSON.parse(await readFile(await h.located("worktrees/ope-10-readable-names.json"), "utf8"))
+  const record = (await h.getWorktree("ope-10-readable-names"))
   assert.equal(record.task, "ope-10-readable-names")
   assert.equal(record.path, path.join(h.home, "repos/app.wt/ope-10-readable-names"))
   assert.equal(record.branch, "task/ope-10-readable-names")

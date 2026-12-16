@@ -8,7 +8,7 @@ import { independentStores } from "./harness.mjs"
 import { openChiefDb, dbAll, dbLoad } from "../src/store/db.ts"
 import { listIndex } from "../src/store/layout.ts"
 import { parseFrontMatter } from "../src/store/session-codec.ts"
-import { parseTask } from "../src/store/task-codec.ts"
+import { dbGetTask, dbInsertTask, normalizeTask } from "../src/store/task-db.ts"
 import { escapeRegExp } from "../src/store/paths.ts"
 import { assertBranchName } from "../src/store/worktrees.ts"
 
@@ -21,13 +21,13 @@ test("escapeRegExp makes a dotted task id match literally", () => {
 test("front matter with CRLF line endings parses", () => {
   const text = "---\r\nstatus: done\r\ntitle: Hello\r\n---\r\n\r\nbody\r\n"
   assert.equal(parseFrontMatter(text).meta.title, "Hello")
-  const task = parseTask("t", text)
-  assert.equal(task.status, "done")
-  assert.equal(task.title, "Hello")
 })
 
-test("malformed JSON in completionRuns or reviewFindings does not throw", () => {
-  const task = parseTask("t", "---\nstatus: queued\ncompletionRuns: {nope\nreviewFindings: [x\n---\n\nbody\n")
+test("malformed JSON in a completion_runs or review_findings cell does not throw", () => {
+  const db = openChiefDb(path.join(tmpdir(), `bad-json-${process.pid}-${Date.now()}.sqlite`))
+  dbInsertTask(db, normalizeTask({ task: "t", status: "queued", updated: "now" }))
+  db.prepare("UPDATE tasks SET completion_runs = ?, review_findings = ? WHERE id = ?").run("{nope", "[x", "t")
+  const task = dbGetTask(db, "t").file
   assert.equal(task.completionRuns, undefined)
   assert.equal(task.reviewFindings, undefined)
 })

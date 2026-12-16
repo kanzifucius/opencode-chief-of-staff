@@ -17,6 +17,7 @@ import {
 } from "../src/store/worktrunk.ts"
 import { openStore } from "../src/store/paths.ts"
 import { upsertTask } from "../src/store/tasks.ts"
+import { loadWorktree } from "../src/store/worktrees.ts"
 import { fullHost, git } from "./harness.mjs"
 
 const run = promisify(execFile)
@@ -140,7 +141,7 @@ test("task_worktree with git.worktrees worktrunk uses wt switch and records back
     assert.match(msg, /Worktree:/)
     assert.match(msg, /created/)
     assert.match(msg, /Copied gitignored files/)
-    const record = JSON.parse(await readFile(await h.located("worktrees", "T-wt.json"), "utf8"))
+    const record = await h.getWorktree("T-wt")
     assert.equal(record.backend, "worktrunk")
     const switchCall = calls.find((call) => call.args.includes("switch"))
     assert.ok(switchCall)
@@ -189,7 +190,7 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
     const h = await fullHost({ git: { worktrees: "worktrunk", worktrunk: "wt-stub" } })
     await h.open({ title: "Close via wt", task: "T-close-wt", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
     await h.worktree({ task: "T-close-wt", repo: "app" })
-    const record = JSON.parse(await readFile(await h.located("worktrees", "T-close-wt.json"), "utf8"))
+    const record = await h.getWorktree("T-close-wt")
     assert.equal(record.backend, "worktrunk")
 
     // Same tip as main → already merged; ensure clone is on main so `branch --merged` lists it.
@@ -202,12 +203,8 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
       `expected ${record.branch} in merged branches, got: ${merged.join(", ")}`,
     )
     await h.putState("reports/T-close-wt.md", "status: done\nShipped via Worktrunk.\n")
-    const taskText = await readFile(await h.located("tasks", "T-close-wt.md"), "utf8")
-    await writeFile(
-      await h.located("tasks", "T-close-wt.md"),
-      taskText.replace(/^status: .+$/m, "status: done"),
-    )
     await upsertTask(openStore(h.home, h.stateDir), "T-close-wt", {
+      status: "done",
       status: "done",
       findings: "none",
       review: "finished",
@@ -218,16 +215,13 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
     assert.match(closed, /Closed T-close-wt/)
     assert.match(closed, /via Worktrunk/)
     assert.ok(calls.some((call) => call.args.includes("remove")))
-    assert.equal(await readFile(await h.located("worktrees", "T-close-wt.json"), "utf8").then(() => false, () => true), true)
+    assert.equal(await loadWorktree(openStore(h.home, h.stateDir), "T-close-wt"), undefined)
 
     // #47 orphan gate: live path + missing record still refuses.
     const orphanDir = path.join(h.home, "repos/app.wt/orphan-live")
     await mkdir(orphanDir, { recursive: true })
     await h.open({ title: "Orphan", task: "T-orphan", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
-    await writeFile(
-      await h.located("tasks", "T-orphan.md"),
-      `---\ntask: T-orphan\nstatus: done\nreview: finished\nfindings: none\nworktree: ${orphanDir}\nupdated: 2026-01-01T00:00:00.000Z\n---\n# T-orphan\n`,
-    )
+    await upsertTask(openStore(h.home, h.stateDir), "T-orphan", { status: "done", review: "finished", findings: "none", worktree: orphanDir })
     await assert.rejects(
       () => h.close({ task: "T-orphan", force: true }),
       /worktree record is missing/,

@@ -1,8 +1,6 @@
 import { appendEvent } from "./events.ts"
-import { createHash } from "node:crypto"
-import { open } from "node:fs/promises"
 import type { Store } from "./paths.ts"
-import { taskPath } from "./layout.ts"
+import { dbTaskGeneration } from "./task-db.ts"
 import { terminalStates, type TerminalState, type TaskFile } from "./task-domain.ts"
 
 export { terminalStates, type TerminalState } from "./task-domain.ts"
@@ -24,18 +22,10 @@ export async function listTaskHistory(store: Store, id?: string) {
 }
 
 export async function taskGeneration(store: Store, task: string) {
-  // A retry sees the same active file. A recreated ID can have byte-identical legacy data.
-  const handle = await open(await taskPath(store, task), "r")
-  let key: string
-  let revision: string
-  try {
-    const info = await handle.stat({ bigint: true })
-    revision = createHash("sha256").update(await handle.readFile()).digest("hex")
-    key = createHash("sha256").update(`${task}:${info.ino}:${info.birthtimeNs}:${revision}`).digest("hex")
-  } finally {
-    await handle.close()
-  }
-  return { key, revision }
+  // The key names one life of the row: a recreated id gets a new one even when its fields are identical.
+  const db = store.peekDb()
+  if (!db) throw new Error(`${task} does not exist.`)
+  return dbTaskGeneration(db, task)
 }
 
 export function terminalRecord(file: TaskFile, revision: string, terminal: TerminalState, outcome?: string, commit?: string): TerminalTask {

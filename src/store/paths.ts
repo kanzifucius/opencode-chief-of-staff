@@ -136,8 +136,12 @@ export function openStore(home: string, stateDir = ".chief", historyDays = 0) {
     stateDir: root,
     historyDays,
     file,
-    get db() {
+    openDb() {
       return ensureDb(true)!
+    },
+    /** The database when it already exists. Reads use this so a plan or board never creates the state folder. */
+    peekDb() {
+      return ensureDb(false)
     },
     async load<T>(kind: string, task: string) {
       if (isSqliteKind(kind)) {
@@ -222,7 +226,7 @@ export async function takenTaskIds(store: Store) {
     const folders = await listOptional(store.file(root)).catch(() => [] as string[])
     for (const folder of folders) {
       if (folder.startsWith(".") || (root === "sessions" && folder.startsWith("_") && folder !== "_unbound")) continue
-      for (const kind of ["tasks", "reports", "worktrees"] as const) {
+      for (const kind of ["tasks", "reports"] as const) {
         add(await listOptional(store.file(root, folder, kind)).catch(() => [] as string[]))
       }
     }

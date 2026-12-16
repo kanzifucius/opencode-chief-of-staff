@@ -106,7 +106,7 @@ test("task_close refuses an unmerged worktree and leaves the pull-request body r
   assert.equal(existsSync(await h.located("tasks/T-1.md")), true)
   assert.equal(existsSync(await h.located("reports/T-1.md")), true)
   assert.equal(existsSync(await h.located("reports/T-1-pr.md")), true)
-  assert.equal(existsSync(await h.located("worktrees/T-1.json")), true)
+  assert.equal((await h.getWorktree("T-1")) !== undefined, true)
 })
 
 test("session_close refuses open checklist tasks unless force, then archives in place", async () => {
@@ -186,7 +186,7 @@ test("task_close refuses when a worktree directory remains without a worktrees r
   await h.worktree({ task: "T-1", repo: "app" })
   const worktree = path.join(h.home, "repos/app.wt/T-1")
   assert.equal(existsSync(worktree), true)
-  await rm(await h.located("worktrees/T-1.json"))
+  await h.dropWorktree("T-1")
   const store = openStore(h.home, h.stateDir)
   await upsertTask(store, "T-1", { status: "done", findings: "none", review: "finished", verify: "pass" })
   await assert.rejects(

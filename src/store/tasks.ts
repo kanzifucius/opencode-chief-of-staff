@@ -18,7 +18,8 @@ import {
 } from "./layout.ts";
 import { loadWorktree, type Worktree } from "./worktrees.ts";
 
-import { parseTask, renderTask } from "./task-codec.ts";
+import { renderTask, viewBody } from "./task-codec.ts";
+import { dbDeleteTask, dbGetTask, dbInsertTask, dbListTasks, dbUpdateTask, normalizeTask } from "./task-db.ts";
 import {
   applyTaskPatch,
   checklistFieldsChanged,
@@ -31,12 +32,8 @@ import {
   type TaskStatus,
 } from "./task-domain.ts";
 
-export {
-  parseBlockedBy,
-  parseStoredSeams,
-  renderSeams,
-  taskSnapshot,
-} from "./task-codec.ts";
+export { renderSeams } from "./task-codec.ts";
+export { taskSnapshot } from "./task-db.ts";
 export {
   applyTaskPatch,
   blockedByCycle,
@@ -78,10 +75,9 @@ export async function frontierRefusal(store: Store, task: string) {
 }
 
 export async function loadTask(store: Store, task: string) {
-  const text = await readOptional(await taskPath(store, task));
-  return text === undefined
-    ? undefined
-    : checkReviews(store, parseTask(task, text));
+  const db = store.peekDb();
+  const row = db && dbGetTask(db, task);
+  return row ? checkReviews(store, row.file) : undefined;
 }
 
 export async function taskForSession(store: Store, sessionID: string) {
@@ -89,29 +85,11 @@ export async function taskForSession(store: Store, sessionID: string) {
   return files.find((file) => file.session === sessionID);
 }
 
-// Walks every task folder. The folders are the source of truth; the index only speeds up single reads.
+// Every task row. The folders only hold the markdown views and reports.
 export async function listTasks(store: Store) {
-  const files: TaskFile[] = [];
-  for (const folder of await listTaskFolders(store)) {
-    const names = await listOptional(folderPath(store, folder, "tasks"));
-    const loaded = await Promise.all(
-      names
-        .filter((name) => name.endsWith(".md"))
-        .map(async (name) => {
-          const task = name.slice(0, -3);
-          const text = await readOptional(
-            folderPath(store, folder, "tasks", name),
-          );
-          return text === undefined
-            ? undefined
-            : checkReviews(store, parseTask(task, text));
-        }),
-    );
-    files.push(
-      ...loaded.filter((file): file is TaskFile => file !== undefined),
-    );
-  }
-  return files.sort((a, b) => a.task.localeCompare(b.task));
+  const db = store.peekDb();
+  const files = db ? dbListTasks(db) : [];
+  return Promise.all(files.map((file) => checkReviews(store, file)));
 }
 
 // A record that was never real work: no session, worktree, PR, report or brief fields.
@@ -169,36 +147,32 @@ export async function withTaskLock<T>(
   return store.withLock(`task:${task}`, "task", write);
 }
 
+/** Replace a task row. A lost race against another writer retries from the fresh row. */
 export async function saveTask(store: Store, file: TaskFile) {
-  return withTaskLock(store, file.task, async () =>
-    persistTask(store, file, await loadTask(store, file.task)),
-  );
+  return upsertTask(store, file.task, () => file as TaskPatch);
 }
 
-// Writes the task into its session's folder (or the unbound folder). A new task gets its index entry
-// first, so a crash between the two leaves an entry that points at nothing, which readers treat as missing.
-// A task whose doc binding moved is moved to the new folder before the write.
-async function persistTask(
-  store: Store,
-  file: TaskFile,
-  before?: TaskFile,
-  event?: EventContext,
-) {
-  const folder = await folderForDoc(store, file.sessionKey);
-  const current = await readIndex(store, file.task);
-  if (!current) await writeIndex(store, file.task, folder);
-  else if (current !== folder) await moveTaskFiles(store, file.task, folder);
-  await mkdir(folderPath(store, folder, "tasks"), { recursive: true });
-  const next = { ...file, updated: new Date().toISOString() };
-  await writeAtomic(
-    folderPath(store, folder, "tasks", `${file.task}.md`),
-    renderTask(next),
-  );
-  await recordChanges(store, before, next, event);
-  return next;
+// Writes the markdown view of the stored row into the task's session folder (or the unbound folder).
+// A task whose doc binding moved is moved to the new folder first. The view is never read back for state.
+async function writeView(store: Store, task: string) {
+  const db = store.openDb();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = dbGetTask(db, task);
+    if (!row) return;
+    const folder = await folderForDoc(store, row.file.sessionKey);
+    const current = await readIndex(store, task);
+    if (!current) await writeIndex(store, task, folder);
+    else if (current !== folder) await moveTaskFiles(store, task, folder);
+    await mkdir(folderPath(store, folder, "tasks"), { recursive: true });
+    const target = folderPath(store, folder, "tasks", `${task}.md`);
+    const body = viewBody(await readOptional(target));
+    await writeAtomic(target, renderTask(row.file, body));
+    if (dbGetTask(db, task)?.rev === row.rev) return;
+  }
 }
 
-// Derive dependent fields under the lock. Hooks can write this same task again.
+// Derive dependent fields from the current row, then write only if no one else moved it first.
+// The derive step may be async; a lost race re-runs it against the fresh row.
 export async function upsertTask(
   store: Store,
   task: string,
@@ -207,22 +181,29 @@ export async function upsertTask(
     | ((current: TaskFile | undefined) => TaskPatch | Promise<TaskPatch>),
   options: TaskWriteOptions = {},
 ) {
-  const { existing, next } = await withTaskLock(store, task, async () => {
-    const existing = await loadTask(store, task);
+  const db = store.openDb();
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const row = dbGetTask(db, task);
+    const existing = row ? await checkReviews(store, structuredClone(row.file)) : undefined;
     const patch =
       typeof change === "function" ? await change(existing) : change;
-    const next = await persistTask(
-      store,
-      applyTaskPatch(task, existing, patch),
-      existing,
-      options.event,
-    );
-    return { existing, next };
-  });
-  if (!options.skipChecklistSync && checklistFieldsChanged(existing, next)) {
-    for (const hook of writeHooks) await hook(store, next, existing, options);
+    const next = normalizeTask(applyTaskPatch(task, existing, patch));
+    const saved = row ? dbUpdateTask(db, next, row.rev) : dbInsertTask(db, next);
+    if (!saved) continue;
+    await writeView(store, task);
+    await recordChanges(store, row?.file, next, options.event);
+    if (!options.skipChecklistSync && checklistFieldsChanged(row?.file, next)) {
+      for (const hook of writeHooks) await hook(store, next, row?.file, options);
+    }
+    return next;
   }
-  return next;
+  throw new Error(`${task} kept changing while it was being updated. Try again.`);
+}
+
+/** Remove the task row and its worktree row. The caller removes the markdown view and reports. */
+export function deleteTaskRows(store: Store, task: string) {
+  const db = store.peekDb();
+  if (db) dbDeleteTask(db, task);
 }
 
 // Reads git facts for one recorded worktree. Used by task_status and by the task-file writer.

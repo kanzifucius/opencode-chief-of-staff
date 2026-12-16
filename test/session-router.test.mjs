@@ -78,11 +78,7 @@ test("non-runnable Done when names the accepted form", async () => {
       .replace(/^## Solution$/m, "## Solution\none task"),
   )
   // Corrupt the task record so the slice Done when is a bare claim.
-  const task = await h.taskFile("format-task")
-  await h.putState(
-    "tasks/format-task.md",
-    task.replace(/^done_when:.*$/m, "done_when: true"),
-  )
+  await h.setTask("format-task", { doneWhen: "true" })
   await assert.rejects(
     h.delegate("worker", "[impl/low] format-task x"),
     /accepted form: Done when: `npm test` \(backtick a command\)/,
