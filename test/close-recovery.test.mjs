@@ -38,6 +38,6 @@ for (const stage of ["validated", "archive", "worktree", "wiki", "checklist", "c
     await upsertTask(left, task, { sessionKey, status: "queued", review: "finished", title: "Same" })
     const result = await closeTask({}, right, input)
     assert.equal((await listTaskHistory(left)).length, 2)
-    assert.equal((await readFile(result.wikiFile, "utf8")).split("Stopped").length, 3)
+    assert.deepEqual(result.deleted.length > 0, true)
   })
 }

@@ -103,9 +103,6 @@ export const DEFAULTS = {
   stateDir: "",
   // Long-lived notes. /chief-init uses this path and does not create wiki/ when it already exists.
   wikiPath: "wiki",
-  // When true, task_close folds Done when and a short outcome into wikiPath/closed-tasks.md.
-  // Set false to skip that line and only apply the gates, remove the worktree and delete per-task state.
-  closeWikiLine: true,
   // When true, session_close refuses until a Retro: line is recorded.
   // On by default. An explicit false still wins. session_close retroNone records a reason.
   closeRetro: true,

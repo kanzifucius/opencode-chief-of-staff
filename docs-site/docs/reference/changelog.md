@@ -13,6 +13,7 @@ Not released until the integration branch lands.
 - Task, worktree and session state lives in typed tables in `chief.sqlite` (`tasks`, `worktrees`, `sessions`). The change is additive and there is no importer. Old task markdown and session front matter are ignored, so a task or session with no row does not exist. Finish or close open work first.
 - Every task belongs to a session. `task_open` starts one from the task title when the calling chat has none, and refuses when there is no chat or session id. The `sessions/_unbound` folder is gone, and a task row cannot be created without a `session_key`. `task_worktree` and delegations to implement, review or escalate refuse a task that was never opened.
 - State comes only from tool calls (`task_submit`, `task_findings`, `task_verify`). Report prose and reviewer `Verdict:` lines are ignored.
+- `close.wikiLine` (`closeWikiLine`) is removed. `task_close` no longer writes a line to `closed-tasks.md`. A leftover `close.wikiLine` key is ignored.
 - `spec_write` sets the spec gate. Typed `Seam:` lines in the spec are ignored.
 
 ### Added
@@ -21,6 +22,7 @@ Not released until the integration branch lands.
 
 ### Changed
 
+- Closed tasks are logged at session close. `task_close` records the task's title, Done when, outcome and pull request URL on its history record, and `session_close` writes one block per session to `paths.wiki/closed-tasks.md`, headed by the session title and date. A second close does not repeat the block, and a session with no closed tasks writes nothing.
 - `tasks/<id>.md` and `spec.md` are views regenerated from the database. Their front matter is never read back, and text you add below a task view is kept.
 - Review state is computed once per revision.
 - `task_pr` gives a different message when the task is `needs-decision`: settle the decision, call `task_status`, then call `task_pr` again.

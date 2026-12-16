@@ -29,7 +29,7 @@
         // Every part is on by default, including the full workflow (grill, spec, tickets)
         // and close.retro. Switch one off with false. Options are grouped only.
         // "features": { "workflow": "light", "sessions": false, "worktrees": false, "installDeps": true },
-        // "close": { "retro": false, "wikiLine": false },
+        // "close": { "retro": false },
         // "git": { "push": "ask" }, // or "allow"; default is "deny"
         // "paths": {
         //   "repos": "repos", // or ["repos", "../kanzi"]

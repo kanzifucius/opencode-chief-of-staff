@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { writeFile, rm } from "node:fs/promises"
 import { independentStores } from "./harness.mjs"
 import { listTaskHistory } from "../src/store/history.ts"
 import { EMPTY_TOKENS } from "../src/store/cost.ts"
@@ -13,7 +12,7 @@ test("history survives cleanup and reused IDs without adding board rows", async 
   const task = "T-1"
   const spend = { cost: 1, tokens: EMPTY_TOKENS, sessions: { child: { cost: 1, tokens: EMPTY_TOKENS } } }
   await upsertTask(left, task, { title: "Test", session: "child", status: "done", review: "finished", verify: "pass", spend })
-  await closeTask({ closeWikiLine: false }, left, { task })
+  await closeTask({}, left, { task })
   const [record] = await listTaskHistory(right, task)
   assert.equal(record.terminal, "completed")
   assert.equal(record.session, "child")
@@ -23,25 +22,23 @@ test("history survives cleanup and reused IDs without adding board rows", async 
   assert.ok(Date.parse(record.closedAt))
   for (const terminal of [undefined, "cancelled", "superseded"]) {
     await upsertTask(left, task, { title: "Legacy", status: "queued", review: "finished" })
-    await closeTask({ closeWikiLine: false }, left, { task, force: true, terminal })
+    await closeTask({}, left, { task, force: true, terminal })
   }
   assert.deepEqual((await listTaskHistory(right)).map(r => r.terminal).sort(), ["abandoned", "cancelled", "completed", "superseded"])
   assert.deepEqual(await listTasks(right), [])
 })
 
-test("refusal creates no history and wiki failure retries preserve the archive", async () => {
+test("refusal creates no history and a retried close keeps the archive", async () => {
   const { left } = await independentStores()
   const task = "retry"
-  await upsertTask(left, task, { status: "queued", review: "finished", title: "Retry work" })
+  await upsertTask(left, task, { status: "queued", review: "finished", title: "Retry work", doneWhen: "npm test", prUrl: "https://example.test/pr/1" })
   await assert.rejects(closeTask({}, left, { task }), /not done/)
   assert.deepEqual(await listTaskHistory(left), [])
-  const wiki = left.file("wiki")
-  await writeFile(wiki, "blocked")
   const input = { task, force: true, outcome: "Stopped" }
-  await assert.rejects(closeTask({ wikiPath: `${left.stateDir}/wiki` }, left, input))
-  const before = await listTaskHistory(left)
-  assert.equal(before.length, 1)
-  await rm(wiki)
   await closeTask({}, left, input)
-  assert.deepEqual(await listTaskHistory(left), before)
+  const [record] = await listTaskHistory(left)
+  assert.equal(record.title, "Retry work")
+  assert.equal(record.doneWhen, "npm test")
+  assert.equal(record.outcome, "Stopped")
+  assert.equal(record.prUrl, "https://example.test/pr/1")
 })

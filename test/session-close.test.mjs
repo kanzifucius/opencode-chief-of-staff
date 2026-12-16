@@ -5,7 +5,7 @@ import { existsSync } from "node:fs"
 import { readFile, rm } from "node:fs/promises"
 import path from "node:path"
 import { test } from "node:test"
-import { foldLine, formatClose } from "../src/tools/close.ts"
+import { formatClose } from "../src/tools/close.ts"
 import { openStore } from "../src/store/paths.ts"
 import { loadSessionDoc } from "../src/store/sessions.ts"
 import { upsertTask } from "./folder-fixture.mjs"
@@ -197,22 +197,15 @@ test("task_close refuses when a worktree directory remains without a worktrees r
   assert.equal(existsSync(await h.located("tasks/T-1.md")), true)
 })
 
-test("formatClose prints checklist notes once and foldLine avoids a double full stop", () => {
+test("formatClose prints checklist notes once", () => {
   const text = formatClose({
     task: "once-1",
-    wikiLine: "- once-1 — Shipped",
-    wikiFile: "/tmp/wiki/closed-tasks.md",
     deleted: [".chief/tasks/once-1.md"],
     notes: [
-      "folded into wiki/closed-tasks.md",
       "checked off once-1 on session ses_x (session kept until session_close)",
       "Reopen needs a new task id (or a fresh doc and worktree). Closed state is not resurrected.",
     ],
   })
   assert.equal((text.match(/checked off once-1/g) || []).length, 1)
   assert.match(text, /Reopen needs a new task id/)
-  assert.equal(
-    foldLine("t-1", { title: "Fix", outcome: "Shipped slice.", doneWhen: "`npm test`" }),
-    "- t-1 Fix — Shipped slice. Done when: `npm test`",
-  )
 })

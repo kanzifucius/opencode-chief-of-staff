@@ -365,7 +365,7 @@ export function closeSessionCommand(
       + "Pass the slug or session key (`/chief close-session <slug>`); without an argument a pick list of open sessions asks. "
       + "Refuses while checklist tasks are still open unless force. "
       + (retro ? "When close.retro is on, also refuses until a Retro: line is recorded (retro or retroNone). force archives and reports that the retro was skipped. " : "")
-      + "session_start resume no longer offers a closed session. Settled decisions and ## Terms are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
+      + "session_start resume no longer offers a closed session. Settled decisions, ## Terms and closed tasks are copied into the wiki, dated, and a code claim cites the commit it was true at. The transcript is not copied.",
     execute: async (input: { sessionID: string; delivery?: CommandDelivery; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
       try {

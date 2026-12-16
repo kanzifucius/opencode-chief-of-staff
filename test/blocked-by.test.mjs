@@ -135,7 +135,7 @@ test("history, reused IDs and forced close agree across open, status and board",
   const session = "ses_history"
   await readyDoc(h, session)
   const base = { sessionKey: session, verify: "pass", review: "finished", title: "Base" }
-  const cfg = { frontier: true, closeWikiLine: false }
+  const cfg = { frontier: true }
   await upsertTask(store, "base", { ...base, status: "done" })
   await closeTask(cfg, store, { task: "base" })
   assert.match(await h.status({ task: "base" }), /completed/)

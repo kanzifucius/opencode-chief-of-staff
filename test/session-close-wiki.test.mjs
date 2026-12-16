@@ -17,7 +17,7 @@ const done = {
 async function closedTask(h, session, task) {
   await h.open({ title: "Wiki item", task, session, ...done })
   const store = openStore(h.home, h.stateDir)
-  await upsertTask(store, task, { status: "done", findings: "none", review: "finished", verify: "pass", sessionKey: session })
+  await upsertTask(store, task, { status: "done", findings: "none", review: "finished", verify: "pass", sessionKey: session, prUrl: `https://example.test/pr/${task}` })
   await h.close({ task, outcome: "Shipped" })
   return store
 }
@@ -32,11 +32,14 @@ test("session_close writes dated decisions and skips a second copy", async () =>
     date: "2026-12-12",
   })
   const store = await closedTask(h, "ses_wiki", "wiki-item")
-  const closedTasks = await readFile(path.join(h.home, "wiki/closed-tasks.md"), "utf8")
-  assert.match(closedTasks, /- wiki-item/)
+  assert.equal(existsSync(path.join(h.home, "wiki/closed-tasks.md")), false)
   const out = await h.sessionClose({ session: "ses_wiki" })
   assert.match(out, /Archived session ses_wiki/)
   assert.match(out, /wiki\/decisions\.md/)
+  const closedTasks = await readFile(path.join(h.home, "wiki/closed-tasks.md"), "utf8")
+  assert.match(closedTasks, /^# Closed tasks/m)
+  assert.match(closedTasks, /^## Wiki sprint — \d{4}-\d{2}-\d{2} <!-- chief:session:ses_wiki -->$/m)
+  assert.match(closedTasks, /^- wiki-item Wiki item — Shipped\. Done when: `true`\. PR: https:\/\/example\.test\/pr\/wiki-item$/m)
   const decisions = await readFile(path.join(h.home, "wiki/decisions.md"), "utf8")
   assert.match(decisions, /^# Decisions/m)
   assert.match(decisions, /^- 2026-12-12 — ses_wiki D1: Which store holds invoices\. SQLite\.$/m)
@@ -50,13 +53,13 @@ test("session_close writes dated decisions and skips a second copy", async () =>
   assert.equal(store.home, h.home)
 })
 
-test("session_close skips the wiki when the doc has no decisions or terms", async () => {
+test("session_close writes only closed tasks when the doc has no decisions or terms", async () => {
   const h = await fullHost()
   await h.sessionStart({ title: "Empty wiki", session: "ses_empty_wiki" })
   await closedTask(h, "ses_empty_wiki", "empty-item")
   const out = await h.sessionClose({ session: "ses_empty_wiki" })
   assert.match(out, /Archived session ses_empty_wiki/)
-  assert.doesNotMatch(out, /Wiki:/)
+  assert.match(out, /Wiki: wiki\/closed-tasks\.md/)
   assert.equal(existsSync(path.join(h.home, "wiki/decisions.md")), false)
   assert.equal(existsSync(path.join(h.home, "wiki/GLOSSARY.md")), false)
 })
@@ -113,22 +116,18 @@ test("a code claim cites the merged task commit", async () => {
   assert.match(decisions, new RegExp(`Where does the invoice live\\. src/invoice\\.ts\\. app@${sha}`))
 })
 
-test("session_close still carries decisions when close.wikiLine is off", async () => {
-  const h = await fullHost({ close: { wikiLine: false } })
-  await h.sessionStart({ title: "Wiki line off", session: "ses_wiki_off" })
-  await h.sessionDecide({
-    session: "ses_wiki_off",
-    question: "Which store holds invoices",
-    answer: "SQLite",
-    date: "2026-12-12",
-  })
-  await closedTask(h, "ses_wiki_off", "wiki-off-item")
+test("session_close writes closed tasks once per session, with the PR url, and skips an empty session", async () => {
+  const h = await fullHost()
+  await h.sessionStart({ title: "PR sprint", session: "ses_pr_tasks" })
+  const store = await closedTask(h, "ses_pr_tasks", "pr-item")
+  await h.sessionStart({ title: "Nothing closed", session: "ses_none" })
+  await h.sessionClose({ session: "ses_none" })
   assert.equal(existsSync(path.join(h.home, "wiki/closed-tasks.md")), false)
-  await h.sessionClose({ session: "ses_wiki_off" })
-  assert.match(
-    await readFile(path.join(h.home, "wiki/decisions.md"), "utf8"),
-    /ses_wiki_off D1: Which store holds invoices\. SQLite\./,
-  )
+  await h.sessionClose({ session: "ses_pr_tasks" })
+  const text = await readFile(path.join(h.home, "wiki/closed-tasks.md"), "utf8")
+  assert.equal((text.match(/ses_pr_tasks/g) || []).length, 1)
+  assert.match(text, /PR: https:\/\/example\.test\/pr\/pr-item/)
+  assert.equal(store.home, h.home)
 })
 
 test("session_close writes decisions under a custom wiki path", async () => {

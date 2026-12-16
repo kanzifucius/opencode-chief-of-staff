@@ -8,15 +8,6 @@ import { removeTaskWorktree } from "../store/worktrees.ts"
 import { closeTask, type CloseInput, type CloseResult, type CloseOptions } from "../application/close.ts"
 export * from "../application/close.ts"
 
-function isWikiNote(note: string) {
-  return (
-    note.startsWith("folded into") ||
-    note.startsWith("nothing useful") ||
-    note.startsWith("orphaned record") ||
-    note.startsWith("closeWikiLine is off")
-  )
-}
-
 function isChecklistNote(note: string) {
   return (
     note.startsWith("checked off") ||
@@ -28,10 +19,8 @@ function isChecklistNote(note: string) {
 export function formatClose(result: CloseResult) {
   const parts = [
     `Closed ${result.task}.`,
-    result.wikiLine ? `Wiki: ${result.wikiLine}` : undefined,
     result.deleted.length ? `Deleted: ${result.deleted.join(", ")}` : "Deleted: (nothing left on disk)",
-    ...result.notes.filter((note) => !isWikiNote(note) && !isChecklistNote(note)),
-    result.notes.find(isWikiNote),
+    ...result.notes.filter((note) => !isChecklistNote(note)),
     ...result.notes.filter(isChecklistNote),
   ]
   return parts.filter(Boolean).join("\n")
@@ -55,18 +44,10 @@ export function formatCloseBatch(attempts: CloseAttempt[]) {
 
 const taskId = { type: "string", description: renderTemplate("tools/task-id.md") } as const
 
-function closeDescription(cfg: Pick<Config, "wikiPath" | "closeWikiLine">) {
-  const wiki =
-    cfg.closeWikiLine !== false
-      ? renderTemplate("tools/close-wiki.md", { wikiPath: cfg.wikiPath })
-      : renderTemplate("tools/close-wiki-off.md")
-  return renderTemplate("tools/close.md", { wiki })
-}
-
 export function closeTool(cfg: Config, store: Store, options: CloseOptions = {}) {
   return {
     name: "task_close",
-    description: closeDescription(cfg),
+    description: renderTemplate("tools/close.md"),
     input: {
       type: "object",
       properties: {
@@ -274,15 +255,10 @@ export function closeCommand(
   note: (sessionID: string, text: string, delivery?: CommandDelivery) => Promise<void> = say,
   options: CloseOptions = {},
 ) {
-  const wikiPath = cfg?.wikiPath ?? "wiki"
-  const wikiBit =
-    cfg?.closeWikiLine !== false
-      ? `fold Done when and a short outcome into ${wikiPath}/closed-tasks.md, `
-      : "skip the wiki line (closeWikiLine is off), "
   return {
     name: "chief-close",
     description:
-      `Close a finished task: ${wikiBit}remove the worktree when safe, then delete the session, reports, task record and worktree state. `
+      `Close a finished task: remove the worktree when safe, then delete the session, reports, task record and worktree state. `
       + "Pass the task id as the argument (`/chief-close <task-id>`, also `/chief close <task-id>`); without an argument a multi-select form of open tasks asks. "
       + "Each ticked task is closed on its own. Refuses dirty or unmerged worktrees and open review or findings. A merged recorded pull request counts as landed. Retry by task id after an interruption.",
     // Forward the invocation delivery so session.synthetic is visible in the command path.

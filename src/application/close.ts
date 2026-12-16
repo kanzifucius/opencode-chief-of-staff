@@ -21,7 +21,7 @@ import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "../
 
 export type CloseInput = {
   task: string
-  // Short outcome folded into the wiki line. Optional; title / report can fill in.
+  // Short outcome kept on the history record for session_close. Optional; the report can fill in.
   outcome?: string
   terminal?: TerminalState
   // Skip the status=done requirement (abandon). Review and findings gates, and worktree safety, still apply.
@@ -34,17 +34,8 @@ export type CloseOptions = {
 
 export type CloseResult = {
   task: string
-  wikiLine: string | undefined
-  wikiFile: string | undefined
   deleted: string[]
   notes: string[]
-}
-
-const CLOSED_HEADING = "# Closed tasks"
-
-function wikiDir(cfg: Pick<Config, "wikiPath">, home: string) {
-  const rel = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
-  return path.join(home, rel)
 }
 
 function doneWhenOf(doc: string) {
@@ -67,33 +58,6 @@ function outcomeOf(report: string, given: string | undefined) {
     .map((line) => line.trim())
     .filter((line) => line && !/^#/.test(line) && !/^status\s*:/i.test(line))
   return lines[0] || undefined
-}
-
-// One durable line: outcome and Done when, kept in the wiki after per-task files are deleted.
-export function foldLine(task: string, parts: { title?: string; outcome?: string; doneWhen?: string }) {
-  const label = parts.title && parts.title !== task ? `${task} ${parts.title}` : task
-  const outcome = parts.outcome?.replace(/\.+$/, "").trim() || undefined
-  const body = [outcome, parts.doneWhen ? `Done when: ${parts.doneWhen}` : undefined].filter(Boolean).join(". ")
-  return body ? `- ${label} — ${body}` : `- ${label}`
-}
-
-export async function foldIntoWiki(
-  cfg: Pick<Config, "wikiPath">,
-  store: Store,
-  line: string,
-  generation?: string,
-): Promise<{ file: string; line: string }> {
-  const dir = wikiDir(cfg, store.home)
-  const file = path.join(dir, "closed-tasks.md")
-  await mkdir(dir, { recursive: true })
-  await withFileLock(`${file}.lock`, "wiki", async () => {
-    const text = await readOptional(file) ?? ""
-    const marker = generation ? ` <!-- chief:close:${generation} -->` : ""
-    if (marker && text.includes(marker)) return
-    const prefix = text.trimEnd().length ? (text.endsWith("\n") ? "" : "\n") : `${CLOSED_HEADING}\n\n`
-    await writeAtomic(file, `${text}${prefix}${line}${marker}\n`)
-  })
-  return { file, line }
 }
 
 function hasRecordedPr(task: TaskFile) {
@@ -253,14 +217,15 @@ type Closure = {
   terminal: TerminalState
   force: boolean
   outcome?: string
+  title?: string
+  doneWhen?: string
   commit?: string
-  wikiPath: string
   stage: "validated" | "archive" | "worktree" | "wiki" | "checklist" | "cleanup"
   result: CloseResult
 }
 
 export async function closeTask(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "completionRequirements">,
+  cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand" | "completionRequirements">,
   store: Store,
   input: CloseInput,
   options: CloseOptions = {},
@@ -333,12 +298,12 @@ export async function checkTask(cfg: Config, store: Store, id: string) {
 
 async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, task: TaskFile, input: CloseInput, options: CloseOptions, journal: Closure | undefined, terminal: TerminalState, key: string, orphan = false) {
   const id = input.task
-  const result: CloseResult = journal?.result ?? { task: id, notes: [], deleted: [], wikiFile: undefined, wikiLine: undefined }
+  const result: CloseResult = journal?.result ?? { task: id, notes: [], deleted: [] }
   const { notes } = result
   const state: Closure = journal ?? {
     binding: await loadWorktree(store, id),
     key, terminal, force: Boolean(input.force), outcome: input.outcome,
-    wikiPath: cfg.wikiPath, stage: "validated", result,
+    stage: "validated", result,
   }
   async function checkpoint(stage: Closure["stage"]) {
     state.stage = stage
@@ -350,21 +315,16 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
     const removed = await removeWorktreeIfSafe(cfg, store, task!, id, options.lookupPr ?? lookupPrMerge, async commit => {
       if (!journal) {
         state.commit = commit
-        if (orphan) notes.push("orphaned record (no session, worktree, PR or report); skipped the wiki line")
-        else if (cfg.closeWikiLine !== false) {
-          const resolved = await resolveTaskDoc(store, id, task?.sessionKey)
-          const doc = resolved?.text ?? ""
-          const report = await readOptional(await reportPath(store, id)) ?? ""
-          const doneWhen = doneWhenOf(doc)
-          const outcome = outcomeOf(report, input.outcome)
-          const title = titleOf(doc, task)
-          if (doneWhen || outcome || title) result.wikiLine = foldLine(id, { title, outcome, doneWhen })
-          else notes.push("nothing useful to fold into the wiki")
-        } else notes.push("closeWikiLine is off; skipped the wiki line")
+        const resolved = await resolveTaskDoc(store, id, task?.sessionKey)
+        const doc = resolved?.text ?? ""
+        const report = await readOptional(await reportPath(store, id)) ?? ""
+        state.outcome = outcomeOf(report, input.outcome)
+        state.doneWhen = task?.doneWhen?.trim() || doneWhenOf(doc)
+        state.title = titleOf(doc, task)
         await checkpoint("validated")
       }
       if (state.stage === "validated") {
-        await archiveTask(store, task!, terminal, state.outcome, state.commit)
+        await archiveTask(store, task!, terminal, state.outcome, state.commit, { title: state.title, doneWhen: state.doneWhen })
         await checkpoint("archive")
       }
     })
@@ -372,11 +332,6 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
     await checkpoint("worktree")
   }
   if (state.stage === "worktree") {
-    if (result.wikiLine) {
-      const folded = await foldIntoWiki(state, store, result.wikiLine, state.key)
-      result.wikiFile = folded.file
-      notes.push(`folded into ${path.relative(store.home, folded.file).split(path.sep).join("/")}`)
-    }
     await checkpoint("wiki")
   }
   if (state.stage === "wiki") {

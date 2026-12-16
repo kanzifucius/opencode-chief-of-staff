@@ -134,7 +134,6 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | `paths.branch` | `"task/{task}"` | Branch when `paths.branchTemplate` is empty. |
 | `paths.branchTemplate` | `""` | For example `"feat/{wi}-{task}"`. |
 | `verify.timeoutMs` | `120000` | Per-command timeout for `task_verify`. |
-| `close.wikiLine` | `true` | Fold Done when and a short outcome into `closed-tasks.md`. |
 | `close.retro` | `true` | `session_close` refuses until a `Retro:` line is recorded, by `retro` or `retroNone` on the call. |
 | `context.replyLines` | `10` | Reply cap in child prompts and context trimming. |
 | `context.mapMaxLines` | `300` | Line budget for `repo_map`. |
@@ -196,7 +195,6 @@ These flat keys are no longer read. Move each to its grouped path.
 | `prPush` / `prDraft` / `prCloses` | `pr.push` / `pr.draft` / `pr.closes` |
 | `taskBudgetUsd` | `budget.taskUsd` |
 | `wikiPath` / `areaRoot` / `subRepoRoot` / … | `paths.wiki` / `paths.areas` / `paths.repos` / … |
-| `closeWikiLine` | `close.wikiLine` |
 | `sidebar` / `sidebarFooterStatus` | `sidebar.enabled` / `sidebar.footerStatus` |
 | `keyBoard` / `keySidebarOpen` | `keys.board` / `keys.sidebarOpen` |
 

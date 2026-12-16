@@ -35,7 +35,7 @@ test("grouped options flatten into the internal Config fields", () => {
       budget: { taskUsd: 1.5 },
       paths: { repos: ["repos", "../other"], wiki: "docs/wiki", areas: "domains" },
       verify: { timeoutMs: 5_000 },
-      close: { wikiLine: false },
+      close: { retro: false },
       context: { replyLines: 3, mapMaxLines: 50 },
       sidebar: { enabled: false, sessionOnly: false, sections: ["doc", "tasks"] },
     },
@@ -64,7 +64,7 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.equal(cfg.wikiPath, "docs/wiki")
   assert.equal(cfg.areaRoot, "domains")
   assert.equal(cfg.verifyTimeoutMs, 5_000)
-  assert.equal(cfg.closeWikiLine, false)
+  assert.equal(cfg.closeRetro, false)
   assert.equal(cfg.replyLines, 3)
   assert.equal(cfg.mapMaxLines, 50)
   assert.equal(cfg.sidebar, false)

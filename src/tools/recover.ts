@@ -32,7 +32,7 @@ const actionNames: Record<string, RecoveryAction> = {
  * With no arguments, every action runs. An action name limits the pass. A task id limits it further.
  */
 export async function chiefRecover(
-  cfg: Pick<Config, "wikiPath" | "closeWikiLine" | "worktreeBackend" | "worktrunkCommand" | "completionRequirements">,
+  cfg: Pick<Config, "worktreeBackend" | "worktrunkCommand" | "completionRequirements">,
   store: Store,
   text = "",
 ) {

@@ -1,6 +1,7 @@
 // Regression: /chief-close and /chief-close-session must always reply (delivery forwarded),
 // accept prompt args that skip the pick list, and /chief <sub> must dispatch.
 import { openStore } from "../src/store/paths.ts"
+import { listTaskHistory } from "../src/store/history.ts"
 import { upsertTask, plantLegacyRow, ensureDefaultSession } from "./folder-fixture.mjs"
 import { dbSaveSession } from "../src/store/session-db.ts"
 import assert from "node:assert/strict"
@@ -315,10 +316,10 @@ test("chief-close multi-select closes each ticked task and reports a refusal", a
   await access(path.join(home, ".chief", "sessions", "t-default", "tasks", "still-open.md"))
   await assert.rejects(() => access(path.join(home, ".chief", "tasks", "ready-a.md")))
   await assert.rejects(() => access(path.join(home, ".chief", "tasks", "ready-b.md")))
-  const wiki = await readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8")
-  assert.match(wiki, /ready-a Ready A — Shipped A/)
-  assert.match(wiki, /ready-b Ready B — Shipped B/)
-  assert.doesNotMatch(wiki, /shared outcome/)
+  const history = await listTaskHistory(openStore(home))
+  assert.equal(history.find((r) => r.task === "ready-a").outcome, "Shipped A")
+  assert.equal(history.find((r) => r.task === "ready-b").outcome, "Shipped B")
+  await assert.rejects(readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8"), { code: "ENOENT" })
 })
 
 test("chief-close one ticked task still uses the form outcome", async () => {
@@ -334,9 +335,8 @@ test("chief-close one ticked task still uses the form outcome", async () => {
     delivery: "steer",
   })
   assert.match(synthetics.at(-1).text, /Closed ready-one/)
-  const wiki = await readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8")
-  assert.match(wiki, /ready-one Ready one — Form outcome/)
-  assert.doesNotMatch(wiki, /Report outcome/)
+  const [record] = await listTaskHistory(openStore(home), "ready-one")
+  assert.equal(record.outcome, "Form outcome")
 })
 
 test("/chief close forwards to chief-close with delivery", async () => {
@@ -475,7 +475,7 @@ async function seedOrphan(home, id) {
   plantLegacyRow(openStore(home), id)
 }
 
-test("chief-close leaves orphaned records out and clears one without a wiki line", async () => {
+test("chief-close leaves orphaned records out and clears one", async () => {
   const { home, commands, synthetics, forms, tools } = await boot()
   await seedOrphan(home, "alerts")
   await commands["chief-close"].execute({ sessionID: "ses_o", prompt: { text: "" } })
@@ -485,6 +485,5 @@ test("chief-close leaves orphaned records out and clears one without a wiki line
   assert.match(status, /orphaned: .*\/chief-close alerts/)
   await commands["chief-close"].execute({ sessionID: "ses_o", prompt: { text: "alerts" } })
   assert.match(synthetics.at(-1).text, /^Closed alerts/)
-  assert.match(synthetics.at(-1).text, /skipped the wiki line/)
   await assert.rejects(readFile(path.join(home, "wiki", "closed-tasks.md"), "utf8"), { code: "ENOENT" })
 })

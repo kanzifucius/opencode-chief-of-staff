@@ -1,1 +1,0 @@
-fold Done when and a short outcome into one wiki line (under {{wikiPath}}/closed-tasks.md), 

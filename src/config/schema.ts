@@ -71,7 +71,6 @@ const VERIFY_FIELDS: ConfigField[] = [
 ]
 
 const CLOSE_FIELDS: ConfigField[] = [
-  { group: "close", nested: "wikiLine", flat: "closeWikiLine", coerce: "bool" },
   { group: "close", nested: "retro", flat: "closeRetro", coerce: "bool" },
 ]
 

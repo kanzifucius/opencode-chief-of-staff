@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { repoRoots, type Config } from "../config/resolve.ts"
+import { listTaskHistory } from "./history.ts"
 import { exists, git, type Store } from "./paths.ts"
 import { type SessionDoc } from "./session-codec.ts"
 
@@ -176,14 +177,44 @@ export async function writeAdr(
   return path.relative(store.home, file).split(path.sep).join("/")
 }
 
-/** Copy settled decisions and ## Terms into the wiki. A second call writes nothing already present. */
+function closedTaskLine(task: Awaited<ReturnType<typeof listTaskHistory>>[number]) {
+  const title = task.title && task.title !== task.task ? `${task.task} ${task.title}` : task.task
+  const outcome = task.outcome?.replace(/\s+/g, " ").replace(/\.+$/, "").trim()
+  const parts = [
+    task.terminal === "completed" ? undefined : task.terminal,
+    outcome,
+    task.doneWhen ? `Done when: ${task.doneWhen.replace(/\s+/g, " ").trim()}` : undefined,
+    task.prUrl ? `PR: ${task.prUrl}` : undefined,
+  ].filter(Boolean)
+  return parts.length ? `- ${title} — ${parts.join(". ")}` : `- ${title}`
+}
+
+/** One block per session in <wiki>/closed-tasks.md, from the history records of its closed tasks. The session marker keeps a second call from repeating it. */
+async function carryClosedTasks(store: Store, dir: string, doc: SessionDoc) {
+  const closed = (await listTaskHistory(store)).filter((task) => task.sessionKey === doc.session)
+    .sort((a, b) => a.closedAt.localeCompare(b.closedAt))
+  if (!closed.length) return [] as string[]
+  const marker = `<!-- chief:session:${doc.session} -->`
+  const file = path.join(dir, "closed-tasks.md")
+  const existing = await readFile(file, "utf8").catch(() => "")
+  if (existing.includes(marker)) return []
+  const date = new Date().toISOString().slice(0, 10)
+  const block = [`## ${doc.title} — ${date} ${marker}`, "", ...closed.map(closedTaskLine)].join("\n")
+  await mkdir(dir, { recursive: true })
+  const base = existing.trim() ? `${existing.trimEnd()}\n\n` : "# Closed tasks\n\n"
+  const tmp = `${file}.${process.pid}.tmp`
+  await writeFile(tmp, `${base}${block}\n`)
+  await rename(tmp, file)
+  return [block]
+}
+
+/** Copy settled decisions, ## Terms and closed tasks into the wiki. A second call writes nothing already present. */
 export async function carryDocIntoWiki(store: Store, wiki: DocWiki, doc: SessionDoc): Promise<WikiCarry> {
   const decisions = doc.decisions
   const terms = termsOf(doc.body)
-  if (!decisions.length && !terms.length) return { files: [], lines: [] }
 
   const tasks = doc.tasks.map((task) => task.id)
-  const citations = await codeCitations(store, wiki, tasks)
+  const citations = decisions.length || terms.length ? await codeCitations(store, wiki, tasks) : []
   const dir = wikiDir(wiki.wikiPath, store.home)
   const files: string[] = []
   const lines: string[] = []
@@ -224,6 +255,12 @@ export async function carryDocIntoWiki(store: Store, wiki: DocWiki, doc: Session
       files.push(path.relative(store.home, file).split(path.sep).join("/"))
       lines.push(...written)
     }
+  }
+
+  const closed = await carryClosedTasks(store, dir, doc)
+  if (closed.length) {
+    files.push(path.relative(store.home, path.join(dir, "closed-tasks.md")).split(path.sep).join("/"))
+    lines.push(...closed)
   }
 
   return { files, lines }

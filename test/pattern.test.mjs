@@ -15,6 +15,7 @@ import {
   worktreeLockRules,
 } from "../src/agents/lockdown.ts"
 import { openStore } from "../src/store/paths.ts"
+import { listTaskHistory } from "../src/store/history.ts"
 import { upsertTask } from "./folder-fixture.mjs"
 import { fullHost, git, PROVIDER, routingHost } from "./harness.mjs"
 
@@ -874,7 +875,7 @@ async function finishReady(h, task = "T-1") {
   })
 }
 
-test("task_close folds into the wiki, deletes artefacts, and drops the task from status and the board", async () => {
+test("task_close records history, deletes artefacts, and drops the task from status and the board", async () => {
   const h = await fullHost()
   const worktree = await ready(h)
   await h.stakes({ task: "T-1", stakes: "low" })
@@ -885,11 +886,12 @@ test("task_close folds into the wiki, deletes artefacts, and drops the task from
   assert.equal(await exists(worktree), false)
   assert.match(
     await h.close({ task: "T-1", outcome: "Shipped the rounding fix" }),
-    /Closed T-1[\s\S]*Wiki: - T-1 — Shipped the rounding fix\. Done when: npm test[\s\S]*Deleted:.*reports\/T-1\.md/,
+    /Closed T-1[\s\S]*Deleted:.*reports\/T-1\.md/,
   )
-  const wiki = await readFile(path.join(h.home, "wiki/closed-tasks.md"), "utf8")
-  assert.match(wiki, /^# Closed tasks/m)
-  assert.match(wiki, /- T-1 — Shipped the rounding fix\. Done when: npm test/)
+  assert.equal(await exists(path.join(h.home, "wiki/closed-tasks.md")), false)
+  const [record] = await listTaskHistory(openStore(h.home, h.stateDir), "T-1")
+  assert.equal(record.outcome, "Shipped the rounding fix")
+  assert.equal(record.doneWhen, "npm test")
   assert.equal(await exists(await h.located("reports/T-1.md")), false)
   assert.equal(await exists(await h.located("tasks/T-1.md")), false)
   assert.equal(await (await h.getWorktree("T-1")) !== undefined, false)
@@ -987,7 +989,7 @@ test("task_close treats a squash-merged branch as merged when the clean worktree
   assert.equal(await exists(openTree), true)
 })
 
-test("task_close force-abandons a non-done task and respects wikiPath for custom-agent work", async () => {
+test("task_close force-abandons a non-done task for custom-agent work", async () => {
   const h = await fullHost({
     wikiPath: "docs/wiki",
     delegate: { "[pr]": { agent: "pr", work: true } },
@@ -1006,13 +1008,11 @@ test("task_close force-abandons a non-done task and respects wikiPath for custom
   assert.match(await h.taskFile("T-1"), /stakes: high/)
   assert.match(
     await h.close({ task: "T-1", force: true, outcome: "Abandoned the PR agent attempt" }),
-    /Closed T-1[\s\S]*Wiki: - T-1 — Abandoned the PR agent attempt\. Done when: npm test/,
+    /Closed T-1/,
   )
-  assert.match(
-    await readFile(path.join(h.home, "docs/wiki/closed-tasks.md"), "utf8"),
-    /Abandoned the PR agent attempt\. Done when: npm test/,
-  )
-  assert.equal(await exists(path.join(h.home, "wiki/closed-tasks.md")), false)
+  const [record] = await listTaskHistory(openStore(h.home, h.stateDir), "T-1")
+  assert.equal(record.outcome, "Abandoned the PR agent attempt")
+  assert.equal(await exists(path.join(h.home, "docs/wiki/closed-tasks.md")), false)
   assert.equal(await exists(await h.located("tasks/T-1.md")), false)
   assert.equal(await exists(await h.located("reports/T-1.md")), false)
 })
@@ -1029,7 +1029,7 @@ test("/chief-close asks for the task and runs the same close", async () => {
   const msg = await h.runCommand("chief-close")
   // Immediate "Asking…" reply, then the close result (delivery forwarded on both).
   assert.match(msg.text, /Closed T-1/)
-  assert.match(msg.text, /Wiki: - T-1 — Merged\. Done when: npm test/)
+  assert.doesNotMatch(msg.text, /Wiki:/)
   assert.equal(await exists(await h.located("tasks/T-1.md")), false)
   assert.equal(h.world.lastForm.title, "Close a chief of staff task")
   const taskField = h.world.lastForm.fields.find((field) => field.key === "task")
@@ -1050,21 +1050,3 @@ test("/chief-close <task> closes without a form when the prompt carries the id",
   assert.equal(h.world.lastForm, undefined)
 })
 
-test("task_close with closeWikiLine false skips the wiki and still deletes artefacts", async () => {
-  const h = await fullHost({ closeWikiLine: false })
-  await ready(h)
-  await h.stakes({ task: "T-1", stakes: "low" })
-  await h.putState("reports/T-1.md", "status: done\nRounded the invoice total.\n")
-  await markDone(h)
-  await finishReady(h)
-  await h.removeWorktree({ task: "T-1" })
-  const out = await h.close({ task: "T-1", outcome: "Shipped the rounding fix" })
-  assert.match(out, /Closed T-1/)
-  assert.match(out, /closeWikiLine is off; skipped the wiki line/)
-  assert.doesNotMatch(out, /Wiki:/)
-  assert.equal(await exists(path.join(h.home, "wiki/closed-tasks.md")), false)
-  assert.equal(await exists(await h.located("reports/T-1.md")), false)
-  assert.equal(await exists(await h.located("tasks/T-1.md")), false)
-  assert.equal(await (await h.getWorktree("T-1")) !== undefined, false)
-  assert.match(h.tools.task_close.description, /skip the wiki line/)
-})

@@ -13,6 +13,8 @@ export type TerminalTask = Pick<TaskFile, "ac" | "completionRuns" | "reviewStale
   revision: string
   commit?: string
   outcome?: string
+  doneWhen?: string
+  prUrl?: string
 }
 
 export async function listTaskHistory(store: Store, id?: string) {
@@ -28,16 +30,16 @@ export async function taskGeneration(store: Store, task: string) {
   return dbTaskGeneration(db, task)
 }
 
-export function terminalRecord(file: TaskFile, revision: string, terminal: TerminalState, outcome?: string, commit?: string): TerminalTask {
+export function terminalRecord(file: TaskFile, revision: string, terminal: TerminalState, outcome?: string, commit?: string, extra: { title?: string; doneWhen?: string } = {}): TerminalTask {
   const { task, title, session, sessionKey, updated, review, reviewStandards, reviewSpec,
     reviewStandardsSession, reviewSpecSession, findings, reviewFindings, verify, spend } = file
-  return { task, title: title || task, session, sessionKey, updated, review,
+  return { task, title: extra.title || title || task, doneWhen: extra.doneWhen || file.doneWhen, prUrl: file.prUrl, session, sessionKey, updated, review,
     ac: file.ac, completionRuns: file.completionRuns, reviewStale: file.reviewStale,
     reviewStandards, reviewSpec, reviewStandardsSession, reviewSpecSession, findings, reviewFindings, verify, spend,
     terminal, outcome, commit, revision, closedAt: new Date().toISOString() }
 }
 
-export async function archiveTask(store: Store, file: TaskFile, terminal: TerminalState, outcome?: string, commit?: string) {
+export async function archiveTask(store: Store, file: TaskFile, terminal: TerminalState, outcome?: string, commit?: string, extra: { title?: string; doneWhen?: string } = {}) {
   const { task } = file
   const { key, revision } = await taskGeneration(store, task)
   return store.withLock(`history:${key}`, "history", async () => {
@@ -45,7 +47,7 @@ export async function archiveTask(store: Store, file: TaskFile, terminal: Termin
     if (previous) {
       if (previous.terminal !== terminal) throw new Error(`${task} already archived as ${previous.terminal}.`)
     }
-    const record = previous ?? terminalRecord(file, revision, terminal, outcome, commit)
+    const record = previous ?? terminalRecord(file, revision, terminal, outcome, commit, extra)
     if (!previous) await store.save("history", key, record)
     await appendEvent(store, { kind: "lifecycle", action: terminal, task, actor: "chief",
       reasons: [record.outcome || `Archived as ${terminal}`] }, `archive:${key}`)
