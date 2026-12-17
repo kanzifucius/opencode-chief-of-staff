@@ -398,17 +398,18 @@ export async function resolvePrSession(
   inputSession?: string,
   contextSession?: string,
 ) {
-  const fromInput = hostSessionId(inputSession)
-  if (fromInput) return fromInput
+  // The task's own records come first: the calling chat may be bound to another or closed session, and a
+  // session param naming an unknown chat makes the host answer "Session not found". The param is the last resort.
   const fromContext = hostSessionId(contextSession)
   if (fromContext) return fromContext
   const fromBound = hostSessionId(task.session)
   if (fromBound) return fromBound
   const fromDocKey = hostSessionId(task.sessionKey)
   if (fromDocKey) return fromDocKey
-  if (!task.sessionKey) return ""
-  const doc = await findSessionDoc(store, task.sessionKey)
-  return [...(doc?.sessions ?? [])].reverse().map(hostSessionId).find(Boolean) ?? ""
+  const doc = task.sessionKey ? await findSessionDoc(store, task.sessionKey) : undefined
+  const fromDoc = [...(doc?.sessions ?? [])].reverse().map(hostSessionId).find(Boolean)
+  if (fromDoc) return fromDoc
+  return hostSessionId(inputSession)
 }
 
 export function refuseDefaultBranch(branch: string, extra: readonly string[] = []) {

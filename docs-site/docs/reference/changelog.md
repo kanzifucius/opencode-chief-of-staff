@@ -23,7 +23,7 @@ Not released until the integration branch lands.
 
 ### Fixed
 
-- Workflow resilience after a merged pull request. `task_close` closes a task whose recorded pull request is merged as `completed` even when its review, findings or verify state is stale; tasks without a merged PR keep every gate. A task superseded with a merged PR no longer blocks its dependants, and `task_status` takes `blockedBy` to edit an open task's blockers.
+- Workflow resilience after a merged pull request. `task_close` closes a task whose recorded pull request is merged as `completed` even when its review, findings or verify state is stale; tasks without a merged PR keep every gate. A task superseded with a merged PR no longer blocks its dependents, and `task_status` takes `blockedBy` to edit an open task's blockers.
 - Worktree removal on permission errors runs `chmod -R u+w` and retries once. If it still fails the worktree stays registered and the error names the path and the failing files. A leftover folder git no longer lists is removed on a merged close.
 - A review stays fresh when the worktree is recreated on the same branch at the reviewed commit. A repeat `task_submit` at the same commit and status is accepted.
 - Gate errors on findings list each open finding id, its axis and the exact `task_findings` call. `task_findings` accepts `findingIds` or `severity` to resolve several at once. A repeat `[review/*]` carries the commit range since the last reviewed commit and the open findings.
