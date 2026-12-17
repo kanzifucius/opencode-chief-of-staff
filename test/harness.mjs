@@ -423,8 +423,8 @@ async function host(fx, options, models) {
   const putState = (rel, content) => putLocated(rel, content)
   let children = 0
   // A tool call by a session, seen by the instance at the session's current directory.
-  const use = async (instance, sessionID, tool, input = {}) => {
-    const event = { tool, sessionID, agent: "worker", messageID: "m1", id: "c1", input }
+  const use = async (instance, sessionID, tool, input = {}, agent = "worker") => {
+    const event = { tool, sessionID, agent, messageID: "m1", id: "c1", input }
     await instance.hooks["execute.before"](event)
     return event.input
   }

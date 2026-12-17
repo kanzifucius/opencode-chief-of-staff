@@ -1,5 +1,6 @@
 import type { Config } from "../config/resolve.ts"
 import { applyContextHandoff } from "../policy/context.ts"
+import { stripPluginTools } from "../policy/tool-access.ts"
 import { reviewAxisOf } from "../policy/review.ts"
 import { formatModelRef } from "../config/model-cert.ts"
 import type { Job } from "../routing/router.ts"
@@ -20,6 +21,7 @@ export type ContextHost = {
 export async function registerContextHook(host: ContextHost) {
   const { ctx, cfg, store, jobOf } = host
       await ctx.session.hook("context", async (event: any) => {
+        stripPluginTools(event.tools, event.agent, cfg)
         const job = await jobOf(event.sessionID)
         let docPath: string | undefined
         let docText: string | undefined
