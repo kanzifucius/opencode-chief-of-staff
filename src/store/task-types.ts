@@ -16,6 +16,8 @@ export type ReviewFinding = {
   description: string
   resolution: "open" | "fixed" | "exception"
   reason?: string
+  // The review axis that raised it: standards, spec, or review for an unsplit review.
+  axis?: "standards" | "spec" | "review"
 }
 
 export type TaskStatus = "queued" | "running" | "blocked" | "needs-decision" | "in-review" | "done"

@@ -6,6 +6,7 @@ import { renderTemplate } from "../templates.ts"
 import type { Store } from "../store/paths.ts"
 import { displayModel, factsFor, listTasks, loadTask, dependencyIndex, isOrphanTask, missingAdvice, statusFromFacts, statusLine, upsertTask } from "../store/tasks.ts"
 import { listWorktrees, type Worktree } from "../store/worktrees.ts"
+import { setBlockedBy } from "../application/blockers.ts"
 import { folderForDoc } from "../store/layout.ts"
 
 const URGENCY: Record<string, number> = {
@@ -36,13 +37,23 @@ export function statusTool(cfg: Config, store: Store) {
       properties: {
         task: { type: "string", description: renderTemplate("tools/status-task.md") },
         base: { type: "string", description: renderTemplate("tools/status-base.md", { statusBase: cfg.statusBase }) },
+        blockedBy: {
+          type: "array",
+          items: { type: "string" },
+          description: "With task: replace that open task's blockedBy list (an empty list clears it). Blockers must be tasks on the same session; no cycles.",
+        },
       },
       additionalProperties: false,
     },
     options: { codemode: false },
     execute: async (raw: unknown) => {
-      const input = (raw ?? {}) as { task?: string; base?: string }
+      const input = (raw ?? {}) as { task?: string; base?: string; blockedBy?: unknown }
       const base = input.base
+      let edited = ""
+      if (input.blockedBy !== undefined) {
+        if (!input.task) throw new Error("blockedBy needs task: name the open task whose blockers to replace.")
+        edited = await setBlockedBy(store, input.task, input.blockedBy)
+      }
       const recorded = await listWorktrees(store)
       const files = await listTasks(store)
       const ids = new Set<string>([
@@ -114,7 +125,7 @@ export function statusTool(cfg: Config, store: Store) {
 
       const areaIssues = cfg.areas ? (await loadAreas(cfg, store.home)).issues : []
       const migration = formatAreaIssues(areaIssues)
-      const suffix = migration ? `\n\n${migration}` : ""
+      const suffix = (edited ? `\n${edited}` : "") + (migration ? `\n\n${migration}` : "")
       const refreshed = await listTasks(store)
       const deps = await dependencyIndex(store, refreshed)
       const byId = new Map(refreshed.map(file => [file.task, file]))

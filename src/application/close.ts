@@ -16,7 +16,7 @@ import {
 } from "../store/sessions.ts"
 import { escapeRegExp, exists, git, isTaskId, type Store } from "../store/paths.ts"
 import { deleteTaskRows, isOrphanTask, listTasks, loadTask, dependencyIndex, withTaskLock, type TaskFile } from "../store/tasks.ts"
-import { branchLanded, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
+import { branchLanded, isLeftover, loadWorktree, unbind, type Worktree } from "../store/worktrees.ts"
 import { reportPath, taskPath } from "../store/layout.ts"
 import { lookupPrMerge, recordedPrLabel, type PrLookup, type PrMerge } from "../tools/pr-state.ts"
 
@@ -106,7 +106,7 @@ async function removeWorktreeIfSafe(
   }
   let prLanded = false
   if (record.created) {
-    if (await exists(record.path)) {
+    if ((await exists(record.path)) && !(await isLeftover(record))) {
       const dirty = await git(record.path, "--no-optional-locks", "status", "--porcelain").catch(() => "x")
       if (dirty)
         throw new Error(
@@ -221,6 +221,8 @@ type Closure = {
   title?: string
   doneWhen?: string
   commit?: string
+  // True when the recorded pull request was confirmed merged. A merged superseded task still satisfies its dependents.
+  prMerged?: boolean
   stage: "validated" | "archive" | "worktree" | "wiki" | "checklist" | "cleanup"
   result: CloseResult
 }
@@ -250,8 +252,29 @@ async function closeLocked(cfg: Parameters<typeof closeTask>[0], store: Store, i
   if (!task) throw new Error(`No task record for ${id}. Nothing to close.`)
   const orphan = !journal && (await isOrphanTask(store, task))
   if (orphan) input = { ...input, force: true, terminal: "abandoned" }
-  const terminal = await validateClose(cfg, store, task, input, journal)
-  return finishClose(cfg, store, task, input, options, journal, terminal, generation!.key, orphan)
+  let terminal: TerminalState
+  let prMerged = journal?.prMerged
+  const lookup = options.lookupPr ?? lookupPrMerge
+  try {
+    terminal = await validateClose(cfg, store, task, input, journal)
+  } catch (error) {
+    // A merged recorded PR is the proof of delivery: stale review, findings or verify state cannot block it.
+    const wanted = input.terminal ?? "completed"
+    if (journal || input.force || wanted !== "completed" || !(await prIsMerged(store, task, lookup))) throw error
+    terminal = "completed"
+    prMerged = true
+  }
+  if (terminal === "superseded" && prMerged === undefined && !journal) prMerged = (await prIsMerged(store, task, lookup)) || undefined
+  return finishClose(cfg, store, task, input, options, journal, terminal, generation!.key, orphan, prMerged)
+}
+
+async function prIsMerged(store: Store, task: TaskFile, lookup: PrLookup) {
+  if (!hasRecordedPr(task)) return false
+  const record = await loadWorktree(store, task.task)
+  const cwd = record?.clone && (await exists(record.clone)) ? record.clone : store.home
+  const origin = await git(cwd, "remote", "get-url", "origin").catch(() => "")
+  const state = await lookup({ url: task.prUrl, number: task.prNumber, cwd, origin }).catch(() => undefined)
+  return state?.kind === "merged"
 }
 
 async function validateClose(cfg: Parameters<typeof closeTask>[0], store: Store, task: TaskFile, input: CloseInput, journal?: Closure) {
@@ -302,13 +325,15 @@ export async function checkTask(cfg: Config, store: Store, id: string) {
   return lines.join("\n")
 }
 
-async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, task: TaskFile, input: CloseInput, options: CloseOptions, journal: Closure | undefined, terminal: TerminalState, key: string, orphan = false) {
+async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, task: TaskFile, input: CloseInput, options: CloseOptions, journal: Closure | undefined, terminal: TerminalState, key: string, orphan = false, prMerged?: boolean) {
   const id = input.task
   const result: CloseResult = journal?.result ?? { task: id, notes: [], deleted: [] }
   const { notes } = result
+  if (prMerged && !journal) notes.push("the recorded pull request is merged, so the task counts as delivered")
   const state: Closure = journal ?? {
     binding: await loadWorktree(store, id),
     key, terminal, force: Boolean(input.force), outcome: input.outcome,
+    ...(prMerged ? { prMerged } : {}),
     stage: "validated", result,
   }
   async function checkpoint(stage: Closure["stage"]) {
@@ -330,7 +355,7 @@ async function finishClose(cfg: Parameters<typeof closeTask>[0], store: Store, t
         await checkpoint("validated")
       }
       if (state.stage === "validated") {
-        await archiveTask(store, task!, terminal, state.outcome, state.commit, { title: state.title, doneWhen: state.doneWhen })
+        await archiveTask(store, task!, terminal, state.outcome, state.commit, { title: state.title, doneWhen: state.doneWhen, prMerged: state.prMerged })
         await checkpoint("archive")
       }
     })

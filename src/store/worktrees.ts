@@ -1,5 +1,6 @@
 import { chmod, lstat, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { readOptional } from "./optional.ts"
+import { runFile } from "./exec.ts"
 import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { ensureClone, loadAreas, type RepoPointer } from "../tools/areas.ts"
@@ -316,6 +317,74 @@ export async function makeWritable(dir: string) {
   }
 }
 
+
+const PERMISSION = /permission denied|operation not permitted|failed to delete|read-only file system|EACCES|EPERM/i
+
+// Files git (or wt) named as undeletable, then any entry that is still not writable. At most `limit` paths.
+async function failingFiles(root: string, detail: string, limit = 8) {
+  const found = new Set<string>()
+  for (const match of detail.matchAll(/failed to delete '([^']+)'/g)) found.add(match[1])
+  const walk = async (dir: string) => {
+    if (found.size >= limit) return
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (found.size >= limit) return
+      const file = path.join(dir, entry.name)
+      if (entry.isSymbolicLink()) continue
+      const mode = (await lstat(file).catch(() => undefined))?.mode
+      if (mode !== undefined && !(mode & 0o200)) found.add(file)
+      if (entry.isDirectory()) await walk(file)
+    }
+  }
+  if (found.size < limit) await walk(root)
+  return [...found].slice(0, limit)
+}
+
+// Undefined when the clone's worktree list cannot be read, so callers never act on a guess.
+async function registration(clone: string, target: string) {
+  const list = await git(clone, "worktree", "list", "--porcelain").then(text => text, () => undefined)
+  if (list === undefined) return undefined
+  const wanted = await real(target)
+  for (const line of list.split("\n")) {
+    if (!line.startsWith("worktree ")) continue
+    if ((await real(line.slice("worktree ".length))) === wanted) return true
+  }
+  return false
+}
+
+const isRegistered = async (clone: string, target: string) => (await registration(clone, target)) === true
+
+/** A created worktree folder that exists but git no longer lists for its clone (an earlier removal stopped half way). */
+export async function isLeftover(record: Pick<Worktree, "path" | "clone">) {
+  if (record.path === record.clone) return false
+  return (await registration(record.clone, record.path)) === false
+}
+
+// Removes a worktree. A permission error runs chmod -R u+w on it and retries once. If it still fails, the
+// worktree is left registered (never half removed) and the error names the path and the files that failed.
+export async function removeWithRetry(record: Worktree, remove: () => Promise<unknown>) {
+  const attempt = () => remove().then(() => undefined, (error: unknown) => error instanceof Error ? error : new Error(String(error)))
+  let failure = await attempt()
+  if (!failure) return
+  if (PERMISSION.test(failure.message) || (await exists(record.path))) {
+    await runFile("chmod", ["-R", "u+w", record.path]).catch(() => undefined)
+    await makeWritable(record.path)
+    failure = await attempt()
+    if (!failure) return
+  }
+  if (!(await isRegistered(record.clone, record.path)) && (await exists(record.path)))
+    await git(record.clone, "worktree", "repair", record.path).catch(() => "")
+  const registered = await isRegistered(record.clone, record.path)
+  const files = await failingFiles(record.path, failure.message)
+  throw new Error(
+    `Could not remove ${record.path}: ${failure.message.trim().split("\n")[0]}. ` +
+    (files.length ? `Failing files: ${files.join(", ")}. ` : "") +
+    `chmod -R u+w was tried and the removal retried once. ` +
+    (registered
+      ? `The worktree is still registered and the task state is unchanged; fix the permissions, then call task_close again.`
+      : `Git no longer lists this worktree and the folder is left on disk; run git -C ${record.clone} worktree repair ${record.path} or delete the folder by hand, then call task_close again.`),
+  )
+}
+
 async function deleteLandedBranch(clone: string, branch: string, base?: string, landed = false) {
   if (!landed && !(await branchLanded(clone, branch, base))) return false
   const soft = await git(clone, "branch", "-d", branch).then(() => true, () => false)
@@ -338,16 +407,27 @@ export async function unbind(
   const notes: string[] = []
   if (!record.created) notes.push(`${record.path} was adopted, not created here, so it is left in place`)
   else {
+    if ((await exists(record.path)) && (await isLeftover(record))) {
+      // Git no longer tracks the folder (an earlier removal stopped half way). It is this task's own checkout.
+      await runFile("chmod", ["-R", "u+w", record.path]).catch(() => undefined)
+      await makeWritable(record.path)
+      await rm(record.path, { recursive: true, force: true })
+      await git(record.clone, "worktree", "prune").catch(() => undefined)
+      notes.push(`removed the leftover folder ${record.path}, which git no longer tracked`)
+    }
     if (await exists(record.path)) {
       if (await git(record.path, "status", "--porcelain"))
         throw new Error(`${record.path} has uncommitted changes. Have them committed or discarded, then call task_close with worktreeOnly again.`)
       await makeWritable(record.path)
       const backend = backendOf(record, cfg)
       if (backend === "worktrunk") {
-        const removed = await wtRemove({
-          command: worktrunkCommandOf(cfg),
-          clone: record.clone,
-          target: record.path,
+        let removed: Awaited<ReturnType<typeof wtRemove>> | undefined
+        await removeWithRetry(record, async () => {
+          removed = await wtRemove({
+            command: worktrunkCommandOf(cfg),
+            clone: record.clone,
+            target: record.path,
+          })
         })
         notes.push(`removed ${record.path} (via Worktrunk)`)
         const still = await git(record.clone, "rev-parse", "--verify", "--quiet", `refs/heads/${record.branch}`).then(
@@ -356,9 +436,9 @@ export async function unbind(
         )
         if (still && (await deleteLandedBranch(record.clone, record.branch, record.base, landed)))
           notes.push(`deleted the merged branch ${record.branch}`)
-        else notes.push(branchNoteFromWt(record.branch, removed.branchOutcome))
+        else notes.push(branchNoteFromWt(record.branch, removed?.branchOutcome))
       } else {
-        await git(record.clone, "worktree", "remove", record.path)
+        await removeWithRetry(record, () => git(record.clone, "worktree", "remove", record.path))
         await git(record.clone, "worktree", "prune")
         notes.push(`removed ${record.path}`)
         const deleted = await deleteLandedBranch(record.clone, record.branch, record.base, landed)

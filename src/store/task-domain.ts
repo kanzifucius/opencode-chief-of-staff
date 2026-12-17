@@ -74,7 +74,7 @@ export const missingAdvice = "A legacy close may have no history. Verify the out
 
 // Edges belong to a session. Active IDs shadow earlier generations on that session;
 // history is newest first. Never infer completion from absence.
-export function resolveDependencies(files: readonly TaskFile[], history: readonly (Pick<TaskFile, "task" | "sessionKey" | "title"> & { terminal: TerminalState })[]) {
+export function resolveDependencies(files: readonly TaskFile[], history: readonly (Pick<TaskFile, "task" | "sessionKey" | "title"> & { terminal: TerminalState; prMerged?: boolean })[]) {
   const entries = new Map<string, Dependency>()
   const key = (id: string, doc = "") => `${doc}\0${id}`
   for (const file of files) {
@@ -82,7 +82,9 @@ export function resolveDependencies(files: readonly TaskFile[], history: readonl
   }
   for (const record of history) {
     const k = key(record.task, record.sessionKey)
-    if (!entries.has(k)) entries.set(k, { ...record, state: record.terminal })
+    // A superseded task whose recorded PR merged delivered its work, so its dependents are not blocked.
+    const state = record.terminal === "superseded" && record.prMerged ? "completed" : record.terminal
+    if (!entries.has(k)) entries.set(k, { ...record, state })
   }
   function get(id: string, doc?: string) {
     return entries.get(key(id, doc))

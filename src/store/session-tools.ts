@@ -49,7 +49,7 @@ async function attachOpenCodeSession(
     )
   }
   const other = await findSessionDoc(store, sessionID)
-  if (other && other.session !== doc.session) {
+  if (other && other.status !== "closed" && other.session !== doc.session) {
     throw new Error(
       `OpenCode session ${sessionID} is already attached to session ${other.session}. One chief chat maps to one session.`,
     )
@@ -104,6 +104,14 @@ export async function ensureSessionDoc(
   })
 }
 
+async function freshKey(store: Store, base: string) {
+  for (let n = 2; n < 1000; n++) {
+    const key = `${base}-${n}`
+    if (!(await findSessionDoc(store, key))) return key
+  }
+  throw new Error(`Could not allocate a new session key for ${base}.`)
+}
+
 async function ensureSessionDocBase(
   store: Store,
   sessionID: string,
@@ -119,7 +127,9 @@ async function ensureSessionDocBase(
     }
   }
 
-  const mine = await findSessionDoc(store, sessionID)
+  const found = await findSessionDoc(store, sessionID)
+  // A closed session no longer binds its chat: the chat may start (or attach to) another.
+  const mine = found?.status === "closed" ? undefined : found
   if (slug) {
     const bySlug = await findSessionDoc(store, slug)
     if (bySlug) {
@@ -177,8 +187,10 @@ async function ensureSessionDocBase(
   }
 
   const title = (input.title ?? "").trim() || "Session"
+  // The chat id is the file key of a first session. After that session closed, a fresh key keeps both on disk.
+  const key = found ? await freshKey(store, sessionID) : sessionID
   const doc: SessionDoc = {
-    session: sessionID,
+    session: key,
     sessions: [sessionID],
     title,
     status: "open",
@@ -214,7 +226,7 @@ export async function resumeSessionDoc(
   }
 
   const mine = await findSessionDoc(store, sessionID)
-  if (mine) {
+  if (mine && mine.status !== "closed") {
     await syncSessionChecklist(store, mine.session)
     return toEnsureResult(mine, await sessionDocFile(store, mine.session), false, false)
   }

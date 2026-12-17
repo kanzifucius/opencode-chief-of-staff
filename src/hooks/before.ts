@@ -6,6 +6,7 @@ import { isPluginTool, pluginToolRefusal } from "../policy/tool-access.ts";
 import { reviewAxisOf } from "../policy/review.ts";
 import type { Job } from "../routing/router.ts";
 import type { Store } from "../store/paths.ts";
+import { frictionSession, recordFriction } from "../store/friction.ts";
 import { frontierRefusal, listTasks } from "../store/tasks.ts";
 
 // `git push`, allowing for git's own options before the subcommand (git -C dir push), but not `git stash push`.
@@ -100,7 +101,20 @@ export async function registerBeforeHook(host: BeforeHost) {
           "From the home repo this tool makes a worktree of the home repo itself. For a sub-repo, call task_worktree with the task id and the sub-repo.",
         );
     }
-    if (route && event.tool === "subagent") await route(event);
+    if (route && event.tool === "subagent") {
+      try {
+        await route(event);
+      } catch (error) {
+        if (store) {
+          const input = (event.input ?? {}) as { description?: string };
+          const task = /^\[[a-z][a-z0-9/-]*\]\s+([A-Za-z0-9][\w.-]*)/.exec(input.description ?? "")?.[1];
+          const session = await frictionSession(store, event.sessionID, task);
+          if (session)
+            await recordFriction(store, { session, tool: "delegate", task, message: error instanceof Error ? error.message : String(error) });
+        }
+        throw error;
+      }
+    }
     // The write tool may save the axis report. Every other writer, and every other path, is refused.
     if (
       event.agent === "reviewer" &&

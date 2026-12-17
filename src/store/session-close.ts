@@ -17,6 +17,7 @@ import {
   type DocRest,
 } from "./session-codec.ts"
 import { openDocForWrite, replaceDocBody, type DocEnsureContext } from "./session-tools.ts"
+import { listFriction, retroCandidates } from "./friction.ts"
 import { carryDocIntoWiki, type DocWiki, type WikiCarry } from "./session-wiki.ts"
 
 export type CloseSessionResult = {
@@ -28,6 +29,12 @@ export type CloseSessionResult = {
   openTasks: string[]
   retroSkipped?: boolean
   wiki?: WikiCarry
+  /** Gate refusals and tool failures recorded on the session: candidates for the retro line. */
+  retroCandidates?: string[]
+}
+
+async function frictionOf(store: Store, doc: { session: string; slug?: string; sessions: string[] }) {
+  return retroCandidates(await listFriction(store, [doc.session, ...(doc.slug ? [doc.slug] : []), ...doc.sessions]))
 }
 
 const RETRO_LINE = /^Retro:\s+\S.*$/m
@@ -99,9 +106,10 @@ async function closeSessionLocked(
     )
   }
   const retroMissing = Boolean(input.retro) && !doc.retro
+  const candidates = await frictionOf(store, doc)
   if (retroMissing && !input.force) {
     throw new Error(
-      `Session ${doc.session} has no retro. Call session_close again with retro (one environment change) or retroNone (a reason). Pass force to archive without a retro.`,
+      `Session ${doc.session} has no retro. Call session_close again with retro (one environment change) or retroNone (a reason). Pass force to archive without a retro.${candidates.length ? ` Retro candidates from this session: ${candidates.map((line) => `- ${line}`).join(" ")}` : ""}`,
     )
   }
   const wiki = input.wiki ? await carryDocIntoWiki(store, input.wiki, doc) : undefined
@@ -115,6 +123,7 @@ async function closeSessionLocked(
     openTasks,
     retroSkipped: retroMissing || undefined,
     wiki,
+    ...(candidates.length ? { retroCandidates: candidates } : {}),
   }
 }
 
@@ -130,10 +139,13 @@ export function formatDocClose(result: CloseSessionResult, stateDir = ".chief") 
       ? ` Forced with open tasks still listed: ${result.openTasks.join(", ")}.`
       : ""
   const skipped = result.retroSkipped ? " Retro skipped." : ""
+  const friction = result.retroCandidates?.length
+    ? `\nRetro candidates (gate refusals and tool failures recorded on this session):\n${result.retroCandidates.map((line) => `- ${line}`).join("\n")}`
+    : ""
   const wiki = result.wiki?.files.length
     ? ` Wiki: ${result.wiki.files.join(", ")}.`
     : ""
-  return `Archived session ${result.session} at ${rel} (kept on disk; status closed).${forced}${skipped}${wiki} session_start with resume will not offer it as open. Session close is explicit; task_close alone never archives the session.`
+  return `Archived session ${result.session} at ${rel} (kept on disk; status closed).${forced}${skipped}${wiki} session_start with resume will not offer it as open. Session close is explicit; task_close alone never archives the session.${friction}`
 }
 
 export function sessionCloseTool(store: Store, retro = false, wiki?: DocWiki) {

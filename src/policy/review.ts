@@ -50,7 +50,7 @@ export { reviewComplete, reviewSettled } from "./finish.ts"
 
 
 // Plain issues predate the optional severity | category | location | description format.
-export function collectFindings(source: string, category: string, issues: string[]) {
+export function collectFindings(source: string, category: string, issues: string[], axis?: "standards" | "spec" | "review") {
   return issues.map((issue, index): import("../store/task-types.ts").ReviewFinding => {
     const fields = /^(mandatory|advisory)\s*\|([^|]+)\|([^|]+)\|(.+)$/.exec(issue)
     const structured = fields && fields.every(value => value.trim()) ? fields : undefined
@@ -61,6 +61,7 @@ export function collectFindings(source: string, category: string, issues: string
       location: structured?.[3].trim() ?? issue.match(/[\w./-]+:\d+/)?.[0] ?? "unspecified",
       description: structured?.[4].trim() ?? issue,
       resolution: "open",
+      ...(axis ? { axis } : {}),
     }
   })
 }

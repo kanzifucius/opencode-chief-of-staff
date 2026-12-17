@@ -305,7 +305,12 @@ export async function findSessionDoc(store: Store, ref: string) {
   if (!isSessionId(trimmed)) return undefined
   const db = store.peekDb()
   if (!db) return undefined
-  const row = dbGetSession(db, trimmed) ?? dbListSessions(db).find((item) => sessionMatches(item, trimmed))
+  let row = dbGetSession(db, trimmed) ?? dbListSessions(db).find((item) => sessionMatches(item, trimmed))
+  // A chat whose session was closed may have started another. Prefer the open one that lists the chat.
+  if (row?.status === "closed") {
+    const open = dbListSessions(db).find((item) => item.status === "open" && item.chats.includes(trimmed))
+    if (open) row = open
+  }
   return row ? viewOf(store, row) : undefined
 }
 

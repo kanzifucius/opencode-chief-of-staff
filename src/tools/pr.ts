@@ -1,5 +1,5 @@
 import { completionBlock } from "../policy/completion.ts"
-import { mandatoryBlock } from "../policy/finish.ts"
+import { mandatoryBlock, openFindingLines } from "../policy/finish.ts"
 import { readOptional } from "../store/optional.ts"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -541,10 +541,11 @@ async function openGitlabMr(
 async function gatePr(task: TaskFile, force: boolean) {
   const block = mandatoryBlock(task)
   if (block) throw new Error(block)
+  const pendingOpen = openFindingLines(task)
   if (task.reviewStale && !force) throw new Error(`${task.task}: stale review. Implementation changed or cannot be checked. Repeat the review before task_pr.`)
   if (task.findings === "pending" && !force) {
     throw new Error(
-      `Findings for ${task.task} are still pending. Call task_findings first, or pass force to open a pull request anyway.`,
+      `Findings for ${task.task} are still pending. Call task_findings ${JSON.stringify({ task: task.task, findings: "confirmed", citations: "<file:line + standard or AC sentence>" })} (or findings "not-reproduced" / "none") first, or pass force to open a pull request anyway.${pendingOpen.length ? ` Open findings: ${pendingOpen.join(" | ")}` : ""}`,
     )
   }
   if (!reviewComplete(task) && !force) {

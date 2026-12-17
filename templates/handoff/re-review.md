@@ -1,0 +1,1 @@
+Prior review: this task was reviewed before at commit {{last}}; the branch is now at {{head}}. Commits since then: {{commits}}. Start from `git diff {{last}}..{{head}}` and confirm the earlier findings are fixed before re-reading the rest. Earlier findings still open: {{findings}}

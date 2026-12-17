@@ -11,6 +11,7 @@ export const SQLITE_KINDS = [
   "closures",
   "history",
   "profiles",
+  "friction",
 ] as const;
 
 export type SqliteKind = (typeof SQLITE_KINDS)[number];

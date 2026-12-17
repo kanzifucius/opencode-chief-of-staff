@@ -1,4 +1,4 @@
-import { mandatoryBlock } from "../policy/finish.ts"
+import { mandatoryBlock, openFindingLines } from "../policy/finish.ts"
 import type { TaskFile, TerminalState } from "../store/task-types.ts"
 import type { TaskPatch } from "../store/task-domain.ts"
 import { pendingAxes, reviewComplete } from "./finish.ts"
@@ -94,7 +94,7 @@ export function transition(task: TaskFile, event: Patch | Run | Close, policy: P
   if (finishing && block) return refuse(block)
   if (finishing && task.findings === "pending")
     return refuse(
-      `Findings for ${id} are still pending. Call task_findings with confirmed, not-reproduced, or none, then call task_close. Close does not delete while findings may still drive escalate or repair.`,
+      `Findings for ${id} are still pending. Call task_findings ${JSON.stringify({ task: id, findings: "none" })} (or findings "confirmed" with citations, or "not-reproduced"), then call task_close. Close does not delete while findings may still drive escalate or repair.${openFindingLines(task).length ? ` Open findings: ${openFindingLines(task).join(" | ")}` : ""}`,
     )
   if (finishing && !force && task.verify !== "pass")
     return refuse(

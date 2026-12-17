@@ -3,6 +3,7 @@ import type { Config, DelegateEntry } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { mapMaxLines, resolveMapRepo } from "../tools/maps.ts"
 import { reviewSettled } from "../policy/review.ts"
+import { openFindingLines } from "../policy/finish.ts"
 import type { Store } from "../store/paths.ts"
 import { frontierRefusal, loadTask, type TaskFile } from "../store/tasks.ts"
 import type { ResolvedRoute, RouteInput } from "./labels.ts"
@@ -55,10 +56,12 @@ export async function applyRouteGates(
     throw reject(
       `Review axes for ${task} are still open. Send the missing [review/standards] or [review/spec], then call task_findings before a repair [impl/*].`,
     )
-  if (repair && recorded?.findings === "pending")
+  if (repair && recorded?.findings === "pending") {
+    const open = openFindingLines(recorded)
     throw reject(
-      `Findings for ${task} are unconfirmed. Send scout "[lookup] ${task}" to re-read the cited paths (or run a cheap check), then call task_findings with confirmed and citations, not-reproduced, or none.`,
+      `Findings for ${task} are unconfirmed. Send scout "[lookup] ${task}" to re-read the cited paths (or run a cheap check), then call task_findings ${JSON.stringify({ task, findings: "confirmed", citations: "<file:line + standard or AC sentence>" })} (or findings "not-reproduced" / "none").${open.length ? ` Open findings: ${open.join(" | ")}` : ""}`,
     )
+  }
   if (repair && recorded?.findings === "not-reproduced")
     throw reject(`Findings for ${task} were not reproduced. Do not escalate or repair from them. Call task_findings with none if the review path is clear.`)
   if (work && cfg.installDeps && recorded?.install === "fail") {

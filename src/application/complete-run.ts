@@ -76,7 +76,7 @@ export async function completeRun(input: Completion) {
       const update = axis === "standards" ? { standardsRevision: revision, reviewStandards: verdict, reviewStandardsSession: sessionID }
         : axis === "spec" ? { specRevision: revision, reviewSpec: verdict, reviewSpecSession: sessionID } : {}
       const additions = (axis || job.label === "review") && !stale && !mismatch && !job.moveError
-        ? collectFindings(job.runId ?? sessionID, axis ?? "review", submission?.issues ?? []) : []
+        ? collectFindings(job.runId ?? sessionID, axis ?? "review", submission?.issues ?? [], axis ?? "review") : []
       const reviewFindings = [...(task?.reviewFindings ?? []), ...additions]
       const reviewLedger = Boolean(axis || job.label === "review")
       const recovered = submission?.checks ?? []
@@ -89,7 +89,7 @@ export async function completeRun(input: Completion) {
       const completionRuns = recordCompletion(task?.completionRuns, job, dropChecks || !recovered.length ? undefined : recovered)
       const missing = completionBlock({ ...task, task: job.task, completionRuns }, cfg.completionRequirements)
       if (missing) activity.push(missing)
-      const blocked = mandatoryBlock({ reviewFindings }) || missing
+      const blocked = mandatoryBlock({ reviewFindings, task: job.task }) || missing
       const projected = { ...task, ...update, review: undefined }
       const finishingReview = axis ? reviewComplete(projected) : job.label === "review" && !mismatch && !stale
       // statusAfterRun delegates the run-finished event to the workflow engine.

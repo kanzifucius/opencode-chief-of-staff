@@ -11,6 +11,7 @@ export const TEMPLATE_VARS = {
   "handoff/map.md": ["cap", "name", "path", "wiki"],
   "handoff/report.md": ["replyLines", "report"],
   "handoff/review-reply.md": ["replyLines"],
+  "handoff/re-review.md": ["last", "head", "commits", "findings"],
   "handoff/seams.md": ["seams"],
   "handoff/session.md": ["path", "task"],
   "handoff/worktree.md": ["branch", "path"],

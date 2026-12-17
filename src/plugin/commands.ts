@@ -3,6 +3,7 @@ import { projectDoctor } from "../tools/doctor.ts"
 import { taskExplain } from "../tools/explain.ts"
 import { chiefRecover } from "../tools/recover.ts"
 import { awaitFormAnswer, QUESTION_METADATA, type FormDef } from "../tools/forms.ts"
+import { agentWarnings } from "../routing/router.ts"
 import { initCommand } from "../init/command.ts"
 import { cloneRepos, formatCloneReport } from "../tools/clone.ts"
 import { closeSessionCommand, closeSessionOf, type CloseSessionChoice } from "../store/sessions.ts"
@@ -75,7 +76,10 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
         await ctx.agent.transform((agent) => {
           agent.default("chief")
         })
-      }, cfg)
+      }, cfg, async () => {
+        const listed = (await ctx.agent.list()).data as { id: string }[]
+        return agentWarnings(cfg, listed)
+      })
       const close = closeCommand(store, cfg, say, async (sessionID, form): Promise<CloseChoice> => {
         const result = await askForm(sessionID, form)
         if (result.kind === "cancelled") return "cancel"
