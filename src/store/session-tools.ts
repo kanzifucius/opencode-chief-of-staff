@@ -21,6 +21,7 @@ import {
   type SessionDoc,
   type SessionDocStatus,
 } from "./session-codec.ts"
+import { dbGetPointer, dbSetPointer } from "./session-db.ts"
 import { syncSessionChecklist } from "./session-checklist.ts"
 import { writeAdr, writeGlossaryTerm, type DocWiki } from "./session-wiki.ts"
 
@@ -35,30 +36,22 @@ export type EnsureResult = {
   sessions: string[]
 }
 
-async function attachOpenCodeSession(
+// Point this chat at the session. A chat has one current-session pointer and may move it between open sessions.
+async function pointChatAtSession(
   store: Store,
   doc: SessionDoc,
   sessionID: string,
 ): Promise<{ doc: SessionDoc; attached: boolean }> {
-  if (doc.sessions.includes(sessionID) || doc.session === sessionID) {
-    return { doc, attached: false }
-  }
+  const db = store.openDb()
+  if (dbGetPointer(db, sessionID) === doc.session) return { doc, attached: false }
   if (doc.status === "closed") {
     throw new Error(
       `Session ${doc.session} is closed. Create a new session (or reopen) before attaching ${sessionID}.`,
     )
   }
-  const other = await findSessionDoc(store, sessionID)
-  if (other && other.status !== "closed" && other.session !== doc.session) {
-    throw new Error(
-      `OpenCode session ${sessionID} is already attached to session ${other.session}. One chief chat maps to one session.`,
-    )
-  }
-  const next = await saveSessionDoc(store, {
-    ...doc,
-    sessions: [...doc.sessions, sessionID],
-  })
-  return { doc: next, attached: true }
+  const moved = doc.session !== sessionID || dbGetPointer(db, sessionID) !== undefined
+  dbSetPointer(db, sessionID, doc.session)
+  return { doc: (await findSessionDoc(store, doc.session)) ?? doc, attached: moved }
 }
 
 function toEnsureResult(
@@ -133,12 +126,7 @@ async function ensureSessionDocBase(
   if (slug) {
     const bySlug = await findSessionDoc(store, slug)
     if (bySlug) {
-      if (mine && mine.session !== bySlug.session) {
-        throw new Error(
-          `OpenCode session ${sessionID} is already on session ${mine.session}; cannot also attach slug ${slug} (${bySlug.session}).`,
-        )
-      }
-      const { doc, attached } = await attachOpenCodeSession(store, bySlug, sessionID)
+      const { doc, attached } = await pointChatAtSession(store, bySlug, sessionID)
       if (!doc.slug) {
         const withSlug = await saveSessionDoc(store, { ...doc, slug })
         await syncSessionChecklist(store, withSlug.session)
@@ -147,16 +135,10 @@ async function ensureSessionDocBase(
       await syncSessionChecklist(store, doc.session)
       return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
     }
-    if (mine) {
-      if (mine.slug && mine.slug !== slug) {
-        throw new Error(
-          `Session ${mine.session} already has slug ${mine.slug}; cannot rename to ${slug}.`,
-        )
-      }
-      const stamped = mine.slug
-        ? mine
-        : await saveSessionDoc(store, { ...mine, slug })
-      const { doc, attached } = await attachOpenCodeSession(store, stamped, sessionID)
+    // A chat on a session with no slug yet gives it this one; otherwise the slug is a new session the chat moves to.
+    if (mine && !mine.slug) {
+      const stamped = await saveSessionDoc(store, { ...mine, slug })
+      const { doc, attached } = await pointChatAtSession(store, stamped, sessionID)
       await syncSessionChecklist(store, doc.session)
       return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
     }
@@ -175,13 +157,14 @@ async function ensureSessionDocBase(
       specSeam: false,
       body: "",
     }
-    const saved = await saveSessionDoc(store, doc)
+    const created = await pointChatAtSession(store, await saveSessionDoc(store, doc), sessionID)
+    const saved = created.doc
     await syncSessionChecklist(store, saved.session)
     return toEnsureResult(saved, await sessionDocFile(store, saved.session), true, true)
   }
 
   if (mine) {
-    const { doc, attached } = await attachOpenCodeSession(store, mine, sessionID)
+    const { doc, attached } = await pointChatAtSession(store, mine, sessionID)
     await syncSessionChecklist(store, doc.session)
     return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
   }
@@ -202,12 +185,12 @@ async function ensureSessionDocBase(
     specSeam: false,
     body: "",
   }
-  const saved = await saveSessionDoc(store, doc)
+  const saved = (await pointChatAtSession(store, await saveSessionDoc(store, doc), sessionID)).doc
   await syncSessionChecklist(store, saved.session)
   return toEnsureResult(saved, await sessionDocFile(store, saved.session), true, true)
 }
 
-// Attach this OpenCode session to an existing open session (by slug, or the latest open session).
+// Point this OpenCode chat at an existing open session (by slug, or the latest open session).
 export async function resumeSessionDoc(
   store: Store,
   sessionID: string,
@@ -244,7 +227,7 @@ export async function resumeSessionDoc(
       "No open session to resume. Call session_start (optionally with a slug) to create one.",
     )
   }
-  const { doc, attached } = await attachOpenCodeSession(store, open[0], sessionID)
+  const { doc, attached } = await pointChatAtSession(store, open[0], sessionID)
   await syncSessionChecklist(store, doc.session)
   return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
 }

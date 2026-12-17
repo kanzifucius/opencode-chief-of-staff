@@ -8,7 +8,7 @@ import { renderTemplate } from "../templates.ts"
 import { reviewComplete } from "../policy/review.ts"
 import { findSessionDoc, resolveTaskDoc } from "../store/sessions.ts"
 import { escapeRegExp, exists, git as defaultGit, isTaskId, type Store } from "../store/paths.ts"
-import { reportPath } from "../store/layout.ts"
+import { prDraftPath, reportPath } from "../store/layout.ts"
 import { factsFor, isPrLabel, loadTask, upsertTask, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { loadWorktree, type Worktree } from "../store/worktrees.ts"
 
@@ -660,7 +660,7 @@ export async function runTaskPr(
   }
 
   if (dryRun) {
-    const draftPath = await reportPath(store, input.task, "-pr")
+    const draftPath = await prDraftPath(store, input.task)
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, `# ${title}\n\n${body}`)
     notes.push(`Wrote draft body to ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)
@@ -712,7 +712,7 @@ export async function runTaskPr(
   await upsertTask(store, input.task, { branchPushed: true })
 
   if (!detected) {
-    const draftPath = await reportPath(store, input.task, "-pr")
+    const draftPath = await prDraftPath(store, input.task)
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, `# ${title}\n\n${body}\n`)
     notes.push(`origin is ${forge}; no pull request tool recognised this remote. task_pr pushed the branch and wrote the body.`)
@@ -732,7 +732,7 @@ export async function runTaskPr(
   }
 
   if (detected.tool === "az" || detected.tool === "glab") {
-    const draftPath = await reportPath(store, input.task, "-pr")
+    const draftPath = await prDraftPath(store, input.task)
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, body)
     const opened = detected.tool === "az"
@@ -827,7 +827,7 @@ export async function runTaskPr(
   const created = await run(gh, createArgs, tree.path)
   if (created.code !== 0) {
     notes.push(`gh pr create failed: ${created.stderr || created.stdout || `exit ${created.code}`}`)
-    const draftPath = await reportPath(store, input.task, "-pr")
+    const draftPath = await prDraftPath(store, input.task)
     await mkdir(path.dirname(draftPath), { recursive: true })
     await writeFile(draftPath, `# ${title}\n\n${body}\n`)
     notes.push(`Branch is pushed; draft body at ${path.relative(store.home, draftPath).split(path.sep).join("/")}`)

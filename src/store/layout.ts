@@ -10,7 +10,7 @@ import { dbGetTask } from "./task-db.ts"
 // A closed session's folder moves whole to archive/<key>/.
 // A task's folder follows from its row: its session_key and that session's row (sessions/<key>, or archive/<key> once closed).
 
-const REPORT_SUFFIXES = ["", "-standards", "-spec", "-pr"] as const
+const REPORT_SUFFIXES = ["", "-standards", "-spec", "-pr", "-pr-draft"] as const
 
 export function isSafeDocRef(ref: string) {
   return ref.length > 0 && !ref.startsWith(".") && !/[/\\\0]/.test(ref) && !ref.includes("..")
@@ -61,6 +61,10 @@ export async function taskFilePath(store: Store, task: string, kind: TaskFileKin
 export const taskPath = (store: Store, task: string) => taskFilePath(store, task, "tasks", `${task}.md`)
 export const reportPath = (store: Store, task: string, suffix = "") =>
   taskFilePath(store, task, "reports", `${task}${suffix}.md`)
+/** The pr-creator's own report. The handoff names it and the worktree lock allows only it. */
+export const prReportPath = (store: Store, task: string) => reportPath(store, task, "-pr")
+/** The body task_pr writes on a dry run. Distinct from the pr-creator's report. */
+export const prDraftPath = (store: Store, task: string) => reportPath(store, task, "-pr-draft")
 
 /** Where a task bound to this session belongs: its folder, or archive/<key> once closed. A key whose folder does not exist yet resolves to sessions/<key>. Refuses an unsafe key. */
 export async function folderForDoc(store: Store, docRef: string) {

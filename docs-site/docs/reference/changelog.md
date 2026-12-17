@@ -10,6 +10,8 @@ Not released until the integration branch lands.
 
 ### Breaking
 
+- Session identity is slug-only. Each chat has one current-session pointer (`session_pointers` table). `session_start` with a slug, or `resume`, moves it, so a chat can switch between open sessions; it is no longer refused when the chat is on another session or the slug differs. Chat ids are no longer stored as session lookup keys: they resolve only through the pointer, and chat ids stored on existing sessions migrate to pointers on load (the last-updated open session wins).
+
 - Task, worktree and session state lives in typed tables in `chief.sqlite` (`tasks`, `worktrees`, `sessions`). The change is additive and there is no importer. Old task markdown and session front matter are ignored, so a task or session with no row does not exist. Finish or close open work first.
 - Every task belongs to a session. `task_open` starts one from the task title when the calling chat has none, and refuses when there is no chat or session id. The `sessions/_unbound` folder is gone, and a task row cannot be created without a `session_key`. `task_worktree` and delegations to implement, review or escalate refuse a task that was never opened.
 - State comes only from tool calls (`task_submit`, `task_findings`, `task_verify`). Report prose and reviewer `Verdict:` lines are ignored.
@@ -17,6 +19,10 @@ Not released until the integration branch lands.
 - `spec_write` sets the spec gate. Typed `Seam:` lines in the spec are ignored.
 
 ### Added
+
+- A delegated `pr-creator` may write its own report at `reports/<id>-pr.md`, and nothing else outside its worktree.
+- `task_pr` writes its dry-run and fallback body to `reports/<id>-pr-draft.md`, so the `pr-creator` report at `reports/<id>-pr.md` is never overwritten; the handoff and the lock share one path.
+- The leftover-worktree dirty check runs one `git status` and returns structured `{path, status}` entries.
 
 - The release workflow cuts release candidates such as `v0.8.0-rc.1`. The bump is `rc` (rc.N+1, or rc.1 from a stable version at the chosen `level`) or `release` (promote the rc); the `patch`, `minor` and `major` stable bumps are gone. Only one rc tag exists at a time: each release deletes older rc tags and their prereleases. rc releases are GitHub prereleases and publish to the npm `rc` dist-tag. See [Releasing](releasing.md).
 - `/chief-init` copies the glue skills `to-spec` and `to-tickets` into the project even when a global copy exists.

@@ -32,6 +32,8 @@ export function worktreeLockRules(input: {
   worktree: string
   clone?: string
   report?: string
+  // One extra file a delegate may write inside a denied tree (the pr-creator's own report).
+  extraWritablePath?: string
 }): PermissionRule[] {
   const home = norm(input.home)
   const worktree = norm(input.worktree)
@@ -54,6 +56,8 @@ export function worktreeLockRules(input: {
   }
   rules.push({ action: "edit", resource: `${worktree}/**`, effect: "allow" })
   rules.push({ action: "edit", resource: worktree, effect: "allow" })
+  const extra = input.extraWritablePath ? norm(input.extraWritablePath) : ""
+  if (extra) rules.push({ action: "edit", resource: extra, effect: "allow" })
   return rules
 }
 
@@ -68,7 +72,7 @@ export function samePath(left: string, right: string) {
 // Fails soft when session.update is missing or rejects.
 export async function applyWorktreeLock(
   host: LockHost,
-  input: { sessionID: string; home: string; worktree: string; clone?: string; report?: string },
+  input: { sessionID: string; home: string; worktree: string; clone?: string; report?: string; extraWritablePath?: string },
 ): Promise<"locked" | "missing" | "skipped"> {
   const update = host.session?.update
   if (typeof update !== "function") return "missing"
