@@ -20,6 +20,13 @@ export const KEY_DEFAULTS = {
   boardOpen: "enter,return",
   boardInstall: "i",
   boardDismiss: "escape",
+  // Global: open the changes panel. Panel binds apply while it is open.
+  diff: "ctrl+shift+d",
+  diffUp: "up,k",
+  diffDown: "down,j",
+  diffScope: "d",
+  diffRefresh: "r",
+  diffClose: "escape",
 } as const
 
 export type KeyName = keyof typeof KEY_DEFAULTS
@@ -41,6 +48,12 @@ export const KEY_COMMANDS = {
   boardOpen: "chief.board.open",
   boardInstall: "chief.board.install",
   boardDismiss: "chief.board.dismiss",
+  diff: "chief.diff",
+  diffUp: "chief.diff.up",
+  diffDown: "chief.diff.down",
+  diffScope: "chief.diff.scope",
+  diffRefresh: "chief.diff.refresh",
+  diffClose: "chief.diff.close",
 } as const
 
 // Flat Config field names for the keys.* group (internal Config stays flat).
@@ -59,6 +72,12 @@ export const KEY_FLAT_FIELDS = {
   boardOpen: "keyBoardOpen",
   boardInstall: "keyBoardInstall",
   boardDismiss: "keyBoardDismiss",
+  diff: "keyDiff",
+  diffUp: "keyDiffUp",
+  diffDown: "keyDiffDown",
+  diffScope: "keyDiffScope",
+  diffRefresh: "keyDiffRefresh",
+  diffClose: "keyDiffClose",
 } as const satisfies Record<KeyName, string>
 
 export type KeyFlatField = (typeof KEY_FLAT_FIELDS)[KeyName]
@@ -78,6 +97,12 @@ export const KEY_FLAT_DEFAULTS = {
   keyBoardOpen: KEY_DEFAULTS.boardOpen,
   keyBoardInstall: KEY_DEFAULTS.boardInstall,
   keyBoardDismiss: KEY_DEFAULTS.boardDismiss,
+  keyDiff: KEY_DEFAULTS.diff,
+  keyDiffUp: KEY_DEFAULTS.diffUp,
+  keyDiffDown: KEY_DEFAULTS.diffDown,
+  keyDiffScope: KEY_DEFAULTS.diffScope,
+  keyDiffRefresh: KEY_DEFAULTS.diffRefresh,
+  keyDiffClose: KEY_DEFAULTS.diffClose,
 } as const satisfies Record<KeyFlatField, string>
 
 // Dialog-owned layers should outrank global/base bindings (OpenCode dialog layers use 1000).
@@ -139,6 +164,12 @@ export function keysFromConfig(cfg: Record<KeyFlatField, string>): KeysConfig {
     boardOpen: cfg.keyBoardOpen,
     boardInstall: cfg.keyBoardInstall,
     boardDismiss: cfg.keyBoardDismiss,
+    diff: cfg.keyDiff,
+    diffUp: cfg.keyDiffUp,
+    diffDown: cfg.keyDiffDown,
+    diffScope: cfg.keyDiffScope,
+    diffRefresh: cfg.keyDiffRefresh,
+    diffClose: cfg.keyDiffClose,
   }
 }
 
@@ -153,4 +184,15 @@ export const KEY_CONFLICTS = {
   g: ["session.timeline (leader)"],
   r: ["session.redo (leader)"],
   escape: ["session.interrupt", "diff.close"],
+  d: ["diff.switch_source (built-in /diff viewer)"],
 } as const
+
+export function diffHints(keys: {
+  keyDiffUp: string
+  keyDiffDown: string
+  keyDiffScope: string
+  keyDiffRefresh: string
+  keyDiffClose: string
+}): string {
+  return `${keyLabel(keys.keyDiffUp)}${keyLabel(keys.keyDiffDown)} files  ${keyLabel(keys.keyDiffScope)} branch/working  ${keyLabel(keys.keyDiffRefresh)} refresh  ${keyLabel(keys.keyDiffClose)} close`
+}

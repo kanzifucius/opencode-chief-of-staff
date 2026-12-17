@@ -26,6 +26,14 @@ export type BoardKeyHandlers = {
   dismiss: () => void
 }
 
+export type DiffKeyHandlers = {
+  up: () => void
+  down: () => void
+  scope: () => void
+  refresh: () => void
+  close: () => void
+}
+
 type KeyBag = Partial<Record<KeyFlatField, string>>
 
 function command(id: string, title: string, bind: string, run: () => void) {
@@ -72,6 +80,21 @@ export function boardKeyLayer(keys: KeyBag, handlers: BoardKeyHandlers) {
       command(KEY_COMMANDS.boardOpen, "Board: open task slice", k.keyBoardOpen, handlers.open),
       command(KEY_COMMANDS.boardInstall, "Board: install chief of staff", k.keyBoardInstall, handlers.install),
       command(KEY_COMMANDS.boardDismiss, "Board: dismiss", k.keyBoardDismiss, handlers.dismiss),
+    ],
+  }
+}
+
+// Changes-panel shortcuts. The panel owns input while open, so the layer targets its root.
+export function diffKeyLayer(keys: KeyBag, handlers: DiffKeyHandlers, target: () => Renderable | null | undefined) {
+  const k = { ...KEY_FLAT_DEFAULTS, ...keys }
+  return {
+    target,
+    commands: [
+      command(KEY_COMMANDS.diffUp, "Changes: previous file", k.keyDiffUp, handlers.up),
+      command(KEY_COMMANDS.diffDown, "Changes: next file", k.keyDiffDown, handlers.down),
+      command(KEY_COMMANDS.diffScope, "Changes: switch branch/working", k.keyDiffScope, handlers.scope),
+      command(KEY_COMMANDS.diffRefresh, "Changes: refresh", k.keyDiffRefresh, handlers.refresh),
+      command(KEY_COMMANDS.diffClose, "Changes: close", k.keyDiffClose, handlers.close),
     ],
   }
 }

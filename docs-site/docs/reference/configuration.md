@@ -157,6 +157,11 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | `keys.boardOpen` | `"enter,return"` | Open the task slice. |
 | `keys.boardInstall` | `"i"` | Run the install prompt. |
 | `keys.boardDismiss` | `"escape"` | Dismiss the dialog. |
+| `keys.diff` | `"ctrl+shift+d"` | Open the changes panel (global). |
+| `keys.diffUp` / `keys.diffDown` | `"up,k"` / `"down,j"` | Previous and next file in the changes panel. |
+| `keys.diffScope` | `"d"` | Switch the changes panel between branch and working. |
+| `keys.diffRefresh` | `"r"` | Reload the changes panel. |
+| `keys.diffClose` | `"escape"` | Close the changes panel. |
 
 Set a bind to `"none"` or `""` to disable it. Sidebar binds apply only while the sidebar is focused. Board binds apply only in the kanban dialog.
 

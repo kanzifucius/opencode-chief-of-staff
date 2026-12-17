@@ -13,6 +13,7 @@ import { PACKAGE, resolveConfig, stateDirOf, type Config, type SidebarSection } 
 import { KEY_COMMANDS, KEY_DEFAULTS, bindOf } from "./config/keys.ts"
 import { findSessionDoc, resolveTaskDoc } from "./store/sessions.ts"
 import { buildSidebarModel, footerStatusLine, type SidebarModel } from "./tui/sidebar.ts"
+import { countsByTask, loadSessionChanges, type DiffClient, type DiffScope } from "./tui/diff-data.ts"
 import { findHome, openStore, type Store } from "./store/paths.ts"
 
 async function boardRender() {
@@ -23,6 +24,10 @@ async function boardRender() {
 
 async function sidebarUi() {
   return import("./tui/sidebar-view.tsx")
+}
+
+async function diffUi() {
+  return import("./tui/diff-view.tsx")
 }
 
 // Default global board shortcut (override with keys.board / keyBoard).
@@ -39,6 +44,7 @@ type LiveState = {
   taskTotal: number
   sections: SidebarSection[]
   sessionOnly: boolean
+  counts: Record<string, { additions: number; deletions: number; files: number }>
 }
 
 async function loadStore(here: string, options: Record<string, unknown> | undefined) {
@@ -94,6 +100,7 @@ function emptyLive(sessionID = "", cfg?: Config): LiveState {
     taskTotal: 0,
     sections: cfg?.sidebarSections ?? [],
     sessionOnly: cfg?.sidebarSessionOnly ?? true,
+    counts: {},
   }
 }
 
@@ -124,10 +131,37 @@ const plugin: Plugin.Definition = {
           draft.taskTotal = next.taskTotal
           draft.sections = next.sections
           draft.sessionOnly = next.sessionOnly
+          draft.counts = next.counts
         })
       } else {
         fallback = next
       }
+    }
+
+    const diffClient = (): DiffClient | undefined => {
+      const vcs = (ctx.client as { vcs?: DiffClient["vcs"] } | undefined)?.vcs
+      return vcs && typeof vcs.diff === "function" ? { vcs } : undefined
+    }
+
+    // Per-task +/- counts for the sidebar. A failing diff leaves the counts empty.
+    const sidebarCounts = async (rows: TaskRow[]) => {
+      const client = diffClient()
+      if (!client || !cfgCache.sidebar) return {}
+      try {
+        return countsByTask(await loadSessionChanges(client, rows, "branch"))
+      } catch {
+        return {}
+      }
+    }
+
+    const loadChanges = async (scope: DiffScope) => {
+      const client = diffClient()
+      const snapshot = await refresh(activeSessionId(ctx))
+      if (!client || snapshot.missingHome || !storeCache) return undefined
+      const viewed = activeSessionId(ctx)
+      const docKeys = viewed ? await docKeysForSession(storeCache, viewed) : undefined
+      const scoped = filterRowsBySession(snapshot.rows, viewed, docKeys)
+      return loadSessionChanges(client, scoped, scope)
     }
 
     const refresh = async (sessionID?: string) => {
@@ -168,8 +202,10 @@ const plugin: Plugin.Definition = {
         cfgCache.sidebarSessionOnly && viewed
           ? filterRowsBySession(rows, viewed, docKeys)
           : rows
+      const counts = await sidebarCounts(scoped)
       writeLive({
         rows,
+        counts,
         model,
         missingHome: false,
         sessionID: viewed ?? "",
@@ -361,6 +397,24 @@ const plugin: Plugin.Definition = {
             },
           },
           {
+            id: KEY_COMMANDS.diff,
+            title: "Chief of staff changes",
+            description:
+              "Every change across this session's task worktrees, grouped by repo and task. Also available as /chief-diff.",
+            ...(bindOf(cfgCache.keyDiff) === false ? { bind: false as const } : { bind: bindOf(cfgCache.keyDiff) }),
+            palette: true,
+            slash: { name: "chief-diff", aliases: ["chief-changes"] },
+            group: "Chief of staff",
+            run: () => {
+              if (ctx.ui.panel?.open?.("chief.changes", { presentation: "fullscreen" }) === false)
+                ctx.ui.toast.show({
+                  title: "Chief of staff",
+                  message: "Open a session to see its changes.",
+                  variant: "warning",
+                })
+            },
+          },
+          {
             id: "chief.status",
             title: "Chief of staff status",
             description: "Show open task counts and needs-decision. Reads the working-state folder only.",
@@ -373,6 +427,31 @@ const plugin: Plugin.Definition = {
         ],
       }
     })
+
+    if (typeof ctx.ui.slot === "function") {
+      void (async () => {
+        try {
+          const view = await diffUi()
+          cleanups.push(
+            ctx.ui.slot({
+              append: "session.panel",
+              render: view.createChangesRender({
+                load: loadChanges,
+                keys: {
+                  keyDiffUp: cfgCache.keyDiffUp,
+                  keyDiffDown: cfgCache.keyDiffDown,
+                  keyDiffScope: cfgCache.keyDiffScope,
+                  keyDiffRefresh: cfgCache.keyDiffRefresh,
+                  keyDiffClose: cfgCache.keyDiffClose,
+                },
+              }),
+            }),
+          )
+        } catch {
+          // Node stub-host tests cannot load TSX.
+        }
+      })()
+    }
 
     if ((cfgCache.sidebar || cfgCache.sidebarFooterStatus) && typeof ctx.ui.slot === "function") {
       void (async () => {
@@ -421,6 +500,7 @@ const plugin: Plugin.Definition = {
                     })
                   },
                   taskTotal: () => readLive().taskTotal,
+                  counts: () => readLive().counts,
                   keys: {
                     keySidebarUp: cfgCache.keySidebarUp,
                     keySidebarDown: cfgCache.keySidebarDown,

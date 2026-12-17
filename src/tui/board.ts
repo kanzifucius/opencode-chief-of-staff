@@ -25,6 +25,10 @@ export type TaskRow = {
   branch: string
   ahead: string
   base: string
+  // Absolute worktree path, repo name and start commit, for the changes view.
+  worktreePath?: string
+  repo?: string
+  baseCommit?: string
   // Last routed agent id from the task record (built-in or user-defined).
   agent?: string
   // Session file key when the task is bound via session_key (slug or first OpenCode id).
@@ -121,6 +125,11 @@ function place(home: string, value: string | undefined) {
   return path.isAbsolute(value) ? fromHome(home, value) : value
 }
 
+function absolute(home: string, value: string | undefined) {
+  if (!value) return undefined
+  return path.isAbsolute(value) ? value : path.join(home, value)
+}
+
 // Reads the task record and, when a worktree is recorded, how far HEAD is ahead of the stored base.
 // Does not write the task, the session, or a log. Closed tasks are absent: task_close deletes their files.
 export async function taskRows(store: Store): Promise<TaskRow[]> {
@@ -150,6 +159,9 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       branch: file?.branch ?? tree?.branch ?? "-",
       ahead,
       base,
+      worktreePath: absolute(store.home, file?.worktree ?? tree?.path),
+      repo: file?.repo ?? tree?.repo,
+      baseCommit: file?.baseCommit ?? tree?.baseCommit,
       agent: file?.agent,
       sessionKey: file?.sessionKey,
       session: file?.session,

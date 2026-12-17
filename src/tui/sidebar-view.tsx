@@ -20,6 +20,7 @@ export type SidebarKeys = Pick<
 export type SidebarViewProps = {
   model: () => SidebarModel
   taskTotal?: () => number
+  counts?: () => Record<string, { additions: number; deletions: number }>
   onOpenBoard: () => void
   onOpenSlice: (task: string) => void
   onJumpChild: (sessionID: string) => void
@@ -37,13 +38,14 @@ function Section(props: { title: string; children: any }) {
   )
 }
 
-function lineForTask(task: SidebarTaskLine) {
+function lineForTask(task: SidebarTaskLine, count?: { additions: number; deletions: number }) {
   const name = task.title && task.title !== task.id ? `${task.id} ${task.title}` : task.id
   const clipped = name.length > 28 ? `${name.slice(0, 27)}…` : name
   const wait = task.blockedBy?.length
     ? `  ${task.ready === false ? "waiting" : "ready"} blocked by ${task.blockedBy.join(", ")}`
     : ""
-  return `${task.glyph} ${clipped}  ${task.status}${wait}`
+  const changed = count && (count.additions || count.deletions) ? `  +${count.additions} −${count.deletions}` : ""
+  return `${task.glyph} ${clipped}  ${task.status}${changed}${wait}`
 }
 
 function SidebarBody(props: SidebarViewProps) {
@@ -162,7 +164,7 @@ function SidebarBody(props: SidebarViewProps) {
                       : ctx.theme.text.muted
                   }
                 >
-                  {lineForTask(task)}
+                  {lineForTask(task, props.counts?.()[task.id])}
                 </text>
               )}
             </For>
