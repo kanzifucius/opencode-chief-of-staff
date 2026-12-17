@@ -1,4 +1,5 @@
-import { chmod, lstat, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { chmod, lstat, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { readOptional } from "./optional.ts"
 import { runFile } from "./exec.ts"
 import { writeAtomic } from "./atomic.ts"
@@ -359,6 +360,29 @@ export async function isLeftover(record: Pick<Worktree, "path" | "clone">) {
   return (await registration(record.clone, record.path)) === false
 }
 
+// Modified or untracked, non-ignored files in a folder git no longer lists as a worktree. Its own index is gone,
+// so the folder is compared with the task branch through a temporary index of the clone. When that cannot be done
+// the answer is one "could not be inspected" entry, so an uninspectable folder is never deleted.
+export async function leftoverDirtyFiles(record: Pick<Worktree, "path" | "clone" | "branch">): Promise<string[]> {
+  const dir = await mkdtemp(path.join(tmpdir(), "chief-leftover-"))
+  const env = { GIT_INDEX_FILE: path.join(dir, "index") }
+  const base = ["-C", record.clone, "--work-tree", record.path]
+  try {
+    await runFile("git", [...base, "read-tree", `refs/heads/${record.branch}`], { env })
+    await runFile("git", [...base, "update-index", "-q", "--refresh"], { env }).catch(() => undefined)
+    // The temporary index holds the branch tree, so changed tracked files show in diff-files, new ones in ls-files.
+    const changed = (await runFile("git", [...base, "--no-optional-locks", "diff-files", "--name-status"], { env })).stdout
+    const added = (await runFile("git", [...base, "ls-files", "--others", "--exclude-standard"], { env })).stdout
+    const stdout = [changed, ...added.split("\n").map((line) => (line.trim() ? `?? ${line}` : ""))].join("\n")
+    return stdout.split("\n").map((line) => line.trim()).filter(Boolean)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message.trim().split("\n")[0] : String(error)
+    return [`(could not be inspected: ${detail})`]
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
 // Removes a worktree. A permission error runs chmod -R u+w on it and retries once. If it still fails, the
 // worktree is left registered (never half removed) and the error names the path and the files that failed.
 export async function removeWithRetry(record: Worktree, remove: () => Promise<unknown>) {
@@ -408,7 +432,13 @@ export async function unbind(
   if (!record.created) notes.push(`${record.path} was adopted, not created here, so it is left in place`)
   else {
     if ((await exists(record.path)) && (await isLeftover(record))) {
-      // Git no longer tracks the folder (an earlier removal stopped half way). It is this task's own checkout.
+      // Git no longer tracks the folder (an earlier removal stopped half way). It is this task's own checkout,
+      // but it may hold work nobody committed: keep it then, and say which files.
+      const dirty = await leftoverDirtyFiles(record)
+      if (dirty.length)
+        throw new Error(
+          `${record.path} is a leftover folder git no longer tracks, and it was not deleted: ${dirty.join(", ")}. Commit or copy those files out, or delete the folder by hand, then call task_close again.`,
+        )
       await runFile("chmod", ["-R", "u+w", record.path]).catch(() => undefined)
       await makeWritable(record.path)
       await rm(record.path, { recursive: true, force: true })

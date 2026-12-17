@@ -161,9 +161,12 @@ test("C: a folder git no longer lists is removed on a merged close instead of bl
   const h = await fullHost()
   const worktree = await ready(h)
   await upsertTask(store(h), "T-1", { status: "done", prUrl: "https://github.com/org/app/pull/7", prNumber: 7 })
-  await rm(path.join(h.app, ".git/worktrees/T-1"), { recursive: true, force: true })
+  // Committed read-only files: the leftover folder is clean, so it may be removed.
   await mkdir(path.join(worktree, "bin/k8s"), { recursive: true })
   await writeFile(path.join(worktree, "bin/k8s/etcd"), "x")
+  git(worktree, "add", "-A")
+  git(worktree, "commit", "-q", "-m", "binaries")
+  await rm(path.join(h.app, ".git/worktrees/T-1"), { recursive: true, force: true })
   await chmod(path.join(worktree, "bin/k8s/etcd"), 0o400)
   await chmod(path.join(worktree, "bin/k8s"), 0o500)
   assert.equal(await isLeftover(await h.getWorktree("T-1")), true)
