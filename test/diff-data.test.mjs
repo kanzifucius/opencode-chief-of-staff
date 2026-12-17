@@ -87,6 +87,20 @@ test("a failing or missing worktree becomes a note; done and worktree-less tasks
   assert.match(lineLabel({ kind: "task", task }), /! not a git repository/)
 })
 
+test("done tasks load only when asked, with a gone note; own directory shows only when it has changes", async () => {
+  const client = stub({ "/wt/d": new Error("x"), "/home": [file("h.ts", 1, 0)] })
+  const rows = [row("d", { status: "done" })]
+  const hidden = await loadSessionChanges(client, rows, "branch")
+  assert.equal(hidden.repos.length, 0)
+  const shown = await loadSessionChanges(client, rows, "branch", { includeDone: true, own: "/home" })
+  const done = shown.repos.find((repo) => repo.repo === "api").tasks[0]
+  assert.match(done.error, /gone/)
+  const own = shown.repos.find((repo) => repo.repo === "session directory")
+  assert.equal(own.tasks[0].files[0].file, "h.ts")
+  const empty = await loadSessionChanges(stub({}), [], "branch", { own: "/home" })
+  assert.equal(empty.repos.length, 0)
+})
+
 test("cursor skips headings and clamps at the ends", async () => {
   const client = stub({ "/wt/a": [file("a.ts", 1, 0), file("b.ts", 1, 0)] })
   const lines = changeLines(await loadSessionChanges(client, [row("a")], "branch"))

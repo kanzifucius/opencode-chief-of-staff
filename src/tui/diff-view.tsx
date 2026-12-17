@@ -1,5 +1,4 @@
 /** @jsxImportSource @opentui/solid */
-import type { Renderable } from "@opentui/core";
 import { For, Show, createMemo, createSignal, onMount } from "solid-js";
 import { usePlugin } from "@opencode/plugin/tui";
 import type { PanelInput } from "@opencode/plugin/tui/context";
@@ -25,11 +24,15 @@ export type DiffKeys = Pick<
   | "keyDiffDown"
   | "keyDiffScope"
   | "keyDiffRefresh"
+  | "keyDiffDone"
   | "keyDiffClose"
 >;
 
 export type ChangesPanelProps = {
-  load: (scope: DiffScope) => Promise<SessionChanges | undefined>;
+  load: (
+    scope: DiffScope,
+    includeDone: boolean,
+  ) => Promise<SessionChanges | undefined>;
   keys?: Partial<DiffKeys>;
 };
 
@@ -48,13 +51,14 @@ function ChangesPanel(props: ChangesPanelProps & { panel: PanelInput }) {
     keyDiffScope: props.keys?.keyDiffScope ?? KEY_FLAT_DEFAULTS.keyDiffScope,
     keyDiffRefresh:
       props.keys?.keyDiffRefresh ?? KEY_FLAT_DEFAULTS.keyDiffRefresh,
+    keyDiffDone: props.keys?.keyDiffDone ?? KEY_FLAT_DEFAULTS.keyDiffDone,
     keyDiffClose: props.keys?.keyDiffClose ?? KEY_FLAT_DEFAULTS.keyDiffClose,
   });
   const [scope, setScope] = createSignal<DiffScope>("branch");
+  const [showDone, setShowDone] = createSignal(false);
   const [changes, setChanges] = createSignal<SessionChanges | undefined>();
   const [loading, setLoading] = createSignal(true);
   const [cursor, setCursor] = createSignal(-1);
-  let root: Renderable | undefined;
 
   const lines = createMemo(() => (changes() ? changeLines(changes()!) : []));
   const selected = () => {
@@ -77,29 +81,32 @@ function ChangesPanel(props: ChangesPanelProps & { panel: PanelInput }) {
 
   const reload = async (next: DiffScope = scope()) => {
     setLoading(true);
-    const result = await props.load(next);
+    const result = await props.load(next, showDone());
     setChanges(result);
     setCursor(result ? moveFile(changeLines(result), -1, 1) : -1);
     setLoading(false);
   };
-  onMount(() => void reload());
+  onMount(() => {
+    props.panel.focus?.();
+    void reload();
+  });
 
   ctx.keymap.layer(() =>
-    diffKeyLayer(
-      keys(),
-      {
-        up: () => setCursor((current) => moveFile(lines(), current, -1)),
-        down: () => setCursor((current) => moveFile(lines(), current, 1)),
-        scope: () => {
-          const next = nextScope(scope());
-          setScope(next);
-          void reload(next);
-        },
-        refresh: () => void reload(),
-        close: () => props.panel.close(),
+    diffKeyLayer(keys(), {
+      up: () => setCursor((current) => moveFile(lines(), current, -1)),
+      down: () => setCursor((current) => moveFile(lines(), current, 1)),
+      scope: () => {
+        const next = nextScope(scope());
+        setScope(next);
+        void reload(next);
       },
-      () => root,
-    ),
+      refresh: () => void reload(),
+      done: () => {
+        setShowDone((current) => !current);
+        void reload();
+      },
+      close: () => props.panel.close(),
+    }),
   );
 
   const colour = (text: string) => {
@@ -112,17 +119,9 @@ function ChangesPanel(props: ChangesPanelProps & { panel: PanelInput }) {
   };
 
   return (
-    <box
-      flexDirection="column"
-      width="100%"
-      height="100%"
-      focusable
-      ref={(node: any) => {
-        root = node;
-      }}
-    >
+    <box flexDirection="column" width="100%" height="100%" focusable>
       <text fg={ctx.theme.text.base}>
-        Changes · {scope()} ·{" "}
+        Changes · {scope()} · {showDone() ? "with done tasks" : "open tasks"} ·{" "}
         {changes()
           ? `${changes()!.files} files ${countLabel(changes()!.additions, changes()!.deletions)}`
           : "…"}
@@ -130,7 +129,9 @@ function ChangesPanel(props: ChangesPanelProps & { panel: PanelInput }) {
       </text>
       <Show when={!loading() && changes() && !changes()!.repos.length}>
         <text fg={ctx.theme.text.muted}>
-          No open tasks with a worktree in this session.
+          {showDone()
+            ? "No task worktrees or local changes in this session."
+            : "No open tasks with a worktree. Press the done-tasks key to include finished ones."}
         </text>
       </Show>
       <box flexDirection="row" flexGrow={1} gap={2}>

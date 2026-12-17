@@ -160,7 +160,8 @@ The built-in agents are the files `/chief-init` copies into `.opencode/agents/`.
 | `keys.diffUp` / `keys.diffDown`       | `"up,k"` / `"down,j"`    | Previous and next file in the changes panel.                                                      |
 | `keys.diffScope`                      | `"d"`                    | Switch the changes panel between branch and working.                                              |
 | `keys.diffRefresh`                    | `"r"`                    | Reload the changes panel.                                                                         |
-| `keys.diffClose`                      | `"escape"`               | Close the changes panel.                                                                          |
+| `keys.diffDone`                       | `"t"`                    | Show or hide done tasks in the changes panel.                                                     |
+| `keys.diffClose`                      | `"q"`                    | Close the changes panel.                                                                          |
 
 Set a bind to `"none"` or `""` to disable it. Sidebar binds apply only while the sidebar is focused. Board binds apply only in the kanban dialog.
 

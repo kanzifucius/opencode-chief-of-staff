@@ -75,8 +75,45 @@ function sum(files: readonly FileChange[], key: "additions" | "deletions") {
   return files.reduce((total, file) => total + file[key], 0);
 }
 
-export function diffableRows(rows: readonly TaskRow[]) {
-  return rows.filter((row) => row.worktreePath && row.status !== "done");
+export function diffableRows(rows: readonly TaskRow[], includeDone = false) {
+  return rows.filter(
+    (row) => row.worktreePath && (includeDone || row.status !== "done"),
+  );
+}
+
+export type LoadOptions = {
+  includeDone?: boolean;
+  // The session's own directory. Shown as a group only when its working tree has changes.
+  own?: string;
+};
+
+export const OWN_REPO = "session directory";
+
+async function loadOwnChanges(
+  client: DiffClient,
+  directory: string,
+): Promise<TaskChanges | undefined> {
+  try {
+    const output = await client.vcs.diff({
+      location: { directory },
+      mode: "working",
+      untracked: "files",
+    });
+    const files = filesOf(output).sort((a, b) => a.file.localeCompare(b.file));
+    if (!files.length) return undefined;
+    return {
+      task: "working tree",
+      title: "",
+      repo: OWN_REPO,
+      worktree: directory,
+      base: "HEAD",
+      files,
+      additions: sum(files, "additions"),
+      deletions: sum(files, "deletions"),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function loadTaskChanges(
@@ -107,7 +144,12 @@ export async function loadTaskChanges(
       deletions: sum(files, "deletions"),
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message =
+      row.status === "done"
+        ? "worktree or branch is gone"
+        : error instanceof Error
+          ? error.message
+          : String(error);
     return { ...head, files: [], additions: 0, deletions: 0, error: message };
   }
 }
@@ -117,10 +159,17 @@ export async function loadSessionChanges(
   client: DiffClient,
   rows: readonly TaskRow[],
   scope: DiffScope,
+  options: LoadOptions = {},
 ): Promise<SessionChanges> {
   const tasks = await Promise.all(
-    diffableRows(rows).map((row) => loadTaskChanges(client, row, scope)),
+    diffableRows(rows, options.includeDone).map((row) =>
+      loadTaskChanges(client, row, scope),
+    ),
   );
+  const own = options.own
+    ? await loadOwnChanges(client, options.own)
+    : undefined;
+  if (own) tasks.push(own);
   const byRepo = new Map<string, TaskChanges[]>();
   for (const task of tasks)
     byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);

@@ -11,16 +11,16 @@ Run `/chief-diff` (alias `/chief-changes`), pick **Chief of staff changes** from
 - **Left:** every open task in this session that has a worktree, grouped by repo, then task, then file. Each level shows `+added −removed`, and the heading shows the total for the session. A file marked `A` is new, `D` deleted and `M` modified.
 - **Right:** the patch for the selected file, coloured with your theme's diff colours.
 
-Files git does not track yet are included. A task whose worktree cannot be read shows the reason on its own line, and the rest still load.
+The session's own directory is listed last as `session directory` (working tree only), and only when it has changes. Files git does not track yet are included. A task whose worktree cannot be read shows the reason on its own line, and the rest still load.
 
 ## Scope
 
-| Scope | Compares | Default |
-| --- | --- | --- |
-| `branch` | The worktree against the commit the task started from (falls back to `origin/main` when none is stored). | Yes |
-| `working` | Uncommitted changes only. | |
+| Scope     | Compares                                                                                                 | Default |
+| --------- | -------------------------------------------------------------------------------------------------------- | ------- |
+| `branch`  | The worktree against the commit the task started from (falls back to `origin/main` when none is stored). | Yes     |
+| `working` | Uncommitted changes only.                                                                                |         |
 
-Press `d` to switch. Press `r` to reload and `Esc` to close. The keys are set under `keys.diff*` in [Configuration](../reference/configuration.md).
+Press `d` to switch. Press `t` to include done tasks (their worktree is read if it still exists, otherwise the row says it is gone). Press `r` to reload and `q` to close. The keys are set under `keys.diff*` in [Configuration](../reference/configuration.md).
 
 ## Sidebar
 
@@ -29,5 +29,5 @@ When the sidebar is on, each task row also shows its `+N −M` count against its
 ## Limits
 
 - Read-only: no staging, editing or review marks.
-- Closed tasks drop out, because closing a task removes its worktree.
+- Closed tasks drop out, because closing a task removes its worktree. A done task whose worktree is gone shows as unavailable.
 - Only tasks bound to the active chief session are listed.

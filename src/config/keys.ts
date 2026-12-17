@@ -26,11 +26,12 @@ export const KEY_DEFAULTS = {
   diffDown: "down,j",
   diffScope: "d",
   diffRefresh: "r",
-  diffClose: "escape",
-} as const
+  diffDone: "t",
+  diffClose: "q",
+} as const;
 
-export type KeyName = keyof typeof KEY_DEFAULTS
-export type KeysConfig = { [K in KeyName]: string }
+export type KeyName = keyof typeof KEY_DEFAULTS;
+export type KeysConfig = { [K in KeyName]: string };
 
 // Stable keymap command ids (also usable as OpenCode cli.json keybind ids).
 export const KEY_COMMANDS = {
@@ -53,8 +54,9 @@ export const KEY_COMMANDS = {
   diffDown: "chief.diff.down",
   diffScope: "chief.diff.scope",
   diffRefresh: "chief.diff.refresh",
+  diffDone: "chief.diff.done",
   diffClose: "chief.diff.close",
-} as const
+} as const;
 
 // Flat Config field names for the keys.* group (internal Config stays flat).
 export const KEY_FLAT_FIELDS = {
@@ -77,10 +79,11 @@ export const KEY_FLAT_FIELDS = {
   diffDown: "keyDiffDown",
   diffScope: "keyDiffScope",
   diffRefresh: "keyDiffRefresh",
+  diffDone: "keyDiffDone",
   diffClose: "keyDiffClose",
-} as const satisfies Record<KeyName, string>
+} as const satisfies Record<KeyName, string>;
 
-export type KeyFlatField = (typeof KEY_FLAT_FIELDS)[KeyName]
+export type KeyFlatField = (typeof KEY_FLAT_FIELDS)[KeyName];
 
 export const KEY_FLAT_DEFAULTS = {
   keyBoard: KEY_DEFAULTS.board,
@@ -102,50 +105,51 @@ export const KEY_FLAT_DEFAULTS = {
   keyDiffDown: KEY_DEFAULTS.diffDown,
   keyDiffScope: KEY_DEFAULTS.diffScope,
   keyDiffRefresh: KEY_DEFAULTS.diffRefresh,
+  keyDiffDone: KEY_DEFAULTS.diffDone,
   keyDiffClose: KEY_DEFAULTS.diffClose,
-} as const satisfies Record<KeyFlatField, string>
+} as const satisfies Record<KeyFlatField, string>;
 
 // Dialog-owned layers should outrank global/base bindings (OpenCode dialog layers use 1000).
-export const DIALOG_KEY_PRIORITY = 1000
+export const DIALOG_KEY_PRIORITY = 1000;
 
 // Empty / "none" disables the binding (KeymapCommand.bind: false).
 export function bindOf(value: string | undefined): string | false {
-  const trimmed = (value ?? "").trim()
-  if (!trimmed || trimmed.toLowerCase() === "none") return false
-  return trimmed
+  const trimmed = (value ?? "").trim();
+  if (!trimmed || trimmed.toLowerCase() === "none") return false;
+  return trimmed;
 }
 
 export function keyLabel(value: string | undefined): string {
-  const bind = bindOf(value)
-  if (bind === false) return "—"
-  const first = bind.split(",")[0]?.trim() || bind
-  if (first === "enter" || first === "return") return "↵"
-  if (first === "escape") return "Esc"
-  if (first === "up") return "↑"
-  if (first === "down") return "↓"
-  if (first === "left") return "←"
-  if (first === "right") return "→"
-  return first
+  const bind = bindOf(value);
+  if (bind === false) return "—";
+  const first = bind.split(",")[0]?.trim() || bind;
+  if (first === "enter" || first === "return") return "↵";
+  if (first === "escape") return "Esc";
+  if (first === "up") return "↑";
+  if (first === "down") return "↓";
+  if (first === "left") return "←";
+  if (first === "right") return "→";
+  return first;
 }
 
 export function sidebarHints(keys: {
-  keySidebarBoard: string
-  keySidebarOpen: string
-  keySidebarJump: string
+  keySidebarBoard: string;
+  keySidebarOpen: string;
+  keySidebarJump: string;
 }): string {
-  return `${keyLabel(keys.keySidebarBoard)} board  ${keyLabel(keys.keySidebarOpen)} slice  ${keyLabel(keys.keySidebarJump)} child`
+  return `${keyLabel(keys.keySidebarBoard)} board  ${keyLabel(keys.keySidebarOpen)} slice  ${keyLabel(keys.keySidebarJump)} child`;
 }
 
 export function boardHints(keys: {
-  keyBoardLeft: string
-  keyBoardRight: string
-  keyBoardUp: string
-  keyBoardDown: string
-  keyBoardOpen: string
-  keyBoardInstall: string
-  keyBoardDismiss: string
+  keyBoardLeft: string;
+  keyBoardRight: string;
+  keyBoardUp: string;
+  keyBoardDown: string;
+  keyBoardOpen: string;
+  keyBoardInstall: string;
+  keyBoardDismiss: string;
 }): string {
-  return `${keyLabel(keys.keyBoardLeft)}${keyLabel(keys.keyBoardRight)} columns  ${keyLabel(keys.keyBoardUp)}${keyLabel(keys.keyBoardDown)} cards  ${keyLabel(keys.keyBoardOpen)} slice  ${keyLabel(keys.keyBoardInstall)} install  ${keyLabel(keys.keyBoardDismiss)}`
+  return `${keyLabel(keys.keyBoardLeft)}${keyLabel(keys.keyBoardRight)} columns  ${keyLabel(keys.keyBoardUp)}${keyLabel(keys.keyBoardDown)} cards  ${keyLabel(keys.keyBoardOpen)} slice  ${keyLabel(keys.keyBoardInstall)} install  ${keyLabel(keys.keyBoardDismiss)}`;
 }
 
 export function keysFromConfig(cfg: Record<KeyFlatField, string>): KeysConfig {
@@ -169,13 +173,19 @@ export function keysFromConfig(cfg: Record<KeyFlatField, string>): KeysConfig {
     diffDown: cfg.keyDiffDown,
     diffScope: cfg.keyDiffScope,
     diffRefresh: cfg.keyDiffRefresh,
+    diffDone: cfg.keyDiffDone,
     diffClose: cfg.keyDiffClose,
-  }
+  };
 }
 
 // Known conflicts with OpenCode defaults when a layer is global (not target-scoped / not dialog-priority).
 export const KEY_CONFLICTS = {
-  enter: ["input.submit", "dialog.select.submit", "prompt.autocomplete.select", "plugins.toggle"],
+  enter: [
+    "input.submit",
+    "dialog.select.submit",
+    "prompt.autocomplete.select",
+    "plugins.toggle",
+  ],
   up: ["input.move.up", "prompt.history.previous", "dialog.select.prev"],
   down: ["input.move.down", "prompt.history.next", "dialog.select.next"],
   k: ["composer.terminal.up", "diff.up"],
@@ -185,14 +195,15 @@ export const KEY_CONFLICTS = {
   r: ["session.redo (leader)"],
   escape: ["session.interrupt", "diff.close"],
   d: ["diff.switch_source (built-in /diff viewer)"],
-} as const
+} as const;
 
 export function diffHints(keys: {
-  keyDiffUp: string
-  keyDiffDown: string
-  keyDiffScope: string
-  keyDiffRefresh: string
-  keyDiffClose: string
+  keyDiffUp: string;
+  keyDiffDown: string;
+  keyDiffScope: string;
+  keyDiffRefresh: string;
+  keyDiffDone: string;
+  keyDiffClose: string;
 }): string {
-  return `${keyLabel(keys.keyDiffUp)}${keyLabel(keys.keyDiffDown)} files  ${keyLabel(keys.keyDiffScope)} branch/working  ${keyLabel(keys.keyDiffRefresh)} refresh  ${keyLabel(keys.keyDiffClose)} close`
+  return `${keyLabel(keys.keyDiffUp)}${keyLabel(keys.keyDiffDown)} files  ${keyLabel(keys.keyDiffScope)} branch/working  ${keyLabel(keys.keyDiffRefresh)} refresh  ${keyLabel(keys.keyDiffDone)} done tasks  ${keyLabel(keys.keyDiffClose)} close`;
 }
