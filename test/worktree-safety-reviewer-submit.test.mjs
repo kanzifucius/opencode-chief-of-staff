@@ -10,6 +10,7 @@ import { closeTask, formatClose } from "../src/tools/close.ts"
 import { upsertTask } from "./folder-fixture.mjs"
 import { stripPluginTools } from "../src/policy/tool-access.ts"
 import { resolvePrSession } from "../src/tools/pr.ts"
+import { findSessionDoc } from "../src/store/sessions.ts"
 import { fullHost, git } from "./harness.mjs"
 import { rm } from "node:fs/promises"
 
@@ -72,7 +73,8 @@ for (const agent of ["reviewer", "worker"]) {
   test(`B: a ${agent} keeps task_submit when the parent chat is bound to another, closed session`, async () => {
     const h = await fullHost()
     await h.sessionStart({ session: "ses_parent", slug: "old-session" })
-    await h.sessionClose({ session: "old-session", force: true }).catch(() => undefined)
+    await h.sessionClose({ session: "old-session", force: true })
+    assert.equal((await findSessionDoc(store(h), "old-session"))?.status, "closed", "precondition: the parent session is closed")
     await h.doc("T-1")
     await h.worktree({ task: "T-1", repo: "app" })
     const label = agent === "reviewer" ? "[review/spec]" : "[impl]"

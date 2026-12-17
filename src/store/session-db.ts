@@ -71,6 +71,10 @@ export function sessionTablesSql() {
       retro TEXT,
       updated TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS session_pointers (
+      chat TEXT PRIMARY KEY NOT NULL,
+      session TEXT NOT NULL
+    );
   `
 }
 
@@ -128,7 +132,37 @@ export function dbSaveSession(db: ChiefDb, row: SessionRow) {
       row.tickets ? JSON.stringify(row.tickets) : null, row.specSeam ? 1 : 0, row.retro ?? null, row.updated)
 }
 
-/** A ref is a file key, a slug, or an attached OpenCode chat id. */
-export function sessionMatches(row: Pick<SessionRow, "session" | "slug" | "chats">, ref: string) {
-  return row.session === ref || row.slug === ref || row.chats.includes(ref)
+/** A ref is a file key or a slug. A chat id resolves only through its pointer (see dbGetPointer). */
+export function sessionMatches(row: Pick<SessionRow, "session" | "slug">, ref: string) {
+  return row.session === ref || row.slug === ref
+}
+
+/** The session file key a chat currently points at. */
+export function dbGetPointer(db: ChiefDb, chat: string): string | undefined {
+  const row = db.prepare("SELECT session FROM session_pointers WHERE chat = ?").get(chat) as Row | undefined
+  return row ? String(row.session) : undefined
+}
+
+export function dbSetPointer(db: ChiefDb, chat: string, session: string) {
+  db.prepare(`INSERT INTO session_pointers (chat, session) VALUES (?, ?)
+    ON CONFLICT(chat) DO UPDATE SET session = excluded.session`).run(chat, session)
+}
+
+/** Chats whose pointer names this session. */
+export function dbChatsOf(db: ChiefDb, session: string): string[] {
+  return (db.prepare("SELECT chat FROM session_pointers WHERE session = ? ORDER BY chat").all(session) as Row[]).map((row) => String(row.chat))
+}
+
+/**
+ * Older stores listed attached chat ids on the session row. Move each to a pointer (the open session updated
+ * last wins for a chat) and empty the stored list, so chat ids are no longer session lookup keys.
+ */
+export function migrateChatPointers(db: ChiefDb) {
+  const rows = (db.prepare("SELECT * FROM sessions WHERE chats <> '[]'").all() as Row[]).map(rowOf)
+  if (!rows.length) return
+  rows.sort((a, b) => Number(a.status === "open") - Number(b.status === "open") || a.updated.localeCompare(b.updated) || a.session.localeCompare(b.session))
+  for (const row of rows) {
+    for (const chat of row.chats) if (chat !== row.session) dbSetPointer(db, chat, row.session)
+    db.prepare("UPDATE sessions SET chats = '[]' WHERE session = ?").run(row.session)
+  }
 }

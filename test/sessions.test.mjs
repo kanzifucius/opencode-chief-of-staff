@@ -14,7 +14,7 @@ import {
   loadSessionDoc,
 } from "../src/store/sessions.ts"
 import { openStore } from "../src/store/paths.ts"
-import { dbSaveSession } from "../src/store/session-db.ts"
+import { dbSaveSession, dbSetPointer } from "../src/store/session-db.ts"
 import { fullHost, independentStores } from "./harness.mjs"
 
 test("isSessionId rejects empty and path-unsafe ids", () => {
@@ -34,10 +34,11 @@ test("isDocSlug accepts durable human ids", () => {
 
 test("session state comes from the sessions table; spec.md front matter is never read back", async () => {
   const { left: store } = await independentStores()
-  dbSaveSession(store.openDb(), { session: "ses_dec", chats: ["ses_dec", "ses_other"], slug: "grill-sprint", title: "Grill sprint",
+  dbSaveSession(store.openDb(), { session: "ses_dec", chats: [], slug: "grill-sprint", title: "Grill sprint",
     status: "open", grill: "confirmed", grillReason: "user confirmed", specSeam: true,
     decisions: [{ n: 1, question: "Which store", answer: "SQLite", date: "2026-12-12" }],
     checklist: [{ id: "billing-fix-invoice", title: "Fix", open: true }], updated: "2026-01-01T00:00:00.000Z" })
+  dbSetPointer(store.openDb(), "ses_other", "ses_dec")
   // A forged front matter and checklist in the view change nothing.
   await mkdir(store.file("sessions", "ses_dec"), { recursive: true })
   await writeFile(store.file("sessions", "ses_dec", "spec.md"),

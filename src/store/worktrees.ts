@@ -360,24 +360,46 @@ export async function isLeftover(record: Pick<Worktree, "path" | "clone">) {
   return (await registration(record.clone, record.path)) === false
 }
 
+export type DirtyEntry = { path: string; status: string }
+
+export const formatDirty = (entries: readonly DirtyEntry[]) =>
+  entries.map((entry) => (entry.status === "!" ? entry.path : `${entry.status} ${entry.path}`)).join(", ")
+
+// Parses `git status --porcelain=v1 -z`: "XY path\0", and renames add a second "orig\0" field.
+// With `treeOnly`, only the work-tree column counts (the index is a temporary copy of a branch, not the HEAD).
+export function parsePorcelain(output: string, treeOnly = false): DirtyEntry[] {
+  const fields = output.split("\0")
+  const entries: DirtyEntry[] = []
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i]
+    if (field.length < 4) continue
+    const code = field.slice(0, 2)
+    const status = code === "??" ? "??" : (treeOnly ? code[1] : code).replace(/ /g, "")
+    if (status) entries.push({ path: field.slice(3), status })
+    if (code.includes("R") || code.includes("C")) i++
+  }
+  return entries
+}
+
 // Modified or untracked, non-ignored files in a folder git no longer lists as a worktree. Its own index is gone,
-// so the folder is compared with the task branch through a temporary index of the clone. When that cannot be done
-// the answer is one "could not be inspected" entry, so an uninspectable folder is never deleted.
-export async function leftoverDirtyFiles(record: Pick<Worktree, "path" | "clone" | "branch">): Promise<string[]> {
+// so the folder is compared with the task branch through a temporary index of the clone (one read-tree, then one
+// status). When that cannot be done the answer is one "could not be inspected" entry, so an uninspectable folder
+// is never deleted.
+export async function leftoverDirtyFiles(record: Pick<Worktree, "path" | "clone" | "branch">): Promise<DirtyEntry[]> {
   const dir = await mkdtemp(path.join(tmpdir(), "chief-leftover-"))
   const env = { GIT_INDEX_FILE: path.join(dir, "index") }
   const base = ["-C", record.clone, "--work-tree", record.path]
   try {
     await runFile("git", [...base, "read-tree", `refs/heads/${record.branch}`], { env })
-    await runFile("git", [...base, "update-index", "-q", "--refresh"], { env }).catch(() => undefined)
-    // The temporary index holds the branch tree, so changed tracked files show in diff-files, new ones in ls-files.
-    const changed = (await runFile("git", [...base, "--no-optional-locks", "diff-files", "--name-status"], { env })).stdout
-    const added = (await runFile("git", [...base, "ls-files", "--others", "--exclude-standard"], { env })).stdout
-    const stdout = [changed, ...added.split("\n").map((line) => (line.trim() ? `?? ${line}` : ""))].join("\n")
-    return stdout.split("\n").map((line) => line.trim()).filter(Boolean)
+    const { stdout } = await runFile(
+      "git",
+      [...base, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=no"],
+      { env },
+    )
+    return parsePorcelain(stdout, true)
   } catch (error) {
     const detail = error instanceof Error ? error.message.trim().split("\n")[0] : String(error)
-    return [`(could not be inspected: ${detail})`]
+    return [{ path: `(could not be inspected: ${detail})`, status: "!" }]
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -437,7 +459,7 @@ export async function unbind(
       const dirty = await leftoverDirtyFiles(record)
       if (dirty.length)
         throw new Error(
-          `${record.path} is a leftover folder git no longer tracks, and it was not deleted: ${dirty.join(", ")}. Commit or copy those files out, or delete the folder by hand, then call task_close again.`,
+          `${record.path} is a leftover folder git no longer tracks, and it was not deleted: ${formatDirty(dirty)}. Commit or copy those files out, or delete the folder by hand, then call task_close again.`,
         )
       await runFile("chmod", ["-R", "u+w", record.path]).catch(() => undefined)
       await makeWritable(record.path)

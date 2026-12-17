@@ -10,7 +10,7 @@ import { formatSeams, loadTask, type TaskFile } from "./tasks.ts"
 import { stripDoneWhenPrefix } from "../policy/doc.ts"
 import { readTemplate } from "../templates.ts"
 import {
-  dbGetSession, dbListSessions, dbSaveSession, sessionMatches,
+  dbChatsOf, dbGetPointer, dbGetSession, dbListSessions, dbSaveSession, sessionMatches,
   type DocDecision, type GrillMark, type SessionDocStatus, type SessionRow, type SessionTaskEntry, type TicketList,
 } from "./session-db.ts"
 
@@ -220,12 +220,12 @@ export function applyTicketList(body: string, list: TicketList) {
   return `${trimmed}${trimmed ? "\n\n" : ""}${block}`
 }
 
-function docOf(row: SessionRow, text: string | undefined): SessionDoc {
+function docOf(row: SessionRow, text: string | undefined, chats: string[]): SessionDoc {
   const body = text?.trim() ? text : `# ${row.title}\n`
   return {
     session: row.session,
     slug: row.slug,
-    sessions: row.chats,
+    sessions: chats,
     title: row.title,
     status: row.status,
     updated: row.updated,
@@ -284,7 +284,8 @@ export async function sessionDocFile(store: Store, sessionID: string) {
 }
 
 async function viewOf(store: Store, row: SessionRow) {
-  return docOf(row, await readOptional(await sessionDocFile(store, row.session)))
+  const db = store.peekDb()
+  return docOf(row, await readOptional(await sessionDocFile(store, row.session)), db ? dbChatsOf(db, row.session) : [])
 }
 
 export async function loadSessionDoc(store: Store, sessionID: string) {
@@ -299,18 +300,17 @@ export async function listSessionDocs(store: Store): Promise<SessionDoc[]> {
   return Promise.all((db ? dbListSessions(db) : []).map((row) => viewOf(store, row)))
 }
 
-// Resolve a file key, slug, or attached OpenCode session id to the session.
+// Resolve a file key or slug to the session. A chat id resolves only through its current-session pointer.
 export async function findSessionDoc(store: Store, ref: string) {
   const trimmed = ref.trim()
   if (!isSessionId(trimmed)) return undefined
   const db = store.peekDb()
   if (!db) return undefined
-  let row = dbGetSession(db, trimmed) ?? dbListSessions(db).find((item) => sessionMatches(item, trimmed))
-  // A chat whose session was closed may have started another. Prefer the open one that lists the chat.
-  if (row?.status === "closed") {
-    const open = dbListSessions(db).find((item) => item.status === "open" && item.chats.includes(trimmed))
-    if (open) row = open
-  }
+  // A chat's pointer wins, so a chat whose id is also a session key can still switch away from it.
+  const pointed = dbGetPointer(db, trimmed)
+  const row = (pointed ? dbGetSession(db, pointed) : undefined)
+    ?? dbGetSession(db, trimmed)
+    ?? dbListSessions(db).find((item) => sessionMatches(item, trimmed))
   return row ? viewOf(store, row) : undefined
 }
 
@@ -328,7 +328,7 @@ export async function withDocLock<T>(store: Store, ref: string, write: () => Pro
 export async function docKeysForSession(store: Store, sessionID: string) {
   const keys = new Set<string>([sessionID])
   for (const doc of await listSessionDocs(store)) {
-    if (!sessionMatches({ session: doc.session, slug: doc.slug, chats: doc.sessions }, sessionID)) continue
+    if (!sessionMatches(doc, sessionID) && !doc.sessions.includes(sessionID)) continue
     keys.add(doc.session)
     if (doc.slug) keys.add(doc.slug)
   }
@@ -358,10 +358,9 @@ export async function saveSessionDoc(
 ) {
   const db = store.openDb()
   const current = dbGetSession(db, doc.session)
-  const chats = doc.sessions.length > 0 ? [...new Set(doc.sessions)] : [doc.session]
   const checklist = options.checklistOnly || options.checklist || !current ? doc.tasks : current.checklist
   const base: SessionRow = options.checklistOnly && current ? current : {
-    session: doc.session, slug: doc.slug, chats, title: doc.title, status: doc.status, grill: doc.grill,
+    session: doc.session, slug: doc.slug, chats: [], title: doc.title, status: doc.status, grill: doc.grill,
     grillReason: doc.grillReason, decisions: doc.decisions, checklist, tickets: doc.tickets, specSeam: doc.specSeam,
     retro: doc.retro, updated: "",
   }
@@ -371,12 +370,12 @@ export async function saveSessionDoc(
   const path = await sessionDocFile(store, doc.session)
   const existing = await readOptional(path)
   let body = existing?.trim() ? existing : doc.body
-  if (!body.trim()) body = renderBody({ ...doc, ...row, sessions: row.chats, tasks: [] })
+  if (!body.trim()) body = renderBody({ ...doc, ...row, sessions: dbChatsOf(db, doc.session), tasks: [] })
   else if (!options.checklistOnly) body = applyDocSections(body, { ...doc, title: row.title })
   if (!options.checklistOnly && row.tickets) body = applyTicketList(body, row.tickets)
   const applied = applyTasksBlock(body, row.checklist)
   await writeAtomic(path, `${applied.body.trimEnd()}\n`)
-  return docOf(row, applied.body)
+  return docOf(row, applied.body, dbChatsOf(db, doc.session))
 }
 
 
