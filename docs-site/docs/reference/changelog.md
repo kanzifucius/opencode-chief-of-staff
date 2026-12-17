@@ -21,6 +21,14 @@ Not released until the integration branch lands.
 - The release workflow cuts release candidates such as `v0.8.0-rc.1`. The bump is `rc` (rc.N+1, or rc.1 from a stable version at the chosen `level`) or `release` (promote the rc); the `patch`, `minor` and `major` stable bumps are gone. Only one rc tag exists at a time: each release deletes older rc tags and their prereleases. rc releases are GitHub prereleases and publish to the npm `rc` dist-tag. See [Releasing](releasing.md).
 - `/chief-init` copies the glue skills `to-spec` and `to-tickets` into the project even when a global copy exists.
 
+### Fixed
+
+- Workflow resilience after a merged pull request. `task_close` closes a task whose recorded pull request is merged as `completed` even when its review, findings or verify state is stale; tasks without a merged PR keep every gate. A task superseded with a merged PR no longer blocks its dependants, and `task_status` takes `blockedBy` to edit an open task's blockers.
+- Worktree removal on permission errors runs `chmod -R u+w` and retries once. If it still fails the worktree stays registered and the error names the path and the failing files. A leftover folder git no longer lists is removed on a merged close.
+- A review stays fresh when the worktree is recreated on the same branch at the reviewed commit. A repeat `task_submit` at the same commit and status is accepted.
+- Gate errors on findings list each open finding id, its axis and the exact `task_findings` call. `task_findings` accepts `findingIds` or `severity` to resolve several at once. A repeat `[review/*]` carries the commit range since the last reviewed commit and the open findings.
+- `/chief-init` reports routed or allowlisted agent ids that do not exist. Gate refusals and tool failures are recorded per session and listed at `session_close` as retro candidates. A chat whose session was closed can start a new one with `session_start`.
+
 ### Changed
 
 - Worktrunk worktrees stay on the `paths.worktree` layout. `wt switch --path` is detected once per command; a `wt` without it (v0.80.0) gets `--config-set 'worktree-path = "<path>"'`, and one with neither is refused with the next action. `/chief doctor` and `/chief check` warn about worktrees of managed clones that sit off the layout, naming the expected path, `wt step relocate`, and a user-config `[projects."<id>"] worktree-path` snippet when the layout can be expressed. Read-only: the plugin never edits your Worktrunk config.

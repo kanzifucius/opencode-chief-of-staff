@@ -16,6 +16,8 @@ export function initCommand(
   say: CommandSay,
   setDefault: () => Promise<void>,
   cfg?: Config,
+  // Returns one note per routed or allowlisted agent id that does not exist (empty when all exist).
+  checkAgents?: () => Promise<string[]>,
 ) {
   const stateDir = stateDirOf(cfg ?? {})
   return {
@@ -30,6 +32,10 @@ export function initCommand(
         await setDefault().catch((error) => {
           result.notes.push(`Could not switch the running default agent to chief (${error instanceof Error ? error.message : String(error)}).`)
         })
+        if (checkAgents) {
+          const missing = await checkAgents().catch((error) => [`Could not check agent ids (${error instanceof Error ? error.message : String(error)}).`])
+          result.notes.push(...missing.map((note) => `Warning: ${note}`))
+        }
         await say(input.sessionID, formatInit(result), delivery)
       } catch (error) {
         await say(input.sessionID, `chief-init failed: ${error instanceof Error ? error.message : String(error)}`, delivery)

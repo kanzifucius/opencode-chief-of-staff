@@ -8,7 +8,7 @@ import type { Job } from "../routing/router.ts"
 import { writeAtomic } from "./atomic.ts"
 import { sessionSpendFrom, type SessionSpend } from "./cost.ts"
 import { parseRunId, type RunId } from "./identifiers.ts"
-import type { Store } from "./paths.ts"
+import { git, type Store } from "./paths.ts"
 import { reportPath } from "./layout.ts"
 
 export type RunResult = {
@@ -22,6 +22,8 @@ export type RunResult = {
 
 export type Run = Job & {
   result?: RunResult
+  // The worktree commit when the result was submitted. A repeat submit at the same commit and status is idempotent.
+  resultCommit?: string
   runId: RunId
   agent: string
   routedAt: string
@@ -40,6 +42,11 @@ export type Run = Job & {
 export const runSessionKey = (child: string) => createHash("sha256").update(child).digest("hex")
 const sessionKey = runSessionKey
 const now = () => new Date().toISOString()
+
+async function headCommit(worktree: string | undefined) {
+  if (!worktree) return undefined
+  return git(worktree, "rev-parse", "HEAD").catch(() => undefined)
+}
 
 async function locked<T>(store: Store, ref: string, change: (run?: Run) => Promise<T>) {
   if (!/^cos-[a-f0-9]{8}$/.test(ref)) throw new Error("Invalid run reference")
@@ -112,13 +119,20 @@ export async function submitRun(store: Store, child: string, task: string, resul
           runId: run.runId, reasons: [run.result.status, run.result.summary] }, `submit:${run.runId}`)
         return `Already submitted ${run.runId}.`
       }
-      throw new Error(`Conflicting result for ${run.runId}.`)
+      const commit = await headCommit(run.worktree)
+      if (run.result.status === result.status && run.resultCommit === commit) {
+        await appendEvent(store, { kind: "lifecycle", action: "submitted", actor: child, task,
+          runId: run.runId, reasons: [run.result.status, run.result.summary] }, `submit:${run.runId}`)
+        return `Already submitted ${run.runId} (same commit and status; the first result is kept).`
+      }
+      throw new Error(`Conflicting result for ${run.runId}: it was submitted as ${run.result.status}${run.resultCommit ? ` at ${run.resultCommit.slice(0, 12)}` : ""}, this call has ${result.status}${commit ? ` at ${commit.slice(0, 12)}` : ""}.`)
     }
     if (run.finishedAt) throw new Error(`Run ${run.runId} has finished.`)
     const report = run.report ?? await reportPath(store, task)
     await mkdir(path.dirname(report), { recursive: true })
     await writeAtomic(report, markdown)
     run.result = result
+    run.resultCommit = await headCommit(run.worktree)
     await store.save("runs", run.runId, run)
     await appendEvent(store, { kind: "lifecycle", action: "submitted", actor: child, task,
       runId: run.runId, reasons: [result.status, result.summary] }, `submit:${run.runId}`)

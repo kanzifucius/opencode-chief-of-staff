@@ -3,7 +3,7 @@ import { lstat, readFile, readlink } from "node:fs/promises"
 import path from "node:path"
 import type { Store } from "./paths.ts"
 import type { TaskFile } from "./task-types.ts"
-import { exists } from "./paths.ts"
+import { exists, git } from "./paths.ts"
 import { branchGoneOrLanded } from "./landed.ts"
 import { dbGetWorktree } from "./task-db.ts"
 
@@ -49,7 +49,9 @@ export async function checkReviews(store: Store, task: TaskFile) {
   if (!task.worktree || (!task.reviewRevision && !task.standardsRevision && !task.specRevision)) return task
   if (await landedWithoutWorktree(store, task)) return task
   const revision = await implementationRevision(store, task.worktree).catch(() => undefined)
-  const changed = (saved?: string) => saved && saved !== revision
+  // Keyed on the reviewed commit: a worktree recreated on the same branch at that commit is still the reviewed work.
+  const headCommit = (revision || await exists(task.worktree)) ? undefined : await branchHead(store, task)
+  const changed = (saved?: string) => saved && (revision ? saved !== revision : !headCommit || saved.split(":")[0] !== headCommit)
   if (changed(task.standardsRevision) && task.reviewStandards !== "running") task.reviewStandards = "stale"
   if (changed(task.specRevision) && task.reviewSpec !== "running") task.reviewSpec = "stale"
   if (changed(task.reviewRevision) || task.reviewStandards === "stale" || task.reviewSpec === "stale") {
@@ -69,4 +71,12 @@ async function landedWithoutWorktree(store: Store, task: TaskFile) {
   const record = db && dbGetWorktree(db, task.task)
   if (!record) return false
   return branchGoneOrLanded(record.clone, record.branch, record.base)
+}
+
+// The branch head in the clone, for a task whose worktree folder is gone (removed, or not yet recreated).
+async function branchHead(store: Store, task: TaskFile) {
+  const db = store.peekDb()
+  const record = db && dbGetWorktree(db, task.task)
+  if (!record) return undefined
+  return git(record.clone, "rev-parse", "--verify", "--quiet", `refs/heads/${record.branch}^{commit}`).catch(() => undefined)
 }

@@ -15,6 +15,8 @@ import { prTool } from "../tools/pr.ts"
 import { verifyTool } from "../tools/verify.ts"
 import { worktreeTool } from "../store/worktrees.ts"
 
+import { frictionSession, recordFriction } from "../store/friction.ts"
+import type { Store } from "../store/paths.ts"
 import { DELEGATE_AGENTS, pluginToolRefusal } from "../policy/tool-access.ts"
 import type { Services } from "./services.ts"
 
@@ -97,6 +99,25 @@ export function requiredToolWarnings(
   return warnings
 }
 
+// A refusal or failure is recorded on the session, then rethrown unchanged. session_close lists them as retro candidates.
+function withFriction<T extends RunningTool>(tool: T, store: Store): T {
+  return {
+    ...tool,
+    execute: async (input, context) => {
+      try {
+        return await tool.execute(input, context)
+      } catch (error) {
+        const session = await frictionSession(store, context?.sessionID, input?.task)
+        if (session) await recordFriction(store, {
+          session, tool: tool.name, task: typeof input?.task === "string" ? input.task : undefined,
+          message: error instanceof Error ? error.message : String(error),
+        })
+        throw error
+      }
+    },
+  } as T
+}
+
 // The tool row shows `title` while the call runs and again when it finishes. The result text is unchanged.
 function withActivity<T extends RunningTool>(tool: T): T {
   return {
@@ -121,7 +142,7 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       // accept the runtime call; the assertion keeps registration behaviour unchanged.
       const registered: Record<string, RunningTool> = {}
       const add = <T extends RunningTool>(tool: T) => {
-        const guarded = chiefOnly(tool, cfg)
+        const guarded = withFriction(chiefOnly(tool, cfg), store)
         registered[tool.name] = guarded
         editor.add(withActivity(guarded) as unknown as Parameters<typeof editor.add>[0])
       }

@@ -15,7 +15,9 @@ import type { GateResult } from "./gates.ts"
 import { resolveTaskDoc } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
 import { reportPath } from "../store/layout.ts"
+import type { TaskFile } from "../store/tasks.ts"
 import { formatSeams } from "../store/tasks.ts"
+import { git } from "../store/paths.ts"
 import { worktreeFor } from "../store/worktrees.ts"
 import type { Job } from "./router.ts"
 
@@ -93,6 +95,8 @@ export async function handoffNotes(
       }
     }
     if (axis) {
+      const delta = await reReviewNote(recorded, axis, job.worktree ?? recorded?.worktree)
+      if (delta) mine.push(delta)
       const report = await reportPath(store, task, `-${axis}`)
       job.report = report
       if (axis === "standards") {
@@ -122,4 +126,20 @@ export async function handoffNotes(
     }
   }
   return { notes, track }
+}
+
+// A repeat review names the commit range since the last reviewed commit and the findings still open.
+async function reReviewNote(recorded: TaskFile | undefined, axis: "standards" | "spec", worktree: string | undefined) {
+  const saved = (axis === "standards" ? recorded?.standardsRevision : recorded?.specRevision) ?? recorded?.reviewRevision
+  const last = saved?.split(":")[0]
+  if (!recorded || !last || !worktree) return undefined
+  const head = await git(worktree, "rev-parse", "HEAD").catch(() => "")
+  if (!head) return undefined
+  const log = await git(worktree, "log", "--oneline", "--max-count=30", `${last}..${head}`).catch(() => "")
+  const commits = last === head ? "none (same commit; only uncommitted changes, if any)" : log ? log.split("\n").map((line) => line.trim()).join("; ") : "unknown (the reviewed commit is not an ancestor)"
+  const open = (recorded.reviewFindings ?? []).filter((item) => item.resolution === "open")
+  const findings = open.length
+    ? open.map((item) => `${item.id} [${item.axis ?? item.category}, ${item.severity}] ${item.location}: ${item.description}`).join(" | ")
+    : "none recorded"
+  return renderTemplate("handoff/re-review.md", { last: last.slice(0, 12), head: head.slice(0, 12), commits, findings })
 }

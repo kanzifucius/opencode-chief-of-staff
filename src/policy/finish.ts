@@ -4,10 +4,30 @@ export const REVIEW_AXES = ["standards", "spec"] as const
 export type ReviewAxis = (typeof REVIEW_AXES)[number]
 type Review = Pick<TaskFile, "review" | "reviewStandards" | "reviewSpec">
 
-export function mandatoryBlock(task?: Pick<TaskFile, "reviewFindings">) {
-  const ids = task?.reviewFindings?.filter(item => item.severity !== "advisory" &&
-    item.resolution !== "fixed" && !(item.resolution === "exception" && item.reason?.trim())).map(item => item.id)
-  return ids?.length ? `Resolve mandatory findings ${ids.join(", ")} with task_findings.` : undefined
+const unresolved = (item: NonNullable<TaskFile["reviewFindings"]>[number]) =>
+  item.resolution !== "fixed" && !(item.resolution === "exception" && item.reason?.trim())
+
+/** One line per open finding: id, axis and the exact task_findings call that clears it. */
+export function openFindingLines(task?: Pick<TaskFile, "reviewFindings"> & { task?: string }) {
+  const id = task?.task ?? "<task>"
+  const open = task?.reviewFindings?.filter(unresolved) ?? []
+  if (!open.length) return [] as string[]
+  const lines = open.map(item => {
+    const call = JSON.stringify({ task: id, findingId: item.id, resolution: "fixed" })
+    return `${item.id} [${item.axis ?? item.category}, ${item.severity}] ${item.location}: task_findings ${call} (or resolution "exception" with a reason)`
+  })
+  if (open.length > 1) {
+    const ids = open.map(item => item.id)
+    lines.push(`All at once: task_findings ${JSON.stringify({ task: id, findingIds: ids, resolution: "fixed" })}`)
+  }
+  return lines
+}
+
+export function mandatoryBlock(task?: Pick<TaskFile, "reviewFindings"> & { task?: string }) {
+  const ids = task?.reviewFindings?.filter(item => item.severity !== "advisory" && unresolved(item)).map(item => item.id)
+  if (!ids?.length) return undefined
+  const detail = openFindingLines(task).join(" | ")
+  return `Resolve mandatory findings ${ids.join(", ")} with task_findings. Open: ${detail}`
 }
 
 export function approved(value: Review["reviewSpec"]) {
