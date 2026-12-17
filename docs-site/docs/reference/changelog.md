@@ -21,6 +21,7 @@ Not released until the integration branch lands.
 ### Added
 
 - A delegated `pr-creator` may write its own report at `reports/<id>-pr.md`, and nothing else outside its worktree.
+- `task_pr` writes its dry-run and fallback body to `reports/<id>-pr-draft.md`, so the `pr-creator` report at `reports/<id>-pr.md` is never overwritten; the handoff and the lock share one path.
 - The leftover-worktree dirty check runs one `git status` and returns structured `{path, status}` entries.
 
 - The release workflow cuts release candidates such as `v0.8.0-rc.1`. The bump is `rc` (rc.N+1, or rc.1 from a stable version at the chosen `level`) or `release` (promote the rc); the `patch`, `minor` and `major` stable bumps are gone. Only one rc tag exists at a time: each release deletes older rc tags and their prereleases. rc releases are GitHub prereleases and publish to the npm `rc` dist-tag. See [Releasing](releasing.md).
