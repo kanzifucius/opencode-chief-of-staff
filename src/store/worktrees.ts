@@ -143,15 +143,25 @@ async function startPoint(clone: string, statusBase: string, explicit?: string) 
   return { ref, sha }
 }
 
-// Prefer the root that already holds the clone. An outside clone (an area path, or another root)
-// gets its worktree beside it when that folder is a configured root, and under the home repo's
-// first root otherwise, so the session can still find the home repo.
+// Worktrees always live under the home repo, so OpenCode finds the home agents, skills and plugin from them.
+// A clone inside a home root keeps its worktree in that root; an outside clone (an area path, or a root
+// outside home) gets its worktree under the home repo's first root.
 export function placeFor(home: string, containers: string[], clone: string) {
-  const holding = containers.find((root) => covers(root, clone) && root !== clone)
+  const homed = containers.filter((root) => covers(home, root))
+  const holding = homed.find((root) => covers(root, clone) && root !== clone)
   if (holding) return holding
-  const inHome = containers.find((root) => covers(home, root))
-  if (inHome && !covers(inHome, clone)) return inHome
-  return path.dirname(clone)
+  return homed[0] ?? path.join(home, "repos")
+}
+
+// merge-base of HEAD and origin/<statusBase>, without fetching. Undefined when it cannot be worked out.
+async function adoptedBase(worktree: string, statusBase: string) {
+  try {
+    const preferred = `origin/${statusBaseName(statusBase)}`
+    const ref = (await refExists(worktree, preferred)) ? preferred : await originDefault(worktree)
+    return { ref, sha: await git(worktree, "merge-base", "HEAD", ref) }
+  } catch {
+    return undefined
+  }
 }
 
 async function markHome(worktree: string, home: string) {
@@ -202,9 +212,16 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     ? path.resolve(store.home, input.path)
     : path.resolve(place, cfg.worktreePath.replace("{repo}", repo).replace("{task}", input.task))
   const target = (await exists(wanted)) ? await real(wanted) : wanted
-  const beside = covers(path.dirname(clone), target)
-  if (!containers.some((item) => covers(item, target)) && !beside)
-    throw new Error(`${target} is outside the sub-repo root (${containers.join(", ")}).`)
+  const homeReal = await real(store.home)
+  if (covers(homeReal, target) || covers(store.home, target)) {
+    if (!containers.some((item) => covers(item, target)))
+      throw new Error(`${target} is outside the sub-repo root (${containers.join(", ")}).`)
+  } else if (await exists(target)) {
+    const use = path.resolve(place, cfg.worktreePath.replace("{repo}", repo).replace("{task}", input.task))
+    throw new Error(`${target} is outside the home repo, so agents and skills defined there are not found from it. Worktrees must live under the home repo: use ${use} (omit path to create it, or move the worktree with git worktree move).`)
+  } else {
+    throw new Error(`${target} is outside the home repo (${homeReal}). Omit path, or pick one under ${place}.`)
+  }
 
   const records = await listWorktrees(store)
   const before = records.find((r) => r.task === input.task)
@@ -226,6 +243,13 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     const own = await topLevel(target).catch(() => undefined)
     if (own !== target) throw new Error(`${target} exists but is not the top of a git worktree.`)
     if ((await mainCheckout(target)) !== clone) throw new Error(`${target} is not a worktree of ${clone}.`)
+    if (!baseCommit) {
+      const found = await adoptedBase(target, cfg.statusBase)
+      if (found) {
+        base = found.ref
+        baseCommit = found.sha
+      }
+    }
   } else {
     // Always fetch, then branch from origin/<statusBase> (never a stale local tip).
     const start = await startPoint(clone, cfg.statusBase, input.base)
@@ -261,7 +285,8 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     task: input.task, repo, clone, path: at, branch: head, created, backend, at: new Date().toISOString(),
     ...(base && baseCommit ? { base, baseCommit } : {}),
   }
-  const same = before !== undefined && before.path === at && before.branch === head
+  const same =
+    before !== undefined && before.path === at && before.branch === head && (before.baseCommit !== undefined || !baseCommit)
   if (!same) await saveWorktree(store, input.task, worktree)
   return { worktree, same, cloned, pointer, copyIgnored }
 }

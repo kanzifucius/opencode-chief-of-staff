@@ -1220,7 +1220,7 @@ test("subRepoRoot accepts more than one folder", async () => {
   const dir = path.join(root, "svc");
   try {
     await withOrigin(dir);
-    const made = path.join(root, "svc.wt/T-1");
+    const made = path.join(h.home, "repos", "svc.wt/T-1");
     assert.match(
       await h.worktree({ task: "T-1", repo: "svc" }),
       new RegExp(made.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
@@ -1557,4 +1557,64 @@ test("/chief-close <task> closes without a form when the prompt carries the id",
   const msg = await h.runCommand("chief-close", "chief", "T-1 Merged");
   assert.match(msg.text, /Closed T-1/);
   assert.equal(h.world.lastForm, undefined);
+});
+
+test("a clone in a configured root outside home still gets its worktree under the home repo", async () => {
+  const stamp = `side-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const h = await fullHost({ subRepoRoot: ["repos", `../${stamp}`] });
+  const root = path.resolve(h.home, `../${stamp}`);
+  const dir = path.join(root, "svc");
+  try {
+    await withOrigin(dir);
+    const made = path.join(h.home, "repos", "svc.wt", "T-1");
+    await h.worktree({ task: "T-1", repo: "svc" });
+    assert.equal(git(made, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1");
+    assert.equal(await exists(path.join(root, "svc.wt")), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(`${dir}.git`, { recursive: true, force: true });
+  }
+});
+
+test("adopting a worktree outside the home repo is refused and names the home path", async () => {
+  const h = await fullHost();
+  const dir = path.join(path.dirname(h.home), `adopt-out-${path.basename(h.home)}`);
+  try {
+    const bare = await withOrigin(dir);
+    await h.put("AGENTS.md", "# Home\n\n- billing — see areas/billing.md\n");
+    await h.put("areas/billing.md", areaMarkdown([{ name: "kanzi", path: dir, clone: bare }]));
+    const outside = `${dir}.wt/T-1`;
+    git(dir, "worktree", "add", "-q", "-b", "task/T-1", outside);
+    await assert.rejects(
+      h.worktree({ task: "T-1", repo: "kanzi", path: outside }),
+      (error) =>
+        /outside the home repo/.test(error.message) &&
+        error.message.includes(path.join(h.home, "repos", `${path.basename(dir)}.wt`, "T-1")),
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(`${dir}.wt`, { recursive: true, force: true });
+    await rm(`${dir}.git`, { recursive: true, force: true });
+  }
+});
+
+test("adopting a worktree records baseCommit, and re-adopting fills a missing one", async () => {
+  const h = await fullHost();
+  const adopted = path.join(h.home, "repos/app-adopted");
+  git(h.app, "worktree", "add", "-q", "-b", "task/T-1", adopted);
+  await h.worktree({ task: "T-1", repo: "app", path: adopted });
+  const tip = git(h.app, "rev-parse", "origin/main");
+  const store = openStore(h.home, h.stateDir);
+  const { loadWorktrees } = await import("../src/store/worktrees.ts").then((m) => ({ loadWorktrees: m.listWorktrees }));
+  const rec = (await loadWorktrees(store)).find((r) => r.task === "T-1");
+  assert.equal(rec.baseCommit, tip);
+  assert.equal((await h.taskFile("T-1")).includes(`base_commit: ${tip}`), true);
+  // Drop the baseCommit from both records, then call again.
+  await upsertTask(store, "T-1", { baseCommit: undefined });
+  const { saveWorktree } = await import("../src/store/worktrees.ts");
+  await saveWorktree(store, "T-1", { ...rec, baseCommit: undefined, base: undefined });
+  const again = await h.worktree({ task: "T-1", repo: "app", path: adopted });
+  assert.doesNotMatch(again, /Already recorded/);
+  assert.equal((await loadWorktrees(store)).find((r) => r.task === "T-1").baseCommit, tip);
+  assert.match(await h.taskFile("T-1"), new RegExp(`base_commit: ${tip}`));
 });
