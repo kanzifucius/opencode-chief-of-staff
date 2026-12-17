@@ -20,7 +20,7 @@ The session's own directory is listed last as `session directory` (working tree 
 | `branch`  | The worktree against the commit the task started from (falls back to `origin/main` when none is stored). | Yes     |
 | `working` | Uncommitted changes only.                                                                                |         |
 
-Press `d` to switch. Press `t` to include done tasks (their worktree is read if it still exists, otherwise the row says it is gone). Press `r` to reload and `q` to close. The keys are set under `keys.diff*` in [Configuration](../reference/configuration.md).
+Press `d` to switch. Done tasks are included by default; press `t` to hide them (their worktree is read if it still exists, otherwise the row says it is gone). Press `r` to reload and `q` to close. The keys are set under `keys.diff*` in [Configuration](../reference/configuration.md).
 
 ## Sidebar
 

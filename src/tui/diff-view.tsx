@@ -55,7 +55,7 @@ function ChangesPanel(props: ChangesPanelProps & { panel: PanelInput }) {
     keyDiffClose: props.keys?.keyDiffClose ?? KEY_FLAT_DEFAULTS.keyDiffClose,
   });
   const [scope, setScope] = createSignal<DiffScope>("branch");
-  const [showDone, setShowDone] = createSignal(false);
+  const [showDone, setShowDone] = createSignal(true);
   const [changes, setChanges] = createSignal<SessionChanges | undefined>();
   const [loading, setLoading] = createSignal(true);
   const [cursor, setCursor] = createSignal(-1);
