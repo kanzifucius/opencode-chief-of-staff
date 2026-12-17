@@ -37,7 +37,7 @@ export type EnsureResult = {
 }
 
 // Point this chat at the session. A chat has one current-session pointer and may move it between open sessions.
-async function attachOpenCodeSession(
+async function pointChatAtSession(
   store: Store,
   doc: SessionDoc,
   sessionID: string,
@@ -126,7 +126,7 @@ async function ensureSessionDocBase(
   if (slug) {
     const bySlug = await findSessionDoc(store, slug)
     if (bySlug) {
-      const { doc, attached } = await attachOpenCodeSession(store, bySlug, sessionID)
+      const { doc, attached } = await pointChatAtSession(store, bySlug, sessionID)
       if (!doc.slug) {
         const withSlug = await saveSessionDoc(store, { ...doc, slug })
         await syncSessionChecklist(store, withSlug.session)
@@ -138,7 +138,7 @@ async function ensureSessionDocBase(
     // A chat on a session with no slug yet gives it this one; otherwise the slug is a new session the chat moves to.
     if (mine && !mine.slug) {
       const stamped = await saveSessionDoc(store, { ...mine, slug })
-      const { doc, attached } = await attachOpenCodeSession(store, stamped, sessionID)
+      const { doc, attached } = await pointChatAtSession(store, stamped, sessionID)
       await syncSessionChecklist(store, doc.session)
       return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
     }
@@ -157,14 +157,14 @@ async function ensureSessionDocBase(
       specSeam: false,
       body: "",
     }
-    const created = await attachOpenCodeSession(store, await saveSessionDoc(store, doc), sessionID)
+    const created = await pointChatAtSession(store, await saveSessionDoc(store, doc), sessionID)
     const saved = created.doc
     await syncSessionChecklist(store, saved.session)
     return toEnsureResult(saved, await sessionDocFile(store, saved.session), true, true)
   }
 
   if (mine) {
-    const { doc, attached } = await attachOpenCodeSession(store, mine, sessionID)
+    const { doc, attached } = await pointChatAtSession(store, mine, sessionID)
     await syncSessionChecklist(store, doc.session)
     return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
   }
@@ -185,7 +185,7 @@ async function ensureSessionDocBase(
     specSeam: false,
     body: "",
   }
-  const saved = (await attachOpenCodeSession(store, await saveSessionDoc(store, doc), sessionID)).doc
+  const saved = (await pointChatAtSession(store, await saveSessionDoc(store, doc), sessionID)).doc
   await syncSessionChecklist(store, saved.session)
   return toEnsureResult(saved, await sessionDocFile(store, saved.session), true, true)
 }
@@ -227,7 +227,7 @@ export async function resumeSessionDoc(
       "No open session to resume. Call session_start (optionally with a slug) to create one.",
     )
   }
-  const { doc, attached } = await attachOpenCodeSession(store, open[0], sessionID)
+  const { doc, attached } = await pointChatAtSession(store, open[0], sessionID)
   await syncSessionChecklist(store, doc.session)
   return toEnsureResult(doc, await sessionDocFile(store, doc.session), false, attached)
 }

@@ -5,7 +5,7 @@ import { isReviewLabel, reviewAxisOf } from "../policy/review.ts"
 import { delegationPatch } from "../policy/task-lifecycle.ts"
 import type { Store } from "../store/paths.ts"
 import { fromHome, real } from "../store/paths.ts"
-import { reportPath } from "../store/layout.ts"
+import { prReportPath, reportPath } from "../store/layout.ts"
 import { isPrLabel, upsertTask } from "../store/tasks.ts"
 import { loadWorktree, type Worktree } from "../store/worktrees.ts"
 
@@ -43,7 +43,7 @@ export async function registerPromptHook(host: PromptHost) {
             worktree: job.worktree,
             clone: record?.clone,
             report: reviewAxisOf(job.label) ? job.report : undefined,
-            allow: isPrLabel(job.label) ? await reportPath(store, job.task, "-pr") : undefined,
+            extraWritablePath: isPrLabel(job.label) ? await prReportPath(store, job.task) : undefined,
           })
           if (locked !== "locked") error = `could not lock edits to the worktree (${locked}); refusing to run unrestricted`
         }

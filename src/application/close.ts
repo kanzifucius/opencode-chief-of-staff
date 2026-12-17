@@ -151,6 +151,7 @@ async function deleteArtefacts(store: Store, task: string) {
     await reportPath(store, task, "-standards"),
     await reportPath(store, task, "-spec"),
     await reportPath(store, task, "-pr"),
+    await reportPath(store, task, "-pr-draft"),
     await taskPath(store, task),
   ]
   for (const file of files) {

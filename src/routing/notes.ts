@@ -14,9 +14,9 @@ import type { ResolvedRoute, RouteInput } from "./labels.ts"
 import type { GateResult } from "./gates.ts"
 import { resolveTaskDoc } from "../store/sessions.ts"
 import type { Store } from "../store/paths.ts"
-import { reportPath } from "../store/layout.ts"
+import { prReportPath, reportPath } from "../store/layout.ts"
 import type { TaskFile } from "../store/tasks.ts"
-import { formatSeams } from "../store/tasks.ts"
+import { formatSeams, isPrLabel } from "../store/tasks.ts"
 import { git } from "../store/paths.ts"
 import { worktreeFor } from "../store/worktrees.ts"
 import type { Job } from "./router.ts"
@@ -88,7 +88,7 @@ export async function handoffNotes(
       })
     }
     if (cfg.sessions && kind !== "review") {
-      job.report = await reportPath(store, task)
+      job.report = isPrLabel(label) ? await prReportPath(store, task) : await reportPath(store, task)
       mine.push(renderTemplate("handoff/report.md", { report: job.report, replyLines: cfg.replyLines }))
       if (kind === "impl" && recorded?.kind === "bug") {
         mine.push(renderTemplate("handoff/bug.md"))

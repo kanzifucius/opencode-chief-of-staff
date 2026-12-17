@@ -12,7 +12,7 @@ import { fullHost, git } from "./harness.mjs"
 
 test("A: worktree lock rules let pr-creator write only its own report", () => {
   const report = "/home/proj/.chief/sessions/s/reports/T-1-pr.md"
-  const rules = worktreeLockRules({ home: "/home/proj", worktree: "/home/proj/repos/app.wt/T-1", clone: "/home/proj/repos/app", allow: report })
+  const rules = worktreeLockRules({ home: "/home/proj", worktree: "/home/proj/repos/app.wt/T-1", clone: "/home/proj/repos/app", extraWritablePath: report })
   assert.deepEqual(rules.at(-1), { action: "edit", resource: report, effect: "allow" })
   assert.equal(rules.filter((rule) => rule.resource === report).length, 1)
   assert.ok(rules.some((rule) => rule.resource === "/home/proj/**" && rule.effect === "deny"))
@@ -97,4 +97,18 @@ test("F: task-bound tools resolve the session from the task record, not the chat
   assert.equal((await findSessionDoc(store(h), "ses_parent")).session, "elsewhere")
   const task = await h.getTask("T-1")
   assert.equal(task.sessionKey, "h-doc")
+})
+
+test("A: the [pr] handoff report path equals the lock's allowed path and differs from the dry-run draft", async () => {
+  const h = await fullHost()
+  await h.doc("T-1")
+  await h.worktree({ task: "T-1", repo: "app" })
+  const sent = await h.delegate("pr-creator", "[pr] T-1")
+  await h.start(sent)
+  const rules = h.world.updates.at(-1).permissions
+  const allowed = rules.find((rule) => rule.action === "edit" && rule.effect === "allow" && rule.resource.includes("/reports/")).resource
+  assert.ok(sent.prompt.includes(allowed), `handoff should name ${allowed}`)
+  const draft = await h.located("reports/T-1-pr-draft.md").catch(() => "")
+  assert.notEqual(allowed, draft)
+  assert.match(allowed, /T-1-pr\.md$/)
 })

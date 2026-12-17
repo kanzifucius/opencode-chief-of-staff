@@ -6,7 +6,7 @@ import { reviewAxisOf } from "../policy/review.ts"
 import { missingProfileModels, profileProviders } from "../routing/profiles.ts"
 import { agentWarnings, type Job } from "../routing/router.ts"
 import { findHome, openStore } from "../store/paths.ts"
-import { reportPath } from "../store/layout.ts"
+import { prReportPath, reportPath } from "../store/layout.ts"
 import { isPrLabel, taskForSession } from "../store/tasks.ts"
 
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
@@ -140,7 +140,9 @@ export async function createServices(ctx: Context) {
             task: found.task,
             label: found.label ?? "",
             worktree: found.worktree,
-            report: found.label?.startsWith("impl") || isPrLabel(found.label)
+            report: isPrLabel(found.label)
+              ? await prReportPath(store, found.task)
+              : found.label?.startsWith("impl")
               ? await reportPath(store, found.task)
               : reviewAxisOf(found.label)
                 ? await reportPath(store, found.task, `-${reviewAxisOf(found.label)}`)

@@ -108,7 +108,7 @@ test("task_pr dryRun writes a draft and lists commands without pushing", async (
   assert.equal(result.mode, "dry-run");
   assert.equal(ran.length, 0);
   assert.match(result.body, /## Summary/);
-  const draft = await readFile(await h.located("reports/T-1-pr.md"), "utf8");
+  const draft = await readFile(await h.located("reports/T-1-pr-draft.md"), "utf8");
   assert.match(draft, /Round|T-1/);
   assert.match(formatPr(result), /dry-run/);
 });
@@ -286,7 +286,7 @@ test("task_pr ask path prompts and respects denial; missing gh yields body-only 
     /branch_pushed: true/,
   );
   assert.match(
-    await readFile(await h.located("reports/T-4-pr.md"), "utf8"),
+    await readFile(await h.located("reports/T-4-pr-draft.md"), "utf8"),
     /## Summary/,
   );
 });
@@ -833,7 +833,7 @@ test("task_pr on Azure DevOps pushes and does not call gh", async () => {
   );
   assert.doesNotMatch(result.commands.join("\n"), /gh pr create/);
   assert.match(
-    await readFile(await h.located("reports/T-9-pr.md"), "utf8"),
+    await readFile(await h.located("reports/T-9-pr-draft.md"), "utf8"),
     /## Summary/,
   );
   assert.match(

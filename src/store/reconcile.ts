@@ -86,7 +86,7 @@ function byFinding(a: ReconciliationFinding, b: ReconciliationFinding) {
 
 function reportTaskId(stem: string, known: ReadonlySet<string>) {
   if (known.has(stem)) return stem
-  for (const suffix of ["-standards", "-spec", "-pr"]) {
+  for (const suffix of ["-standards", "-spec", "-pr-draft", "-pr"]) {
     if (!stem.endsWith(suffix)) continue
     const base = stem.slice(0, -suffix.length)
     if (base && known.has(base)) return base

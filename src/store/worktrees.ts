@@ -360,10 +360,11 @@ export async function isLeftover(record: Pick<Worktree, "path" | "clone">) {
   return (await registration(record.clone, record.path)) === false
 }
 
-export type DirtyEntry = { path: string; status: string }
+// `error` is set instead of a git status when the folder could not be inspected; `path` is then the folder.
+export type DirtyEntry = { path: string; status: string; error?: string }
 
 export const formatDirty = (entries: readonly DirtyEntry[]) =>
-  entries.map((entry) => (entry.status === "!" ? entry.path : `${entry.status} ${entry.path}`)).join(", ")
+  entries.map((entry) => (entry.error ? `(could not be inspected: ${entry.error})` : `${entry.status} ${entry.path}`)).join(", ")
 
 // Parses `git status --porcelain=v1 -z`: "XY path\0", and renames add a second "orig\0" field.
 // With `treeOnly`, only the work-tree column counts (the index is a temporary copy of a branch, not the HEAD).
@@ -399,7 +400,7 @@ export async function leftoverDirtyFiles(record: Pick<Worktree, "path" | "clone"
     return parsePorcelain(stdout, true)
   } catch (error) {
     const detail = error instanceof Error ? error.message.trim().split("\n")[0] : String(error)
-    return [{ path: `(could not be inspected: ${detail})`, status: "!" }]
+    return [{ path: record.path, status: "", error: detail }]
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
