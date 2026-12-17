@@ -15,6 +15,7 @@ import { prTool } from "../tools/pr.ts"
 import { verifyTool } from "../tools/verify.ts"
 import { worktreeTool } from "../store/worktrees.ts"
 
+import { DELEGATE_AGENTS, pluginToolRefusal } from "../policy/tool-access.ts"
 import type { Services } from "./services.ts"
 
 // Names the home instance registers, in registration order. Tests compare the stub host to this list.
@@ -45,29 +46,19 @@ type RunningTool = {
   ) => Promise<{ content?: string; metadata?: Record<string, unknown> }>
 }
 
-// Gate tools belong to the chief. A delegated agent that calls one is refused, so a worker
-// cannot mark its own review finished, force a PR, or close its own task.
-const DELEGATE_AGENTS = new Set(["scout", "worker", "reviewer", "pr-creator"])
-const DELEGATE_TOOLS: Record<string, readonly string[]> = {
-  task_submit: ["worker", "reviewer", "scout", "pr-creator"],
-  task_pr: ["pr-creator"],
-  task_verify: ["pr-creator", "reviewer"],
-  repo_map: ["scout"],
-  task_status: ["worker", "reviewer", "scout", "pr-creator"],
-  repo_index: ["scout", "worker", "reviewer", "pr-creator"],
-}
-
+// Legacy check for the four packaged delegates. Calls with no agent, and agents outside the plugin, pass here;
+// the host-facing guards use pluginToolRefusal.
 export function delegateRefusal(tool: string, agent: string | undefined): string | undefined {
   if (!agent || !DELEGATE_AGENTS.has(agent)) return undefined
-  if (DELEGATE_TOOLS[tool]?.includes(agent)) return undefined
-  return `${tool} is a chief tool. ${agent} cannot call it. Report the result with task_submit and let the chief decide.`
+  return pluginToolRefusal(tool, agent)
 }
 
-function chiefOnly<T extends RunningTool>(tool: T): T {
+function chiefOnly<T extends RunningTool>(tool: T, cfg: Config): T {
   return {
     ...tool,
     execute: async (input, context) => {
-      const refusal = delegateRefusal(tool.name, context?.agent)
+      // An unnamed caller is an internal call. A named agent other than the chief is refused unless its role allows the tool.
+      const refusal = context?.agent ? pluginToolRefusal(tool.name, context.agent, cfg) : undefined
       if (refusal) throw new Error(refusal)
       return tool.execute(input, context)
     },
@@ -130,7 +121,7 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       // accept the runtime call; the assertion keeps registration behaviour unchanged.
       const registered: Record<string, RunningTool> = {}
       const add = <T extends RunningTool>(tool: T) => {
-        const guarded = chiefOnly(tool)
+        const guarded = chiefOnly(tool, cfg)
         registered[tool.name] = guarded
         editor.add(withActivity(guarded) as unknown as Parameters<typeof editor.add>[0])
       }

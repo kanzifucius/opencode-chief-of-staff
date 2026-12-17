@@ -61,6 +61,7 @@ nav:
       - How a task flows: guides/how-a-task-flows.md
       - Architecture: guides/architecture.md
       - Model routing: guides/model-routing.md
+      - Reviewing changes: guides/reviewing-changes.md
   - Reference:
       - Configuration: reference/configuration.md
       - Tools: reference/tools.md
