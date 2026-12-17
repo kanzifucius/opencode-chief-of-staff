@@ -205,5 +205,18 @@ export function diffHints(keys: {
   keyDiffDone: string;
   keyDiffClose: string;
 }): string {
-  return `${keyLabel(keys.keyDiffUp)}${keyLabel(keys.keyDiffDown)} files  ${keyLabel(keys.keyDiffScope)} branch/working  ${keyLabel(keys.keyDiffRefresh)} refresh  ${keyLabel(keys.keyDiffDone)} done tasks  ${keyLabel(keys.keyDiffClose)} close`;
+  return diffHintParts(keys)
+    .map(([key, label]) => `${key} ${label}`)
+    .join("  ");
+}
+
+// Key and label pairs for the changes panel footer, so the view can style keys apart from labels.
+export function diffHintParts(keys: Parameters<typeof diffHints>[0]) {
+  return [
+    [`${keyLabel(keys.keyDiffUp)}${keyLabel(keys.keyDiffDown)}`, "files"],
+    [keyLabel(keys.keyDiffScope), "branch/working"],
+    [keyLabel(keys.keyDiffRefresh), "refresh"],
+    [keyLabel(keys.keyDiffDone), "done tasks"],
+    [keyLabel(keys.keyDiffClose), "close"],
+  ] as const;
 }

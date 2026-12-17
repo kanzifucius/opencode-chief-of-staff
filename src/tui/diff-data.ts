@@ -213,26 +213,65 @@ export function countLabel(additions: number, deletions: number) {
   return `+${additions} −${deletions}`;
 }
 
+export function taskName(task: TaskChanges) {
+  return task.title && task.title !== task.task
+    ? `${task.task} ${task.title}`
+    : task.task;
+}
+
+export function fileMark(status: FileChange["status"]) {
+  return status === "added" ? "A" : status === "deleted" ? "D" : "M";
+}
+
+const FILETYPES: Record<string, string> = {
+  ts: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  tsx: "tsx",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  jsx: "javascript",
+  json: "json",
+  jsonc: "json",
+  md: "markdown",
+  py: "python",
+  go: "go",
+  rs: "rust",
+  sh: "bash",
+  bash: "bash",
+  zsh: "bash",
+  yml: "yaml",
+  yaml: "yaml",
+  toml: "toml",
+  tf: "hcl",
+  hcl: "hcl",
+  css: "css",
+  html: "html",
+  sql: "sql",
+  java: "java",
+  cs: "c_sharp",
+};
+
+// Syntax highlighting language for a changed file, from its extension. Undefined shows plain text.
+export function filetypeFor(file: string) {
+  const name = file.split("/").pop() ?? file;
+  if (name === "Dockerfile") return "dockerfile";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? FILETYPES[name.slice(dot + 1).toLowerCase()] : undefined;
+}
+
 export function lineLabel(line: ChangeLine) {
   if (line.kind === "repo")
     return `${line.repo.repo}  ${countLabel(line.repo.additions, line.repo.deletions)}`;
   if (line.kind === "task") {
     const { task } = line;
-    const name =
-      task.title && task.title !== task.task
-        ? `${task.task} ${task.title}`
-        : task.task;
+    const name = taskName(task);
     if (task.error) return `  ${name}  ! ${task.error}`;
     if (!task.files.length) return `  ${name}  no changes`;
     return `  ${name}  ${countLabel(task.additions, task.deletions)}`;
   }
-  const mark =
-    line.file.status === "added"
-      ? "A"
-      : line.file.status === "deleted"
-        ? "D"
-        : "M";
-  return `    ${mark} ${line.file.file}  ${countLabel(line.file.additions, line.file.deletions)}`;
+  return `    ${fileMark(line.file.status)} ${line.file.file}  ${countLabel(line.file.additions, line.file.deletions)}`;
 }
 
 export function fileIndexes(lines: readonly ChangeLine[]) {

@@ -3,6 +3,9 @@ import { lstat, readFile, readlink } from "node:fs/promises"
 import path from "node:path"
 import type { Store } from "./paths.ts"
 import type { TaskFile } from "./task-types.ts"
+import { exists } from "./paths.ts"
+import { branchGoneOrLanded } from "./landed.ts"
+import { dbGetWorktree } from "./task-db.ts"
 
 import { runFile as run } from "./exec.ts"
 
@@ -44,6 +47,7 @@ export async function checkReviews(store: Store, task: TaskFile) {
   if (task.reviewStale) return task
   // Legacy verdicts without a snapshot retain their historical meaning.
   if (!task.worktree || (!task.reviewRevision && !task.standardsRevision && !task.specRevision)) return task
+  if (await landedWithoutWorktree(store, task)) return task
   const revision = await implementationRevision(store, task.worktree).catch(() => undefined)
   const changed = (saved?: string) => saved && saved !== revision
   if (changed(task.standardsRevision) && task.reviewStandards !== "running") task.reviewStandards = "stale"
@@ -56,4 +60,13 @@ export async function checkReviews(store: Store, task: TaskFile) {
     task.assurance = "in-review"
   }
   return task
+}
+
+// Once the branch is merged, the worktree is often removed. That is not a change to the reviewed work.
+async function landedWithoutWorktree(store: Store, task: TaskFile) {
+  if (!task.worktree || await exists(task.worktree)) return false
+  const db = store.peekDb()
+  const record = db && dbGetWorktree(db, task.task)
+  if (!record) return false
+  return branchGoneOrLanded(record.clone, record.branch, record.base)
 }

@@ -4,11 +4,14 @@ import {
   FALLBACK_BASE,
   changeLines,
   countsByTask,
+  fileMark,
+  filetypeFor,
   lineLabel,
   loadSessionChanges,
   moveFile,
   nextScope,
 } from "../src/tui/diff-data.ts"
+import { diffHintParts, diffHints } from "../src/config/keys.ts"
 
 const row = (task, extra = {}) => ({
   task,
@@ -116,4 +119,20 @@ test("cursor skips headings and clamps at the ends", async () => {
 test("scope toggles between branch and working", () => {
   assert.equal(nextScope("branch"), "working")
   assert.equal(nextScope("working"), "branch")
+})
+
+test("filetypeFor picks a highlight language from the extension, fileMark the status letter", () => {
+  assert.equal(filetypeFor("src/tui/diff-view.tsx"), "tsx")
+  assert.equal(filetypeFor("deploy/values.YAML"), "yaml")
+  assert.equal(filetypeFor("infra/Dockerfile"), "dockerfile")
+  assert.equal(filetypeFor("LICENSE"), undefined)
+  assert.equal(filetypeFor(".gitignore"), undefined)
+  assert.deepEqual(["added", "deleted", "modified"].map(fileMark), ["A", "D", "M"])
+})
+
+test("diffHintParts pairs each key with its label, and diffHints joins them", () => {
+  const keys = { keyDiffUp: "up", keyDiffDown: "down", keyDiffScope: "d", keyDiffRefresh: "r", keyDiffDone: "t", keyDiffClose: "q" }
+  const parts = diffHintParts(keys)
+  assert.deepEqual(parts.map(([, label]) => label), ["files", "branch/working", "refresh", "done tasks", "close"])
+  assert.equal(diffHints(keys), parts.map(([key, label]) => `${key} ${label}`).join("  "))
 })

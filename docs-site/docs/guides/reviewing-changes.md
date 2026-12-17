@@ -8,8 +8,9 @@ Run `/chief-diff` (alias `/chief-changes`), pick **Chief of staff changes** from
 
 ## What it shows
 
-- **Left:** every open task in this session that has a worktree, grouped by repo, then task, then file. Each level shows `+added −removed`, and the heading shows the total for the session. A file marked `A` is new, `D` deleted and `M` modified.
-- **Right:** the patch for the selected file, coloured with your theme's diff colours.
+- **Top bar:** the active scope and task filter as pills, and the session's file count with `+added −removed`.
+- **Left:** every task in this session that has a worktree, grouped by repo, then task, then file. Each level shows `+added −removed`, and the heading shows the total for the session. A file marked `A` is new, `D` deleted and `M` modified.
+- **Right:** the selected file's diff, with line numbers, your theme's added and removed backgrounds, and syntax highlighting for common languages (picked from the file extension).
 
 The session's own directory is listed last as `session directory` (working tree only), and only when it has changes. Files git does not track yet are included. A task whose worktree cannot be read shows the reason on its own line, and the rest still load.
 
