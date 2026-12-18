@@ -24,6 +24,7 @@ Not released until the integration branch lands.
 
 ### Added
 
+- The packaged chief prompt has an "Areas first" rule: pick the area from `AGENTS.md`, read the area file, then look in the repo, and never search `repos/` first.
 - A delegated `pr-creator` may write its own report at `reports/<id>-pr.md`, and nothing else outside its worktree.
 - `task_pr` writes its dry-run and fallback body to `reports/<id>-pr-draft.md`, so the `pr-creator` report at `reports/<id>-pr.md` is never overwritten; the handoff and the lock share one path.
 - The leftover-worktree dirty check runs one `git status` and returns structured `{path, status}` entries.
