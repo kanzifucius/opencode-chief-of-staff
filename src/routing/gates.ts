@@ -52,6 +52,8 @@ export async function applyRouteGates(
     route.relabel("impl")
     route.applyMapped(delegates.get(route.label!), true)
   }
+  if (kind === "review" && recorded?.reviewSkipped)
+    throw reject(`Review was skipped for ${task}: ${recorded.reviewSkipped}. Call task_review_skip ${JSON.stringify({ task, clear: true })} first if it now needs review.`)
   if (repair && recorded?.reviewStale) throw reject(`Stale review for ${task}. Implementation changed or cannot be checked. Repeat the review before repair.`)
   const axesStarted = Boolean(recorded?.reviewStandards || recorded?.reviewSpec || recorded?.status === "in-review")
   if (repair && axesStarted && !reviewSettled(recorded))

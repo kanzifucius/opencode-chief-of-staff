@@ -143,6 +143,7 @@ function reviewView(task: ExplainReview): ExplainReview {
     reviewStandards: task.reviewStandards,
     reviewSpec: task.reviewSpec,
     reviewStale: task.reviewStale,
+    reviewSkipped: task.reviewSkipped,
     findings: task.findings,
     reviewFindings: task.reviewFindings,
     verify: task.verify,

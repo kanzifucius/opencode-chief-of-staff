@@ -73,6 +73,8 @@ export const TEMPLATE_VARS = {
   "tools/findings-citations.md": [],
   "tools/findings-value.md": [],
   "tools/findings.md": [],
+  "tools/review-skip-reason.md": [],
+  "tools/review-skip.md": [],
   "tools/find-query.md": [],
   "tools/find.md": [],
   "tools/index-area.md": [],
