@@ -457,7 +457,7 @@ async function host(fx, options, models) {
       if (input?.task && !(await loadTask(store, input.task))) await upsertTask(store, input.task, {})
       return call("task_worktree")(input, ...r)
     }, removeWorktree: (input, ...r) => call("task_close")({ ...input, worktreeOnly: true }, ...r), close: call("task_close"),
-    status: call("task_status"), index: call("repo_index"),
+    status: call("task_status"), index: call("repo_index"), find: call("area_find"),
     boot: (directory) => boot(directory, routed, world),
     use,
     runCommand: async (name, sessionID = "chief", promptText = "") => {
