@@ -1,6 +1,6 @@
 {
   "name": "opencode-chief-of-staff",
-  "version": "0.5.6",
+  "version": "0.5.7-rc.1",
   "description": "OpenCode V2 plugin for the chief of staff pattern: a coordinating agent that routes each sub-agent delegation from the active profile, and moves workers into sub-repo worktrees.",
   "license": "MIT",
   "repository": {
