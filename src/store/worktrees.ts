@@ -11,6 +11,7 @@ import { installInWorktree, installLine, type InstallResult } from "./install.ts
 import { covers, exists, git, inside, real, type Store } from "./paths.ts"
 import { parseWorktreeId } from "./identifiers.ts"
 import { branchLanded } from "./landed.ts"
+import { doneWhenFromChecks, doneWhenRunnable } from "../policy/doc.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
 import { dbGetWorktree, dbListWorktrees, dbRemoveWorktree, dbSaveWorktree } from "./task-db.ts"
 import {
@@ -148,6 +149,17 @@ export function placeFor(cfg: Pick<Config, "worktreePath">, root: string, repo: 
   return path.resolve(root, cfg.worktreePath.replaceAll("{repo}", repo).replaceAll("{task}", task))
 }
 
+// merge-base of HEAD and origin/<statusBase>, without fetching. Undefined when it cannot be worked out.
+async function adoptedBase(worktree: string, statusBase: string) {
+  try {
+    const preferred = `origin/${statusBaseName(statusBase)}`
+    const ref = (await refExists(worktree, preferred)) ? preferred : await originDefault(worktree)
+    return { ref, sha: await git(worktree, "merge-base", "HEAD", ref) }
+  } catch {
+    return undefined
+  }
+}
+
 async function markHome(worktree: string, home: string) {
   if (covers(home, worktree)) return
   const gitdir = await git(worktree, "rev-parse", "--absolute-git-dir").catch(() => "")
@@ -198,6 +210,13 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     const own = await topLevel(target).catch(() => undefined)
     if (own !== target) throw new Error(`${target} exists but is not the top of a git worktree.`)
     if ((await mainCheckout(target)) !== clone) throw new Error(`${target} is not a worktree of ${clone}.`)
+    if (!baseCommit) {
+      const found = await adoptedBase(target, cfg.statusBase)
+      if (found) {
+        base = found.ref
+        baseCommit = found.sha
+      }
+    }
   } else {
     // Always fetch, then branch from origin/<statusBase> (never a stale local tip).
     const start = await startPoint(clone, cfg.statusBase, input.base)
@@ -233,8 +252,17 @@ export async function bind(cfg: Config, store: Store, input: Request) {
     task: input.task, repo, clone, path: at, branch: head, created, backend, at: new Date().toISOString(),
     ...(base && baseCommit ? { base, baseCommit } : {}),
   }
-  const same = before !== undefined && before.path === at && before.branch === head
+  const same =
+    before !== undefined && before.path === at && before.branch === head && (before.baseCommit !== undefined || !baseCommit)
   if (!same) await saveWorktree(store, input.task, worktree)
+  // A task whose Done when is blank or not runnable takes the repo's area checks. An explicit one is kept.
+  const fill = doneWhenFromChecks(pointer?.checks)
+  if (fill) {
+    const task = await loadTask(store, input.task)
+    if (task && !doneWhenRunnable(task.doneWhen ?? "")) {
+      await upsertTask(store, input.task, () => ({ doneWhen: fill }))
+    }
+  }
   return { worktree, same, cloned, pointer, copyIgnored }
 }
 

@@ -1,5 +1,6 @@
 import { submitTool } from "../tools/submit.ts"
-import { indexTool } from "../tools/areas.ts"
+import { findTool, indexTool } from "../tools/areas.ts"
+import { auditTool } from "../tools/areas-audit.ts"
 import { cloneTool } from "../tools/clone.ts"
 import { closeTool } from "../tools/close.ts"
 import { parseDelegate, type Config } from "../config/resolve.ts"
@@ -35,7 +36,7 @@ export function registeredToolNames(cfg: Config): string[] {
   if (cfg.worktrees) names.push("task_worktree")
   names.push("task_close")
   names.push("task_status")
-  names.push("repo_index", "repo_clone")
+  names.push("repo_index", "area_find", "repo_clone", "areas_audit")
   return names
 }
 
@@ -188,7 +189,9 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       add(closeTool(cfg, store))
       add(statusTool(cfg, store))
       add(indexTool(cfg, store))
+      add(findTool(cfg, store))
       add(cloneTool(cfg, store))
+      add(auditTool(cfg, store))
       for (const warning of requiredToolWarnings(cfg, registered)) {
         if (requiredToolWarned.has(warning)) continue
         requiredToolWarned.add(warning)

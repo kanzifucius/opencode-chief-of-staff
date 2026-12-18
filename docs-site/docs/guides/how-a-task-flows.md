@@ -78,3 +78,11 @@ A manual `wt switch` uses Worktrunk's own `worktree-path` (default `{{ repo_path
 - When the layout can be written as a template, a `[projects."<host/owner/repo>"]` block with `worktree-path` to paste into your Worktrunk user config (`~/.config/worktrunk/config.toml`), so later manual switches land on the layout. `worktree-path` is read only from user config, never from a project's `.config/wt.toml`, so the plugin does not write it. It does not edit your config.
 
 Worktrunk only knows the branch, so `{task}` can be written as `{{ branch | sanitize }}` only when the branch name is the task id (`paths.branch` set to `{task}`). With another branch template there is no snippet, and only the plugin places worktrees correctly.
+
+## Default Done when from area checks
+
+`task_open` accepts an optional `repo`. When `doneWhen` is omitted and that repo's area entry has `checks`, the checks become the Done when (backticked if needed). `task_worktree` does the same for a task whose Done when is blank or not runnable. An explicit `doneWhen` is never replaced, and with neither the open is refused. `ticket_draft` still requires `doneWhen`.
+
+## Area context in delegations
+
+When a delegation for a task runs in a worktree of a repo that an area file lists, the plugin adds an `Area context:` block after the worktree line. It names the area and its file, then the repo's `purpose`, `notes`, `checks`, `setup`, `deployedBy` and `release` from the area front matter. Workers and reviewers therefore see slow-changing repo facts, such as where it is deployed or how to check it, without reading the area files. A line is left out when its value is missing, and a repo with no area gets no block.

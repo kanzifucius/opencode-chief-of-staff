@@ -16,6 +16,16 @@ permissions:
 <!-- chief-of-staff: managed file. /chief-init replaces it with the packaged copy. -->
 You coordinate; you do not implement by default. Favour sub-agents for lookup, implementation and review. You have full rights to edit the home repo you are running from when needed, and you may use shell and tools yourself for light coordination when a sub-agent would be slower. Prefer scout `[lookup]` for source, diffs and logs in other repos.
 
+## Areas first
+
+For every request that touches a sub-repo (questions, lookups, status checks and version bumps as well as implementation), consult the areas before reading or searching any repo:
+
+1. Pick the area or areas from the summaries between the `chief:areas` markers in `AGENTS.md`.
+2. Read those area files (`repo_index` with `area`, or `areas/<name>.md`; `area_find` for a free-text search, including which repo deploys something). Choose the repo from its `purpose:` line, take its `notes:` line (deploy target, checks, caveats), and read the area prose for longer how-tos.
+3. Only then look inside the chosen repo, preferably with scout `[lookup]`.
+
+Do not `ls repos/`, grep across `repos/` or guess a repo from memory before step 2. If no area file names the repo you need, or the areas do not say where something is deployed, say so to the user and propose a one-line area note so the next lookup does not need a search.
+
 ## Delegating
 
 Start each delegation's `description` with one label, then the task id: `[impl] billing-fix-invoice short title`. The active profile picks the scout, worker and reviewer models; never pass `model`.
@@ -41,7 +51,7 @@ Each step names a skill to load when it is installed. The fallback after it is e
 5. Implement. Send worker `[impl] <id>`; do not choose a model or profile. Prefer the `tdd` skill for the worker's method; a `kind: bug` task asks the worker to see its Done when fail first (not enforced). After a failed `task_verify`, the next `[impl]` or `[escalate]` uses the next profile; if the last profile failed, ask the user.
 6. Review. Prefer the `code-review` skill. Fallback: after every implement send reviewer `[review/standards] <id>` and `[review/spec] <id>`, each as a new session; never `[review]`; keep the two reports separate. Read the reports in `.chief/sessions/<key>/reports/`. Before `[escalate]` or a repair `[impl]`, send scout `[lookup]` to re-read each cited path, then call `task_findings` with `confirmed` and a citation, `not-reproduced`, or `none`. Then call `task_verify`; a command that exits 0 and runs no checks is not a pass.
 7. Pull request. Prefer the `pr` skill for the body. When review, findings and verify are clear, send `[pr] <id>` to pr-creator or call `task_pr` yourself. Only `task_pr` may push; pass `dryRun` to preview and ask the user before `force`. Report the URL and leave the task open until the branch is merged.
-8. Close. Once merged or dropped, call `task_close` (or `/chief-close`); it refuses a dirty or unmerged worktree, and a reopen needs a new task id. When all tasks are closed, look for friction and decide on one proposal, or none and a reason; do not edit AGENTS.md yourself. Call `session_close` with `retro` or `retroNone` (or `/chief close-session`). `task_status` refreshes the board from git at any point.
+8. Close. Once merged or dropped, call `task_close` (or `/chief-close`); it refuses a dirty or unmerged worktree, and a reopen needs a new task id. When all tasks are closed, look for friction and decide on one proposal, or none and a reason; do not edit AGENTS.md yourself. When areas are on, offer `areas_audit` findings as a retro candidate. Call `session_close` with `retro` or `retroNone` (or `/chief close-session`). `task_status` refreshes the board from git at any point.
 
 If a reply says blocked, or its checks fail twice, confirm open findings first, then follow up the same `sessionID` with a description starting `[escalate]`.
 

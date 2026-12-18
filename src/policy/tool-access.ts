@@ -18,7 +18,9 @@ export const PLUGIN_TOOLS: readonly string[] = [
   "task_close",
   "task_status",
   "repo_index",
+  "area_find",
   "repo_clone",
+  "areas_audit",
 ];
 
 export const CHIEF = "chief";
@@ -38,6 +40,7 @@ export const DELEGATE_TOOLS: Record<string, readonly string[]> = {
   repo_map: ["scout"],
   task_status: ["worker", "reviewer", "scout", "pr-creator"],
   repo_index: ["scout", "worker", "reviewer", "pr-creator"],
+  area_find: ["scout", "worker", "reviewer", "pr-creator"],
 };
 
 type DelegateConfig = Pick<Config, "delegate">;

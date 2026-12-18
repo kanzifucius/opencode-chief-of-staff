@@ -21,6 +21,14 @@ export type RepoPointer = {
   // One line on what the repo is for, so the chief can pick the right one. notes says how to work in it.
   purpose?: string
   notes?: string
+  // Who or what deploys this repo (single line).
+  deployedBy?: string
+  // Shell command that checks the repo, && joined. Default doneWhen for a task bound to it.
+  checks?: string
+  // Prerequisites before working in the repo.
+  setup?: string
+  // How a version is cut.
+  release?: string
   settings?: RepoSettings
   area: string
   source: string
@@ -32,13 +40,19 @@ export type AreaInfo = {
   title?: string
   // Front matter summary, or the first sentence of the prose when there is none.
   summary?: string
+  // Front matter keywords (comma list), split and trimmed.
+  keywords?: string[]
+  // Front matter environments (env=cluster pairs), split and trimmed.
+  environments?: AreaEnvironment[]
   body: string
   repos: RepoPointer[]
 }
 
+export type AreaEnvironment = { env: string; cluster: string }
+
 export type AreaIssue = {
   file: string
-  kind: "missing-front-matter" | "malformed-front-matter" | "missing-fields"
+  kind: "missing-front-matter" | "malformed-front-matter" | "missing-fields" | "duplicate-repo" | "unknown-key" | "invalid-value"
   detail: string
 }
 
@@ -49,7 +63,12 @@ export type LoadedAreas = {
 }
 
 const NAME = /^[\w][\w.-]*$/
-const KNOWN_REPO_KEYS = new Set(["name", "path", "clone", "branch", "purpose", "notes", "settings"])
+const KNOWN_REPO_KEYS = new Set(["name", "path", "clone", "branch", "purpose", "notes", "settings", "deployedBy", "checks", "setup", "release"])
+const KNOWN_AREA_KEYS = new Set(["summary", "keywords", "environments", "repos"])
+// Keys whose value must be one line of text. A list, map or block scalar is an invalid-value problem.
+const SINGLE_LINE_REPO_KEYS = ["deployedBy", "checks", "setup", "release"] as const
+
+type KeyProblem = { kind: "unknown-key" | "invalid-value"; detail: string }
 const SUMMARY_MAX = 200
 
 function absolutePath(home: string, rel: string) {
@@ -63,13 +82,19 @@ async function readText(file: string) {
 // Exact target schema shown wherever an area file needs reformatting.
 export const AREA_FRONT_MATTER_SCHEMA = `---
 summary: optional one line on what this area covers
+keywords: optional, comma, separated, search words
+environments: optional env=cluster pairs, dev=dev-eks, prd=prd-eks
 repos:
   - name: payments-api
     path: code/payments-api
     clone: https://github.com/example/payments-api.git
     branch: main
     purpose: optional one line on what the repo is for
-    notes: optional notes for agents
+    notes: optional caveats for agents
+    deployedBy: optional what deploys it
+    checks: optional shell command, npm test && npm run lint
+    setup: optional prerequisites
+    release: optional how a version is cut
     settings:
       branchTemplate: feat/{wi}-{task}
       install: npm ci
@@ -123,7 +148,7 @@ export function areaMigrationInstruction(file: string, detail?: string) {
 
 export function formatAreaIssues(issues: AreaIssue[]) {
   if (!issues.length) return ""
-  return issues.map((issue) => areaMigrationInstruction(issue.file, issue.detail)).join("\n\n")
+  return issues.map((issue) => (issue.kind === "duplicate-repo" || issue.kind === "unknown-key" || issue.kind === "invalid-value" ? issue.detail : areaMigrationInstruction(issue.file, issue.detail))).join("\n\n")
 }
 
 // Split leading YAML front matter. Cheap: only looks for a --- fence at the start.
@@ -185,6 +210,8 @@ function parseSimpleYaml(text: string): { value?: YamlValue; error?: string } {
     return child
   }
 
+  let skipBelow = -1
+
   const writeMap = (frame: Frame, key: string, value: YamlValue | undefined, indent: number, line: number) => {
     const target = targetMap(frame, line)
     if ("error" in target) return target
@@ -201,6 +228,10 @@ function parseSimpleYaml(text: string): { value?: YamlValue; error?: string } {
     const raw = lines[index]!
     if (!raw.trim() || raw.trim().startsWith("#")) continue
     const indent = raw.match(/^[ \t]*/)?.[0].length ?? 0
+    if (skipBelow >= 0) {
+      if (indent > skipBelow) continue
+      skipBelow = -1
+    }
     const content = raw.slice(indent)
     while (stack.length > 1 && indent <= current().indent) stack.pop()
     const frame = current()
@@ -234,8 +265,10 @@ function parseSimpleYaml(text: string): { value?: YamlValue; error?: string } {
     if (!mapEntry) return { error: `cannot parse line ${line}: ${raw}` }
     const key = mapEntry[1]!
     const valueText = mapEntry[2]!.trim()
-    if (valueText === "|" || valueText === ">") return { error: `block scalars are not supported at line ${line}` }
-    const error = writeMap(frame, key, valueText ? unquote(valueText) : undefined, indent, line)
+    // A block scalar is kept as an empty map so the key can be reported as invalid; its lines are skipped.
+    const isBlock = /^[|>][+-]?$/.test(valueText)
+    if (isBlock) skipBelow = indent
+    const error = writeMap(frame, key, isBlock ? {} : valueText ? unquote(valueText) : undefined, indent, line)
     if (error) return error
   }
 
@@ -256,12 +289,14 @@ function pointerFromEntry(
   area: string,
   source: string,
   index: number,
-): { pointer?: RepoPointer; missing?: string[] } {
+): { pointer?: RepoPointer; missing?: string[]; problems?: KeyProblem[] } {
   if (!entry || typeof entry !== "object" || Array.isArray(entry))
     return { missing: [`repos[${index}] must be a mapping`] }
   const missing: string[] = []
+  const problems: KeyProblem[] = []
   for (const key of Object.keys(entry)) {
-    if (!KNOWN_REPO_KEYS.has(key)) missing.push(`repos[${index}] has unknown field "${key}"`)
+    if (!KNOWN_REPO_KEYS.has(key))
+      problems.push({ kind: "unknown-key", detail: `${source}: unknown key "${key}" in repos[${index}]; it is ignored.` })
   }
   const name = typeof entry.name === "string" ? entry.name.trim() : ""
   if (!name || !NAME.test(name)) missing.push(`repos[${index}].name`)
@@ -272,7 +307,16 @@ function pointerFromEntry(
   const branch = typeof entry.branch === "string" && entry.branch.trim() ? entry.branch.trim() : undefined
   const notes = typeof entry.notes === "string" && entry.notes.trim() ? entry.notes.trim() : undefined
   const purpose = typeof entry.purpose === "string" && entry.purpose.trim() ? entry.purpose.trim() : undefined
+  const extra: Partial<Record<(typeof SINGLE_LINE_REPO_KEYS)[number], string>> = {}
+  for (const key of SINGLE_LINE_REPO_KEYS) {
+    const value = entry[key]
+    if (value === undefined) continue
+    if (typeof value !== "string")
+      problems.push({ kind: "invalid-value", detail: `${source}: "${key}" in repos[${index}] must be a single-line string, not a list or block; it is ignored.` })
+    else if (value.trim()) extra[key] = value.trim()
+  }
   return {
+    problems,
     pointer: {
       name,
       path: local,
@@ -280,6 +324,7 @@ function pointerFromEntry(
       branch,
       purpose,
       notes,
+      ...extra,
       settings: settingsOf(entry.settings),
       area,
       source,
@@ -288,7 +333,16 @@ function pointerFromEntry(
 }
 
 export type ParsedAreaFile =
-  | { ok: true; repos: RepoPointer[]; body: string; title?: string; summary?: string }
+  | {
+      ok: true
+      repos: RepoPointer[]
+      body: string
+      title?: string
+      summary?: string
+      keywords?: string[]
+      environments?: AreaEnvironment[]
+      problems: KeyProblem[]
+    }
   | { ok: false; kind: AreaIssue["kind"]; detail: string }
 
 // Parse one area markdown file. Idempotent: a valid file returns ok with no issue.
@@ -326,8 +380,37 @@ export function parseAreaFile(text: string, area: string, source: string, _cfg?:
   }
   const repos: RepoPointer[] = []
   const missing: string[] = []
+  const problems: KeyProblem[] = []
+  for (const key of Object.keys(parsed.value)) {
+    if (!KNOWN_AREA_KEYS.has(key))
+      problems.push({ kind: "unknown-key", detail: `${source}: unknown key "${key}" in the front matter; it is ignored.` })
+  }
+  const scalar = (key: "keywords" | "environments") => {
+    const value = (parsed.value as { [key: string]: YamlValue })[key]
+    if (value === undefined) return undefined
+    if (typeof value !== "string") {
+      problems.push({ kind: "invalid-value", detail: `${source}: "${key}" must be a single-line comma-separated string, not a list or block; it is ignored.` })
+      return undefined
+    }
+    return value.trim() || undefined
+  }
+  const keywordsRaw = scalar("keywords")
+  const environmentsRaw = scalar("environments")
+  const keywords = keywordsRaw?.split(",").map((k) => k.trim()).filter(Boolean)
+  let environments: AreaEnvironment[] | undefined
+  if (environmentsRaw) {
+    environments = []
+    for (const pair of environmentsRaw.split(",").map((p) => p.trim()).filter(Boolean)) {
+      const [env, ...rest] = pair.split("=")
+      const cluster = rest.join("=").trim()
+      if (!env?.trim() || !cluster)
+        problems.push({ kind: "invalid-value", detail: `${source}: environments entry "${pair}" must be env=cluster; it is ignored.` })
+      else environments.push({ env: env.trim(), cluster })
+    }
+  }
   reposRaw.forEach((entry, index) => {
     const result = pointerFromEntry(entry, area, source, index)
+    if (result.problems) problems.push(...result.problems)
     if (result.missing?.length) missing.push(...result.missing)
     else if (result.pointer) repos.push(result.pointer)
   })
@@ -341,7 +424,7 @@ export function parseAreaFile(text: string, area: string, source: string, _cfg?:
   const title = /^#\s+(.+)$/m.exec(split.body)?.[1]?.trim()
   const declared = typeof parsed.value.summary === "string" ? parsed.value.summary : ""
   const summary = clip(declared) ?? firstSentence(split.body)
-  return { ok: true, repos, body: split.body, title, summary }
+  return { ok: true, repos, body: split.body, title, summary, keywords: keywords?.length ? keywords : undefined, environments: environments?.length ? environments : undefined, problems }
 }
 
 function clip(text: string) {
@@ -383,6 +466,7 @@ export async function loadAreas(cfg: Pick<Config, "areaRoot">, home: string): Pr
   const areas: AreaInfo[] = []
   const issues: AreaIssue[] = []
   const byName = new Map<string, RepoPointer>()
+  const listedIn = new Map<string, string[]>()
 
   const agentsPath = path.join(home, "AGENTS.md")
   const agentsText = await readText(agentsPath)
@@ -413,10 +497,26 @@ export async function loadAreas(cfg: Pick<Config, "areaRoot">, home: string): Pr
       file: link.file,
       title: parsed.title,
       summary: parsed.summary,
+      keywords: parsed.keywords,
+      environments: parsed.environments,
       body: parsed.body,
       repos: parsed.repos,
     })
-    for (const repo of parsed.repos) if (!byName.has(repo.name)) byName.set(repo.name, repo)
+    for (const problem of parsed.problems) issues.push({ file: link.file, kind: problem.kind, detail: problem.detail })
+    for (const repo of parsed.repos) {
+      if (!byName.has(repo.name)) byName.set(repo.name, repo)
+      const files = listedIn.get(repo.name) ?? []
+      if (!files.includes(link.file)) files.push(link.file)
+      listedIn.set(repo.name, files)
+    }
+  }
+  for (const [name, files] of listedIn) {
+    if (files.length < 2) continue
+    issues.push({
+      file: files[0],
+      kind: "duplicate-repo",
+      detail: `Repo "${name}" is listed in more than one area file: ${files.join(", ")}. The first one loaded (${files[0]}) wins; remove it from the others.`,
+    })
   }
 
   return { areas, all: [...byName.values()], issues }
@@ -427,12 +527,17 @@ export async function findPointer(cfg: Config, home: string, name: string) {
   return all.find((r) => r.name === name || path.basename(r.path) === name)
 }
 
-export async function areaForRepo(cfg: Config, home: string, repoName: string) {
+export async function areaPointerForRepo(cfg: Config, home: string, repoName: string) {
   const { areas } = await loadAreas(cfg, home)
   for (const area of areas) {
-    if (area.repos.some((r) => r.name === repoName || path.basename(r.path) === repoName)) return area
+    const pointer = area.repos.find((r) => r.name === repoName || path.basename(r.path) === repoName)
+    if (pointer) return { area, pointer }
   }
   return undefined
+}
+
+export async function areaForRepo(cfg: Config, home: string, repoName: string) {
+  return (await areaPointerForRepo(cfg, home, repoName))?.area
 }
 
 export function formatAreasList(areas: AreaInfo[], issues: AreaIssue[] = []) {
@@ -454,11 +559,14 @@ export function formatAreaRepos(area: AreaInfo) {
   if (!area.repos.length) return `${area.name}: no repos in ${area.file}.`
   return [
     `${area.name} (${area.file}):${area.summary ? ` ${area.summary}` : ""}`,
+    ...(area.keywords?.length ? [`keywords: ${area.keywords.join(", ")}`] : []),
+    ...(area.environments?.length ? [`environments: ${area.environments.map((e) => `${e.env}=${e.cluster}`).join(", ")}`] : []),
     ...area.repos.map((r) => {
       const bits = [r.name, r.path, r.clone ?? "(no clone URL)"]
       if (r.branch) bits.push(`branch=${r.branch}`)
       if (r.purpose) bits.push(`purpose: ${r.purpose}`)
       if (r.notes) bits.push(r.notes)
+      for (const key of SINGLE_LINE_REPO_KEYS) if (r[key]) bits.push(`${key}: ${r[key]}`)
       return `- ${bits.join("\t")}`
     }),
   ].join("\n")
@@ -473,6 +581,7 @@ export function formatPointer(pointer: RepoPointer) {
     pointer.branch ? `branch: ${pointer.branch}` : undefined,
     pointer.purpose ? `purpose: ${pointer.purpose}` : undefined,
     pointer.notes ? `notes: ${pointer.notes}` : undefined,
+    ...SINGLE_LINE_REPO_KEYS.map((key) => (pointer[key] ? `${key}: ${pointer[key]}` : undefined)),
     pointer.settings?.branchTemplate ? `settings.branchTemplate: ${pointer.settings.branchTemplate}` : undefined,
     pointer.settings?.install ? `settings.install: ${pointer.settings.install}` : undefined,
     `source: ${pointer.source}`,
@@ -523,15 +632,84 @@ export function indexTool(cfg: Config, store: Store) {
   }
 }
 
+type FindHit = { area: AreaInfo; repo?: RepoPointer; score: number; fields: Set<string> }
+
+// Free-text search over area and repo fields. Each query word that appears in a field counts once.
+export function findInAreas(areas: AreaInfo[], query: string): FindHit[] {
+  const words = [...new Set(query.toLowerCase().split(/[\s,]+/).filter(Boolean))]
+  const hits: FindHit[] = []
+  const score = (fields: [string, string | undefined][], hit: FindHit) => {
+    for (const word of words) {
+      let found = false
+      for (const [field, value] of fields) {
+        if (value && value.toLowerCase().includes(word)) {
+          hit.fields.add(field)
+          found = true
+        }
+      }
+      if (found) hit.score++
+    }
+  }
+  for (const area of areas) {
+    const areaHit: FindHit = { area, score: 0, fields: new Set() }
+    score([["name", area.name], ["summary", area.summary], ["keywords", area.keywords?.join(" ")]], areaHit)
+    if (areaHit.score) hits.push(areaHit)
+    for (const repo of area.repos) {
+      const hit: FindHit = { area, repo, score: 0, fields: new Set() }
+      score([["name", repo.name], ["purpose", repo.purpose], ["notes", repo.notes], ["deployedBy", repo.deployedBy]], hit)
+      if (hit.score) hits.push(hit)
+    }
+  }
+  return hits.sort((a, b) => b.score - a.score)
+}
+
+export function formatFindResult(query: string, areas: AreaInfo[], hits: FindHit[]) {
+  if (!hits.length) {
+    return `No match for "${query}". Areas: ${areas.map((a) => a.name).join(", ") || "(none)"}. Try other words, or list repos with repo_index.`
+  }
+  const lines = [`Matches for "${query}" (best first):`]
+  for (const hit of hits) {
+    const fields = [...hit.fields].join(", ")
+    if (hit.repo) {
+      const r = hit.repo
+      lines.push(`repo\t${r.name}\tarea ${hit.area.name}\t${r.path}\tmatched ${fields}${r.deployedBy && hit.fields.has("deployedBy") ? ` (deployedBy: ${r.deployedBy})` : ""}${r.purpose ? `\t${r.purpose}` : ""}`)
+    } else {
+      lines.push(`area\t${hit.area.name}\t${hit.area.file}\tmatched ${fields}${hit.area.summary ? `\t${hit.area.summary}` : ""}`)
+      lines.push(`  repos: ${hit.area.repos.map((r) => r.name).join(", ") || "(none)"}`)
+    }
+  }
+  return lines.join("\n")
+}
+
+export function findTool(cfg: Config, store: Store) {
+  return {
+    name: "area_find",
+    description: renderTemplate("tools/find.md"),
+    input: {
+      type: "object",
+      properties: { query: { type: "string", description: renderTemplate("tools/find-query.md") } },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown) => {
+      const query = String((raw as { query?: string } | undefined)?.query ?? "").trim()
+      if (!query) throw new Error("area_find needs a non-empty query.")
+      const loaded = await loadAreas(cfg, store.home)
+      return { content: withIssues(formatFindResult(query, loaded.areas, findInAreas(loaded.areas, query)), loaded.issues) }
+    },
+  }
+}
+
 // Startup / chief-prompt warnings. Cheap: reuses loadAreas; silent once every file is valid.
 export async function areaStartupWarnings(cfg: Config, home: string) {
   const { issues } = await loadAreas(cfg, home)
-  return issues.map((issue) => `opencode-chief-of-staff: ${areaMigrationInstruction(issue.file, issue.detail).split("\n")[0]} Rewrite ${issue.file} to YAML front matter (see repo_index or the chief prompt).`)
+  return issues.map((issue) => issue.kind === "unknown-key" || issue.kind === "invalid-value" ? `opencode-chief-of-staff: ${issue.detail}` : issue.kind === "duplicate-repo" ? `opencode-chief-of-staff: ${issue.detail}` : `opencode-chief-of-staff: ${areaMigrationInstruction(issue.file, issue.detail).split("\n")[0]} Rewrite ${issue.file} to YAML front matter (see repo_index or the chief prompt).`)
 }
 
 export function areasPromptSection(issues: AreaIssue[]) {
   if (!issues.length) return ""
-  return `## Area files needing reformat
+  return `## Area file issues
 
 ${formatAreaIssues(issues)}`
 }

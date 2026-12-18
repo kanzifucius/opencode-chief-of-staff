@@ -8,6 +8,16 @@ keywords: ["changelog", "release notes", "breaking", "migration"]
 
 Not released until the integration branch lands.
 
+### Added
+
+- `area_find` tool (`features.areas`): free-text search over area names, summaries, keywords, and repo names, purpose, notes and `deployedBy`. Words are ranked by match count, a repo name also finds repos whose `deployedBy` names it, and no match returns the area names as a hint.
+- `areas_audit` tool and `/chief-audit` command: a read-only audit of the area files that reports problems (severity, area, repo, suggested fix) and a proposed edit per affected area file. It checks structure, repos on disk, clone URL and branch, stale notes (git dates, 90 days), coverage, size, single-repo prose and `checks` commands. It never writes an area file. The chief prompt offers its findings as a retro candidate at close.
+- Area files accept area-level `keywords` and `environments` and repo-level `deployedBy`, `checks`, `setup` and `release` (single-line strings), shown by `repo_index` and exported on the area and repo types. An unknown key now yields a warning naming the file and key instead of invalidating the file, and a list or block value for a new key is reported as invalid and ignored.
+- The `/chief-init` areas block in `AGENTS.md` lists each area's repo names and `keywords` (when present), and adds a `Deployed by:` list of repos with `deployedBy`.
+- `task_open` takes an optional `repo`; when `doneWhen` is omitted and that repo's area entry has `checks`, the checks become the Done when. `task_worktree` fills a blank or non-runnable Done when from the bound repo's checks. An explicit `doneWhen` is never replaced, and without either `task_open` still refuses. `ticket_draft` still requires `doneWhen`.
+- The `Area context:` block also lists `checks`, `setup`, `deployedBy` and `release` when set.
+- Delegations for a task bound to a repo that an area file lists carry an `Area context:` block with the area name, file, and the repo's `purpose` and `notes`. Missing values are omitted.
+
 ### Breaking
 
 - Session identity is slug-only. Each chat has one current-session pointer (`session_pointers` table). `session_start` with a slug, or `resume`, moves it, so a chat can switch between open sessions; it is no longer refused when the chat is on another session or the slug differs. Chat ids are no longer stored as session lookup keys: they resolve only through the pointer, and chat ids stored on existing sessions migrate to pointers on load (the last-updated open session wins).
@@ -23,11 +33,13 @@ Not released until the integration branch lands.
 
 ### Added
 
+- The packaged chief prompt has an "Areas first" rule: pick the area from `AGENTS.md`, read the area file, then look in the repo, and never search `repos/` first.
 - A delegated `pr-creator` may write its own report at `reports/<id>-pr.md`, and nothing else outside its worktree.
 - `task_pr` writes its dry-run and fallback body to `reports/<id>-pr-draft.md`, so the `pr-creator` report at `reports/<id>-pr.md` is never overwritten; the handoff and the lock share one path.
 - The leftover-worktree dirty check runs one `git status` and returns structured `{path, status}` entries.
 
 - The release workflow cuts release candidates such as `v0.8.0-rc.1`. The bump is `rc` (rc.N+1, or rc.1 from a stable version at the chosen `level`) or `release` (promote the rc); the `patch`, `minor` and `major` stable bumps are gone. Only one rc tag exists at a time: each release deletes older rc tags and their prereleases. rc releases are GitHub prereleases and publish to the npm `rc` dist-tag. See [Releasing](releasing.md).
+- `loadAreas` reports a `duplicate-repo` area issue when one repo name is listed in two or more area files. The warning names the repo and every file; the first entry still wins and no area is dropped.
 - `/chief-init` copies the glue skills `to-spec` and `to-tickets` into the project even when a global copy exists.
 
 ### Fixed

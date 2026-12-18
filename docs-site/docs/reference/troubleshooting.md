@@ -31,7 +31,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`task_pr` dry-run fails without a session.** Dry-run returns a body without a session id. A real ask needs an OpenCode session that starts with `ses`. The tool uses the caller, an explicit `session`, the task's bound session, or the session.
 
-**Worktrees sit outside the home repo.** Install the plugin globally. OpenCode walks up from the session directory, so a plugin defined only in the home repo is not found from a sibling directory. The plugin records the home path in the worktree git dir.
+**Worktree outside the worktrees folder.** Task worktrees are created at `<paths.worktrees>/<repo>/<task>` (resolved from the home repo, even when the clone lives elsewhere), and `task_worktree` refuses a `path` or an existing worktree outside that folder. Move an older one with `git worktree move`. Adopting records `baseCommit` (merge-base with origin/`git.statusBase`); calling `task_worktree` again fills it if missing.
 
 ## Routing
 
@@ -71,6 +71,10 @@ Repeated idle notifications from the same review axis session preserve your deci
 **`task_pr` refused because the task is `needs-decision`.** A finished review does not write `needs-decision` back. If the refusal remains, settle the decision (a new implement run that submits `done` clears it), call `task_status`, then call `task_pr` again. Ask the user before you pass `force`.
 
 **`session_close` refused.** Close or force the remaining checklist tasks. `close.retro` is on by default, so pass `retro` to `session_close`, or `retroNone` with a reason. Force still archives and reports that the retro was skipped. Set `close.retro` to `false` to archive without a retro. A successful close copies settled decisions and `## Terms` into the wiki. It does not copy the transcript.
+
+## A repo is listed in more than one area
+
+The startup warnings and the chief prompt report `Repo "<name>" is listed in more than one area file`, naming every file. All areas still load. The first file loaded wins for `repo_index`, cloning and routing, so remove the repo from the other files.
 
 ## FAQ
 

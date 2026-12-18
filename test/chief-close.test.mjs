@@ -192,6 +192,7 @@ test("chief-close and chief-init register alongside the chief dispatcher", async
   const { commands } = await boot()
   assert.deepEqual(Object.keys(commands).sort(), [
     "chief",
+    "chief-audit",
     "chief-close",
     "chief-init",
     "profile",

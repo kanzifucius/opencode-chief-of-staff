@@ -19,6 +19,7 @@ import type { TaskFile } from "../store/tasks.ts"
 import { formatSeams, isPrLabel } from "../store/tasks.ts"
 import { git } from "../store/paths.ts"
 import { worktreeFor } from "../store/worktrees.ts"
+import { areaPointerForRepo } from "../tools/areas.ts"
 import type { Job } from "./router.ts"
 
 export type Handoff = {
@@ -80,6 +81,8 @@ export async function handoffNotes(
       if (worktree) {
         job.worktree = worktree.path
         mine.push(renderTemplate("handoff/worktree.md", { path: worktree.path, branch: worktree.branch }))
+        const context = await areaContext(cfg, store, worktree.repo)
+        if (context) mine.push(context)
       }
     }
     if (axis) {
@@ -126,6 +129,26 @@ export async function handoffNotes(
     }
   }
   return { notes, track }
+}
+
+// The repo's area, purpose and notes, so a child sees facts kept in the area file. Never throws.
+async function areaContext(cfg: Config, store: Store, repo: string | undefined) {
+  if (!repo) return undefined
+  try {
+    const found = await areaPointerForRepo(cfg, store.home, repo)
+    if (!found) return undefined
+    const { area, pointer } = found
+    const lines = ["Area context:", `- Area: ${area.name} (${area.file})`]
+    if (pointer.purpose) lines.push(`- Purpose: ${pointer.purpose}`)
+    if (pointer.notes) lines.push(`- Notes: ${pointer.notes}`)
+    if (pointer.checks) lines.push(`- Checks: ${pointer.checks}`)
+    if (pointer.setup) lines.push(`- Setup: ${pointer.setup}`)
+    if (pointer.deployedBy) lines.push(`- Deployed by: ${pointer.deployedBy}`)
+    if (pointer.release) lines.push(`- Release: ${pointer.release}`)
+    return lines.join("\n")
+  } catch {
+    return undefined
+  }
 }
 
 // A repeat review names the commit range since the last reviewed commit and the findings still open.
