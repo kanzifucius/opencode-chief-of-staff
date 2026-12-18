@@ -107,11 +107,10 @@ async function ensureAgentsMd(base: string, pointers: string, steps: InitStep[])
 
 export function areasBlock(areas: AreaInfo[]) {
   const lines = areas.map((area) => {
-    const count = `${area.repos.length} repo${area.repos.length === 1 ? "" : "s"}`
     const what = area.summary ?? area.title
-    if (!area.keywords?.length) return `- ${area.name} — ${what ? `${what} ` : ""}(${count}) — see \`${area.file}\``
+    const keywords = area.keywords?.length ? `Keywords: ${area.keywords.join(", ")}. ` : ""
     const names = area.repos.map((repo) => repo.name).join(", ")
-    return `- ${area.name} — ${what ? `${what} ` : ""}Keywords: ${area.keywords.join(", ")}. Repos: ${names || "none"}. — see \`${area.file}\``
+    return `- ${area.name} — ${what ? `${what} ` : ""}${keywords}Repos: ${names || "none"}. — see \`${area.file}\``
   })
   const deployed = areas.flatMap((area) => area.repos.filter((repo) => repo.deployedBy).map((repo) => `- ${repo.name} (${area.name}) — ${repo.deployedBy}`))
   const block = deployed.length ? ["", "Deployed by:", ...deployed] : []

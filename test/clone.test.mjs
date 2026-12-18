@@ -273,13 +273,13 @@ test("/chief-init asks for a summary on an area that has none", async () => {
   assert.match(await readFile(path.join(dir, "AGENTS.md"), "utf8"), /- web — The public site\. \(1 repo\)/)
 })
 
-test("areasBlock lists keywords, repo names and a deployed-by block, and keeps the old line without keywords", async () => {
+test("areasBlock lists keywords, repo names and a deployed-by block, and omits only Keywords when absent", async () => {
   const { areasBlock } = await import("../src/init/ensure.ts")
   const rich = { name: "andromeda", file: "areas/andromeda.md", summary: "Platform.", keywords: ["k8s", "eks"], repos: [{ name: "x", deployedBy: "argo" }, { name: "y" }] }
   const plain = { name: "old", file: "areas/old.md", summary: "Old.", repos: [{ name: "z" }] }
   const out = areasBlock([rich, plain])
   assert.match(out, /- andromeda — Platform\. Keywords: k8s, eks\. Repos: x, y\. — see `areas\/andromeda\.md`/)
-  assert.match(out, /- old — Old\. \(1 repo\) — see `areas\/old\.md`/)
+  assert.match(out, /- old — Old\. Repos: z\. — see `areas\/old\.md`/)
   assert.match(out, /Deployed by:\n- x \(andromeda\) — argo\n/)
   assert.ok(!areasBlock([plain]).includes("Deployed by"))
 })
