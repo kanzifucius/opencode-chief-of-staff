@@ -1,0 +1,1 @@
+Optional repo name (as in repo_index). When doneWhen is omitted and that repo's area entry has `checks:`, those checks become the Done when. An explicit doneWhen is never replaced. Without either, task_open refuses.

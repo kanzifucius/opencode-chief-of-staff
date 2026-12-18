@@ -1,5 +1,5 @@
 import { submitTool } from "../tools/submit.ts"
-import { indexTool } from "../tools/areas.ts"
+import { findTool, indexTool } from "../tools/areas.ts"
 import { auditTool } from "../tools/areas-audit.ts"
 import { cloneTool } from "../tools/clone.ts"
 import { closeTool } from "../tools/close.ts"
@@ -36,7 +36,7 @@ export function registeredToolNames(cfg: Config): string[] {
   if (cfg.worktrees) names.push("task_worktree")
   names.push("task_close")
   names.push("task_status")
-  if (cfg.areas) names.push("repo_index", "repo_clone", "areas_audit")
+  if (cfg.areas) names.push("repo_index", "area_find", "repo_clone", "areas_audit")
   return names
 }
 
@@ -190,6 +190,7 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       add(statusTool(cfg, store))
       if (cfg.areas) {
         add(indexTool(cfg, store))
+        add(findTool(cfg, store))
         add(cloneTool(cfg, store))
         add(auditTool(cfg, store))
       }

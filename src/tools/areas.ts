@@ -640,6 +640,75 @@ export function indexTool(cfg: Config, store: Store) {
   }
 }
 
+type FindHit = { area: AreaInfo; repo?: RepoPointer; score: number; fields: Set<string> }
+
+// Free-text search over area and repo fields. Each query word that appears in a field counts once.
+export function findInAreas(areas: AreaInfo[], query: string): FindHit[] {
+  const words = [...new Set(query.toLowerCase().split(/[\s,]+/).filter(Boolean))]
+  const hits: FindHit[] = []
+  const score = (fields: [string, string | undefined][], hit: FindHit) => {
+    for (const word of words) {
+      let found = false
+      for (const [field, value] of fields) {
+        if (value && value.toLowerCase().includes(word)) {
+          hit.fields.add(field)
+          found = true
+        }
+      }
+      if (found) hit.score++
+    }
+  }
+  for (const area of areas) {
+    const areaHit: FindHit = { area, score: 0, fields: new Set() }
+    score([["name", area.name], ["summary", area.summary], ["keywords", area.keywords?.join(" ")]], areaHit)
+    if (areaHit.score) hits.push(areaHit)
+    for (const repo of area.repos) {
+      const hit: FindHit = { area, repo, score: 0, fields: new Set() }
+      score([["name", repo.name], ["purpose", repo.purpose], ["notes", repo.notes], ["deployedBy", repo.deployedBy]], hit)
+      if (hit.score) hits.push(hit)
+    }
+  }
+  return hits.sort((a, b) => b.score - a.score)
+}
+
+export function formatFindResult(query: string, areas: AreaInfo[], hits: FindHit[]) {
+  if (!hits.length) {
+    return `No match for "${query}". Areas: ${areas.map((a) => a.name).join(", ") || "(none)"}. Try other words, or list repos with repo_index.`
+  }
+  const lines = [`Matches for "${query}" (best first):`]
+  for (const hit of hits) {
+    const fields = [...hit.fields].join(", ")
+    if (hit.repo) {
+      const r = hit.repo
+      lines.push(`repo\t${r.name}\tarea ${hit.area.name}\t${r.path}\tmatched ${fields}${r.deployedBy && hit.fields.has("deployedBy") ? ` (deployedBy: ${r.deployedBy})` : ""}${r.purpose ? `\t${r.purpose}` : ""}`)
+    } else {
+      lines.push(`area\t${hit.area.name}\t${hit.area.file}\tmatched ${fields}${hit.area.summary ? `\t${hit.area.summary}` : ""}`)
+      lines.push(`  repos: ${hit.area.repos.map((r) => r.name).join(", ") || "(none)"}`)
+    }
+  }
+  return lines.join("\n")
+}
+
+export function findTool(cfg: Config, store: Store) {
+  return {
+    name: "area_find",
+    description: renderTemplate("tools/find.md"),
+    input: {
+      type: "object",
+      properties: { query: { type: "string", description: renderTemplate("tools/find-query.md") } },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    options: { codemode: false },
+    execute: async (raw: unknown) => {
+      const query = String((raw as { query?: string } | undefined)?.query ?? "").trim()
+      if (!query) throw new Error("area_find needs a non-empty query.")
+      const loaded = await loadAreas(cfg, store.home)
+      return { content: withIssues(formatFindResult(query, loaded.areas, findInAreas(loaded.areas, query)), loaded.issues) }
+    },
+  }
+}
+
 // Startup / chief-prompt warnings. Cheap: reuses loadAreas; silent once every file is valid.
 export async function areaStartupWarnings(cfg: Config, home: string) {
   if (!cfg.areas) return [] as string[]

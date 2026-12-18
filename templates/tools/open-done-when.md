@@ -1,1 +1,1 @@
-Required Done when check stored on the task record and rendered into the session checklist. A leading Done when: prefix is stripped. Accepted form: {{doneWhen}}
+Done when check (required unless repo is given and its area entry has checks) stored on the task record and rendered into the session checklist. A leading Done when: prefix is stripped. Accepted form: {{doneWhen}}
