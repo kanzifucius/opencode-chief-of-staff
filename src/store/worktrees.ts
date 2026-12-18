@@ -11,6 +11,7 @@ import { installInWorktree, installLine, type InstallResult } from "./install.ts
 import { covers, exists, git, inside, real, type Store } from "./paths.ts"
 import { parseWorktreeId } from "./identifiers.ts"
 import { branchLanded } from "./landed.ts"
+import { doneWhenFromChecks, doneWhenRunnable } from "../policy/doc.ts"
 import { loadTask, upsertTask } from "./tasks.ts"
 import { dbGetWorktree, dbListWorktrees, dbRemoveWorktree, dbSaveWorktree } from "./task-db.ts"
 import {
@@ -288,6 +289,14 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   const same =
     before !== undefined && before.path === at && before.branch === head && (before.baseCommit !== undefined || !baseCommit)
   if (!same) await saveWorktree(store, input.task, worktree)
+  // A task whose Done when is blank or not runnable takes the repo's area checks. An explicit one is kept.
+  const fill = doneWhenFromChecks(pointer?.checks)
+  if (fill) {
+    const task = await loadTask(store, input.task)
+    if (task && !doneWhenRunnable(task.doneWhen ?? "")) {
+      await upsertTask(store, input.task, () => ({ doneWhen: fill }))
+    }
+  }
   return { worktree, same, cloned, pointer, copyIgnored }
 }
 
