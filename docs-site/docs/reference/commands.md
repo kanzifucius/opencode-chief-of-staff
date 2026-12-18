@@ -1,6 +1,6 @@
 ---
 title: "Commands"
-description: "The four slash commands and the /chief subcommands."
+description: "The five slash commands and the /chief subcommands."
 keywords: ["commands", "chief-init", "chief-close", "profile", "doctor", "recover"]
 ---
 
