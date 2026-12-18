@@ -135,6 +135,7 @@ export function statusTool(cfg: Config, store: Store) {
           row.line += `\torphaned: no session, worktree, PR or report; clear with /chief-close ${row.task}`
         const pending = file && acceptanceBlock(file)
         if (pending) row.line += `\t${pending}`
+        if (file?.reviewSkipped) row.line += `\treview skipped: ${file.reviewSkipped}`
         if (file?.reviewStale) row.line += "\tstale review: implementation changed or cannot be checked; repeat the stale review"
         if (file?.reviewStandards || file?.reviewSpec)
           row.line += `\tstandards=${file.reviewStandards ?? "pending"}\tspec=${file.reviewSpec ?? "pending"}`

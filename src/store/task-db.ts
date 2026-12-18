@@ -37,6 +37,8 @@ const COLUMNS: readonly Column[] = [
   ["standardsRevision", "standards_revision", "text"],
   ["specRevision", "spec_revision", "text"],
   ["reviewStale", "review_stale", "bool"],
+  ["reviewSkipped", "review_skipped", "text"],
+  ["reviewSkippedAt", "review_skipped_at", "text"],
   ["reviewStandards", "review_standards", "text"],
   ["reviewStandardsSession", "review_standards_session", "text"],
   ["reviewSpecSession", "review_spec_session", "text"],
@@ -98,6 +100,13 @@ export function taskTablesSql() {
   `
 }
 
+/** Add any column an older database lacks. Additive only; existing rows keep their values. */
+export function migrateTaskColumns(db: ChiefDb) {
+  const have = new Set((db.prepare("PRAGMA table_info(tasks)").all() as Row[]).map((row) => String(row.name)))
+  for (const [, column, kind] of COLUMNS)
+    if (!have.has(column)) db.exec(`ALTER TABLE tasks ADD COLUMN ${column} ${SQL_TYPE[kind]}`)
+}
+
 const blank = (value: unknown) => value === undefined || value === null || (typeof value === "string" && value.trim() === "")
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined =>
   typeof value === "string" && (allowed as readonly string[]).includes(value) ? value as T : undefined
@@ -131,6 +140,8 @@ export function normalizeTask(file: TaskFile): TaskFile {
     standardsRevision: text(file.standardsRevision),
     specRevision: text(file.specRevision),
     reviewStale: file.reviewStale ? true : undefined,
+    reviewSkipped: text(file.reviewSkipped),
+    reviewSkippedAt: text(file.reviewSkipped) ? text(file.reviewSkippedAt) : undefined,
     reviewStandards: verdict(file.reviewStandards),
     reviewStandardsSession: text(file.reviewStandardsSession),
     reviewSpecSession: text(file.reviewSpecSession),

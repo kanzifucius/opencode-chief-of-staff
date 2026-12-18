@@ -39,6 +39,8 @@ export function renderTask(file: TaskFile, existingBody?: string) {
     ...(file.standardsRevision ? [`standards_revision: ${file.standardsRevision}`] : []),
     ...(file.specRevision ? [`spec_revision: ${file.specRevision}`] : []),
     ...(file.reviewStale ? [`review_stale: ${file.reviewStale}`] : []),
+    ...(file.reviewSkipped ? [`review_skipped: ${file.reviewSkipped}`] : []),
+    ...(file.reviewSkipped && file.reviewSkippedAt ? [`review_skipped_at: ${file.reviewSkippedAt}`] : []),
     ...(file.reviewStandards ? [`review_standards: ${file.reviewStandards}`] : []),
     ...(file.reviewStandardsSession ? [`review_standards_session: ${file.reviewStandardsSession}`] : []),
     ...(file.reviewSpecSession ? [`review_spec_session: ${file.reviewSpecSession}`] : []),

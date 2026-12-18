@@ -49,7 +49,7 @@ The plugin checks each step and a refusal says what to do next. Each tool's repl
 3. Tickets: `ticket_draft`, then `ticket_approve`. A single known fix uses `task_open` instead.
 4. Prepare: `repo_clone` when the repo is missing, scout `[map]` for an unfamiliar one, then `task_worktree` (one task, one repo, one worktree).
 5. Implement: worker `[impl] <id>`.
-6. Review: reviewer `[review/standards]` and `[review/spec]`, then `task_findings`, then `task_verify`.
+6. Review: reviewer `[review/standards]` and `[review/spec]`, then `task_findings`, then `task_verify`. Low-risk task: `task_review_skip` with a reason instead.
 7. Pull request: `[pr] <id>` or `task_pr`.
 8. Close: `task_close` once merged or dropped, then `session_close`.
 

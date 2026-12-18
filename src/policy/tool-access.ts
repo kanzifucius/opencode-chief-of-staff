@@ -10,6 +10,7 @@ export const PLUGIN_TOOLS: readonly string[] = [
   "ticket_draft",
   "ticket_approve",
   "task_findings",
+  "task_review_skip",
   "task_submit",
   "task_verify",
   "task_pr",

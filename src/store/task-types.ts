@@ -60,6 +60,9 @@ export type TaskFile = {
   standardsRevision?: string
   specRevision?: string
   reviewStale?: boolean
+  // Set by task_review_skip: the chief judged the task low risk and recorded why. Review counts as settled.
+  reviewSkipped?: string
+  reviewSkippedAt?: string
   review?: "finished"
   reviewStandards?: ReviewVerdict
   reviewStandardsSession?: string

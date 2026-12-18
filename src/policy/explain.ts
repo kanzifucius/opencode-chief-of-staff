@@ -14,6 +14,7 @@ export type ExplainReview = {
   reviewStandards?: ReviewVerdict
   reviewSpec?: ReviewVerdict
   reviewStale?: boolean
+  reviewSkipped?: string
   findings?: Findings
   reviewFindings?: ReviewFinding[]
   verify?: "pass" | "fail"
@@ -64,6 +65,15 @@ export function reviewRuleLines(task: ExplainReview) {
     "Review is required before close or task_pr.",
     "A passing task_verify is required before close or task_pr.",
   ]
+  if (task.reviewSkipped?.trim()) {
+    return [
+      `review skipped: ${task.reviewSkipped}`,
+      "Review is not required for close or task_pr. [review/*] sends are refused until task_review_skip clears the skip.",
+      "A passing task_verify is required before close or task_pr.",
+      `Findings: ${task.findings ?? "not recorded"}`,
+      `verify: ${task.verify ?? "not recorded"}`,
+    ]
+  }
   lines.push("Send [review/standards] and [review/spec]. [review] is refused.")
   lines.push(`standards: ${task.reviewStandards ?? "not recorded"}; spec: ${task.reviewSpec ?? "not recorded"}`)
   const pending = pendingAxes(task)

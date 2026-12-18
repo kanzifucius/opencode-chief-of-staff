@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { migrateChatPointers, sessionTablesSql } from "./session-db.ts";
-import { taskTablesSql } from "./task-db.ts";
+import { migrateTaskColumns, taskTablesSql } from "./task-db.ts";
 
 /** Machine JSON kinds that live in chief.sqlite. Markdown docs, tasks, and reports stay on disk. */
 export const SQLITE_KINDS = [
@@ -46,6 +46,7 @@ export function openChiefDb(dbPath: string): ChiefDb {
     );
   `);
   db.exec(taskTablesSql());
+  migrateTaskColumns(db);
   db.exec(sessionTablesSql());
   migrateChatPointers(db);
   const version = db
