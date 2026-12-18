@@ -1025,6 +1025,41 @@ test("repo_index lists areas, lists an area, and resolves a repo", async () => {
   );
 });
 
+test("area_find matches keywords, reverse deployedBy, and reports no match", async () => {
+  const h = await fullHost();
+  await h.put("AGENTS.md", `# Home\n\n## Areas\n\n- plat — see areas/plat.md\n`);
+  await h.put(
+    "areas/plat.md",
+    [
+      "---",
+      "summary: Platform control plane",
+      "keywords: crossplane, rollout",
+      "repos:",
+      "  - name: xr-rollout-controller",
+      "    path: repos/xr-rollout-controller",
+      "    clone: https://example.com/x.git",
+      "    purpose: Rolls out compositions",
+      "  - name: gitops",
+      "    path: repos/gitops",
+      "    clone: https://example.com/g.git",
+      "    deployedBy: xr-rollout-controller pipeline",
+      "---",
+      "",
+      "# Plat",
+      "",
+    ].join("\n"),
+  );
+  const kw = await h.find({ query: "Crossplane" });
+  assert.match(kw, /plat/);
+  assert.match(kw, /keywords/);
+  assert.match(kw, /xr-rollout-controller/);
+  const rev = await h.find({ query: "xr-rollout-controller" });
+  assert.match(rev, /gitops[^\n]*deployedBy/);
+  const none = await h.find({ query: "zzzunknown" });
+  assert.match(none, /No match/);
+  assert.match(none, /plat/);
+});
+
 test("old area pointer lines are flagged until rewritten, with schema and before/after", async () => {
   const h = await fullHost();
   await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`);

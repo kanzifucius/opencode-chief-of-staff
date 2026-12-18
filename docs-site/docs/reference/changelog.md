@@ -10,6 +10,7 @@ Not released until the integration branch lands.
 
 ### Added
 
+- `area_find` tool (`features.areas`): free-text search over area names, summaries, keywords, and repo names, purpose, notes and `deployedBy`. Words are ranked by match count, a repo name also finds repos whose `deployedBy` names it, and no match returns the area names as a hint.
 - Area files accept area-level `keywords` and `environments` and repo-level `deployedBy`, `checks`, `setup` and `release` (single-line strings), shown by `repo_index` and exported on the area and repo types. An unknown key now yields a warning naming the file and key instead of invalidating the file, and a list or block value for a new key is reported as invalid and ignored.
 - Delegations for a task bound to a repo that an area file lists carry an `Area context:` block with the area name, file, and the repo's `purpose` and `notes`. Missing values are omitted.
 
