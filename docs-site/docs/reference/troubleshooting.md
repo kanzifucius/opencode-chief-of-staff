@@ -72,6 +72,10 @@ Repeated idle notifications from the same review axis session preserve your deci
 
 **`session_close` refused.** Close or force the remaining checklist tasks. `close.retro` is on by default, so pass `retro` to `session_close`, or `retroNone` with a reason. Force still archives and reports that the retro was skipped. Set `close.retro` to `false` to archive without a retro. A successful close copies settled decisions and `## Terms` into the wiki. It does not copy the transcript.
 
+## A repo is listed in more than one area
+
+The startup warnings and the chief prompt report `Repo "<name>" is listed in more than one area file`, naming every file. All areas still load. The first file loaded wins for `repo_index`, cloning and routing, so remove the repo from the other files.
+
 ## FAQ
 
 **Does this work on OpenCode V1?** No. V1 has a different plugin API.

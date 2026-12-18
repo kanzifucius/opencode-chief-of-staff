@@ -38,7 +38,7 @@ export type AreaInfo = {
 
 export type AreaIssue = {
   file: string
-  kind: "missing-front-matter" | "malformed-front-matter" | "missing-fields"
+  kind: "missing-front-matter" | "malformed-front-matter" | "missing-fields" | "duplicate-repo"
   detail: string
 }
 
@@ -127,7 +127,7 @@ export function areaMigrationInstruction(file: string, detail?: string) {
 
 export function formatAreaIssues(issues: AreaIssue[]) {
   if (!issues.length) return ""
-  return issues.map((issue) => areaMigrationInstruction(issue.file, issue.detail)).join("\n\n")
+  return issues.map((issue) => (issue.kind === "duplicate-repo" ? issue.detail : areaMigrationInstruction(issue.file, issue.detail))).join("\n\n")
 }
 
 // Split leading YAML front matter. Cheap: only looks for a --- fence at the start.
@@ -391,6 +391,7 @@ export async function loadAreas(cfg: Config, home: string): Promise<LoadedAreas>
   const areas: AreaInfo[] = []
   const issues: AreaIssue[] = []
   const byName = new Map<string, RepoPointer>()
+  const listedIn = new Map<string, string[]>()
 
   const agentsPath = path.join(home, "AGENTS.md")
   const agentsText = await readText(agentsPath)
@@ -424,7 +425,20 @@ export async function loadAreas(cfg: Config, home: string): Promise<LoadedAreas>
       body: parsed.body,
       repos: parsed.repos,
     })
-    for (const repo of parsed.repos) if (!byName.has(repo.name)) byName.set(repo.name, repo)
+    for (const repo of parsed.repos) {
+      if (!byName.has(repo.name)) byName.set(repo.name, repo)
+      const files = listedIn.get(repo.name) ?? []
+      if (!files.includes(link.file)) files.push(link.file)
+      listedIn.set(repo.name, files)
+    }
+  }
+  for (const [name, files] of listedIn) {
+    if (files.length < 2) continue
+    issues.push({
+      file: files[0],
+      kind: "duplicate-repo",
+      detail: `Repo "${name}" is listed in more than one area file: ${files.join(", ")}. The first one loaded (${files[0]}) wins; remove it from the others.`,
+    })
   }
 
   return { areas, all: [...byName.values()], issues }
@@ -535,12 +549,12 @@ export function indexTool(cfg: Config, store: Store) {
 export async function areaStartupWarnings(cfg: Config, home: string) {
   if (!cfg.areas) return [] as string[]
   const { issues } = await loadAreas(cfg, home)
-  return issues.map((issue) => `opencode-chief-of-staff: ${areaMigrationInstruction(issue.file, issue.detail).split("\n")[0]} Rewrite ${issue.file} to YAML front matter (see repo_index or the chief prompt).`)
+  return issues.map((issue) => issue.kind === "duplicate-repo" ? `opencode-chief-of-staff: ${issue.detail}` : `opencode-chief-of-staff: ${areaMigrationInstruction(issue.file, issue.detail).split("\n")[0]} Rewrite ${issue.file} to YAML front matter (see repo_index or the chief prompt).`)
 }
 
 export function areasPromptSection(issues: AreaIssue[]) {
   if (!issues.length) return ""
-  return `## Area files needing reformat
+  return `## Area file issues
 
 ${formatAreaIssues(issues)}`
 }

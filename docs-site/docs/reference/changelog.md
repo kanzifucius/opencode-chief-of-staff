@@ -25,6 +25,7 @@ Not released until the integration branch lands.
 - The leftover-worktree dirty check runs one `git status` and returns structured `{path, status}` entries.
 
 - The release workflow cuts release candidates such as `v0.8.0-rc.1`. The bump is `rc` (rc.N+1, or rc.1 from a stable version at the chosen `level`) or `release` (promote the rc); the `patch`, `minor` and `major` stable bumps are gone. Only one rc tag exists at a time: each release deletes older rc tags and their prereleases. rc releases are GitHub prereleases and publish to the npm `rc` dist-tag. See [Releasing](releasing.md).
+- `loadAreas` reports a `duplicate-repo` area issue when one repo name is listed in two or more area files. The warning names the repo and every file; the first entry still wins and no area is dropped.
 - `/chief-init` copies the glue skills `to-spec` and `to-tickets` into the project even when a global copy exists.
 
 ### Fixed
