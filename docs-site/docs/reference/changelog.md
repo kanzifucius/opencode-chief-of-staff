@@ -11,6 +11,7 @@ Not released until the integration branch lands.
 ### Added
 
 - Area files accept area-level `keywords` and `environments` and repo-level `deployedBy`, `checks`, `setup` and `release` (single-line strings), shown by `repo_index` and exported on the area and repo types. An unknown key now yields a warning naming the file and key instead of invalidating the file, and a list or block value for a new key is reported as invalid and ignored.
+- The `/chief-init` areas block in `AGENTS.md` lists each area's `keywords` and repo names, and adds a `Deployed by:` list of repos with `deployedBy`. Areas without those keys render as before.
 - Delegations for a task bound to a repo that an area file lists carry an `Area context:` block with the area name, file, and the repo's `purpose` and `notes`. Missing values are omitted.
 
 ### Breaking

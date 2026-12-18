@@ -109,9 +109,13 @@ export function areasBlock(areas: AreaInfo[]) {
   const lines = areas.map((area) => {
     const count = `${area.repos.length} repo${area.repos.length === 1 ? "" : "s"}`
     const what = area.summary ?? area.title
-    return `- ${area.name} — ${what ? `${what} ` : ""}(${count}) — see \`${area.file}\``
+    if (!area.keywords?.length) return `- ${area.name} — ${what ? `${what} ` : ""}(${count}) — see \`${area.file}\``
+    const names = area.repos.map((repo) => repo.name).join(", ")
+    return `- ${area.name} — ${what ? `${what} ` : ""}Keywords: ${area.keywords.join(", ")}. Repos: ${names || "none"}. — see \`${area.file}\``
   })
-  return [AREAS_BEGIN, ...(lines.length ? lines : ["- (no area files yet)"]), AREAS_END].join("\n")
+  const deployed = areas.flatMap((area) => area.repos.filter((repo) => repo.deployedBy).map((repo) => `- ${repo.name} (${area.name}) — ${repo.deployedBy}`))
+  const block = deployed.length ? ["", "Deployed by:", ...deployed] : []
+  return [AREAS_BEGIN, ...(lines.length ? lines : ["- (no area files yet)"]), ...block, AREAS_END].join("\n")
 }
 
 // Rewrites the generated list between the area markers. A hand-written ## Areas section without markers is left alone.
