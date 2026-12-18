@@ -54,6 +54,8 @@ export const TEMPLATE_VARS = {
   "tools/session-start-title.md": [],
   "tools/session-start.md": ["stateDir"],
   "tools/session-key.md": [],
+  "tools/audit-area.md": [],
+  "tools/audit.md": [],
   "tools/clone-dry-run.md": [],
   "tools/clone-target.md": [],
   "tools/clone.md": [],

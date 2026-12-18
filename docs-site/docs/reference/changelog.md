@@ -10,6 +10,7 @@ Not released until the integration branch lands.
 
 ### Added
 
+- `areas_audit` tool and `/chief-audit` command: a read-only audit of the area files that reports problems (severity, area, repo, suggested fix) and a proposed edit per affected area file. It checks structure, repos on disk, clone URL and branch, stale notes (git dates, 90 days), coverage, size, single-repo prose and `checks` commands. It never writes an area file. The chief prompt offers its findings as a retro candidate at close.
 - Area files accept area-level `keywords` and `environments` and repo-level `deployedBy`, `checks`, `setup` and `release` (single-line strings), shown by `repo_index` and exported on the area and repo types. An unknown key now yields a warning naming the file and key instead of invalidating the file, and a list or block value for a new key is reported as invalid and ignored.
 - Delegations for a task bound to a repo that an area file lists carry an `Area context:` block with the area name, file, and the repo's `purpose` and `notes`. Missing values are omitted.
 

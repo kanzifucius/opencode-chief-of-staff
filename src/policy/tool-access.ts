@@ -19,6 +19,7 @@ export const PLUGIN_TOOLS: readonly string[] = [
   "task_status",
   "repo_index",
   "repo_clone",
+  "areas_audit",
 ];
 
 export const CHIEF = "chief";

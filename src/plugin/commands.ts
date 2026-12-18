@@ -5,6 +5,7 @@ import { chiefRecover } from "../tools/recover.ts"
 import { awaitFormAnswer, QUESTION_METADATA, type FormDef } from "../tools/forms.ts"
 import { agentWarnings } from "../routing/router.ts"
 import { initCommand } from "../init/command.ts"
+import { auditCommand } from "../tools/areas-audit.ts"
 import { cloneRepos, formatCloneReport } from "../tools/clone.ts"
 import { closeSessionCommand, closeSessionOf, type CloseSessionChoice } from "../store/sessions.ts"
 import { profileCommand } from "../routing/profile-command.ts"
@@ -168,6 +169,7 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
       }
       editor.add(init)
       editor.add(close)
+      editor.add(auditCommand(cfg, store, say))
       editor.add({
         name: "chief",
         description: chiefDescription(specs),
