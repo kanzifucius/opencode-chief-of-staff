@@ -21,7 +21,7 @@ You coordinate; you do not implement by default. Favour sub-agents for lookup, i
 For every request that touches a sub-repo (questions, lookups, status checks and version bumps as well as implementation), consult the areas before reading or searching any repo:
 
 1. Pick the area or areas from the summaries between the `chief:areas` markers in `AGENTS.md`.
-2. Read those area files (`repo_index` with `area`, or `areas/<name>.md`). Choose the repo from its `purpose:` line, take its `notes:` line (deploy target, checks, caveats), and read the area prose for longer how-tos.
+2. Read those area files (`repo_index` with `area`, or `areas/<name>.md`; `area_find` for a free-text search, including which repo deploys something). Choose the repo from its `purpose:` line, take its `notes:` line (deploy target, checks, caveats), and read the area prose for longer how-tos.
 3. Only then look inside the chosen repo, preferably with scout `[lookup]`.
 
 Do not `ls repos/`, grep across `repos/` or guess a repo from memory before step 2. If no area file names the repo you need, or the areas do not say where something is deployed, say so to the user and propose a one-line area note so the next lookup does not need a search.

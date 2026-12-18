@@ -17,6 +17,15 @@ export function doneWhenRunnable(line: string) {
   return RUNNABLE.test(line.trim())
 }
 
+// An area entry's `checks:` command as a Done when line the validator accepts (backticked when needed).
+export function doneWhenFromChecks(checks: string | undefined) {
+  const line = stripDoneWhenPrefix((checks ?? "").replace(/\s+/g, " "))
+  if (!line) return undefined
+  if (doneWhenRunnable(line)) return line
+  const quoted = `\`${line.replace(/`/g, "'")}\``
+  return doneWhenRunnable(quoted) ? quoted : undefined
+}
+
 // task_open stores the check text. Renderers add one `Done when:` prefix.
 export function stripDoneWhenPrefix(value: string) {
   return value.replace(/^(?:done when:\s*)+/i, "").trim()

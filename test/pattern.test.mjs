@@ -36,6 +36,8 @@ function areaMarkdown(
     if (repo.branch) lines.push(`    branch: ${repo.branch}`);
     if (repo.purpose) lines.push(`    purpose: ${repo.purpose}`);
     if (repo.notes) lines.push(`    notes: ${repo.notes}`);
+    for (const key of ["checks", "setup", "deployedBy", "release"])
+      if (repo[key]) lines.push(`    ${key}: ${JSON.stringify(repo[key])}`);
     if (repo.branchTemplate || repo.install) {
       lines.push("    settings:");
       if (repo.branchTemplate)
@@ -1025,6 +1027,41 @@ test("repo_index lists areas, lists an area, and resolves a repo", async () => {
   );
 });
 
+test("area_find matches keywords, reverse deployedBy, and reports no match", async () => {
+  const h = await fullHost();
+  await h.put("AGENTS.md", `# Home\n\n## Areas\n\n- plat — see areas/plat.md\n`);
+  await h.put(
+    "areas/plat.md",
+    [
+      "---",
+      "summary: Platform control plane",
+      "keywords: crossplane, rollout",
+      "repos:",
+      "  - name: xr-rollout-controller",
+      "    path: repos/xr-rollout-controller",
+      "    clone: https://example.com/x.git",
+      "    purpose: Rolls out compositions",
+      "  - name: gitops",
+      "    path: repos/gitops",
+      "    clone: https://example.com/g.git",
+      "    deployedBy: xr-rollout-controller pipeline",
+      "---",
+      "",
+      "# Plat",
+      "",
+    ].join("\n"),
+  );
+  const kw = await h.find({ query: "Crossplane" });
+  assert.match(kw, /plat/);
+  assert.match(kw, /keywords/);
+  assert.match(kw, /xr-rollout-controller/);
+  const rev = await h.find({ query: "xr-rollout-controller" });
+  assert.match(rev, /gitops[^\n]*deployedBy/);
+  const none = await h.find({ query: "zzzunknown" });
+  assert.match(none, /No match/);
+  assert.match(none, /plat/);
+});
+
 test("old area pointer lines are flagged until rewritten, with schema and before/after", async () => {
   const h = await fullHost();
   await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`);
@@ -1644,4 +1681,24 @@ test("adopting a worktree records baseCommit, and re-adopting fills a missing on
   assert.doesNotMatch(again, /Already recorded/);
   assert.equal((await loadWorktrees(store)).find((r) => r.task === "T-1").baseCommit, tip);
   assert.match(await h.taskFile("T-1"), new RegExp(`base_commit: ${tip}`));
+});
+
+test("area checks default doneWhen at task_open and task_worktree, never overriding an explicit one", async () => {
+  const h = await fullHost();
+  await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`);
+  await h.put("areas/billing.md", areaMarkdown([{ name: "app", path: "repos/app", checks: "npm test && npm run lint", setup: "npm ci", deployedBy: "gitops", release: "tag v*" }]));
+  const ac = "WHEN done, the system SHALL pass.";
+  await assert.rejects(() => h.open({ title: "No repo", ac }), /requires doneWhen/);
+  await h.open({ title: "From checks", repo: "app", ac });
+  assert.match(await h.taskFile("from-checks"), /npm test && npm run lint/);
+  await h.open({ title: "Explicit", repo: "app", doneWhen: "`make check`", ac });
+  const explicit = await h.taskFile("explicit");
+  assert.match(explicit, /make check/);
+  assert.doesNotMatch(explicit, /npm run lint/);
+  await h.worktree({ task: "explicit", repo: "app" });
+  assert.doesNotMatch(await h.taskFile("explicit"), /npm run lint/);
+  await h.doc("T-1");
+  await h.worktree({ task: "T-1", repo: "app" });
+  const sent = await h.delegate("worker", "[impl/low] T-1 x");
+  assert.match(sent.prompt, /- Checks: npm test && npm run lint\n- Setup: npm ci\n- Deployed by: gitops\n- Release: tag v\*/);
 });
