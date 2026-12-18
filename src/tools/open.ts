@@ -1,6 +1,7 @@
 import type { Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
-import { DONE_WHEN_ACCEPTED_FORMAT } from "../policy/doc.ts"
+import { DONE_WHEN_ACCEPTED_FORMAT, doneWhenFromChecks } from "../policy/doc.ts"
+import { areaPointerForRepo } from "./areas.ts"
 import type { Store } from "../store/paths.ts"
 import { parseSeamsInput } from "../store/tasks.ts"
 import { openTask, type OpenInput, type OpenResult } from "../application/open.ts"
@@ -22,7 +23,7 @@ export function formatOpen(result: OpenResult, stateDir = ".chief") {
   return `Opened ${result.task} on session ${result.sessionKey}. Title: ${result.title}. Checklist regenerated in ${stateDir}/sessions/${result.sessionKey}/spec.md from task records. Use this id for the worktree and every later tool. Do not rename it.`
 }
 
-export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" | "spec">) {
+export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" | "spec"> & Partial<Config>) {
   const grillGate = Boolean(cfg?.grill && cfg.sessions)
   const specGate = Boolean(cfg?.spec && cfg.sessions)
   return {
@@ -56,6 +57,10 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" |
           type: "string",
           description: renderTemplate("tools/open-done-when.md", { doneWhen: DONE_WHEN_ACCEPTED_FORMAT }),
         },
+        repo: {
+          type: "string",
+          description: renderTemplate("tools/open-repo.md"),
+        },
         ac: {
           type: "string",
           description: renderTemplate("tools/open-ac.md"),
@@ -76,7 +81,7 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" |
           description: renderTemplate("tools/open-stakes.md"),
         },
       },
-      required: ["title", "doneWhen", "ac"],
+      required: ["title", "ac"],
       additionalProperties: false,
     },
     options: { codemode: false },
@@ -84,12 +89,19 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" |
       const input = raw as Partial<OpenInput>
       const fromInput = input.session !== undefined ? String(input.session).trim() : ""
       const fromContext = context?.sessionID?.trim() ?? ""
+      let doneWhen = input.doneWhen !== undefined ? String(input.doneWhen) : ""
+      const repo = (input as { repo?: unknown }).repo !== undefined ? String((input as { repo?: unknown }).repo).trim() : ""
+      // An explicit doneWhen always wins. Only a missing one falls back to the repo's area checks.
+      if (!doneWhen.trim() && repo && cfg?.areas) {
+        const found = await areaPointerForRepo(cfg as Config, store.home, repo).catch(() => undefined)
+        doneWhen = doneWhenFromChecks(found?.pointer.checks) ?? ""
+      }
       const result = await openTask(store, {
         title: String(input.title ?? ""),
         workItem: input.workItem !== undefined ? String(input.workItem) : undefined,
         task: input.task !== undefined ? String(input.task) : undefined,
         session: fromInput || fromContext || undefined,
-        doneWhen: input.doneWhen !== undefined ? String(input.doneWhen) : "",
+        doneWhen,
         ac: input.ac !== undefined ? String(input.ac) : "",
         blockedBy: input.blockedBy,
         seams: parseSeamsInput((input as { seams?: unknown }).seams),

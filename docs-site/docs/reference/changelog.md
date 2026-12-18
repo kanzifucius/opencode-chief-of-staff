@@ -11,6 +11,8 @@ Not released until the integration branch lands.
 ### Added
 
 - Area files accept area-level `keywords` and `environments` and repo-level `deployedBy`, `checks`, `setup` and `release` (single-line strings), shown by `repo_index` and exported on the area and repo types. An unknown key now yields a warning naming the file and key instead of invalidating the file, and a list or block value for a new key is reported as invalid and ignored.
+- `task_open` takes an optional `repo`; when `doneWhen` is omitted and that repo's area entry has `checks`, the checks become the Done when. `task_worktree` fills a blank or non-runnable Done when from the bound repo's checks. An explicit `doneWhen` is never replaced, and without either `task_open` still refuses. `ticket_draft` still requires `doneWhen`.
+- The `Area context:` block also lists `checks`, `setup`, `deployedBy` and `release` when set.
 - Delegations for a task bound to a repo that an area file lists carry an `Area context:` block with the area name, file, and the repo's `purpose` and `notes`. Missing values are omitted.
 
 ### Breaking

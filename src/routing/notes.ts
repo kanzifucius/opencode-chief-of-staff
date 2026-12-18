@@ -141,6 +141,10 @@ async function areaContext(cfg: Config, store: Store, repo: string | undefined) 
     const lines = ["Area context:", `- Area: ${area.name} (${area.file})`]
     if (pointer.purpose) lines.push(`- Purpose: ${pointer.purpose}`)
     if (pointer.notes) lines.push(`- Notes: ${pointer.notes}`)
+    if (pointer.checks) lines.push(`- Checks: ${pointer.checks}`)
+    if (pointer.setup) lines.push(`- Setup: ${pointer.setup}`)
+    if (pointer.deployedBy) lines.push(`- Deployed by: ${pointer.deployedBy}`)
+    if (pointer.release) lines.push(`- Release: ${pointer.release}`)
     return lines.join("\n")
   } catch {
     return undefined

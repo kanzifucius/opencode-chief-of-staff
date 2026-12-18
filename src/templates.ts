@@ -76,6 +76,7 @@ export const TEMPLATE_VARS = {
   "tools/open-blocked-by.md": [],
   "tools/open-done-when.md": ["doneWhen"],
   "tools/open-end.md": [],
+  "tools/open-repo.md": [],
   "tools/open-grill.md": [],
   "tools/open-kind.md": [],
   "tools/open-seams.md": [],
