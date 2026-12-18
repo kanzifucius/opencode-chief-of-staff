@@ -8,6 +8,10 @@ keywords: ["changelog", "release notes", "breaking", "migration"]
 
 Not released until the integration branch lands.
 
+### Added
+
+- Delegations for a task bound to a repo that an area file lists carry an `Area context:` block with the area name, file, and the repo's `purpose` and `notes`. Missing values are omitted.
+
 ### Breaking
 
 - Session identity is slug-only. Each chat has one current-session pointer (`session_pointers` table). `session_start` with a slug, or `resume`, moves it, so a chat can switch between open sessions; it is no longer refused when the chat is on another session or the slug differs. Chat ids are no longer stored as session lookup keys: they resolve only through the pointer, and chat ids stored on existing sessions migrate to pointers on load (the last-updated open session wins).
