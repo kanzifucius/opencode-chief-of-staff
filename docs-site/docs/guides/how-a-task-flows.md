@@ -54,7 +54,7 @@ The chief grills the user in rounds and records each answer with `session_decide
 
 **Confirm findings.** Before `[escalate]` or a repair `[impl]`, send scout `[lookup]` to re-read cited paths, then `task_findings` with `confirmed` (file:line citations), `not-reproduced`, or `none`.
 
-**Verify.** `task_verify` runs that task's Done when commands in the worktree and records `pass` or `fail`. A command that exits 0 and reports that it ran no checks is not a pass. The tool refuses and leaves the previous verify result unchanged. It does not mark the task done. Close and `task_pr` need a pass on every task.
+**Verify.** `task_verify` runs that task's Done when commands in the worktree and records `pass` or `fail`. A command that exits 0 and reports that it ran no checks is not a pass. The tool refuses and leaves the previous verify result unchanged. It does not mark the task done. A repeat call returns the recorded pass without re-running when the worktree (commits, uncommitted and untracked files) and the commands are unchanged; `fresh: true` forces a re-run. Close and `task_pr` need a pass on every task, and `task_pr` refuses a pass recorded before the worktree last changed.
 
 ## 6. Pull request
 

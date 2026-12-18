@@ -5,6 +5,7 @@ import { renderTemplate } from "../templates.ts"
 import { resolveTaskDoc } from "../store/sessions.ts"
 import { exists, isTaskId, type Store } from "../store/paths.ts"
 import { loadTask, upsertTask, type TaskFile } from "../store/tasks.ts"
+import { implementationRevision } from "../store/revision.ts"
 
 const run = promisify(execFile)
 
@@ -22,6 +23,33 @@ export type VerifyRun = {
   status: VerifyStatus
   commands: { command: string; code: number; output: string }[]
   at: string
+  reused?: boolean
+}
+
+export type StoredVerify = { status?: string; at?: string; revision?: string; commands?: { command: string }[] }
+
+export function storedVerify(detail?: string): StoredVerify {
+  try {
+    const parsed = detail ? JSON.parse(detail) : undefined
+    return parsed && typeof parsed === "object" ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+// The worktree state a verify ran against, or undefined when git cannot say.
+export async function worktreeRevision(store: Store, cwd: string) {
+  return implementationRevision(store, cwd).catch(() => undefined)
+}
+
+// A stored pass whose worktree and commands are unchanged; undefined means run again.
+function reusable(record: TaskFile | undefined, commands: string[], revision: string | undefined) {
+  if (!revision || record?.verify !== "pass") return undefined
+  const saved = storedVerify(record.verifyDetail)
+  if (saved.status !== "pass" || saved.revision !== revision || !saved.at) return undefined
+  const ran = (saved.commands ?? []).map((item) => item.command)
+  if (ran.length !== commands.length || ran.some((command, i) => command !== commands[i])) return undefined
+  return saved.at
 }
 
 const OUTPUT_CAP = 4_000
@@ -67,6 +95,7 @@ export async function runVerify(
   cfg: Pick<Config, "verifyTimeoutMs">,
   store: Store,
   task: string,
+  options: { fresh?: boolean } = {},
 ): Promise<VerifyRun> {
   if (!isTaskId(task)) throw new Error(`"${task}" is not a task id.`)
   const record = await loadTask(store, task)
@@ -84,6 +113,10 @@ export async function runVerify(
     throw new Error(
       `No worktree on disk for ${task}. Call task_worktree first so verify can run Done when: in the task tree.`,
     )
+  if (!options.fresh) {
+    const at = reusable(record, commands, await worktreeRevision(store, cwd))
+    if (at) return { status: "pass", commands: commands.map((command) => ({ command, code: 0, output: "" })), at, reused: true }
+  }
   const timeoutMs = Math.max(1_000, cfg.verifyTimeoutMs || 120_000)
   const results: VerifyRun["commands"] = []
   for (const command of commands) {
@@ -96,7 +129,7 @@ export async function runVerify(
     )
   const status: VerifyStatus = results.every((item) => item.code === 0) ? "pass" : "fail"
   const runAt = new Date().toISOString()
-  const failed = results.find((item) => item.code !== 0)
+  const revision = await worktreeRevision(store, cwd)
   await upsertTask(store, task, {
     verify: status,
     // A new verify result is unread by the router until the next implement or escalate advances once.
@@ -104,6 +137,7 @@ export async function runVerify(
     verifyDetail: JSON.stringify({
       status,
       at: runAt,
+      revision,
       commands: results.map((item) => ({ command: item.command, code: item.code })),
     }),
   })
@@ -111,6 +145,8 @@ export async function runVerify(
 }
 
 export function formatVerify(result: VerifyRun) {
+  if (result.reused)
+    return `Verify: pass (reused from ${result.at}; worktree unchanged since). Call task_verify with fresh: true to re-run the checks.\nDone when: checks passed. You may close when review and findings are clear.`
   const lines = [
     `Verify: ${result.status} (${result.commands.length} check${result.commands.length === 1 ? "" : "s"}).`,
     ...result.commands.map((item) => {
@@ -132,14 +168,15 @@ export function verifyTool(cfg: Config, store: Store) {
       type: "object",
       properties: {
         task: { type: "string", description: renderTemplate("tools/verify-task.md") },
+        fresh: { type: "boolean", description: renderTemplate("tools/verify-fresh.md") },
       },
       required: ["task"],
       additionalProperties: false,
     },
     options: { codemode: false },
-    async execute(input: { task?: unknown }) {
+    async execute(input: { task?: unknown; fresh?: unknown }) {
       const task = String(input.task ?? "").trim()
-      const result = await runVerify(cfg, store, task)
+      const result = await runVerify(cfg, store, task, { fresh: input.fresh === true })
       return { content: formatVerify(result) + renderTemplate("stages/review.md") }
     },
   }
