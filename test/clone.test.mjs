@@ -231,7 +231,7 @@ test("an area summary comes from front matter, else the first prose sentence, an
   const info = { name: "billing", file: "areas/billing.md", summary: declared.summary, body: "", repos: declared.repos }
   assert.match(formatAreaRepos(info), /Money in and out\.[\s\S]*purpose: Takes card payments\./)
   assert.match(formatPointer(declared.repos[0]), /^purpose: Takes card payments\.$/m)
-  assert.match(areasBlock([info]), /- billing — Money in and out\. \(1 repo\) — see `areas\/billing\.md`/)
+  assert.match(areasBlock([info]), /- billing — Money in and out\. Repos: pay\. — see `areas\/billing\.md`/)
 
   const fallback = parseAreaFile(
     "---\nrepos:\n  - name: ops\n---\n\n# Ops\n\n<!-- note -->\n\n- a list\n\nRuns the clusters. Also more.\n",
@@ -270,7 +270,7 @@ test("/chief-init asks for a summary on an area that has none", async () => {
   const cfg = resolveConfig({})
   const out = formatInit(await ensureHome(dir, openStore(dir, stateDirOf(cfg)), cfg))
   assert.match(out, /No summary yet for area ops\./)
-  assert.match(await readFile(path.join(dir, "AGENTS.md"), "utf8"), /- web — The public site\. \(1 repo\)/)
+  assert.match(await readFile(path.join(dir, "AGENTS.md"), "utf8"), /- web — The public site\. Repos: web\./)
 })
 
 test("areasBlock lists keywords, repo names and a deployed-by block, and omits only Keywords when absent", async () => {
