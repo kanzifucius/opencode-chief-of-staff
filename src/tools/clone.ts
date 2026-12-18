@@ -153,7 +153,7 @@ async function pool<T, R>(items: T[], size: number, work: (item: T) => Promise<R
 }
 
 // Folders under the repo roots that no area pointer names. Task worktree folders ({repo}.wt) are skipped.
-async function findOrphans(cfg: Config, home: string, pointers: RepoPointer[]) {
+export async function findOrphans(cfg: Config, home: string, pointers: RepoPointer[]) {
   const known = new Set<string>()
   for (const pointer of pointers) {
     const abs = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
@@ -277,7 +277,7 @@ const ORDER: CloneStatus[] = [
   "present",
 ]
 
-function orphanYaml(orphans: Orphan[], root: string) {
+export function orphanYaml(orphans: Orphan[], root: string) {
   return [
     "repos:",
     ...orphans.flatMap((orphan) => [

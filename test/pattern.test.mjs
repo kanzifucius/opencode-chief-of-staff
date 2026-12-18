@@ -75,6 +75,7 @@ test("each part can be switched off", async () => {
   assert.equal(spec.toolNames.includes("ticket_approve"), true);
   assert.deepEqual(Object.keys(installed.commands).sort(), [
     "chief",
+    "chief-audit",
     "chief-close",
     "chief-init",
     "profile",
