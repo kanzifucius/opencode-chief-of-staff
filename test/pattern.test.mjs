@@ -313,9 +313,12 @@ test("delegations carry the bound repo's area purpose and notes, and omit them w
       { name: "app", path: "repos/app", purpose: "Billing API", notes: "Deployed on dev; run make check" },
     ]),
   );
-  {
-    const sent = await h.delegate("worker", "[impl/low] T-1 x");
-    assert.match(sent.prompt, /Area context:\n- Area: billing \(.*areas\/billing\.md\)\n- Purpose: Billing API\n- Notes: Deployed on dev; run make check/);
+  const context = /Area context:\n- Area: billing \(.*areas\/billing\.md\)\n- Purpose: Billing API\n- Notes: Deployed on dev; run make check/;
+  const sent = await h.delegate("worker", "[impl/low] T-1 x");
+  assert.match(sent.prompt, context);
+  for (const axis of ["spec", "standards"]) {
+    const review = await h.delegate("reviewer", `[review/${axis}] T-1`);
+    assert.match(review.prompt, context);
   }
   await h.put("areas/billing.md", areaMarkdown([{ name: "app", path: "repos/app" }]));
   const bare = await h.delegate("worker", "[impl/low] T-1 x");

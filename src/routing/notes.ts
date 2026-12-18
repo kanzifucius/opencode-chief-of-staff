@@ -19,7 +19,7 @@ import type { TaskFile } from "../store/tasks.ts"
 import { formatSeams, isPrLabel } from "../store/tasks.ts"
 import { git } from "../store/paths.ts"
 import { worktreeFor } from "../store/worktrees.ts"
-import { areaForRepo } from "../tools/areas.ts"
+import { areaPointerForRepo } from "../tools/areas.ts"
 import type { Job } from "./router.ts"
 
 export type Handoff = {
@@ -135,12 +135,12 @@ export async function handoffNotes(
 async function areaContext(cfg: Config, store: Store, repo: string | undefined) {
   if (!cfg.areas || !repo) return undefined
   try {
-    const area = await areaForRepo(cfg, store.home, repo)
-    if (!area) return undefined
-    const pointer = area.repos.find((r) => r.name === repo || r.path.split("/").pop() === repo)
+    const found = await areaPointerForRepo(cfg, store.home, repo)
+    if (!found) return undefined
+    const { area, pointer } = found
     const lines = ["Area context:", `- Area: ${area.name} (${area.file})`]
-    if (pointer?.purpose) lines.push(`- Purpose: ${pointer.purpose}`)
-    if (pointer?.notes) lines.push(`- Notes: ${pointer.notes}`)
+    if (pointer.purpose) lines.push(`- Purpose: ${pointer.purpose}`)
+    if (pointer.notes) lines.push(`- Notes: ${pointer.notes}`)
     return lines.join("\n")
   } catch {
     return undefined
