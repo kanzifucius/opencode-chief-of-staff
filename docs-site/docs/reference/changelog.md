@@ -10,6 +10,7 @@ Not released until the integration branch lands.
 
 ### Added
 
+- `task_verify` reuses a recorded pass while the worktree (HEAD, staged, unstaged and untracked changes) and the Done when commands are unchanged, and leaves the task record alone. A new `fresh: true` input forces a re-run. `task_pr` refuses a pass recorded before the worktree last changed (unless `force`).
 - `task_review_skip` tool: the chief can mark a low-risk task review-exempt with a recorded one-line reason (or clear it with `clear: true`). A skipped task closes and opens a pull request without `[review/standards]` or `[review/spec]`; `task_verify` still applies. The reason shows in `task_status`, the board, `/chief explain` and the task view. The `tasks` table gains `review_skipped` and `review_skipped_at`, added to existing databases on open.
 - `area_find` tool (`features.areas`): free-text search over area names, summaries, keywords, and repo names, purpose, notes and `deployedBy`. Words are ranked by match count, a repo name also finds repos whose `deployedBy` names it, and no match returns the area names as a hint.
 - `areas_audit` tool and `/chief-audit` command: a read-only audit of the area files that reports problems (severity, area, repo, suggested fix) and a proposed edit per affected area file. It checks structure, repos on disk, clone URL and branch, stale notes (git dates, 90 days), coverage, size, single-repo prose and `checks` commands. It never writes an area file. The chief prompt offers its findings as a retro candidate at close.

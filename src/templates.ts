@@ -128,6 +128,7 @@ export const TEMPLATE_VARS = {
   "tools/tickets-title.md": [],
   "tools/tickets-what.md": [],
   "tools/tickets.md": [],
+  "tools/verify-fresh.md": [],
   "tools/verify-task.md": [],
   "tools/verify.md": [],
   "tools/worktree-base.md": [],

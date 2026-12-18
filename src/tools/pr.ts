@@ -11,6 +11,7 @@ import { escapeRegExp, exists, git as defaultGit, isTaskId, type Store } from ".
 import { prDraftPath, reportPath } from "../store/layout.ts"
 import { factsFor, isPrLabel, loadTask, upsertTask, withTaskLock, type TaskFile } from "../store/tasks.ts"
 import { loadWorktree, type Worktree } from "../store/worktrees.ts"
+import { storedVerify, worktreeRevision } from "./verify.ts"
 
 import { runFile as runFile } from "../store/exec.ts"
 
@@ -539,7 +540,7 @@ async function openGitlabMr(
   }
 }
 
-async function gatePr(task: TaskFile, force: boolean) {
+async function gatePr(store: Store, task: TaskFile, force: boolean) {
   const block = mandatoryBlock(task)
   if (block) throw new Error(block)
   const pendingOpen = openFindingLines(task)
@@ -557,6 +558,11 @@ async function gatePr(task: TaskFile, force: boolean) {
     throw new Error(
       `${task.task} needs a passing task_verify before task_pr. Call task_verify ${task.task} first, or pass force.`,
     )
+  }
+  if (!force && task.worktree) {
+    const saved = storedVerify(task.verifyDetail).revision
+    if (saved && (await worktreeRevision(store, task.worktree)) !== saved)
+      throw new Error(`Worktree changed since the last passing task_verify. Call task_verify ${task.task}.`)
   }
   const implementReady = task.status === "done" || task.status === "in-review"
   const prStepOpen =
@@ -588,7 +594,7 @@ export async function runTaskPr(
 
   const task = await loadTask(store, input.task)
   if (!task) throw new Error(`No task record for ${input.task}. Call task_open first.`)
-  await gatePr(task, force)
+  await gatePr(store, task, force)
   const missing = !force && completionBlock(task, cfg.completionRequirements)
   if (missing) throw new Error(missing)
 
