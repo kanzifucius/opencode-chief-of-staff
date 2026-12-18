@@ -32,12 +32,12 @@
         // "close": { "retro": false },
         // "git": { "push": "ask" }, // or "allow"; default is "deny"
         // "paths": {
-        //   "repos": "repos", // or ["repos", "../kanzi"]
+        //   "worktrees": "worktrees", // task worktrees: <folder>/<repo>/<task>
         //   "branchTemplate": "feat/{wi}-{task}",
         //   "wiki": "docs/wiki",
         //   "stateDir": ".chief" // default
         // },
-        // Area files use YAML front matter (repos:) under paths.areas.
+        // Area files use YAML front matter (repos:) under paths.areas; each repo needs a path.
       }
     }
   ]

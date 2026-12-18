@@ -140,7 +140,7 @@ test("installDeps with no command skips and still allows implement", async () =>
 test("lockfile detection chooses npm ci when package-lock.json is present", async () => {
   const h = await fullHost({ installDeps: false })
   await h.worktree({ task: "T-9", repo: "app" })
-  const wt = path.join(h.home, "repos/app.wt/T-9")
+  const wt = path.join(h.home, "worktrees/app/T-9")
   // Worktrees check out the committed tree; add the lockfile in the worktree itself.
   await writeFile(path.join(wt, "package-lock.json"), "{}\n")
   assert.equal(await detectInstallCommand(wt), "npm ci")

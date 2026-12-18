@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile } from "node:fs/promises"
 import path from "node:path"
-import { repoRoots, type Config } from "../config/resolve.ts"
+import { type Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { exists, git, real, type Store } from "../store/paths.ts"
 
@@ -13,7 +13,7 @@ export type RepoSettings = {
 
 export type RepoPointer = {
   name: string
-  // Path relative to the home repo, or absolute. Default: <subRepoRoot>/<name>.
+  // Where the clone lives: relative to the home repo, or absolute. Required in the area file.
   path: string
   clone?: string
   // Default branch of the remote (informational; clone/fetch still follow origin).
@@ -71,10 +71,6 @@ const SINGLE_LINE_REPO_KEYS = ["deployedBy", "checks", "setup", "release"] as co
 type KeyProblem = { kind: "unknown-key" | "invalid-value"; detail: string }
 const SUMMARY_MAX = 200
 
-function primaryRoot(cfg: Config) {
-  return (repoRoots(cfg)[0] ?? "repos").replace(/\\/g, "/")
-}
-
 function absolutePath(home: string, rel: string) {
   return path.isAbsolute(rel) ? rel : path.resolve(home, rel)
 }
@@ -90,7 +86,7 @@ keywords: optional, comma, separated, search words
 environments: optional env=cluster pairs, dev=dev-eks, prd=prd-eks
 repos:
   - name: payments-api
-    path: repos/payments-api
+    path: code/payments-api
     clone: https://github.com/example/payments-api.git
     branch: main
     purpose: optional one line on what the repo is for
@@ -113,13 +109,13 @@ export const AREA_FORMAT_BEFORE = `# Billing
 
 Repos in this area. One pointer line per repo: name — what it is — local path — clone URL — optional hint.
 
-- payments-api — Billing and invoices — repos/payments-api — https://github.com/example/payments-api.git — read its AGENTS.md first
+- payments-api — Billing and invoices — code/payments-api — https://github.com/example/payments-api.git — read its AGENTS.md first
 `
 
 export const AREA_FORMAT_AFTER = `---
 repos:
   - name: payments-api
-    path: repos/payments-api
+    path: code/payments-api
     clone: https://github.com/example/payments-api.git
     branch: main
     notes: read its AGENTS.md first
@@ -292,7 +288,6 @@ function pointerFromEntry(
   entry: YamlValue,
   area: string,
   source: string,
-  cfg: Config,
   index: number,
 ): { pointer?: RepoPointer; missing?: string[]; problems?: KeyProblem[] } {
   if (!entry || typeof entry !== "object" || Array.isArray(entry))
@@ -305,11 +300,8 @@ function pointerFromEntry(
   }
   const name = typeof entry.name === "string" ? entry.name.trim() : ""
   if (!name || !NAME.test(name)) missing.push(`repos[${index}].name`)
-  let local = typeof entry.path === "string" ? entry.path.trim() : ""
-  if (!local) {
-    if (name && NAME.test(name)) local = path.posix.join(primaryRoot(cfg), name)
-    else missing.push(`repos[${index}].path`)
-  }
+  const local = typeof entry.path === "string" ? entry.path.trim() : ""
+  if (!local) missing.push(`repos[${index}].path`)
   if (missing.length) return { missing }
   const clone = typeof entry.clone === "string" && entry.clone.trim() ? entry.clone.trim() : undefined
   const branch = typeof entry.branch === "string" && entry.branch.trim() ? entry.branch.trim() : undefined
@@ -354,7 +346,7 @@ export type ParsedAreaFile =
   | { ok: false; kind: AreaIssue["kind"]; detail: string }
 
 // Parse one area markdown file. Idempotent: a valid file returns ok with no issue.
-export function parseAreaFile(text: string, area: string, source: string, cfg: Config): ParsedAreaFile {
+export function parseAreaFile(text: string, area: string, source: string, _cfg?: unknown): ParsedAreaFile {
   const split = splitFrontMatter(text)
   if (!split) {
     return {
@@ -417,7 +409,7 @@ export function parseAreaFile(text: string, area: string, source: string, cfg: C
     }
   }
   reposRaw.forEach((entry, index) => {
-    const result = pointerFromEntry(entry, area, source, cfg, index)
+    const result = pointerFromEntry(entry, area, source, index)
     if (result.problems) problems.push(...result.problems)
     if (result.missing?.length) missing.push(...result.missing)
     else if (result.pointer) repos.push(result.pointer)
@@ -470,7 +462,7 @@ export function parseAreaLinks(text: string, areaRoot: string): { name: string; 
 }
 
 // Loads every area file under areaRoot (and any linked from AGENTS.md). Invalid files become issues, not repos.
-export async function loadAreas(cfg: Config, home: string): Promise<LoadedAreas> {
+export async function loadAreas(cfg: Pick<Config, "areaRoot">, home: string): Promise<LoadedAreas> {
   const areas: AreaInfo[] = []
   const issues: AreaIssue[] = []
   const byName = new Map<string, RepoPointer>()
@@ -711,7 +703,6 @@ export function findTool(cfg: Config, store: Store) {
 
 // Startup / chief-prompt warnings. Cheap: reuses loadAreas; silent once every file is valid.
 export async function areaStartupWarnings(cfg: Config, home: string) {
-  if (!cfg.areas) return [] as string[]
   const { issues } = await loadAreas(cfg, home)
   return issues.map((issue) => issue.kind === "unknown-key" || issue.kind === "invalid-value" ? `opencode-chief-of-staff: ${issue.detail}` : issue.kind === "duplicate-repo" ? `opencode-chief-of-staff: ${issue.detail}` : `opencode-chief-of-staff: ${areaMigrationInstruction(issue.file, issue.detail).split("\n")[0]} Rewrite ${issue.file} to YAML front matter (see repo_index or the chief prompt).`)
 }
@@ -723,34 +714,26 @@ export function areasPromptSection(issues: AreaIssue[]) {
 ${formatAreaIssues(issues)}`
 }
 
-// Clones a missing sub-repo from its recorded pointer only. Never takes an arbitrary URL from the caller.
+// The clone folder comes only from the area file's path. Clones a missing sub-repo from its recorded pointer only.
 export async function ensureClone(cfg: Config, store: Store, repoName: string) {
-  const roots = await Promise.all(repoRoots(cfg).map((root) => real(path.resolve(store.home, root))))
-  const root = roots[0] ?? path.resolve(store.home, "repos")
-  const pointer = await findPointer(cfg, store.home, repoName)
-  let target = pointer
-    ? await real(path.isAbsolute(pointer.path) ? pointer.path : path.resolve(store.home, pointer.path))
-    : path.join(root, repoName)
+  const loaded = await loadAreas(cfg, store.home)
+  const pointer = loaded.all.find((r) => r.name === repoName || path.basename(r.path) === repoName)
   if (!pointer) {
-    for (const candidate of roots) {
-      const at = path.join(candidate, repoName)
-      if (await exists(at)) {
-        target = at
-        break
-      }
-    }
-  }
-
-  if (await exists(path.join(target, ".git")) || await exists(target)) {
-    return { path: target, cloned: false as const, pointer }
-  }
-
-  if (!cfg.areas) {
-    throw new Error(`No sub-repo at ${target}. Clone it under ${root} first${pointer?.clone ? ` (pointer clone: ${pointer.clone})` : ""}.`)
-  }
-  if (!pointer?.clone) {
+    const issues = formatAreaIssues(loaded.issues)
     throw new Error(
-      `No sub-repo at ${target}, and no clone URL in an area file for "${repoName}". Add clone under repos: in areas/<name>.md, then call task_worktree again.`,
+      `No area file lists "${repoName}". Add it under repos: in a file in ${cfg.areaRoot}/ with name, path (where the clone lives) and clone, then call again.` +
+        (issues ? `\n\n${issues}` : ""),
+    )
+  }
+  if (!pointer.path.trim())
+    throw new Error(`The area pointer for "${repoName}" in ${pointer.source} has no path. Add path: where the clone lives.`)
+  const target = await real(path.isAbsolute(pointer.path) ? pointer.path : path.resolve(store.home, pointer.path))
+
+  if (await exists(target)) return { path: target, cloned: false as const, pointer }
+
+  if (!pointer.clone) {
+    throw new Error(
+      `No sub-repo at ${target}, and no clone URL in ${pointer.source} for "${repoName}". Add clone under repos: there, or clone it to that path yourself, then call task_worktree again.`,
     )
   }
   // Only clone URLs that came from a recorded area file — never from the tool caller.

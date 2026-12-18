@@ -1,1 +1,1 @@
-An existing worktree to adopt, or where to create the new one. Leave out for the default place.
+An existing worktree to adopt, or where to create the new one. It must sit inside the worktrees folder. Leave out for the default place.

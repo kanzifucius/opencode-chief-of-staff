@@ -51,7 +51,6 @@ export const DEFAULTS = {
   // User `delegate.pr` entries still win when set.
   prCreator: true,
   // Area files and repo pointers (progressive disclosure). Powers repo_index and clone-if-missing.
-  areas: true,
   // After task_worktree succeeds, run a dependency install in the worktree before the first [impl/*].
   // Off by default: installs need network and can be long. Prefer per-repo settings.install; else lockfile detection.
   installDeps: false,
@@ -85,17 +84,16 @@ export const DEFAULTS = {
   // further [impl], the rated implement aliases, and [escalate] are refused unless the description includes budget-ok.
   taskBudgetUsd: 0,
 
-  // Where the sub-repo clones and their worktrees live, relative to the home repo (or absolute).
-  // A list allows more than one folder, for example ["repos", "../kanzi"].
-  subRepoRoot: "repos" as string | string[],
-  // Where task_worktree puts a new worktree, relative to the root that holds the clone.
-  worktreePath: "{repo}.wt/{task}",
+  // Where task_worktree puts worktrees, relative to the home repo (or absolute). Clones live where area files say.
+  worktreeRoot: "worktrees",
+  // Where task_worktree puts a new worktree, relative to worktreeRoot.
+  worktreePath: "{repo}/{task}",
   // Branch made for a new worktree when branchTemplate is empty. {task} is the task id.
   branch: "task/{task}",
   // Branch pattern when set, for example "feat/{wi}-{task}". {task} is the task id, {wi} its trailing number, {repo} the clone name.
   // An empty string keeps `branch`. A branch passed to task_worktree still wins.
   branchTemplate: "",
-  // The home repo. Leave empty to detect it: the directory above a sub-repo root that holds the OpenCode config.
+  // The home repo. Leave empty to detect it: the directory above the worktrees folder that holds the OpenCode config.
   home: "",
   // Working state (tasks, docs, reports, worktrees), relative to the home repo.
   // Empty means ".chief".
@@ -228,12 +226,6 @@ function stringPath(value: unknown, fallback: string): string {
   return fallback
 }
 
-function subRepoRootOf(value: unknown): Config["subRepoRoot"] {
-  if (typeof value === "string") return value
-  if (Array.isArray(value)) return value.map((item) => String(item))
-  return DEFAULTS.subRepoRoot
-}
-
 export function resolveConfig(
   options: Record<string, unknown> | undefined,
   resolveOptions: ResolveConfigOptions = {},
@@ -268,7 +260,6 @@ export function resolveConfig(
     ...given,
     ...coerced,
     worktreeBackend: parseWorktreeBackend(given.worktreeBackend, DEFAULTS.worktreeBackend),
-    subRepoRoot: subRepoRootOf(given.subRepoRoot),
     prCreator,
     delegate,
     allowAgents,
@@ -355,11 +346,9 @@ export function builtinAgentIds() {
   return BUILTIN_AGENTS
 }
 
-// Every folder that may hold clones. A single string stays one entry.
-export function repoRoots(cfg: Config): string[] {
-  const value = cfg.subRepoRoot
-  const list = Array.isArray(value) ? value : [value]
-  return [...new Set(list.map((root) => root.trim()).filter(Boolean))]
+// The folder that holds task worktrees, as written (relative to the home repo, or absolute).
+export function worktreesFolder(cfg: Pick<Config, "worktreeRoot">): string {
+  return cfg.worktreeRoot.trim().replace(/\\/g, "/").replace(/\/+$/, "") || "worktrees"
 }
 
 // New-install / prompt label when disk has not been consulted. Empty config means `.chief`.

@@ -67,7 +67,7 @@ test("idle upserts cumulative cost and tokens onto the task file", async () => {
   const sent = await h.delegate("worker", "[impl/low] T-1 x")
   const child = await h.start(sent)
   h.world.sessionCosts[child] = { cost: 0.012, tokens: tokens(1200, 340) }
-  const there = await h.boot(path.join(h.home, "repos/app.wt/T-1"))
+  const there = await h.boot(path.join(h.home, "worktrees/app/T-1"))
   await h.idle(there, child)
   const record = await h.taskFile("T-1")
   assert.match(record, /cost: 0\.012/)
@@ -89,7 +89,7 @@ test("a second child session adds to the cumulative spend", async () => {
   await h.worktree({ task: "T-1", repo: "app" })
   const first = await h.start(await h.delegate("worker", "[impl/low] T-1 one"))
   h.world.sessionCosts[first] = { cost: 0.01, tokens: tokens(100, 20) }
-  const tree = path.join(h.home, "repos/app.wt/T-1")
+  const tree = path.join(h.home, "worktrees/app/T-1")
   const there = await h.boot(tree)
   await h.idle(there, first)
   const second = await h.start(await h.delegate("reviewer", "[review/spec] T-1 check"))
@@ -135,7 +135,7 @@ test("missing host cost leaves the task without spend fields", async () => {
   await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
-  const there = await h.boot(path.join(h.home, "repos/app.wt/T-1"))
+  const there = await h.boot(path.join(h.home, "worktrees/app/T-1"))
   await h.idle(there, child)
   const record = await h.taskFile("T-1")
   assert.doesNotMatch(record, /^cost:/m)

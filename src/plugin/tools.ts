@@ -36,7 +36,7 @@ export function registeredToolNames(cfg: Config): string[] {
   if (cfg.worktrees) names.push("task_worktree")
   names.push("task_close")
   names.push("task_status")
-  if (cfg.areas) names.push("repo_index", "area_find", "repo_clone", "areas_audit")
+  names.push("repo_index", "area_find", "repo_clone", "areas_audit")
   return names
 }
 
@@ -188,12 +188,10 @@ export async function registerTools({ ctx, cfg, store }: Services) {
       }
       add(closeTool(cfg, store))
       add(statusTool(cfg, store))
-      if (cfg.areas) {
-        add(indexTool(cfg, store))
-        add(findTool(cfg, store))
-        add(cloneTool(cfg, store))
-        add(auditTool(cfg, store))
-      }
+      add(indexTool(cfg, store))
+      add(findTool(cfg, store))
+      add(cloneTool(cfg, store))
+      add(auditTool(cfg, store))
       for (const warning of requiredToolWarnings(cfg, registered)) {
         if (requiredToolWarned.has(warning)) continue
         requiredToolWarned.add(warning)

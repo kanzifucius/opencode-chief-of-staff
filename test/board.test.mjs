@@ -126,14 +126,14 @@ test("worktree-only orphans do not appear as queued board cards", async () => {
 })
 
 test("the task list shows status, worktree, branch and ahead, and does not write", async () => {
-  const task = { status: "running", title: "Fix rounding", worktree: "repos/app.wt/T-1", branch: "task/T-1",
+  const task = { status: "running", title: "Fix rounding", worktree: "worktrees/app/T-1", branch: "task/T-1",
     base: "origin/main", agent: "senior-worker", review: "finished", findings: "pending" }
   const { store } = await homeWith(task)
   const before = await readFile(store.file("sessions", "t-default", "tasks", "T-1.md"), "utf8")
   const rows = await taskRows(store)
   assert.equal(rows[0].status, "running")
   assert.equal(rows[0].title, "Fix rounding")
-  assert.equal(rows[0].worktree, "repos/app.wt/T-1")
+  assert.equal(rows[0].worktree, "worktrees/app/T-1")
   assert.equal(rows[0].branch, "task/T-1")
   assert.equal(rows[0].ahead, "-")
   assert.equal(rows[0].base, "origin/main")
@@ -147,7 +147,7 @@ test("the task list shows status, worktree, branch and ahead, and does not write
     async select(options) {
       selects += 1
       assert.equal(options.options[0].title, "T-1 — Fix rounding  running")
-      assert.match(options.options[0].description, /repos\/app\.wt\/T-1\s+task\/T-1\s+ahead=- of origin\/main/)
+      assert.match(options.options[0].description, /worktrees\/app\/T-1\s+task\/T-1\s+ahead=- of origin\/main/)
       assert.equal(options.actions[0].bind, "i")
       return selects === 1 ? "T-1" : undefined
     },

@@ -15,7 +15,7 @@ import { fullHost } from "./harness.mjs"
 async function ready(h, task = "T-1") {
   await h.doc(task)
   await h.worktree({ task, repo: "app" })
-  return path.join(h.home, "repos/app.wt", task)
+  return path.join(h.home, "worktrees/app", task)
 }
 
 test("openForContinuation keeps impl running and review in-review only", () => {
@@ -155,7 +155,7 @@ test("home watching after a move does not steer; in-review impl does not steer",
 
   await h.doc("T-2")
   await h.worktree({ task: "T-2", repo: "app" })
-  const highTree = path.join(h.home, "repos/app.wt/T-2")
+  const highTree = path.join(h.home, "worktrees/app/T-2")
   const impl = await h.start(await h.delegate("worker", "[impl/high] T-2 x"))
   const there = await h.boot(highTree)
   await h.submit(impl, "T-2")

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict"
+import path from "node:path"
 import { test } from "node:test"
 import { fullHost } from "./harness.mjs"
 
 test("home binds prompts before execution guards; child instances keep the shared registration order", async () => {
   const host = await fullHost({ features: { liveCapture: true } })
-  const child = await host.boot(host.app)
+  await host.doc("T-1")
+  await host.worktree({ task: "T-1", repo: "app" })
+  const child = await host.boot(path.join(host.home, "worktrees/app/T-1"))
   const shared = ["command.transform", "command.transform", "permission.evaluate", "tool.transform"]
   const hooks = [
     "tool.execute.before", "tool.execute.after", "session.experimental.idle", "session.context",

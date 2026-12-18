@@ -92,7 +92,7 @@ export function openTool(store: Store, cfg?: Pick<Config, "grill" | "sessions" |
       let doneWhen = input.doneWhen !== undefined ? String(input.doneWhen) : ""
       const repo = (input as { repo?: unknown }).repo !== undefined ? String((input as { repo?: unknown }).repo).trim() : ""
       // An explicit doneWhen always wins. Only a missing one falls back to the repo's area checks.
-      if (!doneWhen.trim() && repo && cfg?.areas) {
+      if (!doneWhen.trim() && repo && cfg?.areaRoot) {
         const found = await areaPointerForRepo(cfg as Config, store.home, repo).catch(() => undefined)
         doneWhen = doneWhenFromChecks(found?.pointer.checks) ?? ""
       }

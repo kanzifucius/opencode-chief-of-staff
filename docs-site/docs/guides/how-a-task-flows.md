@@ -70,7 +70,7 @@ The first word after the label is the task id, except `[map]`, where it is the r
 
 ## Worktrunk layout
 
-With `git.worktrees` set to `"worktrunk"`, `task_worktree` passes the target path (`paths.worktree`, default `{repo}.wt/{task}`) to `wt switch --path`. If your `wt` has no `--path` (the flag is experimental; v0.80.0 lacks it), the plugin passes `--config-set 'worktree-path = "<absolute path>"'` instead. If it has neither, `task_worktree` stops and tells you to upgrade Worktrunk or use `git.worktrees = "git"`. The support check runs once per command.
+With `git.worktrees` set to `"worktrunk"`, `task_worktree` passes the target path (`paths.worktree`, default `{repo}/{task}`, under `paths.worktrees`) to `wt switch --path`. If your `wt` has no `--path` (the flag is experimental; v0.80.0 lacks it), the plugin passes `--config-set 'worktree-path = "<absolute path>"'` instead. If it has neither, `task_worktree` stops and tells you to upgrade Worktrunk or use `git.worktrees = "git"`. The support check runs once per command.
 
 A manual `wt switch` uses Worktrunk's own `worktree-path` (default `{{ repo_path }}/../{{ repo }}.{{ branch | sanitize }}`), so it can land somewhere else. `/chief doctor` lists such worktrees of managed clones under "Worktree layout", and `/chief check <task>` adds a `Layout:` line when the task's own worktree is off the layout. Each warning names the expected path and the fix:
 
@@ -85,4 +85,4 @@ Worktrunk only knows the branch, so `{task}` can be written as `{{ branch | sani
 
 ## Area context in delegations
 
-When a delegation for a task runs in a worktree of a repo that an area file lists, the plugin adds an `Area context:` block after the worktree line. It names the area and its file, then the repo's `purpose`, `notes`, `checks`, `setup`, `deployedBy` and `release` from the area front matter. Workers and reviewers therefore see slow-changing repo facts, such as where it is deployed or how to check it, without reading the area files. A line is left out when its value is missing, and a repo with no area gets no block. This needs `features.areas`.
+When a delegation for a task runs in a worktree of a repo that an area file lists, the plugin adds an `Area context:` block after the worktree line. It names the area and its file, then the repo's `purpose`, `notes`, `checks`, `setup`, `deployedBy` and `release` from the area front matter. Workers and reviewers therefore see slow-changing repo facts, such as where it is deployed or how to check it, without reading the area files. A line is left out when its value is missing, and a repo with no area gets no block.

@@ -31,7 +31,7 @@ export function statusTool(cfg: Config, store: Store) {
   const tasksPath = `${store.stateDir}/sessions`
   return {
     name: "task_status",
-    description: renderTemplate("tools/status.md", { tasksPath }) + (cfg.areas ? renderTemplate("tools/status-areas.md") : ""),
+    description: renderTemplate("tools/status.md", { tasksPath }) + renderTemplate("tools/status-areas.md"),
     input: {
       type: "object",
       properties: {
@@ -80,7 +80,7 @@ export function statusTool(cfg: Config, store: Store) {
         const record = recorded.find((r) => r.task === task)
         const before = await loadTask(store, task)
         const repo = record?.repo ?? before?.repo
-        const area = cfg.areas && repo ? (await areaForRepo(cfg, store.home, repo))?.name ?? "-" : "-"
+        const area = repo ? (await areaForRepo(cfg, store.home, repo))?.name ?? "-" : "-"
         const title = before?.title || ""
         if (!record) {
           const { status } = await upsertTask(store, task, (latest) =>
@@ -123,7 +123,7 @@ export function statusTool(cfg: Config, store: Store) {
         })
       }
 
-      const areaIssues = cfg.areas ? (await loadAreas(cfg, store.home)).issues : []
+      const areaIssues = (await loadAreas(cfg, store.home)).issues
       const migration = formatAreaIssues(areaIssues)
       const suffix = (edited ? `\n${edited}` : "") + (migration ? `\n\n${migration}` : "")
       const refreshed = await listTasks(store)
@@ -144,7 +144,7 @@ export function statusTool(cfg: Config, store: Store) {
       }
       const ready = input.task ? [] : deps.readyIds()
       const readyLine = ready.length ? `\nReady: ${ready.join(", ")}` : ""
-      const useAreas = cfg.areas && rows.some((r) => r.area !== "-")
+      const useAreas = rows.some((r) => r.area !== "-")
       if (useAreas) {
         rows.sort((a, b) => a.area.localeCompare(b.area) || (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9) || a.task.localeCompare(b.task))
         const lines: string[] = []

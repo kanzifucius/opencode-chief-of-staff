@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
-import { repoRoots, type Config } from "../config/resolve.ts"
+import { type Config } from "../config/resolve.ts"
 import { exists, git as runGit, type Store } from "../store/paths.ts"
 import { renderTemplate } from "../templates.ts"
-import { findOrphans, isPlaceholderUrl, orphanYaml, sameRemote } from "./clone.ts"
+import { isPlaceholderUrl, sameRemote } from "./clone.ts"
 import { loadAreas, splitFrontMatter, type AreaInfo, type RepoPointer } from "./areas.ts"
 
 // Read-only: nothing here writes an area file. The chief applies a proposed edit only after the user approves it.
@@ -34,7 +34,6 @@ export type AuditResult = { problems: AuditProblem[]; edits: ProposedEdit[] }
 export type GitFn = (cwd: string, ...args: string[]) => Promise<string>
 export type AuditOptions = { area?: string; now?: number; git?: GitFn }
 
-const NO_AREA_FILE = "(no area file yet)"
 
 function abs(home: string, rel: string) {
   return path.isAbsolute(rel) ? rel : path.resolve(home, rel)
@@ -249,21 +248,8 @@ export async function auditAreas(cfg: Config, home: string, options: AuditOption
     }
   }
 
-  // Coverage: git repos under the repo roots that no area names.
-  if (!options.area) {
-    const orphans = await findOrphans(cfg, home, loaded.all)
-    if (orphans.length) {
-      const root = (repoRoots(cfg)[0] ?? "repos").replace(/\\/g, "/")
-      for (const orphan of orphans) {
-        add({ severity: "info", check: "coverage", repo: orphan.name, message: `${orphan.path} is a git repo that no area file names.`, fix: "Add it under repos: in the area it belongs to (draft below)." })
-      }
-      const yaml = orphanYaml(orphans, root).split("\n")
-      changes.set(NO_AREA_FILE, [{ line: 0, remove: [], add: yaml }])
-    }
-  }
-
   const edits: ProposedEdit[] = []
-  for (const file of new Set(problems.map((p) => p.file ?? (p.check === "coverage" ? NO_AREA_FILE : undefined)).filter((f): f is string => !!f))) {
+  for (const file of new Set(problems.map((p) => p.file).filter((f): f is string => !!f))) {
     const list = (changes.get(file) ?? []).sort((a, b) => a.line - b.line)
     edits.push({ file, changes: list, note: list.length ? undefined : "No mechanical edit; apply the suggested fixes by hand." })
   }
@@ -318,12 +304,12 @@ export function auditCommand(
   return {
     name: "chief-audit",
     description:
-      "Audit the area files (areas_audit): structure, repos on disk, remotes, stale notes, coverage and checks. Pass an area name to audit one area. Presents problems and proposed edits, and applies nothing without your approval.",
+      "Audit the area files (areas_audit): structure, repos on disk, remotes, stale notes and checks. Pass an area name to audit one area. Presents problems and proposed edits, and applies nothing without your approval.",
     execute: async (input: { sessionID: string; delivery?: "steer" | "queue"; prompt?: { text?: string } }) => {
       const { sessionID, delivery } = input
       const area = input.prompt?.text?.trim() || undefined
       if (area && /\s/.test(area)) return say(sessionID, AUDIT_USAGE, delivery)
-      if (!store || !cfg.areas) return say(sessionID, "Area audit reads area files, and there is no home repo or features.areas is off. Nothing was audited.", delivery)
+      if (!store) return say(sessionID, "Area audit reads area files, and there is no home repo. Nothing was audited.", delivery)
       try {
         const report = formatAudit(await auditAreas(cfg, store.home, { area }))
         await say(

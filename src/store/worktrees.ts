@@ -5,7 +5,7 @@ import { runFile } from "./exec.ts"
 import { writeAtomic } from "./atomic.ts"
 import path from "node:path"
 import { ensureClone, loadAreas, type RepoPointer } from "../tools/areas.ts"
-import { branchName, repoRoots, type Config } from "../config/resolve.ts"
+import { branchName, worktreesFolder, type Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { installInWorktree, installLine, type InstallResult } from "./install.ts"
 import { covers, exists, git, inside, real, type Store } from "./paths.ts"
@@ -64,9 +64,9 @@ export type Worktree = {
 }
 type Request = { task: string; repo: string; base?: string; branch?: string; path?: string }
 
-export async function containerRoots(cfg: Config, home: string) {
-  const roots = await Promise.all(repoRoots(cfg).map((root) => real(path.resolve(home, root))))
-  return roots.length ? roots : [await real(path.resolve(home, "repos"))]
+/** The folder that holds every task worktree, as a real path, resolved from the home repo. */
+export async function worktreesRoot(cfg: Config, home: string) {
+  return real(path.resolve(home, worktreesFolder(cfg)))
 }
 
 const topLevel = async (dir: string) => real(await git(dir, "rev-parse", "--show-toplevel"))
@@ -144,14 +144,9 @@ async function startPoint(clone: string, statusBase: string, explicit?: string) 
   return { ref, sha }
 }
 
-// Worktrees always live under the home repo, so OpenCode finds the home agents, skills and plugin from them.
-// A clone inside a home root keeps its worktree in that root; an outside clone (an area path, or a root
-// outside home) gets its worktree under the home repo's first root.
-export function placeFor(home: string, containers: string[], clone: string) {
-  const homed = containers.filter((root) => covers(home, root))
-  const holding = homed.find((root) => covers(root, clone) && root !== clone)
-  if (holding) return holding
-  return homed[0] ?? path.join(home, "repos")
+// Where paths.worktree puts a task's worktree: under the worktrees folder, resolved from the home repo.
+export function placeFor(cfg: Pick<Config, "worktreePath">, root: string, repo: string, task: string) {
+  return path.resolve(root, cfg.worktreePath.replaceAll("{repo}", repo).replaceAll("{task}", task))
 }
 
 // merge-base of HEAD and origin/<statusBase>, without fetching. Undefined when it cannot be worked out.
@@ -175,54 +170,25 @@ async function markHome(worktree: string, home: string) {
 export async function bind(cfg: Config, store: Store, input: Request) {
   const worktreeId = parseWorktreeId(input.task)
   if (!worktreeId) throw new Error(`"${input.task}" is not a task id.`)
-  const containers = await containerRoots(cfg, store.home)
-  const root = containers[0]
-  let cloned = false
-  let fromPointer = false
-  let pointer: RepoPointer | undefined
-  let pointerBranchTemplate = ""
-  let given = path.resolve(root, input.repo)
-  if (cfg.areas) {
-    const ensured = await ensureClone(cfg, store, input.repo)
-    cloned = ensured.cloned
-    pointer = ensured.pointer ?? undefined
-    fromPointer = pointer !== undefined
-    pointerBranchTemplate = pointer?.settings?.branchTemplate?.trim() ?? ""
-    given = ensured.path
-  } else {
-    for (const candidate of containers) {
-      const at = path.resolve(candidate, input.repo)
-      if (await exists(at)) {
-        given = at
-        break
-      }
-    }
-  }
-  if (!(await exists(given))) throw new Error(`No sub-repo at ${given}. Clone it under ${containers.join(" or ")} first.`)
+  const root = await worktreesRoot(cfg, store.home)
+  // The clone's place comes only from its area pointer (ensureClone refuses without one).
+  const ensured = await ensureClone(cfg, store, input.repo)
+  const cloned = ensured.cloned
+  const pointer: RepoPointer = ensured.pointer
+  const pointerBranchTemplate = pointer.settings?.branchTemplate?.trim() ?? ""
+  const given = ensured.path
+  if (!(await exists(given))) throw new Error(`No sub-repo at ${given}. Clone it there first, or add clone: to ${pointer.source}.`)
   const top = await topLevel(given).catch(() => undefined)
-  // A folder named in an area file is allowed even when it sits outside subRepoRoot.
-  if (!top || (!containers.some((item) => covers(item, top)) && !fromPointer))
-    throw new Error(`${given} is not a git repository of its own under ${containers.join(" or ")}.`)
+  if (!top || top !== (await real(given))) throw new Error(`${given} is not a git repository of its own.`)
   const clone = await mainCheckout(top)
   const repo = path.basename(clone)
   const branchCfg = pointerBranchTemplate ? { ...cfg, branchTemplate: pointerBranchTemplate } : cfg
   const branch = input.branch ?? branchName(branchCfg, input.task, repo)
   await assertBranchName(clone, branch)
-  const place = placeFor(store.home, containers, clone)
-  const wanted = input.path
-    ? path.resolve(store.home, input.path)
-    : path.resolve(place, cfg.worktreePath.replace("{repo}", repo).replace("{task}", input.task))
+  const wanted = input.path ? path.resolve(store.home, input.path) : placeFor(cfg, root, repo, input.task)
   const target = (await exists(wanted)) ? await real(wanted) : wanted
-  const homeReal = await real(store.home)
-  if (covers(homeReal, target) || covers(store.home, target)) {
-    if (!containers.some((item) => covers(item, target)))
-      throw new Error(`${target} is outside the sub-repo root (${containers.join(", ")}).`)
-  } else if (await exists(target)) {
-    const use = path.resolve(place, cfg.worktreePath.replace("{repo}", repo).replace("{task}", input.task))
-    throw new Error(`${target} is outside the home repo, so agents and skills defined there are not found from it. Worktrees must live under the home repo: use ${use} (omit path to create it, or move the worktree with git worktree move).`)
-  } else {
-    throw new Error(`${target} is outside the home repo (${homeReal}). Omit path, or pick one under ${place}.`)
-  }
+  if (!covers(root, target) || target === root)
+    throw new Error(`${target} is outside the worktrees folder (${root}). Leave out path, or choose a folder under it.`)
 
   const records = await listWorktrees(store)
   const before = records.find((r) => r.task === input.task)
@@ -300,30 +266,19 @@ export async function bind(cfg: Config, store: Store, input: Request) {
   return { worktree, same, cloned, pointer, copyIgnored }
 }
 
-/** Every clone under the configured repo roots (and area pointers), as real paths. */
+/** Every clone named by an area pointer that exists on disk, as real paths. */
 export async function managedClones(cfg: Config, home: string) {
   const clones = new Set<string>()
-  for (const root of await containerRoots(cfg, home).catch(() => [] as string[])) {
-    if (!(await exists(root))) continue
-    for (const name of await readdir(root).catch(() => [] as string[])) {
-      if (name.endsWith(".wt")) continue
-      const candidate = path.join(root, name)
-      if (!(await stat(path.join(candidate, ".git")).then((info) => info.isDirectory(), () => false))) continue
-      clones.add(await real(candidate))
-    }
-  }
-  if (cfg.areas) {
-    const areas = await loadAreas(cfg, home).catch(() => undefined)
-    for (const pointer of areas?.all ?? []) {
-      const dir = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
-      if (!(await exists(path.join(dir, ".git")))) continue
-      clones.add(await real(dir))
-    }
+  const areas = await loadAreas(cfg, home).catch(() => undefined)
+  for (const pointer of areas?.all ?? []) {
+    const dir = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
+    if (!(await exists(path.join(dir, ".git")))) continue
+    clones.add(await real(dir))
   }
   return [...clones]
 }
 
-/** Write the Worktrunk copy-ignored post-start hook into every clone under the configured repo roots (and area pointers). */
+/** Write the Worktrunk copy-ignored post-start hook into every clone named by an area pointer. */
 export async function ensureWorktrunkCopyIgnoredAcrossRepos(cfg: Config, home: string) {
   for (const clone of await managedClones(cfg, home)) await ensureWorktrunkCopyIgnoredHook(clone)
 }
@@ -560,13 +515,13 @@ export function worktreeTool(cfg: Config, store: Store) {
     description:
       renderTemplate(cfg.worktreeBackend === "worktrunk" ? "tools/worktree-worktrunk.md" : "tools/worktree-git.md")
       + renderTemplate("tools/worktree-run.md")
-      + (cfg.areas ? renderTemplate("tools/worktree-clone.md") : "")
+      + renderTemplate("tools/worktree-clone.md")
       + (cfg.installDeps ? renderTemplate("tools/worktree-install.md") : ""),
     input: {
       type: "object",
       properties: {
         task: taskId,
-        repo: { type: "string", description: renderTemplate("tools/worktree-repo.md", { roots: repoRoots(cfg).join(" or ") }) },
+        repo: { type: "string", description: renderTemplate("tools/worktree-repo.md") },
         base: { type: "string", description: renderTemplate("tools/worktree-base.md") },
         branch: { type: "string", description: renderTemplate("tools/worktree-branch.md", { branch: (cfg.branchTemplate.trim() || cfg.branch).replaceAll("{task}", "<task>").replaceAll("{wi}", "<work item>").replaceAll("{repo}", "<repo>") }) },
         path: { type: "string", description: renderTemplate("tools/worktree-path.md") },

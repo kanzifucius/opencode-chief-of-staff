@@ -133,7 +133,7 @@ export async function handoffNotes(
 
 // The repo's area, purpose and notes, so a child sees facts kept in the area file. Never throws.
 async function areaContext(cfg: Config, store: Store, repo: string | undefined) {
-  if (!cfg.areas || !repo) return undefined
+  if (!repo) return undefined
   try {
     const found = await areaPointerForRepo(cfg, store.home, repo)
     if (!found) return undefined

@@ -1,7 +1,8 @@
 // The chief of staff parts: agents, docs, worktrees, the session move and the guards.
 // Driven by a stub host on real git repositories: no OpenCode server and no model.
 import assert from "node:assert/strict";
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { taskRows } from "../src/tui/board.ts";
@@ -53,7 +54,7 @@ function areaMarkdown(
 async function ready(h, task = "T-1") {
   await h.doc(task);
   await h.worktree({ task, repo: "app" });
-  return path.join(h.home, "repos/app.wt", task);
+  return path.join(h.home, "worktrees/app", task);
 }
 
 test("each part can be switched off", async () => {
@@ -98,13 +99,13 @@ test("full host default profile routing uses the balanced worker", async () => {
 
 test("task_worktree creates a worktree of the sub-repo with git", async () => {
   const h = await fullHost();
-  const expected = path.join(h.home, "repos/app.wt/T-1");
+  const expected = path.join(h.home, "worktrees/app/T-1");
   assert.equal(
     await h.worktree({ task: "T-1", repo: "app" }),
     `Worktree: ${expected} on branch task/T-1 (created).\nStarted from origin/main.\nRecorded. Every [impl/*] and [review] for T-1 will run inside it.`,
   );
   assert.equal(git(expected, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1");
-  assert.match(git(h.app, "worktree", "list"), /app\.wt\/T-1/);
+  assert.match(git(h.app, "worktree", "list"), /worktrees\/app\/T-1/);
   assert.match(
     await h.worktree({ task: "T-1", repo: "app" }),
     /Already recorded\./,
@@ -129,7 +130,7 @@ test("task_worktree creates a worktree of the sub-repo with git", async () => {
   });
   assert.equal(
     git(
-      path.join(h.home, "repos/app.wt/T-2"),
+      path.join(h.home, "worktrees/app/T-2"),
       "rev-parse",
       "--abbrev-ref",
       "HEAD",
@@ -157,7 +158,7 @@ test("task_worktree always starts from origin/statusBase, not a drifted local ma
   git(h.app, "commit", "-q", "-m", "local only on main");
   assert.notEqual(git(h.app, "rev-parse", "main"), tip);
   await h.worktree({ task: "T-1", repo: "app", base: "origin/main" });
-  const worktree = path.join(h.home, "repos/app.wt/T-1");
+  const worktree = path.join(h.home, "worktrees/app/T-1");
   assert.equal(git(worktree, "rev-parse", "HEAD"), tip);
   const record = await h.getWorktree("T-1");
   assert.equal(record.base, "origin/main");
@@ -166,7 +167,7 @@ test("task_worktree always starts from origin/statusBase, not a drifted local ma
 
 test("task_worktree adopts an existing worktree and refuses what is not one", async () => {
   const h = await fullHost();
-  const mine = path.join(h.home, "repos/app-hotfix");
+  const mine = path.join(h.home, "worktrees/app-hotfix");
   git(h.app, "worktree", "add", "-q", "-b", "hotfix", mine);
   assert.match(
     await h.worktree({ task: "T-1", repo: "app", path: mine }),
@@ -182,16 +183,27 @@ test("task_worktree adopts an existing worktree and refuses what is not one", as
   );
   await assert.rejects(
     h.worktree({ task: "T-3", repo: "missing" }),
-    /no clone URL in an area pointer for "missing"|No sub-repo at .*repos\/missing/,
+    /No area file lists "missing"/,
   );
   await mkdir(path.join(h.home, "repos/plain"));
   await assert.rejects(
     h.worktree({ task: "T-3", repo: "plain" }),
+    /No area file lists "plain"/,
+  );
+  await h.put("areas/plain.md", areaMarkdown([{ name: "plain", path: "repos/plain" }, { name: "nopath", clone: "file:///nowhere" }]));
+  await assert.rejects(
+    h.worktree({ task: "T-3", repo: "nopath" }),
+    /No area file lists "nopath"[\s\S]*repos\[1\]\.path/,
+  );
+  await h.put("areas/plain.md", areaMarkdown([{ name: "plain", path: "repos/plain" }]));
+  await assert.rejects(
+    h.worktree({ task: "T-3", repo: "plain" }),
     /is not a git repository of its own/,
   );
+  await h.put("areas/plain.md", areaMarkdown([{ name: "gone", path: "repos/gone" }]));
   await assert.rejects(
-    h.worktree({ task: "T-3", repo: ".." }),
-    /is not a git repository of its own/,
+    h.worktree({ task: "T-3", repo: "gone" }),
+    /No sub-repo at .*repos\/gone, and no clone URL/,
   );
   await assert.rejects(
     h.worktree({
@@ -199,23 +211,24 @@ test("task_worktree adopts an existing worktree and refuses what is not one", as
       repo: "app",
       path: path.join(h.home, "elsewhere"),
     }),
-    /is outside the sub-repo root/,
+    /is outside the worktrees folder/,
   );
-  const free = path.join(h.home, "repos/app-free");
+  const free = path.join(h.home, "worktrees/app-free");
   git(h.app, "worktree", "add", "-q", "-b", "free", free);
   await assert.rejects(
     h.worktree({ task: "T-3", repo: "contract", path: free }),
     /is not a worktree of .*repos\/contract/,
   );
+  await mkdir(path.join(h.home, "worktrees/not-a-tree"), { recursive: true });
   await assert.rejects(
-    h.worktree({ task: "T-3", repo: "app", path: path.join(h.app, "src") }),
+    h.worktree({ task: "T-3", repo: "app", path: path.join(h.home, "worktrees/not-a-tree") }),
     /is not the top of a git worktree/,
   );
   await assert.rejects(
     h.worktree({ task: "bad id", repo: "app" }),
     /is not a task id/,
   );
-  const detached = path.join(h.home, "repos/app-detached");
+  const detached = path.join(h.home, "worktrees/app-detached");
   git(h.app, "worktree", "add", "-q", "--detach", detached);
   await assert.rejects(
     h.worktree({ task: "T-3", repo: "app", path: detached }),
@@ -225,7 +238,7 @@ test("task_worktree adopts an existing worktree and refuses what is not one", as
 
 test("task_close worktreeOnly removes what was created and leaves what was adopted", async () => {
   const h = await fullHost();
-  const made = path.join(h.home, "repos/app.wt/T-1");
+  const made = path.join(h.home, "worktrees/app/T-1");
   await h.worktree({ task: "T-1", repo: "app" });
   await writeFile(path.join(made, "scratch.txt"), "x");
   await assert.rejects(
@@ -235,16 +248,16 @@ test("task_close worktreeOnly removes what was created and leaves what was adopt
   await rm(path.join(made, "scratch.txt"));
   assert.match(
     await h.removeWorktree({ task: "T-1" }),
-    /^T-1: removed .*app\.wt\/T-1; deleted the merged branch task\/T-1\.$/,
+    /^T-1: removed .*worktrees\/app\/T-1; deleted the merged branch task\/T-1\.$/,
   );
-  assert.doesNotMatch(git(h.app, "worktree", "list"), /app\.wt/);
+  assert.doesNotMatch(git(h.app, "worktree", "list"), /worktrees\/app\/T-1/);
   await assert.rejects(
     h.removeWorktree({ task: "T-1" }),
     /No worktree recorded for T-1/,
   );
 
   await h.worktree({ task: "T-2", repo: "app" });
-  const two = path.join(h.home, "repos/app.wt/T-2");
+  const two = path.join(h.home, "worktrees/app/T-2");
   await writeFile(path.join(two, "new.ts"), "x");
   git(two, "add", "-A");
   git(two, "commit", "-q", "-m", "work");
@@ -253,7 +266,7 @@ test("task_close worktreeOnly removes what was created and leaves what was adopt
     /kept the branch task\/T-2: it is not merged/,
   );
 
-  const mine = path.join(h.home, "repos/app-hotfix");
+  const mine = path.join(h.home, "worktrees/app-hotfix");
   git(h.app, "worktree", "add", "-q", "-b", "hotfix", mine);
   await h.worktree({ task: "T-3", repo: "app", path: mine });
   assert.match(
@@ -282,8 +295,10 @@ test("an implementation needs a doc and, if it touches a sub-repo, a worktree", 
   await h.doc("T-1");
   await h.worktree({ task: "T-1", repo: "app" });
   const sent = await h.delegate("worker", "[impl/low] T-1 x");
-  const worktree = path.join(h.home, "repos/app.wt/T-1");
+  const worktree = path.join(h.home, "worktrees/app/T-1");
   const lines = sent.prompt.split("\n\n");
+  assert.equal(lines[3], "Area context:\n- Area: default (areas/default.md)");
+  lines.splice(3, 1);
   assert.equal(lines[0], "P");
   assert.match(
     lines[1],
@@ -308,7 +323,7 @@ test("delegations carry the bound repo's area purpose and notes, and omit them w
   await h.doc("T-1");
   await h.worktree({ task: "T-1", repo: "app" });
   const plain = await h.delegate("worker", "[impl/low] T-1 x");
-  assert.doesNotMatch(plain.prompt, /Area context/);
+  assert.doesNotMatch(plain.prompt, /Purpose:|Notes:/);
   await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`);
   await h.put(
     "areas/billing.md",
@@ -347,7 +362,7 @@ test("a recorded worktree must still exist", async () => {
   await h.doc("T-1");
   await h.worktree({ task: "T-1", repo: "app" });
   await h.delegate("worker", "[impl/low] T-1 x");
-  await rm(path.join(h.home, "repos/app.wt/T-1"), { recursive: true });
+  await rm(path.join(h.home, "worktrees/app/T-1"), { recursive: true });
   await assert.rejects(
     h.delegate("worker", "[impl/low] T-1 x"),
     /The worktree recorded for T-1 .* no longer exists/,
@@ -382,11 +397,11 @@ test("the child is moved into its worktree before it starts", async () => {
   );
   assert.match(
     result.content,
-    /Chief of staff: Bound T-1 to repos\/app\.wt\/T-1/,
+    /Chief of staff: Bound T-1 to worktrees\/app\/T-1/,
   );
   assert.match(
     result.content,
-    /Chief of staff: Locked edits to repos\/app\.wt\/T-1/,
+    /Chief of staff: Locked edits to worktrees\/app\/T-1/,
   );
   assert.doesNotMatch(result.content, /mismatch/);
   assert.match(result.content, /No report file\./);
@@ -406,7 +421,7 @@ test("the child is moved into its worktree before it starts", async () => {
 test("worktree lock rules deny the home and clone, then allow the worktree", () => {
   const rules = worktreeLockRules({
     home: "/home/proj",
-    worktree: "/home/proj/repos/app.wt/T-1",
+    worktree: "/home/proj/worktrees/app/T-1",
     clone: "/home/proj/repos/app",
   });
   assert.deepEqual(rules, [
@@ -416,12 +431,12 @@ test("worktree lock rules deny the home and clone, then allow the worktree", () 
     { action: "edit", resource: "/home/proj/repos/app", effect: "deny" },
     {
       action: "edit",
-      resource: "/home/proj/repos/app.wt/T-1/**",
+      resource: "/home/proj/worktrees/app/T-1/**",
       effect: "allow",
     },
     {
       action: "edit",
-      resource: "/home/proj/repos/app.wt/T-1",
+      resource: "/home/proj/worktrees/app/T-1",
       effect: "allow",
     },
   ]);
@@ -432,7 +447,7 @@ test("an axis reviewer lock denies the worktree and allows only the report", () 
   assert.deepEqual(
     worktreeLockRules({
       home: "/home/proj",
-      worktree: "/home/proj/repos/app.wt/T-1",
+      worktree: "/home/proj/worktrees/app/T-1",
       clone: "/home/proj/repos/app",
       report,
     }),
@@ -443,12 +458,12 @@ test("an axis reviewer lock denies the worktree and allows only the report", () 
       { action: "edit", resource: "/home/proj/repos/app", effect: "deny" },
       {
         action: "edit",
-        resource: "/home/proj/repos/app.wt/T-1/**",
+        resource: "/home/proj/worktrees/app/T-1/**",
         effect: "deny",
       },
       {
         action: "edit",
-        resource: "/home/proj/repos/app.wt/T-1",
+        resource: "/home/proj/worktrees/app/T-1",
         effect: "deny",
       },
       { action: "edit", resource: report, effect: "allow" },
@@ -787,15 +802,15 @@ test("a child that is not in its worktree can do nothing but move there", async 
   assert.match(failed.content, /Could not move T-1 into/);
   assert.match(
     failed.content,
-    /ran in the home repo, not the worktree on its task \(repos\/app\.wt\/T-1\)/,
+    /ran in the home repo, not the worktree on its task \(worktrees\/app\/T-1\)/,
   );
   assert.equal(await exists(h.state("routing.jsonl")), false);
   // The same holds if it moves into some other worktree.
   await h.worktree({ task: "T-9", repo: "app" });
-  const other = await h.boot(path.join(h.home, "repos/app.wt/T-9"));
+  const other = await h.boot(path.join(h.home, "worktrees/app/T-9"));
   await assert.rejects(
     h.use(other, child, "edit", {}),
-    /This session must work in .*app\.wt\/T-1, not .*app\.wt\/T-9/,
+    /This session must work in .*worktrees\/app\/T-1, not .*worktrees\/app\/T-9/,
   );
   await h.use(other, child, "opencode_session_move", {});
 });
@@ -828,7 +843,7 @@ test("a task stays open until its review has finished", async () => {
   const h = await fullHost();
   await h.doc("T-1");
   await h.worktree({ task: "T-1", repo: "app" });
-  const worktree = path.join(h.home, "repos/app.wt/T-1");
+  const worktree = path.join(h.home, "worktrees/app/T-1");
   const impl = await h.start(await h.delegate("worker", "[impl/high] T-1 x"));
   const there = await h.boot(worktree);
   await h.submit(impl, "T-1");
@@ -935,7 +950,7 @@ test("task_status refreshes from git and orders decisions first", async () => {
   const h = await fullHost();
   await ready(h, "T-1");
   await ready(h, "T-2");
-  const two = path.join(h.home, "repos/app.wt/T-2");
+  const two = path.join(h.home, "worktrees/app/T-2");
   await writeFile(path.join(two, "new.ts"), "x");
   git(two, "add", "-A");
   git(two, "commit", "-q", "-m", "work");
@@ -944,12 +959,13 @@ test("task_status refreshes from git and orders decisions first", async () => {
   const out = await h.status({});
   assert.match(out, /Updated \.chief\/sessions\//);
   assert.match(out, /^task\ttitle\tstatus\tagent\tmodel\tmatch\t/);
-  const lines = out.trim().split("\n").slice(1);
+  const lines = out.trim().split("\n").slice(1).filter((line) => !line.startsWith("# "));
+  // Areas are always on: the row with no repo sits in the "-" group, then decisions before queued within the area.
+  assert.match(lines[0], /^T-3\tStuck\tblocked\t-\t-\t-\t-/);
   assert.match(
-    lines[0],
+    lines[1],
     /^T-2\t-\tneeds-decision\t-\t-\t-\tapp\ttask\/T-2\tclean\tahead=1/,
   );
-  assert.match(lines[1], /^T-3\tStuck\tblocked\t-\t-\t-\t-/);
   assert.match(
     lines[2],
     /^T-1\t-\tqueued\t-\t-\t-\tapp\ttask\/T-1\tclean\tahead=0/,
@@ -1128,7 +1144,7 @@ test("task_worktree clones a missing repo from its area pointer only", async () 
   );
   assert.match(
     git(
-      path.join(h.home, "repos/newsvc.wt/T-9"),
+      path.join(h.home, "worktrees/newsvc/T-9"),
       "rev-parse",
       "--abbrev-ref",
       "HEAD",
@@ -1138,18 +1154,16 @@ test("task_worktree clones a missing repo from its area pointer only", async () 
   // No pointer: refuse rather than take an arbitrary URL
   await assert.rejects(
     h.worktree({ task: "T-10", repo: "ghost" }),
-    /no clone URL in an area file/,
+    /No area file lists "ghost"/,
   );
-  // areas off: still refuses without a local clone
-  const off = await fullHost({ areas: false });
-  await off.put(
-    "areas/x.md",
-    areaMarkdown([{ name: "ghost", path: "repos/ghost", clone: bare }]),
-  );
+  // A leftover features.areas is ignored: areas are always on.
+  const legacy = await fullHost({ features: { areas: false } });
   await assert.rejects(
-    off.worktree({ task: "T-11", repo: "ghost" }),
-    /Clone it under/,
+    legacy.worktree({ task: "T-11", repo: "ghost" }),
+    /No area file lists "ghost"/,
   );
+  assert.ok(legacy.tools.repo_index);
+  assert.ok(legacy.tools.repo_clone);
 });
 
 test("task_status groups by area when area files exist", async () => {
@@ -1223,13 +1237,13 @@ test("narration names the bound worktree and does not warn when the session dire
     input: sent,
     result,
   });
-  assert.match(result.content, /Bound T-1 to repos\/app\.wt\/T-1/);
+  assert.match(result.content, /Bound T-1 to worktrees\/app\/T-1/);
   assert.doesNotMatch(
     result.content,
     /Moved |mismatch|not the worktree on its task/,
   );
   assert.equal(await exists(h.state("routing.jsonl")), false);
-  assert.equal(h.world.sessions[child], path.join(h.home, "repos/app.wt/T-1"));
+  assert.equal(h.world.sessions[child], path.join(h.home, "worktrees/app/T-1"));
 });
 
 test("a failed fetch is reported and does not branch from the local checkout", async () => {
@@ -1245,7 +1259,7 @@ test("a failed fetch is reported and does not branch from the local checkout", a
     h.worktree({ task: "T-7", repo: "app" }),
     /Could not fetch origin[\s\S]*not taken from the local checkout/,
   );
-  assert.equal(await exists(path.join(h.home, "repos/app.wt/T-7")), false);
+  assert.equal(await exists(path.join(h.home, "worktrees/app/T-7")), false);
 });
 
 test("task_status uses the stored base, not a stale local main", async () => {
@@ -1258,7 +1272,7 @@ test("task_status uses the stored base, not a stale local main", async () => {
   git(h.app, "push", "-q", "origin", "main");
   git(h.app, "reset", "--hard", "HEAD~4");
   await h.worktree({ task: "T-1", repo: "app" });
-  const worktree = path.join(h.home, "repos/app.wt/T-1");
+  const worktree = path.join(h.home, "worktrees/app/T-1");
   assert.match(
     await h.status({ task: "T-1" }),
     /T-1\t-\tqueued\t-\t-\t-\tapp\ttask\/T-1\tclean\tahead=0\tbehind=0/,
@@ -1278,28 +1292,33 @@ test("task_status uses the stored base, not a stale local main", async () => {
   assert.equal(await h.taskFile("T-1"), recorded);
 });
 
-test("subRepoRoot accepts more than one folder", async () => {
-  const stamp = `side-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const h = await fullHost({ subRepoRoot: ["repos", `../${stamp}`] });
-  const root = path.resolve(h.home, `../${stamp}`);
-  const dir = path.join(root, "svc");
+test("worktrees go under paths.worktrees, resolved from the home repo, as <repo>/<task>", async () => {
+  const h = await fullHost({ paths: { worktrees: "trees" } });
+  const made = path.join(h.home, "trees/app/T-1");
+  assert.match(await h.worktree({ task: "T-1", repo: "app" }), new RegExp(made.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.equal(git(made, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1");
+  const there = await h.boot(made);
+  assert.deepEqual(Object.keys(there.tools), h.toolNames);
+  assert.ok(there.tools.task_pr);
+  const custom = await fullHost({ paths: { worktree: "{task}-{repo}" } });
+  await custom.worktree({ task: "T-2", repo: "app" });
+  assert.equal(git(path.join(custom.home, "worktrees/T-2-app"), "rev-parse", "--abbrev-ref", "HEAD"), "task/T-2");
+});
+
+test("a worktrees folder outside the home repo works", async () => {
+  const stamp = `wt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const root = path.join(await realpath(tmpdir()), stamp);
+  const h = await fullHost({ paths: { worktrees: root } });
   try {
-    await withOrigin(dir);
-    const made = path.join(h.home, "repos", "svc.wt/T-1");
-    assert.match(
-      await h.worktree({ task: "T-1", repo: "svc" }),
-      new RegExp(made.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-    );
+    const made = path.join(root, "app/T-1");
+    await h.worktree({ task: "T-1", repo: "app" });
     assert.equal(git(made, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1");
-    const there = await h.boot(made);
-    assert.deepEqual(Object.keys(there.tools), h.toolNames);
-    assert.ok(there.tools.task_pr);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test("an area pointer may name a clone outside the sub-repo root", async () => {
+test("an area pointer may name a clone outside the home repo", async () => {
   const h = await fullHost();
   const dir = path.join(path.dirname(h.home), `kanzi-${path.basename(h.home)}`);
   try {
@@ -1309,7 +1328,7 @@ test("an area pointer may name a clone outside the sub-repo root", async () => {
       "areas/billing.md",
       areaMarkdown([{ name: "kanzi", path: dir, clone: bare }]),
     );
-    const made = path.join(h.home, "repos", `${path.basename(dir)}.wt`, "T-1");
+    const made = path.join(h.home, "worktrees", path.basename(dir), "T-1");
     assert.match(
       await h.worktree({ task: "T-1", repo: "kanzi" }),
       /Started from origin\/main/,
@@ -1328,7 +1347,7 @@ test("branchTemplate sets the worktree branch", async () => {
   await h.worktree({ task: "T-12", repo: "app" });
   assert.equal(
     git(
-      path.join(h.home, "repos/app.wt/T-12"),
+      path.join(h.home, "worktrees/app/T-12"),
       "rev-parse",
       "--abbrev-ref",
       "HEAD",
@@ -1338,7 +1357,7 @@ test("branchTemplate sets the worktree branch", async () => {
   await h.worktree({ task: "T-13", repo: "app", branch: "hotfix/by-hand" });
   assert.equal(
     git(
-      path.join(h.home, "repos/app.wt/T-13"),
+      path.join(h.home, "worktrees/app/T-13"),
       "rev-parse",
       "--abbrev-ref",
       "HEAD",
@@ -1364,7 +1383,7 @@ test("per-repo settings.branchTemplate overrides the plugin option", async () =>
   await h.worktree({ task: "T-20", repo: "app" });
   assert.equal(
     git(
-      path.join(h.home, "repos/app.wt/T-20"),
+      path.join(h.home, "worktrees/app/T-20"),
       "rev-parse",
       "--abbrev-ref",
       "HEAD",
@@ -1435,15 +1454,15 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
   await assert.rejects(h.close({ task: "T-1" }), /is queued, not done/);
   await markDone(h);
   await finishReady(h);
-  await writeFile(path.join(h.home, "repos/app.wt/T-1", "scratch.txt"), "x");
+  await writeFile(path.join(h.home, "worktrees/app/T-1", "scratch.txt"), "x");
   await assert.rejects(
     h.close({ task: "T-1" }),
     /uncommitted changes[\s\S]*does not remove a dirty worktree/,
   );
-  await rm(path.join(h.home, "repos/app.wt/T-1", "scratch.txt"));
-  await writeFile(path.join(h.home, "repos/app.wt/T-1", "new.ts"), "x");
-  git(path.join(h.home, "repos/app.wt/T-1"), "add", "-A");
-  git(path.join(h.home, "repos/app.wt/T-1"), "commit", "-q", "-m", "work");
+  await rm(path.join(h.home, "worktrees/app/T-1", "scratch.txt"));
+  await writeFile(path.join(h.home, "worktrees/app/T-1", "new.ts"), "x");
+  git(path.join(h.home, "worktrees/app/T-1"), "add", "-A");
+  git(path.join(h.home, "worktrees/app/T-1"), "commit", "-q", "-m", "work");
   await assert.rejects(
     h.close({ task: "T-1" }),
     /is not merged[\s\S]*stays open until the branch is merged[\s\S]*does not remove an unmerged worktree/,
@@ -1459,7 +1478,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
     high.close({ task: "T-2" }),
     /profile routing requires a finished review/,
   );
-  const reviewTree = path.join(high.home, "repos/app.wt/T-2");
+  const reviewTree = path.join(high.home, "worktrees/app/T-2");
   await high.reviewBoth(await high.boot(reviewTree), "T-2");
   const afterReview = await high.taskFile("T-2");
   assert.match(afterReview, /review: finished/);
@@ -1489,7 +1508,7 @@ test("task_close refuses before gates pass and refuses a dirty or unmerged workt
 test("task_close treats a squash-merged branch as merged when the clean worktree matches the base", async () => {
   const h = await fullHost();
   const worktree = await ready(h);
-  await h.put("repos/app.wt/T-1/new.ts", "export const n = 1\n");
+  await h.put("worktrees/app/T-1/new.ts", "export const n = 1\n");
   git(worktree, "add", "-A");
   git(worktree, "commit", "-q", "-m", "work");
   git(h.app, "checkout", "-q", "main");
@@ -1516,7 +1535,7 @@ test("task_close treats a squash-merged branch as merged when the clean worktree
 
   const later = await fullHost();
   const laterTree = await ready(later);
-  await later.put("repos/app.wt/T-1/new.ts", "export const n = 1\n");
+  await later.put("worktrees/app/T-1/new.ts", "export const n = 1\n");
   git(laterTree, "add", "-A");
   git(laterTree, "commit", "-q", "-m", "work");
   git(later.app, "checkout", "-q", "main");
@@ -1540,7 +1559,7 @@ test("task_close treats a squash-merged branch as merged when the clean worktree
 
   const open = await fullHost();
   const openTree = await ready(open);
-  await open.put("repos/app.wt/T-1/new.ts", "export const n = 2\n");
+  await open.put("worktrees/app/T-1/new.ts", "export const n = 2\n");
   git(openTree, "add", "-A");
   git(openTree, "commit", "-q", "-m", "unmerged work");
   await open.putState("reports/T-1.md", "status: done\nNot merged.\n");
@@ -1624,24 +1643,23 @@ test("/chief-close <task> closes without a form when the prompt carries the id",
   assert.equal(h.world.lastForm, undefined);
 });
 
-test("a clone in a configured root outside home still gets its worktree under the home repo", async () => {
-  const stamp = `side-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const h = await fullHost({ subRepoRoot: ["repos", `../${stamp}`] });
-  const root = path.resolve(h.home, `../${stamp}`);
-  const dir = path.join(root, "svc");
+test("a clone outside home named by an area path still gets its worktree under the worktrees folder", async () => {
+  const h = await fullHost();
+  const dir = path.join(path.dirname(h.home), `side-${path.basename(h.home)}`);
   try {
-    await withOrigin(dir);
-    const made = path.join(h.home, "repos", "svc.wt", "T-1");
+    const bare = await withOrigin(dir);
+    await h.put("AGENTS.md", "# Home\n\n- billing — see areas/billing.md\n");
+    await h.put("areas/billing.md", areaMarkdown([{ name: "svc", path: dir, clone: bare }]));
+    const made = path.join(h.home, "worktrees", path.basename(dir), "T-1");
     await h.worktree({ task: "T-1", repo: "svc" });
     assert.equal(git(made, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1");
-    assert.equal(await exists(path.join(root, "svc.wt")), false);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
     await rm(`${dir}.git`, { recursive: true, force: true });
   }
 });
 
-test("adopting a worktree outside the home repo is refused and names the home path", async () => {
+test("adopting a worktree outside the worktrees folder is refused and names the folder", async () => {
   const h = await fullHost();
   const dir = path.join(path.dirname(h.home), `adopt-out-${path.basename(h.home)}`);
   try {
@@ -1652,9 +1670,7 @@ test("adopting a worktree outside the home repo is refused and names the home pa
     git(dir, "worktree", "add", "-q", "-b", "task/T-1", outside);
     await assert.rejects(
       h.worktree({ task: "T-1", repo: "kanzi", path: outside }),
-      (error) =>
-        /outside the home repo/.test(error.message) &&
-        error.message.includes(path.join(h.home, "repos", `${path.basename(dir)}.wt`, "T-1")),
+      (error) => /outside the worktrees folder/.test(error.message),
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -1665,7 +1681,7 @@ test("adopting a worktree outside the home repo is refused and names the home pa
 
 test("adopting a worktree records baseCommit, and re-adopting fills a missing one", async () => {
   const h = await fullHost();
-  const adopted = path.join(h.home, "repos/app-adopted");
+  const adopted = path.join(h.home, "worktrees/app-adopted");
   git(h.app, "worktree", "add", "-q", "-b", "task/T-1", adopted);
   await h.worktree({ task: "T-1", repo: "app", path: adopted });
   const tip = git(h.app, "rev-parse", "origin/main");

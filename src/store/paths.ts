@@ -17,7 +17,7 @@ import {
   type ChiefDb,
 } from "./db.ts"
 import path from "node:path"
-import { repoRoots, type Config } from "../config/resolve.ts"
+import { worktreesFolder, type Config } from "../config/resolve.ts"
 
 import { runFile as run } from "./exec.ts"
 
@@ -103,7 +103,7 @@ export async function findHome(location: string, cfg: Config) {
     const marked = (await readFile(path.join(gitdir, "chief-home"), "utf8").catch(() => "")).trim()
     if (marked) return { here, home: await real(marked) }
   }
-  const roots = repoRoots(cfg)
+  const roots = [worktreesFolder(cfg)]
   for (let dir = path.dirname(here); dir !== path.dirname(dir); dir = path.dirname(dir)) {
     if (!roots.some((root) => covers(path.resolve(dir, root), here))) continue
     for (const marker of ["opencode.jsonc", "opencode.json", ".opencode"])

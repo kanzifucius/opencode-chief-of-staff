@@ -1,8 +1,9 @@
 import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { applyEdits, modify, parse } from "jsonc-parser"
 import { AGENT_IDS, packagedAgentText } from "../agents/prompts.ts"
-import { stateDirOf, type Config } from "../config/resolve.ts"
-import { exists, type Store } from "../store/paths.ts"
+import { stateDirOf, worktreesFolder, type Config } from "../config/resolve.ts"
+import { covers, exists, type Store } from "../store/paths.ts"
 import { SESSION_DOC_TEMPLATE } from "../store/sessions.ts"
 import { renderTemplate } from "../templates.ts"
 import { loadAreas, type AreaInfo } from "../tools/areas.ts"
@@ -12,17 +13,41 @@ import { ensureSkills } from "./skills.ts"
 export type InitAction = "created" | "updated" | "unchanged"
 export type InitStep = { file: string; action: InitAction }
 export type InitResult = { steps: InitStep[]; notes: string[]; stateDir: string }
-export type InitOptions = Pick<Config, "areas" | "areaRoot" | "wikiPath" | "stateDir" | "prCreator"> & Partial<Pick<Config, "subRepoRoot">>
+export type InitOptions = Pick<Config, "areaRoot" | "wikiPath" | "stateDir" | "prCreator"> & Partial<Pick<Config, "worktreeRoot">>
 
 export const AREAS_BEGIN = "<!-- chief:areas:begin -->"
 export const AREAS_END = "<!-- chief:areas:end -->"
 
 const CONFIG_FILES = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"]
-const DEFAULT_CONFIG = `{
+const defaultConfig = (ignore?: string) => `{
   "$schema": "https://opencode.ai/config.json",
-  "default_agent": "chief"
+  "default_agent": "chief"${ignore ? `,\n  "watcher": {\n    "ignore": [${JSON.stringify(ignore)}]\n  }` : ""}
 }
 `
+
+// The worktrees folder as a posix path under the home repo, or undefined when it sits outside it.
+function worktreesInHome(base: string, folder: string) {
+  const abs = path.resolve(base, folder)
+  if (abs === base || !covers(base, abs)) return undefined
+  return path.relative(base, abs).split(path.sep).join("/")
+}
+
+// Adds `ignore` to watcher.ignore in place. Comments, formatting and existing entries are kept.
+function withWatcherIgnore(text: string, ignore: string): { text: string; changed: boolean; unusable: boolean } {
+  const root = parse(text, [], { allowTrailingComma: true })
+  if (!root || typeof root !== "object" || Array.isArray(root)) return { text, changed: false, unusable: true }
+  const watcher = (root as Record<string, unknown>).watcher
+  if (watcher !== undefined && (!watcher || typeof watcher !== "object" || Array.isArray(watcher)))
+    return { text, changed: false, unusable: true }
+  const current = (watcher as Record<string, unknown> | undefined)?.ignore
+  if (current !== undefined && !Array.isArray(current)) return { text, changed: false, unusable: true }
+  if (current?.includes(ignore)) return { text, changed: false, unusable: false }
+  const formattingOptions = { insertSpaces: true, tabSize: 2 }
+  const edits = Array.isArray(current)
+    ? modify(text, ["watcher", "ignore", -1], ignore, { formattingOptions, isArrayInsertion: true })
+    : modify(text, watcher === undefined ? ["watcher"] : ["watcher", "ignore"], watcher === undefined ? { ignore: [ignore] } : [ignore], { formattingOptions })
+  return { text: applyEdits(text, edits), changed: true, unusable: false }
+}
 
 function withTrailingNewline(text: string) {
   return text.endsWith("\n") ? text : `${text}\n`
@@ -77,10 +102,10 @@ async function ensureFile(base: string, rel: string, content: string, steps: Ini
   steps.push({ file: rel, action: "unchanged" })
 }
 
-async function ensureGitignore(base: string, stateDir: string, steps: InitStep[]) {
+async function ensureGitignore(base: string, stateDir: string, worktrees: string | undefined, steps: InitStep[]) {
   const file = path.join(base, ".gitignore")
   const current = await readFile(file, "utf8").catch(() => undefined)
-  const wanted = ["repos/", ".opencode/node_modules/", `${stateDir.replace(/\/$/, "")}/`]
+  const wanted = [...(worktrees ? [`${worktrees}/`] : []), ".opencode/node_modules/", `${stateDir.replace(/\/$/, "")}/`]
   const lines = (current ?? "").split(/\r?\n/)
   const missing = wanted.filter((line) => !lines.includes(line))
   if (current === undefined) {
@@ -144,7 +169,8 @@ async function ensureAreasBlock(base: string, cfg: Config, steps: InitStep[], no
   if (step && step.action === "unchanged") step.action = "updated"
 }
 
-async function ensureDefaultAgent(base: string, steps: InitStep[], notes: string[]) {
+// Sets default_agent and, when the worktrees folder is inside the home repo, adds it to watcher.ignore.
+async function ensureConfig(base: string, ignore: string | undefined, steps: InitStep[], notes: string[]) {
   let chosen = "opencode.jsonc"
   let present = false
   for (const rel of CONFIG_FILES) {
@@ -158,16 +184,26 @@ async function ensureDefaultAgent(base: string, steps: InitStep[], notes: string
   const text = present ? await readFile(file, "utf8") : ""
   if (!text.trim()) {
     await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, DEFAULT_CONFIG)
+    await writeFile(file, defaultConfig(ignore))
     return steps.push({ file: chosen, action: present ? "updated" : "created" })
   }
-  const next = withDefaultAgent(text)
-  if (next.unusable) {
+  const agent = withDefaultAgent(text)
+  if (agent.unusable) {
     notes.push(`Could not set default_agent in ${chosen}: it is not a JSON object, so it was left unchanged.`)
     return steps.push({ file: chosen, action: "unchanged" })
   }
-  if (!next.changed) return steps.push({ file: chosen, action: "unchanged" })
-  await writeFile(file, withTrailingNewline(next.text))
+  let next = agent.text
+  let changed = agent.changed
+  if (ignore) {
+    const watcher = withWatcherIgnore(next, ignore)
+    if (watcher.unusable) notes.push(`Could not add "${ignore}" to watcher.ignore in ${chosen}: watcher or watcher.ignore has an unexpected shape, so it was left as it is.`)
+    else {
+      next = watcher.text
+      changed = changed || watcher.changed
+    }
+  }
+  if (!changed) return steps.push({ file: chosen, action: "unchanged" })
+  await writeFile(file, withTrailingNewline(next))
   steps.push({ file: chosen, action: "updated" })
 }
 
@@ -178,26 +214,27 @@ export async function ensureHome(here: string, store: Store | undefined, cfg?: I
   const stateDir = store?.stateDir || stateDirOf(cfg ?? {})
   const wikiPath = (cfg?.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
   const areaRoot = cfg?.areaRoot ?? "areas"
-  const withAreas = cfg?.areas !== false
   const base = store?.home ?? here
+  const worktreeRoot = worktreesFolder({ worktreeRoot: cfg?.worktreeRoot ?? "worktrees" })
+  const inHome = worktreesInHome(base, worktreeRoot)
 
   if (store) {
-    for (const dir of [stateDir, `${stateDir}/sessions`, `${stateDir}/archive`, "repos", wikiPath])
+    for (const dir of [stateDir, `${stateDir}/sessions`, `${stateDir}/archive`, ...(inHome ? [inHome] : []), wikiPath])
       await ensureDir(base, dir, steps)
     await ensureFile(base, `${stateDir}/sessions/_template.md`, SESSION_DOC_TEMPLATE, steps, true)
     await ensureFile(base, `${wikiPath}/index.md`, renderTemplate("init/wiki-index.md"), steps)
   } else notes.push("No home repo was found, so only this directory was set up.")
 
-  const pointers = renderTemplate("init/agents-layout.md", { stateDir, wikiPath })
-  if (withAreas) {
+  const pointers = renderTemplate("init/agents-layout.md", { stateDir, wikiPath, worktreeRoot })
+  {
     const names = await readdir(path.join(base, areaRoot)).catch(() => [] as string[])
     const found = names.some((name) => name.endsWith(".md") && !name.startsWith("_"))
     if (!found) await ensureFile(base, `${areaRoot}/billing.md`, renderTemplate("init/area.md"), steps)
   }
-  await ensureGitignore(base, stateDir, steps)
+  await ensureGitignore(base, stateDir, inHome, steps)
   await ensureAgentsMd(base, pointers, steps)
-  if (withAreas) {
-    const areaCfg = { ...cfg, areaRoot, subRepoRoot: cfg?.subRepoRoot ?? "repos" } as Config
+  {
+    const areaCfg = { ...cfg, areaRoot } as Config
     await ensureAreasBlock(base, areaCfg, steps, notes)
     const summary = await pointerSummary(areaCfg, base)
     if (summary.pointers) {
@@ -210,7 +247,9 @@ export async function ensureHome(here: string, store: Store | undefined, cfg?: I
     if (bare.length) notes.push(`No summary yet for area${bare.length === 1 ? "" : "s"} ${bare.join(", ")}. Add \`summary:\` to the front matter (one line on what the area covers) so the chief can pick an area from AGENTS.md.`)
     if (summary.placeholders) notes.push(`${summary.placeholders} pointer${summary.placeholders === 1 ? " still uses" : "s still use"} the example clone URL. Replace it with the real repo.`)
   }
-  await ensureDefaultAgent(base, steps, notes)
+  if (!inHome)
+    notes.push(`The worktrees folder ${worktreeRoot} is outside the home repo, so it was not added to watcher.ignore or .gitignore, and not created. Ignore it in your editor and file watcher yourself if needed.`)
+  await ensureConfig(base, inHome ? `${inHome}/**` : undefined, steps, notes)
   for (const id of AGENT_IDS) {
     if (id === "pr-creator" && !cfg?.prCreator) continue
     await ensureFile(base, `.opencode/agents/${id}.md`, packagedAgentText(id), steps, true)

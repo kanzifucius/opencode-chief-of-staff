@@ -102,7 +102,7 @@ test("a code claim cites the merged task commit", async () => {
   })
   await h.open({ title: "Cite item", task: "cite-item", session: "ses_cite", ...done })
   await h.worktree({ task: "cite-item", repo: "app" })
-  const worktree = path.join(h.home, "repos/app.wt/cite-item")
+  const worktree = path.join(h.home, "worktrees/app/cite-item")
   await writeFile(path.join(worktree, "src/invoice.ts"), "export const rounded = true\n")
   git(worktree, "add", "-A")
   git(worktree, "commit", "-q", "-m", "round the invoice")

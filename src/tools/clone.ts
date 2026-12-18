@@ -1,13 +1,13 @@
-import { mkdir, readdir, stat } from "node:fs/promises"
+import { mkdir } from "node:fs/promises"
 import path from "node:path"
-import { repoRoots, type Config } from "../config/resolve.ts"
+import { type Config } from "../config/resolve.ts"
 import { runFile } from "../store/exec.ts"
-import { exists, git, real, type Store } from "../store/paths.ts"
+import { exists, git, type Store } from "../store/paths.ts"
 import { renderTemplate } from "../templates.ts"
 import { formatAreaIssues, loadAreas, type AreaIssue, type RepoPointer } from "./areas.ts"
 
 export type CloneStatus =
-  "cloned" | "would-clone" | "present" | "mismatch" | "not-git" | "no-clone-url" | "placeholder" | "outside" | "failed"
+  "cloned" | "would-clone" | "present" | "mismatch" | "not-git" | "no-clone-url" | "placeholder" | "failed"
 
 export type CloneResult = {
   name: string
@@ -21,14 +21,11 @@ export type CloneResult = {
   noPurpose?: boolean
 }
 
-export type Orphan = { name: string; path: string; origin?: string }
-
 export type CloneReport = {
   target: string
   results: CloneResult[]
   issues: AreaIssue[]
   duplicates: string[]
-  orphans: Orphan[]
 }
 
 export type CloneOptions = {
@@ -66,27 +63,6 @@ function normaliseRemote(url: string) {
   value = value.replace(/^(?:https?|ssh|git):\/\//, "")
   value = value.replace(/\/+$/, "").replace(/\.git$/, "")
   return value
-}
-
-function inside(parent: string, child: string) {
-  const rel = path.relative(parent, child)
-  return !rel.startsWith("..") && !path.isAbsolute(rel)
-}
-
-// realpath of the nearest folder that exists, plus the rest. Keeps symlinked homes comparable for paths not cloned yet.
-async function settle(target: string): Promise<string> {
-  const abs = path.resolve(target)
-  if (await exists(abs)) return real(abs)
-  const parent = path.dirname(abs)
-  if (parent === abs) return abs
-  return path.join(await settle(parent), path.basename(abs))
-}
-
-async function isDirectory(target: string) {
-  return stat(target).then(
-    (s) => s.isDirectory(),
-    () => false,
-  )
 }
 
 async function originOf(dir: string) {
@@ -152,32 +128,6 @@ async function pool<T, R>(items: T[], size: number, work: (item: T) => Promise<R
   return out
 }
 
-// Folders under the repo roots that no area pointer names. Task worktree folders ({repo}.wt) are skipped.
-export async function findOrphans(cfg: Config, home: string, pointers: RepoPointer[]) {
-  const known = new Set<string>()
-  for (const pointer of pointers) {
-    const abs = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
-    known.add(await settle(abs))
-  }
-  const orphans: Orphan[] = []
-  for (const root of repoRoots(cfg)) {
-    const dir = await real(path.resolve(home, root))
-    const names = await readdir(dir).catch(() => [] as string[])
-    for (const name of names.sort()) {
-      if (name.startsWith(".") || name.endsWith(".wt")) continue
-      const at = path.join(dir, name)
-      if (!(await isDirectory(at)) || known.has(await real(at))) continue
-      if (!(await exists(path.join(at, ".git")))) continue
-      orphans.push({
-        name,
-        path: path.relative(home, at).split(path.sep).join("/"),
-        origin: await originOf(at),
-      })
-    }
-  }
-  return orphans
-}
-
 export async function cloneRepos(cfg: Config, store: Store, options: CloneOptions = {}): Promise<CloneReport> {
   const home = store.home
   const target = (options.target ?? "").trim()
@@ -210,23 +160,14 @@ export async function cloneRepos(cfg: Config, store: Store, options: CloneOption
     }
   }
 
-  const roots = await Promise.all(repoRoots(cfg).map((root) => real(path.resolve(home, root))))
-  const realHome = await real(home)
   const results = await pool(pointers, options.concurrency ?? CONCURRENCY, async (pointer): Promise<CloneResult> => {
     const abs = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
-    const at = await real(abs)
+    const at = abs
     const base = {
       name: pointer.name,
       area: pointer.area,
       path: pointer.path,
       ...(pointer.purpose ? {} : { noPurpose: true }),
-    }
-    if (!inside(realHome, at) && !roots.some((root) => inside(root, at))) {
-      return {
-        ...base,
-        status: "outside",
-        detail: "path is outside the home repo; clone it yourself",
-      }
     }
     if (await exists(at)) return { ...base, ...(await inspectExisting(pointer, at)) }
     if (!pointer.clone)
@@ -250,8 +191,7 @@ export async function cloneRepos(cfg: Config, store: Store, options: CloneOption
     return { ...base, ...(await cloneOne(pointer, at)) }
   })
 
-  const orphans = target ? [] : await findOrphans(cfg, home, loaded.all)
-  return { target, results, issues: loaded.issues, duplicates, orphans }
+  return { target, results, issues: loaded.issues, duplicates }
 }
 
 const LABEL: Record<CloneStatus, string> = {
@@ -262,7 +202,6 @@ const LABEL: Record<CloneStatus, string> = {
   "not-git": "Not a git repo",
   "no-clone-url": "Not cloned",
   placeholder: "Example URL",
-  outside: "Outside the home repo",
   failed: "Failed",
 }
 
@@ -273,23 +212,10 @@ const ORDER: CloneStatus[] = [
   "not-git",
   "no-clone-url",
   "placeholder",
-  "outside",
   "present",
 ]
 
-export function orphanYaml(orphans: Orphan[], root: string) {
-  return [
-    "repos:",
-    ...orphans.flatMap((orphan) => [
-      `  - name: ${orphan.name}`,
-      ...(orphan.path === `${root}/${orphan.name}` ? [] : [`    path: ${orphan.path}`]),
-      orphan.origin ? `    clone: ${orphan.origin}` : "    # no origin remote",
-      "    purpose: TODO one line on what this repo is for",
-    ]),
-  ].join("\n")
-}
-
-export function formatCloneReport(report: CloneReport, cfg: Pick<Config, "subRepoRoot">) {
+export function formatCloneReport(report: CloneReport, _cfg?: unknown) {
   const lines: string[] = []
   const scope = report.target ? ` for ${report.target}` : ""
   if (!report.results.length) lines.push(`No repo pointers${scope}. Add repos: to an area file first.`)
@@ -314,14 +240,6 @@ export function formatCloneReport(report: CloneReport, cfg: Pick<Config, "subRep
       `No purpose: line yet: ${vague.join(", ")}. Add one line on what each repo is for to its area file, so the chief picks the right repo.`,
     )
   for (const duplicate of report.duplicates) lines.push(`Duplicate pointer: ${duplicate}.`)
-  if (report.orphans.length) {
-    const root = (repoRoots(cfg as Config)[0] ?? "repos").replace(/\\/g, "/")
-    lines.push(
-      `Not in any area file: ${report.orphans.map((o) => o.name).join(", ")}. Add them to an area file if they belong to this home repo:`,
-      "",
-      orphanYaml(report.orphans, root),
-    )
-  }
   const migration = formatAreaIssues(report.issues)
   if (migration) lines.push("", migration)
   return lines.join("\n")

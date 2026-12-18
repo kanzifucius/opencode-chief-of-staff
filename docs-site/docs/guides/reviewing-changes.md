@@ -1,6 +1,6 @@
 # Reviewing changes
 
-OpenCode's built-in `/diff` shows the changes in the session's own directory. In a chief session that is the home repo, and `repos/` is gitignored there, so the changes in task worktrees never show up. The changes panel fills that gap without leaving the chief session.
+OpenCode's built-in `/diff` shows the changes in the session's own directory. In a chief session that is the home repo, and the worktrees folder is gitignored there, so the changes in task worktrees never show up. The changes panel fills that gap without leaving the chief session.
 
 ## Open it
 

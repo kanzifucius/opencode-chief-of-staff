@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { repoRoots, type Config } from "../config/resolve.ts"
+import { type Config } from "../config/resolve.ts"
+import { loadAreas } from "../tools/areas.ts"
 import { listTaskHistory } from "./history.ts"
 import { exists, git, type Store } from "./paths.ts"
 import { type SessionDoc } from "./session-codec.ts"
@@ -9,7 +10,7 @@ export type DocWiki = {
   wikiPath: string
   branch: string
   branchTemplate: string
-  repos: string[]
+  areaRoot: string
 }
 
 export type WikiCarry = {
@@ -28,7 +29,7 @@ export function docWikiOf(cfg: Config): DocWiki {
     wikiPath: cfg.wikiPath,
     branch: cfg.branch,
     branchTemplate: cfg.branchTemplate,
-    repos: repoRoots(cfg),
+    areaRoot: cfg.areaRoot,
   }
 }
 
@@ -51,16 +52,13 @@ async function isGit(dir: string) {
   return exists(path.join(dir, ".git"))
 }
 
-async function gitClones(home: string, repos: string[]) {
+async function gitClones(home: string, areaRoot: string) {
   const found: { name: string; dir: string }[] = []
   if (await isGit(home)) found.push({ name: path.basename(home), dir: home })
-  for (const root of repos) {
-    const base = path.resolve(home, root)
-    const names = await readdir(base).catch(() => [] as string[])
-    for (const name of names) {
-      const dir = path.join(base, name)
-      if (await isGit(dir)) found.push({ name, dir })
-    }
+  const areas = await loadAreas({ areaRoot }, home).catch(() => undefined)
+  for (const pointer of areas?.all ?? []) {
+    const dir = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
+    if (await isGit(dir)) found.push({ name: path.basename(dir), dir })
   }
   return found
 }
@@ -84,7 +82,7 @@ async function mergedCommit(clone: string, branch: string, task: string) {
 
 async function codeCitations(store: Store, wiki: DocWiki, tasks: string[]) {
   const hits: string[] = []
-  for (const clone of await gitClones(store.home, wiki.repos)) {
+  for (const clone of await gitClones(store.home, wiki.areaRoot)) {
     for (const task of tasks) {
       const sha = await mergedCommit(clone.dir, taskBranch(wiki, task, clone.name), task)
       if (sha) hits.push(`${clone.name}@${sha}`)

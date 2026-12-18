@@ -12,11 +12,11 @@ import { fullHost, git } from "./harness.mjs"
 
 test("A: worktree lock rules let pr-creator write only its own report", () => {
   const report = "/home/proj/.chief/sessions/s/reports/T-1-pr.md"
-  const rules = worktreeLockRules({ home: "/home/proj", worktree: "/home/proj/repos/app.wt/T-1", clone: "/home/proj/repos/app", extraWritablePath: report })
+  const rules = worktreeLockRules({ home: "/home/proj", worktree: "/home/proj/worktrees/app/T-1", clone: "/home/proj/repos/app", extraWritablePath: report })
   assert.deepEqual(rules.at(-1), { action: "edit", resource: report, effect: "allow" })
   assert.equal(rules.filter((rule) => rule.resource === report).length, 1)
   assert.ok(rules.some((rule) => rule.resource === "/home/proj/**" && rule.effect === "deny"))
-  assert.ok(rules.some((rule) => rule.resource === "/home/proj/repos/app.wt/T-1/**" && rule.effect === "allow"))
+  assert.ok(rules.some((rule) => rule.resource === "/home/proj/worktrees/app/T-1/**" && rule.effect === "allow"))
 })
 
 test("A: a delegated pr-creator session is locked with its -pr report allowed", async () => {
@@ -35,7 +35,7 @@ test("B: leftoverDirtyFiles returns structured entries", async () => {
   const h = await fullHost()
   await h.doc("T-1")
   await h.worktree({ task: "T-1", repo: "app" })
-  const worktree = path.join(h.home, "repos/app.wt/T-1")
+  const worktree = path.join(h.home, "worktrees/app/T-1")
   await writeFile(path.join(worktree, "a.ts"), "export const a = 1\n")
   git(worktree, "add", "-A")
   git(worktree, "commit", "-q", "-m", "a")

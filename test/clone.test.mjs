@@ -72,7 +72,7 @@ test("sameRemote treats ssh, https and .git spellings of one repo as equal", () 
   assert.equal(sameRemote("https://github.com/acme/app.git", "https://github.com/acme/other.git"), false)
 })
 
-test("cloneRepos clones missing repos, keeps present ones, and reports the rest", async () => {
+test("cloneRepos clones missing repos to the area path, keeps present ones, and reports the rest", async () => {
   const h = await setup()
   const app = await bareRepo(h.remotes, "app", { agentsMd: true })
   const api = await bareRepo(h.remotes, "api", { branch: "trunk" })
@@ -120,15 +120,11 @@ test("cloneRepos clones missing repos, keeps present ones, and reports the rest"
   assert.equal(s.moved, "mismatch")
   assert.equal(git(path.join(h.home, "repos/api"), "rev-parse", "--abbrev-ref", "HEAD"), "trunk")
   assert.equal(report.duplicates.length, 1)
-  assert.deepEqual(
-    report.orphans.map((o) => o.name),
-    ["stray"],
-  )
 
   const text = formatCloneReport(report, h.cfg)
   assert.match(text, /Repos: 2 cloned/)
   assert.match(text, /No AGENTS\.md yet:[^\n]*api/)
-  assert.match(text, /Not in any area file:[\s\S]*name: stray/)
+  assert.doesNotMatch(text, /Not in any area file/)
 
   const again = await cloneRepos(h.cfg, h.store)
   assert.equal(status(again).app, "present")
@@ -145,7 +141,6 @@ test("cloneRepos narrows to one area or one repo and refuses an unknown name", a
     one.results.map((r) => [r.name, r.status]),
     [["ops", "cloned"]],
   )
-  assert.equal(one.orphans.length, 0)
   assert.equal(await exists(path.join(h.home, "repos/app")), false)
   const repo = await cloneRepos(h.cfg, h.store, { target: "app" })
   assert.deepEqual(
@@ -220,7 +215,7 @@ test("an area summary comes from front matter, else the first prose sentence, an
   const { parseAreaFile, firstSentence, formatAreaRepos, formatPointer } = await import("../src/tools/areas.ts")
   const cfg = resolveConfig({})
   const declared = parseAreaFile(
-    "---\nsummary: Money in and out.\nrepos:\n  - name: pay\n    purpose: Takes card payments.\n---\n\n# Billing\n\nOther prose.\n",
+    "---\nsummary: Money in and out.\nrepos:\n  - name: pay\n    path: code/pay\n    purpose: Takes card payments.\n---\n\n# Billing\n\nOther prose.\n",
     "billing",
     "areas/billing.md",
     cfg,
@@ -234,7 +229,7 @@ test("an area summary comes from front matter, else the first prose sentence, an
   assert.match(areasBlock([info]), /- billing — Money in and out\. Repos: pay\. — see `areas\/billing\.md`/)
 
   const fallback = parseAreaFile(
-    "---\nrepos:\n  - name: ops\n---\n\n# Ops\n\n<!-- note -->\n\n- a list\n\nRuns the clusters. Also more.\n",
+    "---\nrepos:\n  - name: ops\n    path: code/ops\n---\n\n# Ops\n\n<!-- note -->\n\n- a list\n\nRuns the clusters. Also more.\n",
     "ops",
     "areas/ops.md",
     cfg,
@@ -245,27 +240,25 @@ test("an area summary comes from front matter, else the first prose sentence, an
   assert.equal(firstSentence("x".repeat(300)).length, 200)
 })
 
-test("clone reports repos with no purpose and drafts a purpose line for orphans", async () => {
+test("clone reports repos with no purpose", async () => {
   const report = {
     target: "",
     results: [{ name: "app", area: "billing", path: "repos/app", status: "present", noPurpose: true }],
     issues: [],
     duplicates: [],
-    orphans: [{ name: "stray", path: "repos/stray", origin: "https://example.org/stray.git" }],
   }
   const text = formatCloneReport(report, resolveConfig({}))
   assert.match(text, /No purpose: line yet: app\./)
-  assert.match(text, /- name: stray\n    clone: https:\/\/example\.org\/stray\.git\n    purpose: TODO/)
 })
 
 test("/chief-init asks for a summary on an area that has none", async () => {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "chief-init-summary-")))
   await writeFile(path.join(dir, "opencode.jsonc"), "{}\n")
   await mkdir(path.join(dir, "areas"), { recursive: true })
-  await writeFile(path.join(dir, "areas/ops.md"), "---\nrepos:\n  - name: ops\n---\n\n# Ops\n")
+  await writeFile(path.join(dir, "areas/ops.md"), "---\nrepos:\n  - name: ops\n    path: code/ops\n---\n\n# Ops\n")
   await writeFile(
     path.join(dir, "areas/web.md"),
-    "---\nsummary: The public site.\nrepos:\n  - name: web\n---\n\n# Web\n",
+    "---\nsummary: The public site.\nrepos:\n  - name: web\n    path: code/web\n---\n\n# Web\n",
   )
   const cfg = resolveConfig({})
   const out = formatInit(await ensureHome(dir, openStore(dir, stateDirOf(cfg)), cfg))
@@ -282,4 +275,18 @@ test("areasBlock lists keywords, repo names and a deployed-by block, and omits o
   assert.match(out, /- old — Old\. Repos: z\. — see `areas\/old\.md`/)
   assert.match(out, /Deployed by:\n- x \(andromeda\) — argo\n/)
   assert.ok(!areasBlock([plain]).includes("Deployed by"))
+})
+
+test("repo_clone puts a clone exactly where the area path says, even outside the home repo, and refuses a missing path", async () => {
+  const h = await setup()
+  const app = await bareRepo(h.remotes, "app")
+  const out = await realpath(await mkdtemp(path.join(tmpdir(), "chief-clone-out-")))
+  await h.put("areas/billing.md", area([{ name: "app", path: path.join(out, "deep/app"), clone: app }]))
+  const report = await cloneRepos(h.cfg, h.store)
+  assert.equal(report.results[0].status, "cloned")
+  assert.equal(await exists(path.join(out, "deep/app/.git")), true)
+  await h.put("areas/billing.md", "---\nrepos:\n  - name: app\n    clone: " + app + "\n---\n\n# Billing\n")
+  const bad = await cloneRepos(h.cfg, h.store)
+  assert.deepEqual(bad.results, [])
+  assert.match(formatCloneReport(bad, h.cfg), /repos\[0\]\.path/)
 })

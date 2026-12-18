@@ -41,16 +41,17 @@ async function fixture() {
   // api: newer commits than its old notes; web: fresh note.
   await repo(path.join(home, "repos/api"), "git@corp.test:team/api.git", daysAgo(5), { "package.json": '{"scripts":{"test":"x"}}' })
   await repo(path.join(home, "repos/web"), "https://corp.test/team/web.git", daysAgo(5))
-  await repo(path.join(home, "repos/stray"), "https://corp.test/team/stray.git")
   const old = [
     "---",
     "repos:",
     "  - name: api",
+    "    path: repos/api",
     "    clone: https://other.corp.test/team/api.git",
     "    branch: develop",
     "    notes: See src/missing/thing.ts before editing.",
     "    checks: npm test && npm run nope",
     "  - name: ghost",
+    "    path: repos/ghost",
     "    purpose: Not on disk.",
     "---",
     "",
@@ -62,7 +63,7 @@ async function fixture() {
     "",
   ].join("\n")
   await commitFile(home, "areas/pay.md", old, daysAgo(200))
-  const fresh = ["---", "summary: Web.", "repos:", "  - name: web", "    purpose: UI.", "    notes: Fresh note.", "---", "", "# Web", ""].join("\n")
+  const fresh = ["---", "summary: Web.", "repos:", "  - name: web", "    path: repos/web", "    purpose: UI.", "    notes: Fresh note.", "---", "", "# Web", ""].join("\n")
   await commitFile(home, "areas/web.md", fresh, new Date().toISOString())
   return home
 }
@@ -81,7 +82,6 @@ test("each check yields a problem with severity, location and a suggested fix", 
     ["branch", "warning"],
     ["stale-notes", "warning"],
     ["notes-missing-path", "warning"],
-    ["coverage", "info"],
     ["prose-single-repo", "info"],
     ["checks-command", "info"],
   ]
@@ -90,10 +90,9 @@ test("each check yields a problem with severity, location and a suggested fix", 
     assert.ok(found.length, `missing ${check}`)
     assert.equal(found[0].severity, severity)
     assert.ok(found[0].fix && found[0].message)
-    if (check !== "coverage") assert.ok(found[0].file, `${check} has a file`)
+    assert.ok(found[0].file, `${check} has a file`)
   }
-  assert.equal(by(res, "coverage")[0].repo, "stray")
-  assert.equal(by(res, "stale-notes")[0].line, 6)
+  assert.equal(by(res, "stale-notes")[0].line, 7)
   assert.match(by(res, "checks-command")[0].message, /nope/)
   assert.equal(by(res, "repo-on-disk")[0].repo, "ghost")
 })
@@ -110,7 +109,7 @@ test("a note last committed over 90 days ago with newer repo commits is flagged;
 
 test("structure issues, duplicates and oversize files are reported; one area can be audited", async () => {
   const home = await fixture()
-  await commitFile(home, "areas/dup.md", "---\nsummary: D.\nunknown: x\nrepos:\n  - name: web\n    purpose: p\n---\n" + "line\n".repeat(160), new Date().toISOString())
+  await commitFile(home, "areas/dup.md", "---\nsummary: D.\nunknown: x\nrepos:\n  - name: web\n    path: repos/web\n    purpose: p\n---\n" + "line\n".repeat(160), new Date().toISOString())
   const res = await auditAreas(cfg, home)
   assert.ok(by(res, "structure:duplicate-repo").length)
   assert.equal(by(res, "structure:duplicate-repo")[0].severity, "error")
@@ -118,7 +117,6 @@ test("structure issues, duplicates and oversize files are reported; one area can
   assert.equal(by(res, "size")[0].severity, "info")
   const one = await auditAreas(cfg, home, { area: "web" })
   assert.ok(one.problems.every((p) => p.area === "web" || !p.area))
-  assert.equal(by(one, "coverage").length, 0)
   await assert.rejects(auditAreas(cfg, home, { area: "nope" }), /No area/)
 })
 
@@ -135,7 +133,6 @@ test("output proposes an edit for every affected area file and never writes", as
   assert.match(text, /\+ {4}purpose: TODO/)
   assert.match(text, /\+ {4}clone: git@corp\.test:team\/api\.git/)
   assert.match(text, /\+summary: TODO/)
-  assert.match(text, /stray/)
   const after = await Promise.all(["areas/pay.md", "areas/web.md"].map((f) => readFile(path.join(home, f), "utf8")))
   assert.deepEqual(after, before)
   assert.equal(git(home, {}, "status", "--porcelain"), "?? repos/")

@@ -1,7 +1,7 @@
 import path from "node:path"
 import { branchName, type Config } from "../config/resolve.ts"
 import { exists, git, real } from "./paths.ts"
-import { containerRoots, managedClones, placeFor } from "./worktrees.ts"
+import { managedClones, worktreesRoot } from "./worktrees.ts"
 
 export type LayoutDrift = {
   clone: string
@@ -18,7 +18,7 @@ const posix = (value: string) => value.split(path.sep).join("/")
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /**
- * The one place that turns `paths.worktree` into a Worktrunk `worktree-path` template.
+ * The one place that turns `paths.worktree` (under the worktrees folder `place`) into a Worktrunk `worktree-path` template.
  * Worktrunk only knows the branch, so `{task}` can be written as `{{ branch | sanitize }}` only when
  * the branch name is the task id. With any other branch template this returns undefined.
  */
@@ -61,12 +61,11 @@ async function listed(clone: string) {
 /** Worktrees of managed clones that sit off the `paths.worktree` layout. Read-only. */
 export async function worktreeLayoutDrift(cfg: Config, home: string): Promise<LayoutDrift[]> {
   if (cfg.worktreeBackend !== "worktrunk") return []
-  const containers = await containerRoots(cfg, home).catch(() => [] as string[])
+  const base = await worktreesRoot(cfg, home)
+  const place = (await exists(base)) ? await real(base) : base
   const drift: LayoutDrift[] = []
   for (const clone of await managedClones(cfg, home)) {
     const repo = path.basename(clone)
-    const base = placeFor(home, containers, clone)
-    const place = (await exists(base)) ? await real(base) : base
     const shape = cfg.worktreePath.replaceAll("{repo}", repo)
     const matcher = new RegExp(`^${escape(posix(place))}/${escape(shape).replace("\\{task\\}", "[^/]+")}$`)
     const template = worktrunkPathTemplate(cfg, clone, place)

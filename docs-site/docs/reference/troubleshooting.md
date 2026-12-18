@@ -31,7 +31,7 @@ If a delegation is rejected, do what the error says. Routing refusals have no `f
 
 **`task_pr` dry-run fails without a session.** Dry-run returns a body without a session id. A real ask needs an OpenCode session that starts with `ses`. The tool uses the caller, an explicit `session`, the task's bound session, or the session.
 
-**Worktrees sit outside the home repo.** Task worktrees are always created under the home repo (`paths.repos`, `paths.worktree`), even when the clone lives elsewhere, and `task_worktree` refuses to adopt one outside it, naming the home path to use. Move an older one with `git worktree move`. Adopting records `baseCommit` (merge-base with origin/`git.statusBase`); calling `task_worktree` again fills it if missing.
+**Worktree outside the worktrees folder.** Task worktrees are created at `<paths.worktrees>/<repo>/<task>` (resolved from the home repo, even when the clone lives elsewhere), and `task_worktree` refuses a `path` or an existing worktree outside that folder. Move an older one with `git worktree move`. Adopting records `baseCommit` (merge-base with origin/`git.statusBase`); calling `task_worktree` again fills it if missing.
 
 ## Routing
 

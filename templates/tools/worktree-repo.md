@@ -1,1 +1,1 @@
-Name of the sub-repo's clone under {{roots}}/, or the name in an area pointer. For example payments-api
+Name of the sub-repo as an area file lists it (repos[].name), for example payments-api. The clone is found at that pointer's path. If it is missing, it is cloned from the pointer's recorded URL only (never from an arbitrary URL). Groups the board by area.

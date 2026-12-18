@@ -25,6 +25,7 @@ repos:
     setup: node 22
     release: tag vX.Y.Z
   - name: plain
+    path: repos/plain
 ---
 
 # Pay
@@ -56,7 +57,7 @@ test("new area and repo keys parse and are shown", async () => {
 
 test("unknown keys warn with file and key, and the file still loads", async () => {
   const cfg = resolveConfig({})
-  const dir = await home("---\nowner: me\nrepos:\n  - name: api\n    colour: red\n    purpose: Pay.\n---\n\n# Pay\n")
+  const dir = await home("---\nowner: me\nrepos:\n  - name: api\n    path: repos/api\n    colour: red\n    purpose: Pay.\n---\n\n# Pay\n")
   const loaded = await loadAreas(cfg, dir)
   assert.equal(loaded.areas[0].repos[0].purpose, "Pay.")
   assert.equal(loaded.all.length, 1)
@@ -71,7 +72,7 @@ test("unknown keys warn with file and key, and the file still loads", async () =
 test("list and block values for new keys are invalid but do not drop the file", async () => {
   const cfg = resolveConfig({})
   const dir = await home(
-    "---\nkeywords:\n  - a\n  - b\nrepos:\n  - name: api\n    checks: |\n      npm test\n      npm run lint\n    setup: ok\n  - name: two\n    release:\n      - x\n---\n\n# Pay\n",
+    "---\nkeywords:\n  - a\n  - b\nrepos:\n  - name: api\n    path: repos/api\n    checks: |\n      npm test\n      npm run lint\n    setup: ok\n  - name: two\n    path: repos/two\n    release:\n      - x\n---\n\n# Pay\n",
   )
   const loaded = await loadAreas(cfg, dir)
   const bad = loaded.issues.filter((i) => i.kind === "invalid-value")
