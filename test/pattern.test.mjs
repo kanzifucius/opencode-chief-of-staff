@@ -34,6 +34,7 @@ function areaMarkdown(
     if (repo.path) lines.push(`    path: ${repo.path}`);
     if (repo.clone) lines.push(`    clone: ${repo.clone}`);
     if (repo.branch) lines.push(`    branch: ${repo.branch}`);
+    if (repo.purpose) lines.push(`    purpose: ${repo.purpose}`);
     if (repo.notes) lines.push(`    notes: ${repo.notes}`);
     if (repo.branchTemplate || repo.install) {
       lines.push("    settings:");
@@ -297,6 +298,32 @@ test("an implementation needs a doc and, if it touches a sub-repo, a worktree", 
   );
   assert.match(lines[4], /^Ref: cos-[0-9a-f]{8}$/);
   assert.equal(lines.length, 5);
+});
+
+test("delegations carry the bound repo's area purpose and notes, and omit them without an area", async () => {
+  const h = await fullHost();
+  await h.doc("T-1");
+  await h.worktree({ task: "T-1", repo: "app" });
+  const plain = await h.delegate("worker", "[impl/low] T-1 x");
+  assert.doesNotMatch(plain.prompt, /Area context/);
+  await h.put("AGENTS.md", `# Home\n\n- billing — see areas/billing.md\n`);
+  await h.put(
+    "areas/billing.md",
+    areaMarkdown([
+      { name: "app", path: "repos/app", purpose: "Billing API", notes: "Deployed on dev; run make check" },
+    ]),
+  );
+  const context = /Area context:\n- Area: billing \(.*areas\/billing\.md\)\n- Purpose: Billing API\n- Notes: Deployed on dev; run make check/;
+  const sent = await h.delegate("worker", "[impl/low] T-1 x");
+  assert.match(sent.prompt, context);
+  for (const axis of ["spec", "standards"]) {
+    const review = await h.delegate("reviewer", `[review/${axis}] T-1`);
+    assert.match(review.prompt, context);
+  }
+  await h.put("areas/billing.md", areaMarkdown([{ name: "app", path: "repos/app" }]));
+  const bare = await h.delegate("worker", "[impl/low] T-1 x");
+  assert.match(bare.prompt, /- Area: billing/);
+  assert.doesNotMatch(bare.prompt, /Purpose:|Notes:/);
 });
 
 test("a task with no worktree record stays in the home repo", async () => {

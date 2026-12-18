@@ -449,12 +449,17 @@ export async function findPointer(cfg: Config, home: string, name: string) {
   return all.find((r) => r.name === name || path.basename(r.path) === name)
 }
 
-export async function areaForRepo(cfg: Config, home: string, repoName: string) {
+export async function areaPointerForRepo(cfg: Config, home: string, repoName: string) {
   const { areas } = await loadAreas(cfg, home)
   for (const area of areas) {
-    if (area.repos.some((r) => r.name === repoName || path.basename(r.path) === repoName)) return area
+    const pointer = area.repos.find((r) => r.name === repoName || path.basename(r.path) === repoName)
+    if (pointer) return { area, pointer }
   }
   return undefined
+}
+
+export async function areaForRepo(cfg: Config, home: string, repoName: string) {
+  return (await areaPointerForRepo(cfg, home, repoName))?.area
 }
 
 export function formatAreasList(areas: AreaInfo[], issues: AreaIssue[] = []) {
