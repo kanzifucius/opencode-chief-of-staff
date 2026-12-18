@@ -70,6 +70,6 @@ test("packaged agent files are present with frontmatter and the managed marker",
 test("packaged chief prompt carries the areas-first rule", async () => {
   const text = await readFile(path.join(root, "agents", "chief.md"), "utf8")
   assert.match(text, /## Areas first/)
-  assert.match(text, /Do not `ls repos\/`/)
+  assert.match(text, /Do not grep for a repo/)
   assert.ok(text.indexOf("## Areas first") < text.indexOf("## Delegating"))
 })

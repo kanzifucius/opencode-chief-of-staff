@@ -80,7 +80,7 @@ export function closeTool(cfg: Config, store: Store, options: CloseOptions = {})
         terminal: input.terminal,
         force: input.force === true,
       }, options)
-      return { content: formatClose(result) }
+      return { content: formatClose(result) + renderTemplate("stages/close.md") }
     },
   }
 }

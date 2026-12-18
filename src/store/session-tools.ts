@@ -308,7 +308,7 @@ export function sessionStartTool(store: Store) {
         const resumed = await resumeSessionDoc(store, sessionID, {
           slug: input.slug !== undefined ? String(input.slug) : undefined,
         })
-        return { content: formatResume(resumed, store.stateDir) }
+        return { content: formatResume(resumed, store.stateDir) + renderTemplate("stages/grill.md") }
       }
       const result = await ensureSessionDoc(store, sessionID, {
         title: input.title !== undefined ? String(input.title) : undefined,
@@ -316,7 +316,7 @@ export function sessionStartTool(store: Store) {
         problem: input.problem !== undefined ? String(input.problem) : undefined,
         solution: input.solution !== undefined ? String(input.solution) : undefined,
       })
-      return { content: formatEnsure(result, store.stateDir) }
+      return { content: formatEnsure(result, store.stateDir) + renderTemplate("stages/grill.md") }
     },
   }
 }

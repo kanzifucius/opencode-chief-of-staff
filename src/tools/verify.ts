@@ -140,7 +140,7 @@ export function verifyTool(cfg: Config, store: Store) {
     async execute(input: { task?: unknown }) {
       const task = String(input.task ?? "").trim()
       const result = await runVerify(cfg, store, task)
-      return { content: formatVerify(result) }
+      return { content: formatVerify(result) + renderTemplate("stages/review.md") }
     },
   }
 }

@@ -100,10 +100,11 @@ test("full host default profile routing uses the balanced worker", async () => {
 test("task_worktree creates a worktree of the sub-repo with git", async () => {
   const h = await fullHost();
   const expected = path.join(h.home, "worktrees/app/T-1");
-  assert.equal(
-    await h.worktree({ task: "T-1", repo: "app" }),
-    `Worktree: ${expected} on branch task/T-1 (created).\nStarted from origin/main.\nRecorded. Every [impl/*] and [review] for T-1 will run inside it.`,
+  const reply = await h.worktree({ task: "T-1", repo: "app" });
+  assert.ok(
+    reply.startsWith(`Worktree: ${expected} on branch task/T-1 (created).\nStarted from origin/main.\nRecorded. Every [impl/*] and [review] for T-1 will run inside it.`),
   );
+  assert.match(reply, /Next: implement/);
   assert.equal(git(expected, "rev-parse", "--abbrev-ref", "HEAD"), "task/T-1");
   assert.match(git(h.app, "worktree", "list"), /worktrees\/app\/T-1/);
   assert.match(

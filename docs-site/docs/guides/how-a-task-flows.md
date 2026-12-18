@@ -4,7 +4,7 @@ description: "Grill, spec, tickets, implement, review, pull request and close."
 keywords: ["task flow", "grill", "spec", "tickets", "session", "worktree", "review", "close"]
 ---
 
-The chief works in seven stages: grill, spec, tickets, implement, review, pull request and close. Code checks each one. Each stage names a skill the chief prefers and carries a short fallback in its prompt, so the flow works without the skill. The workflow flags below are on by default. An explicit `false` turns that step off. See [Configuration](../reference/configuration.md) for the full default path and the key that turns each flag off.
+The chief works in seven stages: grill, spec, tickets, implement, review, pull request and close. Code checks each one. The chief prompt holds only the routing rules, the label table and a one-line step list. The tool that starts each stage (`session_start`, `ticket_draft`, `task_worktree`, `task_verify` and `task_findings`, `task_pr`, `task_close`) returns that stage's rules in its reply, and names the skill the chief prefers, so the flow works without the skill. The workflow flags below are on by default. An explicit `false` turns that step off. See [Configuration](../reference/configuration.md) for the full default path and the key that turns each flag off.
 
 ``` mermaid
 flowchart TD

@@ -119,7 +119,7 @@ export function findingsTool(cfg: Config, store: Store) {
             ? `Not reproduced. Do not escalate or repair from those findings.`
             : `No findings to repair. You may close the review path for ${task}.`
       const axisNote = axis ? ` Axis: ${axis}.` : ""
-      return { content: `${findingsLine(findings, citations)}${axisNote}\n${next}\n${same ? "Already recorded" : "Recorded"}.` }
+      return { content: `${findingsLine(findings, citations)}${axisNote}\n${next}\n${same ? "Already recorded" : "Recorded"}.${renderTemplate("stages/review.md")}` }
     },
   }
 }
