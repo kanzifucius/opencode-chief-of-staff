@@ -26,7 +26,7 @@ test("a fresh home is initialised with state folders, wiki, agents and default_a
   const dir = await home()
   const { result } = await run(dir)
   assert.match(formatInit(result), /initialised/i)
-  for (const rel of [".chief/sessions", ".chief/archive", "repos", "wiki"]) {
+  for (const rel of [".chief/sessions", ".chief/archive", "worktrees", "wiki"]) {
     assert.equal((await stat(path.join(dir, rel))).isDirectory(), true, rel)
   }
   assert.equal(await exists(path.join(dir, ".chief/index")), false)
@@ -34,7 +34,8 @@ test("a fresh home is initialised with state folders, wiki, agents and default_a
   assert.equal(await exists(path.join(dir, ".chief/sessions/_template.md")), true)
   assert.equal(await exists(path.join(dir, "areas/billing.md")), true)
   assert.match(await read(path.join(dir, "opencode.jsonc")), /"default_agent": "chief"/)
-  assert.match(await read(path.join(dir, ".gitignore")), /^repos\/$/m)
+  assert.match(await read(path.join(dir, ".gitignore")), /^worktrees\/$/m)
+  assert.match(await read(path.join(dir, "opencode.jsonc")), /"watcher": \{\s*"ignore": \[\s*"worktrees\/\*\*"\s*\]/)
   for (const id of ["chief", "scout", "worker", "reviewer", "pr-creator"]) assert.equal(await exists(path.join(dir, ".opencode/agents", `${id}.md`)), true, id)
   const off = await home()
   await run(off, { agents: { prCreator: false } })
@@ -60,7 +61,7 @@ test("an existing default_agent is never changed", async () => {
 test("AGENTS.md and .gitignore keep user content and are merged", async () => {
   const dir = await home()
   await writeFile(path.join(dir, "AGENTS.md"), "# Mine\n\nKeep this line.\n")
-  await writeFile(path.join(dir, ".gitignore"), "node_modules/\nrepos/\n")
+  await writeFile(path.join(dir, ".gitignore"), "node_modules/\nworktrees/\n")
   await run(dir)
   await run(dir)
   const agents = await read(path.join(dir, "AGENTS.md"))
@@ -68,7 +69,7 @@ test("AGENTS.md and .gitignore keep user content and are merged", async () => {
   assert.match(agents, /Chief of staff/i)
   const ignore = await read(path.join(dir, ".gitignore"))
   assert.match(ignore, /node_modules\//)
-  assert.equal(ignore.match(/^repos\/$/gm).length, 1)
+  assert.equal(ignore.match(/^worktrees\/$/gm).length, 1)
   assert.equal(ignore.match(/^\.chief\/$/gm).length, 1)
 })
 
@@ -157,4 +158,53 @@ test("init does not warn when the recommended skills are installed", async () =>
     const { result } = await run(dir)
     assert.doesNotMatch(formatInit(result), /Skills not installed/)
   })
+})
+
+const jsonc = `{
+  // my settings
+  "default_agent": "build", // keep me
+  "watcher": {
+    "ignore": [
+      "dist/**", // build output
+    ],
+  },
+  "theme": "dark"
+}
+`
+
+test("watcher.ignore gets the worktrees folder in place, keeping comments and order", async () => {
+  const dir = await home(jsonc)
+  const { result } = await run(dir)
+  const text = await read(path.join(dir, "opencode.jsonc"))
+  assert.match(text, /\/\/ my settings/)
+  assert.match(text, /\/\/ keep me/)
+  assert.match(text, /\/\/ build output/)
+  assert.match(text, /"dist\/\*\*",/)
+  assert.ok(text.indexOf('"dist/**"') < text.indexOf('"worktrees/**"'))
+  assert.ok(text.indexOf('"watcher"') < text.indexOf('"theme"'))
+  assert.equal(text.match(/worktrees\/\*\*/g).length, 1)
+  assert.equal(result.steps.find((step) => step.file === "opencode.jsonc").action, "updated")
+  const again = await run(dir)
+  assert.equal(await read(path.join(dir, "opencode.jsonc")), text)
+  assert.equal(again.result.steps.find((step) => step.file === "opencode.jsonc").action, "unchanged")
+})
+
+test("watcher.ignore is created when the config has no watcher, and the configured folder name is used", async () => {
+  const dir = await home('{\n  // keep\n  "default_agent": "chief"\n}\n')
+  await run(dir, { paths: { worktrees: "trees" } })
+  const text = await read(path.join(dir, "opencode.jsonc"))
+  assert.match(text, /\/\/ keep/)
+  assert.deepEqual(JSON.parse(text.replace(/\/\/.*$/gm, "")).watcher, { ignore: ["trees/**"] })
+  assert.match(await read(path.join(dir, ".gitignore")), /^trees\/$/m)
+  assert.equal((await stat(path.join(dir, "trees"))).isDirectory(), true)
+})
+
+test("a worktrees folder outside the home repo gets no ignore entries and a note", async () => {
+  const dir = await home()
+  const { result } = await run(dir, { paths: { worktrees: "../chief-wt-outside" } })
+  const text = await read(path.join(dir, "opencode.jsonc"))
+  assert.doesNotMatch(text, /watcher/)
+  assert.doesNotMatch(await read(path.join(dir, ".gitignore")), /outside/)
+  assert.equal(await exists(path.join(dir, "../chief-wt-outside")), false)
+  assert.match(formatInit(result), /outside the home repo, so it was not added to watcher\.ignore or \.gitignore/)
 })

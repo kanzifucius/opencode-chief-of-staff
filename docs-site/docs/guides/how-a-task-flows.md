@@ -70,7 +70,7 @@ The first word after the label is the task id, except `[map]`, where it is the r
 
 ## Worktrunk layout
 
-With `git.worktrees` set to `"worktrunk"`, `task_worktree` passes the target path (`paths.worktree`, default `{repo}.wt/{task}`) to `wt switch --path`. If your `wt` has no `--path` (the flag is experimental; v0.80.0 lacks it), the plugin passes `--config-set 'worktree-path = "<absolute path>"'` instead. If it has neither, `task_worktree` stops and tells you to upgrade Worktrunk or use `git.worktrees = "git"`. The support check runs once per command.
+With `git.worktrees` set to `"worktrunk"`, `task_worktree` passes the target path (`paths.worktree`, default `{repo}/{task}`, under `paths.worktrees`) to `wt switch --path`. If your `wt` has no `--path` (the flag is experimental; v0.80.0 lacks it), the plugin passes `--config-set 'worktree-path = "<absolute path>"'` instead. If it has neither, `task_worktree` stops and tells you to upgrade Worktrunk or use `git.worktrees = "git"`. The support check runs once per command.
 
 A manual `wt switch` uses Worktrunk's own `worktree-path` (default `{{ repo_path }}/../{{ repo }}.{{ branch | sanitize }}`), so it can land somewhere else. `/chief doctor` lists such worktrees of managed clones under "Worktree layout", and `/chief check <task>` adds a `Layout:` line when the task's own worktree is off the layout. Each warning names the expected path and the fix:
 

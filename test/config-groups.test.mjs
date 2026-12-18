@@ -33,7 +33,7 @@ test("grouped options flatten into the internal Config fields", () => {
       git: { push: "ask", statusBase: "develop", worktrees: "worktrunk", worktrunk: "/usr/local/bin/wt" },
       pr: { push: "allow", draft: false, closes: true },
       budget: { taskUsd: 1.5 },
-      paths: { repos: ["repos", "../other"], wiki: "docs/wiki", areas: "domains" },
+      paths: { worktrees: "wt", worktree: "{task}", wiki: "docs/wiki", areas: "domains" },
       verify: { timeoutMs: 5_000 },
       close: { retro: false },
       context: { replyLines: 3, mapMaxLines: 50 },
@@ -60,7 +60,8 @@ test("grouped options flatten into the internal Config fields", () => {
   assert.equal(cfg.prDraft, false)
   assert.equal(cfg.prCloses, true)
   assert.equal(cfg.taskBudgetUsd, 1.5)
-  assert.deepEqual(cfg.subRepoRoot, ["repos", "../other"])
+  assert.equal(cfg.worktreeRoot, "wt")
+  assert.equal(cfg.worktreePath, "{task}")
   assert.equal(cfg.wikiPath, "docs/wiki")
   assert.equal(cfg.areaRoot, "domains")
   assert.equal(cfg.verifyTimeoutMs, 5_000)
@@ -171,18 +172,21 @@ test("flattenOptions is exported for unit checks", () => {
 test("nullish grouped paths and feature flags fall back to defaults", () => {
   resetConfigDeprecationWarnings()
   const cfg = resolveConfig({
-    paths: { areas: null, wiki: null, home: null, stateDir: null },
-    features: { areas: null },
+    paths: { areas: null, wiki: null, home: null, stateDir: null, worktrees: null, worktree: null },
   })
   assert.equal(cfg.areaRoot, "areas")
   assert.equal(cfg.wikiPath, "wiki")
   assert.equal(cfg.home, "")
   assert.equal(cfg.stateDir, "")
-  assert.equal(cfg.areas, true)
+  assert.equal(cfg.worktreeRoot, "worktrees")
+  assert.equal(cfg.worktreePath, "{repo}/{task}")
 })
 
-test("explicit false feature flags still win after coercion", () => {
+test("paths.repos and features.areas are no longer read and do not warn", () => {
   resetConfigDeprecationWarnings()
-  const cfg = resolveConfig({ features: { areas: false } })
-  assert.equal(cfg.areas, false)
+  const warnings = []
+  const cfg = resolveConfig({ paths: { repos: ["other"] }, features: { areas: false } }, { warn: (m) => warnings.push(m) })
+  assert.equal(cfg.worktreeRoot, "worktrees")
+  assert.equal(cfg.areas, undefined)
+  assert.deepEqual(warnings, [])
 })

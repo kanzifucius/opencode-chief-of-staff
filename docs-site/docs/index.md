@@ -33,7 +33,7 @@ Without the plugin, the pattern lives in prompts. Prompts get skipped. With the 
 
 ## Home-repo layout
 
-Start OpenCode in the home repo. Product clones live under `repos/` (or the folders you set in `paths.repos`). Working state lives in `.chief/` and is gitignored. Wiki and area notes are committed.
+Start OpenCode in the home repo. Product clones live wherever the `path` in your area files says. Task worktrees go under `worktrees/` (`paths.worktrees`). Working state lives in `.chief/` and is gitignored. Wiki and area notes are committed.
 
 ```text
 home/
@@ -41,9 +41,10 @@ home/
   .chief/                 sessions, tasks, reports, worktrees, chief.sqlite
   wiki/                   long-lived notes, including decisions and terms from session_close
   areas/                  area files with repo metadata
-  repos/
-    payments-api/         a clone
-    payments-api.wt/billing-fix-invoice/   that task's worktree
+  code/
+    payments-api/         a clone, at the path its area file names
+  worktrees/              gitignored, and in watcher.ignore
+    payments-api/billing-fix-invoice/   that task's worktree
 ```
 
 ## Next

@@ -14,7 +14,7 @@ const exists = (file) => access(file).then(() => true, () => false)
 async function highReady(h, task = "T-1") {
   await h.doc(task)
   await h.worktree({ task, repo: "app" })
-  const worktree = path.join(h.home, "repos/app.wt", task)
+  const worktree = path.join(h.home, "worktrees/app", task)
   const impl = await h.start(await h.delegate("worker", `[impl/high] ${task} x`))
   const there = await h.boot(worktree)
   await h.submit(impl, task)
@@ -29,7 +29,7 @@ test("an interrupted implementation retains the host observation", async () => {
   const child = await h.start(await h.delegate("worker", "[impl/low] T-1 x"))
   h.world.sessionModels[child] = { providerID: PROVIDER, id: "tier-mid" }
   h.world.sessionCosts[child] = { cost: 0.12 }
-  await h.idle(await h.boot(path.join(h.home, "repos/app.wt/T-1")), child)
+  await h.idle(await h.boot(path.join(h.home, "worktrees/app/T-1")), child)
   const [run] = await openStore(h.home, h.stateDir).all("runs")
   assert.equal(run.outcome, "interrupted")
   assert.equal(run.actual, `${PROVIDER}/tier-mid`)

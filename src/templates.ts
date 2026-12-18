@@ -15,7 +15,7 @@ export const TEMPLATE_VARS = {
   "handoff/seams.md": ["seams"],
   "handoff/session.md": ["path", "task"],
   "handoff/worktree.md": ["branch", "path"],
-  "init/agents-layout.md": ["stateDir", "wikiPath"],
+  "init/agents-layout.md": ["stateDir", "wikiPath", "worktreeRoot"],
   "init/area.md": [],
   "init/areas-pointers.md": ["areaRoot"],
   "init/session-spec.md": [],
@@ -123,7 +123,7 @@ export const TEMPLATE_VARS = {
   "tools/worktree-git.md": [],
   "tools/worktree-install.md": [],
   "tools/worktree-path.md": [],
-  "tools/worktree-repo.md": ["roots"],
+  "tools/worktree-repo.md": [],
   "tools/worktree-run.md": [],
   "tools/worktree-worktrunk.md": [],
 } as const

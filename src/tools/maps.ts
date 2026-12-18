@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { findPointer } from "./areas.ts"
-import { repoRoots, type Config } from "../config/resolve.ts"
+import { type Config } from "../config/resolve.ts"
 import { renderTemplate } from "../templates.ts"
 import { exists, type Store } from "../store/paths.ts"
 
@@ -47,22 +47,14 @@ function checkedRepo(repo: string) {
   return name
 }
 
-// Absolute path of the sub-repo to survey. Prefers an area pointer when areas are on.
+// Absolute path of the sub-repo to survey. From the area pointer.
 export async function resolveMapRepo(cfg: Config, home: string, repo: string) {
   const name = checkedRepo(repo)
-  if (cfg.areas) {
-    const pointer = await findPointer(cfg, home, name)
-    if (pointer) {
-      const abs = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
-      return { name: pointer.name, path: abs, fromPointer: true as const }
-    }
-  }
-  for (const root of repoRoots(cfg)) {
-    const at = path.resolve(home, root, name)
-    if (await exists(at)) return { name, path: at, fromPointer: false as const }
-  }
-  const fallback = path.resolve(home, repoRoots(cfg)[0] ?? "repos", name)
-  return { name, path: fallback, fromPointer: false as const }
+  const pointer = await findPointer(cfg, home, name)
+  if (!pointer)
+    throw new Error(`No area file lists "${name}". Add it under repos: in a file in ${cfg.areaRoot}/ with its path, then try again.`)
+  const abs = path.isAbsolute(pointer.path) ? pointer.path : path.resolve(home, pointer.path)
+  return { name: pointer.name, path: abs, fromPointer: true as const }
 }
 
 // The repository a file belongs to: nearest parent with a .git entry.

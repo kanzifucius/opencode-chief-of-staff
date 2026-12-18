@@ -221,7 +221,7 @@ test("task_close removes a worktrunk-backed worktree via wt (orphan gate still a
     assert.equal(await loadWorktree(openStore(h.home, h.stateDir), "T-close-wt"), undefined)
 
     // #47 orphan gate: live path + missing record still refuses.
-    const orphanDir = path.join(h.home, "repos/app.wt/orphan-live")
+    const orphanDir = path.join(h.home, "worktrees/app/orphan-live")
     await mkdir(orphanDir, { recursive: true })
     await h.open({ title: "Orphan", task: "T-orphan", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks."})
     await upsertTask(openStore(h.home, h.stateDir), "T-orphan", { status: "done", review: "finished", findings: "none", worktree: orphanDir })
@@ -289,7 +289,7 @@ test("worktree layout drift: names the expected path, the fix and the user-confi
     await h.open({ title: "On layout", task: "T-lay", doneWhen: "`npm test`", ac: "WHEN the task is done, the system SHALL pass its checks." })
     await h.worktree({ task: "T-lay", repo: "app" })
     const record = await h.getWorktree("T-lay")
-    const stray = path.join(h.home, "repos", "app.stray")
+    const stray = path.join(h.home, "worktrees", "app.stray")
     git(record.clone, "worktree", "add", "-q", "-b", "stray-branch", stray)
 
     const cfg = resolveConfig({ git: { worktrees: "worktrunk" }, paths: { branch: "{task}" } })
@@ -297,11 +297,11 @@ test("worktree layout drift: names the expected path, the fix and the user-confi
     const drift = await worktreeLayoutDrift(cfg, h.home)
     assert.equal(drift.length, 1, JSON.stringify(drift.map((d) => d.path)))
     assert.match(drift[0].path, /app\.stray$/)
-    assert.match(drift[0].expected, /repos\/app\.wt\/<task>$/)
+    assert.match(drift[0].expected, /worktrees\/app\/<task>$/)
     assert.match(drift[0].fix, /step relocate/)
     assert.equal(
-      worktrunkPathTemplate(cfg, record.clone, path.join(h.home, "repos")),
-      "{{ repo_path }}/../{{ repo }}.wt/{{ branch | sanitize }}",
+      worktrunkPathTemplate(cfg, record.clone, path.join(h.home, "worktrees")),
+      "{{ repo_path }}/../../worktrees/{{ repo }}/{{ branch | sanitize }}",
     )
     assert.match(renderLayoutDrift(drift[0]), /worktree-path = /)
 
@@ -314,7 +314,7 @@ test("worktree layout drift: names the expected path, the fix and the user-confi
 
     // A branch template other than {task} cannot be written as a Worktrunk template.
     const other = resolveConfig({ git: { worktrees: "worktrunk" } })
-    assert.equal(worktrunkPathTemplate(other, record.clone, path.join(h.home, "repos")), undefined)
+    assert.equal(worktrunkPathTemplate(other, record.clone, path.join(h.home, "worktrees")), undefined)
     assert.match(renderLayoutDrift((await worktreeLayoutDrift(other, h.home))[0]), /cannot be written/)
   } finally {
     setWorktrunkRunner(undefined)

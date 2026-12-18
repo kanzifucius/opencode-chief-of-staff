@@ -106,7 +106,6 @@ export async function registerCommands({ ctx, cfg, here, store }: Services) {
             { name: "target", kind: "text" },
           ],
           run: needsHome(async ({ sessionID, delivery, args }) => {
-            if (!cfg.areas) return "Cloning reads area files, and features.areas is off. Turn it on, or clone under repos/ yourself."
             if (args["dry-run"] !== true) await note(sessionID, "Cloning missing sub-repos from their area pointers…", delivery)
             const report = await cloneRepos(cfg, store!, { target: args.target as string | undefined, dryRun: args["dry-run"] === true })
             return formatCloneReport(report, cfg)

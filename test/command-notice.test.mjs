@@ -4,7 +4,7 @@
 // The same command path must load init templates from the packed package layout.
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
-import { access, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
+import { access, mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises"
 import { registerHooks } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -31,6 +31,8 @@ async function packedRoot() {
   const tarball = stdout.trim().split("\n").at(-1)
   assert.ok(tarball, "npm pack printed a tarball name")
   await exec("tar", ["-xzf", path.join(dest, tarball), "-C", dest])
+  // The packed package has no install of its own; share this repo's dependencies.
+  await symlink(path.join(root, "node_modules"), path.join(dest, "package", "node_modules"))
   return path.join(dest, "package")
 }
 

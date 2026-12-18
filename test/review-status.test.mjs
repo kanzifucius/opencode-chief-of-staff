@@ -21,7 +21,7 @@ test("a finished review does not restore needs-decision from the implement claim
 async function readyTask(h, task) {
   await h.doc(task, `# ${task}\nProblem: ship the check\nSolution: app\nDone when: \`node -e "process.exit(0)"\`\n`)
   await h.worktree({ task, repo: "app" })
-  const tree = path.join(h.home, "repos/app.wt", task)
+  const tree = path.join(h.home, "worktrees/app", task)
   await writeFile(path.join(tree, "note.txt"), "work\n")
   git(tree, "add", "note.txt")
   git(tree, "commit", "-q", "-m", "work")

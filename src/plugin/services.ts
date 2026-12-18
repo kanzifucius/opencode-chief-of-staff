@@ -71,7 +71,7 @@ export async function createServices(ctx: Context) {
       modelNotes = [`Could not read the model list (${error instanceof Error ? error.message : String(error)}), so profile models were not checked.`]
     }
     for (const warning of modelNotes) console.warn(`opencode-chief-of-staff: ${warning}`)
-    if (cfg.areas && home) {
+    if (home) {
       try {
         areaIssues = (await loadAreas(cfg, home)).issues
         for (const warning of await areaStartupWarnings(cfg, home)) console.warn(warning)

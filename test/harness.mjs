@@ -74,12 +74,15 @@ export function interruptAt(store, ...target) {
 
 export const PROVIDER = "github-copilot"
 export const ALIASES = ["tier-cheap", "tier-wide", "tier-mid", "tier-strong"]
-const ROUTING_ONLY = { sessions: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, areas: false, cloneMissing: false, continuation: false }
+const ROUTING_ONLY = { sessions: false, worktrees: false, agents: false, push: "allow", tasks: false, status: false, init: false, cloneMissing: false, continuation: false }
 const homes = []
 after(() => Promise.all(homes.map((home) => rm(home, { recursive: true, force: true }))))
 
 export const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim()
 export { ensureHome, formatInit }
+
+// Clones are found only through area files: one file listing each repo at repos/<name>.
+export const areaFile = (names) => `---\nrepos:\n${names.map((name) => `  - name: ${name}\n    path: repos/${name}\n`).join("")}---\n\n# Default\n\nTest repos.\n`
 
 async function emptyHome() {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "chief-of-staff-")))
@@ -98,6 +101,7 @@ async function emptyHome() {
 async function plainFixture() {
   const { home, put } = await emptyHome()
   for (const repo of ["app", "contract", "third"]) await mkdir(path.join(home, "repos", repo, ".git"), { recursive: true })
+  await put("areas/default.md", areaFile(["app", "contract", "third"]))
   const invoice = await put("repos/app/src/billing/invoice.ts", 300)
   const tax = await put("repos/app/src/billing/tax.ts", 300)
   const rounding = await put("repos/app/docs/rounding.md", 200)
@@ -125,11 +129,12 @@ async function gitFixture() {
     git(dir, "add", "-A")
     git(dir, "commit", "-q", "-m", "initial")
   }
+  await put("areas/default.md", areaFile(["app", "contract"]))
   const invoice = await put("repos/app/src/invoice.ts", 300)
   const tax = await put("repos/app/src/tax.ts", 300)
   const contract = await put("repos/contract/docs/api-contract.md", 200)
   const note = await put("wiki/index.md", 100)
-  await put(".gitignore", "repos/\nremotes/\n")
+  await put(".gitignore", "repos/\nworktrees/\nremotes/\n")
   const publish = async (dir, name) => {
     const bare = path.join(home, "remotes", `${name}.git`)
     await mkdir(path.dirname(bare), { recursive: true })

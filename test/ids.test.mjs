@@ -59,6 +59,6 @@ test("task_status and the board show the title beside the id", async () => {
   await h.worktree({ task: "ope-10-readable-names", repo: "app" })
   const record = (await h.getWorktree("ope-10-readable-names"))
   assert.equal(record.task, "ope-10-readable-names")
-  assert.equal(record.path, path.join(h.home, "repos/app.wt/ope-10-readable-names"))
+  assert.equal(record.path, path.join(h.home, "worktrees/app/ope-10-readable-names"))
   assert.equal(record.branch, "task/ope-10-readable-names")
 })

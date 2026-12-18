@@ -17,6 +17,9 @@ Not released until the integration branch lands.
 - State comes only from tool calls (`task_submit`, `task_findings`, `task_verify`). Report prose and reviewer `Verdict:` lines are ignored.
 - `close.wikiLine` (`closeWikiLine`) is removed. `task_close` no longer writes a line to `closed-tasks.md`. A leftover `close.wikiLine` key is ignored.
 - `spec_write` sets the spec gate. Typed `Seam:` lines in the spec are ignored.
+- `paths.repos` is replaced by `paths.worktrees` (default `worktrees`). Worktrees are now `<paths.worktrees>/<repo>/<task>` (`paths.worktree` defaults to `{repo}/{task}` and resolves against that folder), not beside the clone. Clones are found only through the area file's `repos[].path`, which is now required; no folder is scanned.
+- `features.areas` is removed: areas, `repo_index` and `repo_clone` are always on. A leftover key is ignored. `/chief clone` no longer lists unlisted folders under the repos root.
+- `/chief-init` adds the worktrees folder to `watcher.ignore` in your OpenCode config (in place, comments kept) and to `.gitignore`, and skips both with a note when the folder is outside the home repo.
 
 ### Added
 

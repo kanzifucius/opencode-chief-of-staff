@@ -41,7 +41,9 @@ export async function applyRouteGates(
   const notes: string[] = []
 
   if (kind === "map") {
-    const target = await resolveMapRepo(cfg, store.home, task)
+    const target = await resolveMapRepo(cfg, store.home, task).catch((error) => {
+      throw reject(error instanceof Error ? error.message : String(error))
+    })
     const cap = mapMaxLines(cfg)
     const wiki = (cfg.wikiPath ?? "wiki").replace(/\\/g, "/").replace(/\/$/, "") || "wiki"
     notes.push(renderTemplate("handoff/map.md", { name: target.name, path: target.path, cap, wiki }))
