@@ -20,7 +20,7 @@ Coding agents working on this plugin use this file. User setup and task flow liv
 | `src/policy/` | Finish, review, continuation, session, and context policy. |
 | `src/init/` | `/chief-init`: `command.ts` (no arguments) and `ensure.ts` (create, update, or leave each file). |
 | `src/templates.ts` | Fills files under `templates/` with `renderTemplate`. |
-| `templates/` | Prompt, tool, hand-off, and init markdown. |
+| `templates/` | Prompt, tool, hand-off, and init markdown. `templates/stages/` holds stage rules that the tool starting that stage appends to its reply; keep `agents/chief.md` to routing, the label table and a one-line step list. |
 | `scripts/render.mjs` | Writes `README.md` from `README.tmpl.md`. |
 | `scripts/release.mjs` | Semver bump, README re-render, and release notes from merged PR titles. |
 | `test/` | `node:test` suite. `harness.mjs` stubs `@opencode/plugin`. |
@@ -35,31 +35,9 @@ Working state defaults to `.chief/` (set `paths.stateDir` to change it). The old
 
 A session moved into a sub-repo worktree gets a second plugin instance. Both instances register guards and tools. The instance whose directory is the home repo routes `subagent` calls and runs the chief write gate.
 
-There is no compile step. The package entry is `src/index.ts`. Tests need Node 22.18 or later because they import that TypeScript source.
-
 ## Commands
 
-```bash
-npm ci
-npm test
-npm run typecheck
-npm run render
-node scripts/render.mjs --check
-```
-
-`npm test` runs `node --test test/*.test.mjs`. `npm run typecheck` runs `tsc -p .`. `npm run render` writes generated files. `--check` fails when any generated file is stale.
-
-Preview the docs locally with `cd docs-site && python3 -m pip install -r requirements.txt && python3 -m mkdocs serve`. Strict build is `python3 -m mkdocs build --strict` from `docs-site`.
-
-## CI
-
-CI runs on pull requests and on pushes to `main`.
-
-- Test job, Node 22.18: `npm ci`, `npm run typecheck`, `npm test`, then `node scripts/render.mjs --check`.
-- Docs job, only when `docs-site/**` or `.github/workflows/docs.yml` changes: MkDocs Material, then `python -m mkdocs build --strict`. A push to `main` deploys GitHub Pages.
-- Release is `workflow_dispatch`, or a `v*.*.*` tag push (the glob also matches `v0.8.0-rc.1`). It tests, bumps on dispatch, tags, and creates the GitHub Release. Bump kinds: `rc` (rc.N+1, or a new rc.1 from a stable version at the `level` input: `patch`, `minor` or `major`) and `release` (promote the rc). A release candidate (`x.y.z-rc.N`) is a GitHub prerelease and publishes to the npm `rc` dist-tag. Only one rc tag exists at a time: each release deletes older rc tags and prereleases. Notes cover everything since the last stable tag. npm publish stays off unless the workflow input enables it. See `docs-site/docs/reference/releasing.md`.
-
-Run `npm run typecheck` before you open a pull request.
+`npm ci`, `npm test` (Node 22.18+; tests import the TypeScript source), `npm run typecheck`, `npm run render` (writes `README.md` and other generated files; `node scripts/render.mjs --check` fails when any is stale). Docs preview and strict build: see `docs-site/`. CI (`.github/workflows`) runs typecheck, test and the render check on every pull request, builds the docs when `docs-site/**` changes, and releases through `docs-site/docs/reference/releasing.md`. Run `npm run typecheck` before you open a pull request.
 
 ## Conventions
 

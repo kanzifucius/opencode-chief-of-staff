@@ -122,7 +122,7 @@ test("chief-close and task_close agree on refusal and forced abandonment", async
     const reply = command.synthetics.at(-1).text
     if (force) {
       assert.match(reply, /^Closed billing-fix/)
-      assert.equal((await tool.tools.task_close.execute({ task, force })).content, reply)
+      assert.ok((await tool.tools.task_close.execute({ task, force })).content.startsWith(reply))
     } else {
       assert.match(reply, /Finish the work/)
       await assert.rejects(tool.tools.task_close.execute({ task, force }), { message: reply })

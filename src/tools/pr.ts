@@ -957,7 +957,7 @@ export function prTool(
         options,
         context,
       )
-      return { content: formatPr(result) }
+      return { content: formatPr(result) + (result.mode === "created" || result.mode === "existing" ? renderTemplate("stages/pr.md") : "") }
     },
   }
 }

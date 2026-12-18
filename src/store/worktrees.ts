@@ -576,7 +576,7 @@ export function worktreeTool(cfg: Config, store: Store) {
           : `\nWorktrunk copy-ignored did not finish: ${copyIgnored.detail ?? "unknown error"}.`
         : ""
       return {
-        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).${started}\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${copyNote}${installNote}${outside}`,
+        content: `Worktree: ${worktree.path} on branch ${worktree.branch} (${worktree.created ? "created" : "adopted"}).${started}\n${same ? "Already recorded" : "Recorded"}. Every [impl/*] and [review] for ${worktree.task} will run inside it.${clonedNote}${copyNote}${installNote}${outside}${renderTemplate("stages/implement.md")}`,
       }
     },
   }

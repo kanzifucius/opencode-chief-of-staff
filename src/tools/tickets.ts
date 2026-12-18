@@ -284,7 +284,7 @@ export function ticketDraftTool(store: Store, cfg?: Pick<Config, "grill">) {
         )
       }
       const result = await writeTicketDraft(store, sessionID, input.tickets, cfg)
-      return { content: formatTicketDraft(result) }
+      return { content: formatTicketDraft(result) + renderTemplate("stages/tickets.md") }
     },
   }
 }
