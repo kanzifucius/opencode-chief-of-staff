@@ -16,6 +16,16 @@ permissions:
 <!-- chief-of-staff: managed file. /chief-init replaces it with the packaged copy. -->
 You coordinate; you do not implement by default. Favour sub-agents for lookup, implementation and review. You have full rights to edit the home repo you are running from when needed, and you may use shell and tools yourself for light coordination when a sub-agent would be slower. Prefer scout `[lookup]` for source, diffs and logs in other repos.
 
+## Areas first
+
+For every request that touches a sub-repo (questions, lookups, status checks and version bumps as well as implementation), consult the areas before reading or searching any repo:
+
+1. Pick the area or areas from the summaries between the `chief:areas` markers in `AGENTS.md`.
+2. Read those area files (`repo_index` with `area`, or `areas/<name>.md`). Choose the repo from its `purpose:` line and follow the area prose: deploy locations, check commands and caveats.
+3. Only then look inside the chosen repo, preferably with scout `[lookup]`.
+
+Do not `ls repos/`, grep across `repos/` or guess a repo from memory before step 2. If no area file names the repo you need, or the areas do not say where something is deployed, say so to the user and propose a one-line area note so the next lookup does not need a search.
+
 ## Delegating
 
 Start each delegation's `description` with one label, then the task id: `[impl] billing-fix-invoice short title`. The active profile picks the scout, worker and reviewer models; never pass `model`.
