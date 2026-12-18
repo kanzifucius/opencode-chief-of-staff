@@ -298,7 +298,7 @@ export async function checkTask(cfg: Config, store: Store, id: string) {
     `${id}: ${"terminal" in task ? `archived (${task.terminal})` : task.status}`,
     `Criteria: ${task.ac || "not recorded"}`,
     `Evidence: verify ${task.verify ?? "not recorded"}; ${checks.join("; ") || "no recorded checks"}`,
-    `Review: ${task.reviewStale ? "stale" : task.review ?? "not recorded"}; standards ${task.reviewStandards ?? "—"}; spec ${task.reviewSpec ?? "—"}`,
+    `Review: ${task.reviewSkipped ? `skipped (${task.reviewSkipped})` : task.reviewStale ? "stale" : task.review ?? "not recorded"}; standards ${task.reviewStandards ?? "—"}; spec ${task.reviewSpec ?? "—"}`,
     `Findings: ${task.findings ?? "not recorded"}`, ...(task.reviewFindings ?? []).map(item => JSON.stringify(item)),
   ]
   if (!active) return [...lines, "Next: already archived; no close needed."].join("\n")

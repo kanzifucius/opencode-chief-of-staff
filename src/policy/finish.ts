@@ -2,7 +2,7 @@ import type { TaskFile } from "../store/task-types.ts"
 
 export const REVIEW_AXES = ["standards", "spec"] as const
 export type ReviewAxis = (typeof REVIEW_AXES)[number]
-type Review = Pick<TaskFile, "review" | "reviewStandards" | "reviewSpec">
+type Review = Pick<TaskFile, "review" | "reviewStandards" | "reviewSpec" | "reviewSkipped">
 
 const unresolved = (item: NonNullable<TaskFile["reviewFindings"]>[number]) =>
   item.resolution !== "fixed" && !(item.resolution === "exception" && item.reason?.trim())
@@ -36,6 +36,7 @@ export function approved(value: Review["reviewSpec"]) {
 
 export function reviewComplete(task?: Review) {
   if (!task) return false
+  if (task.reviewSkipped?.trim()) return true
   const values = [task.reviewStandards, task.reviewSpec]
   return values.every(approved) || (task.review === "finished" && values.every(value => !value || value === "finished"))
 }

@@ -46,6 +46,7 @@ export type TaskRow = {
   verify?: "pass" | "fail"
   verifyDetail?: string
   review?: "finished"
+  reviewSkipped?: string
   findings?: Findings
   prUrl?: string
   prNumber?: number
@@ -175,6 +176,7 @@ export async function taskRows(store: Store): Promise<TaskRow[]> {
       verify: file?.verify,
       verifyDetail: file?.verifyDetail,
       review: file?.review,
+      reviewSkipped: file?.reviewSkipped,
       findings: file?.findings,
       prUrl: file?.prUrl,
       prNumber: file?.prNumber,
@@ -274,10 +276,11 @@ export function selectedRow(columns: readonly BoardColumn[], cursor: BoardCursor
 }
 
 export function cardFlags(
-  row: Pick<TaskRow, "review" | "findings" | "prNumber" | "prUrl" | "branchPushed" | "modelMatch">,
+  row: Pick<TaskRow, "review" | "reviewSkipped" | "findings" | "prNumber" | "prUrl" | "branchPushed" | "modelMatch">,
 ) {
   const flags: string[] = []
   if (row.review === "finished") flags.push("★R")
+  if (row.reviewSkipped) flags.push("R skipped")
   if (row.findings === "pending") flags.push("!")
   if (row.modelMatch === "mismatch") flags.push("model!")
   if (row.prNumber !== undefined) flags.push(`PR#${row.prNumber}`)

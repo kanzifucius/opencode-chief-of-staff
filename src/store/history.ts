@@ -5,7 +5,7 @@ import { terminalStates, type TerminalState, type TaskFile } from "./task-domain
 
 export { terminalStates, type TerminalState } from "./task-domain.ts"
 
-export type TerminalTask = Pick<TaskFile, "ac" | "completionRuns" | "reviewStale" | "task" | "session" | "sessionKey" | "updated" | "review" |
+export type TerminalTask = Pick<TaskFile, "ac" | "completionRuns" | "reviewStale" | "reviewSkipped" | "task" | "session" | "sessionKey" | "updated" | "review" |
   "reviewStandards" | "reviewSpec" | "reviewStandardsSession" | "reviewSpecSession" | "findings" | "reviewFindings" | "verify" | "spend"> & {
   title: string
   terminal: TerminalState
@@ -36,7 +36,7 @@ export function terminalRecord(file: TaskFile, revision: string, terminal: Termi
   const { task, title, session, sessionKey, updated, review, reviewStandards, reviewSpec,
     reviewStandardsSession, reviewSpecSession, findings, reviewFindings, verify, spend } = file
   return { task, title: extra.title || title || task, doneWhen: extra.doneWhen || file.doneWhen, prUrl: file.prUrl, ...(extra.prMerged ? { prMerged: true } : {}), session, sessionKey, updated, review,
-    ac: file.ac, completionRuns: file.completionRuns, reviewStale: file.reviewStale,
+    ac: file.ac, completionRuns: file.completionRuns, reviewStale: file.reviewStale, reviewSkipped: file.reviewSkipped,
     reviewStandards, reviewSpec, reviewStandardsSession, reviewSpecSession, findings, reviewFindings, verify, spend,
     terminal, outcome, commit, revision, closedAt: new Date().toISOString() }
 }
